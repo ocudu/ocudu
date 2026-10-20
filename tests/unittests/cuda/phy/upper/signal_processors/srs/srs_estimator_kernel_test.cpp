@@ -1,0 +1,251 @@
+// SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+// SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+// Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
+
+#include "ocudu/cuda/adt/cuda_copy.h"
+#include "ocudu/cuda/adt/cuda_stream.h"
+#include "ocudu/cuda/adt/device_vector.h"
+#include "ocudu/cuda/phy/upper/signal_processors/srs/srs_estimator.h"
+#include "ocudu/phy/upper/sequence_generators/sequence_generator_factories.h"
+#include "ocudu/ran/resource_block.h"
+#include "ocudu/ran/srs/srs_information.h"
+#include "ocudu/ran/srs/srs_resource_configuration.h"
+#include <cmath>
+#include <complex>
+#include <cuda_runtime.h>
+#include <gtest/gtest.h>
+#include <vector>
+
+using namespace ocudu;
+
+namespace {
+
+/// Returns true if a CUDA device is available to run the test.
+bool has_cuda_device()
+{
+  int nof_devices = 0;
+  return (::cudaGetDeviceCount(&nof_devices) == cudaSuccess) && (nof_devices > 0);
+}
+
+/// Shape of the sounding the cases estimate.
+constexpr unsigned nof_prb          = 52;
+constexpr unsigned grid_nof_subc    = nof_prb * static_cast<unsigned>(NOF_SUBCARRIERS_PER_RB);
+constexpr unsigned grid_nof_symbols = 14;
+constexpr unsigned start_symbol     = 13;
+constexpr unsigned nof_srs_symbols  = 1;
+constexpr unsigned comb_size        = 2;
+constexpr unsigned scs_khz          = 30;
+
+/// Channel the grid is built with, so that the estimate has something known to recover.
+cf_t make_channel_coefficient(unsigned i_rx_port, unsigned i_tx_port)
+{
+  float real = 0.5F + 0.25F * static_cast<float>(i_rx_port);
+  float imag = -0.125F * static_cast<float>(i_tx_port + 1U);
+  return {real, imag};
+}
+
+class srs_estimator_kernel_test : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    ASSERT_TRUE(has_cuda_device()) << "No CUDA device available";
+
+    cuda::cuda_expected<cuda::cuda_stream> created_stream = cuda::cuda_stream::create();
+    ASSERT_TRUE(created_stream.has_value());
+    stream = std::move(created_stream.value());
+
+    cuda::cuda_expected<cuda::srs_estimator_backend> created = cuda::srs_estimator_backend::create();
+    ASSERT_TRUE(created.has_value()) << created.error();
+    gpu = std::move(created.value());
+
+    sequence_generator = create_low_papr_sequence_generator_sw_factory()->create();
+    ASSERT_NE(sequence_generator, nullptr);
+  }
+
+  /// Builds the sounding resource the cases share, for \c nof_tx_ports transmit ports.
+  static srs_resource_configuration make_resource(unsigned nof_tx_ports)
+  {
+    srs_resource_configuration resource = {};
+    resource.nof_antenna_ports          = static_cast<srs_resource_configuration::one_two_four_enum>(nof_tx_ports);
+    resource.nof_symbols                = srs_nof_symbols::n1;
+    resource.start_symbol               = start_symbol;
+    resource.configuration_index        = 0;
+    resource.sequence_id                = 0;
+    resource.bandwidth_index            = 0;
+    resource.comb_size                  = tx_comb_size::n2;
+    resource.comb_offset                = 0;
+    resource.cyclic_shift               = 0;
+    resource.freq_position              = 0;
+    resource.freq_shift                 = 0;
+    resource.freq_hopping               = 0;
+    resource.hopping                    = srs_group_or_sequence_hopping::neither;
+    return resource;
+  }
+
+  /// \brief Builds a grid carrying the sounding of every transmit port through a known channel.
+  ///
+  /// \return The grid, of brain floating point pairs, indexed by port, symbol and subcarrier.
+  std::vector<cbf16_t> make_grid(const srs_resource_configuration& resource,
+                                 unsigned                          nof_rx_ports,
+                                 unsigned                          nof_tx_ports,
+                                 std::vector<cf_t>&                sequences_out)
+  {
+    unsigned sequence_length = get_srs_information(resource, 0).sequence_length;
+    sequences_out.resize(nof_tx_ports * sequence_length);
+
+    std::vector<cbf16_t> grid(static_cast<std::size_t>(nof_rx_ports) * grid_nof_symbols * grid_nof_subc, cbf16_t());
+    std::vector<cf_t>    accumulator(grid.size(), cf_t());
+
+    for (unsigned i_tx_port = 0; i_tx_port != nof_tx_ports; ++i_tx_port) {
+      srs_information   info = get_srs_information(resource, i_tx_port);
+      std::vector<cf_t> sequence(info.sequence_length);
+      sequence_generator->generate(
+          span<cf_t>(sequence), info.sequence_group, info.sequence_number, info.n_cs, info.n_cs_max);
+      std::copy(sequence.begin(), sequence.end(), sequences_out.begin() + i_tx_port * sequence_length);
+
+      for (unsigned i_rx_port = 0; i_rx_port != nof_rx_ports; ++i_rx_port) {
+        cf_t channel = make_channel_coefficient(i_rx_port, i_tx_port);
+        for (unsigned i_symbol = start_symbol; i_symbol != start_symbol + nof_srs_symbols; ++i_symbol) {
+          std::size_t symbol_base = (static_cast<std::size_t>(i_rx_port) * grid_nof_symbols + i_symbol) * grid_nof_subc;
+          for (unsigned i_re = 0; i_re != info.sequence_length; ++i_re) {
+            unsigned k = info.mapping_initial_subcarrier + i_re * info.comb_size;
+            accumulator[symbol_base + k] += channel * sequence[i_re];
+          }
+        }
+      }
+    }
+
+    for (std::size_t i = 0; i != grid.size(); ++i) {
+      grid[i] = accumulator[i];
+    }
+    return grid;
+  }
+
+  /// Fills in the shape the backend is configured with.
+  static cuda::srs_estimator_geometry
+  make_geometry(const srs_resource_configuration& resource, unsigned nof_rx_ports, unsigned nof_tx_ports)
+  {
+    srs_information info = get_srs_information(resource, 0);
+
+    cuda::srs_estimator_geometry geometry = {};
+    geometry.nof_rx_ports                 = nof_rx_ports;
+    geometry.nof_tx_ports                 = nof_tx_ports;
+    geometry.nof_symbols                  = nof_srs_symbols;
+    geometry.start_symbol                 = start_symbol;
+    geometry.sequence_length              = info.sequence_length;
+    geometry.comb_size                    = info.comb_size;
+    geometry.grid_nof_ports               = nof_rx_ports;
+    geometry.grid_nof_symbols             = grid_nof_symbols;
+    geometry.grid_nof_subcarriers         = grid_nof_subc;
+    geometry.scs_khz                      = scs_khz;
+    // A transform of twice the sequence gives the time alignment enough resolution for a sounding
+    // that arrives without delay.
+    geometry.dft_size       = 2048;
+    geometry.ta_max_samples = 64;
+    for (unsigned i_tx_port = 0; i_tx_port != nof_tx_ports; ++i_tx_port) {
+      geometry.initial_subcarrier[i_tx_port] = get_srs_information(resource, i_tx_port).mapping_initial_subcarrier;
+    }
+    for (unsigned i_rx_port = 0; i_rx_port != nof_rx_ports; ++i_rx_port) {
+      geometry.rx_ports[i_rx_port] = i_rx_port;
+    }
+    return geometry;
+  }
+
+  /// Runs an estimate over a grid built for the given port counts.
+  void estimate(unsigned nof_rx_ports, unsigned nof_tx_ports, cuda::srs_estimator_result& result)
+  {
+    srs_resource_configuration resource = make_resource(nof_tx_ports);
+
+    std::vector<cf_t>    sequences;
+    std::vector<cbf16_t> grid = make_grid(resource, nof_rx_ports, nof_tx_ports, sequences);
+
+    cuda::srs_estimator_geometry geometry = make_geometry(resource, nof_rx_ports, nof_tx_ports);
+    ASSERT_TRUE(gpu.configure(geometry, span<const cf_t>(sequences), stream).has_value());
+
+    cuda::cuda_expected<cuda::device_vector<cbf16_t>> d_grid = cuda::device_vector<cbf16_t>::create(grid.size());
+    ASSERT_TRUE(d_grid.has_value());
+    ASSERT_TRUE(cuda::copy_to_device(d_grid.value(), span<const cbf16_t>(grid)).has_value());
+
+    cuda::cuda_expected<cuda::srs_estimator_outcome> outcome =
+        gpu.estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream);
+    ASSERT_TRUE(outcome.has_value()) << outcome.error();
+    ASSERT_EQ(outcome.value(), cuda::srs_estimator_outcome::estimated);
+  }
+
+  cuda::cuda_stream                            stream;
+  cuda::srs_estimator_backend                  gpu;
+  std::unique_ptr<low_papr_sequence_generator> sequence_generator;
+};
+
+} // namespace
+
+TEST_F(srs_estimator_kernel_test, the_phase_of_the_channel_of_1_port_is_recovered)
+{
+  cuda::srs_estimator_result result;
+  ASSERT_NO_FATAL_FAILURE(estimate(1, 1, result));
+
+  // The reported matrix carries the signal to noise ratio: every coefficient is scaled by the
+  // inverse of the noise standard deviation, which a noiseless grid leaves large and ill
+  // conditioned. The phase survives that scaling, so it is what the channel is recovered from.
+  ASSERT_EQ(result.measurements.coefficients.size(), 1U);
+  cf_t expected = make_channel_coefficient(0, 0);
+  cf_t actual   = result.measurements.coefficients[0];
+  ASSERT_GT(std::abs(actual), 0.0F);
+  EXPECT_NEAR(std::arg(actual), std::arg(expected), 0.05F);
+}
+
+TEST_F(srs_estimator_kernel_test, the_channel_of_every_port_pair_is_recovered_up_to_a_common_scale)
+{
+  cuda::srs_estimator_result result;
+  ASSERT_NO_FATAL_FAILURE(estimate(2, 2, result));
+
+  // Every coefficient shares the one scale of the normalisation, so the matrix is compared against
+  // the channel through the ratio each coefficient bears to the first.
+  ASSERT_EQ(result.measurements.coefficients.size(), 4U);
+  cf_t reference_actual   = result.measurements.coefficients[0];
+  cf_t reference_expected = make_channel_coefficient(0, 0);
+  ASSERT_GT(std::abs(reference_actual), 0.0F);
+
+  for (unsigned i_rx_port = 0; i_rx_port != 2; ++i_rx_port) {
+    for (unsigned i_tx_port = 0; i_tx_port != 2; ++i_tx_port) {
+      cf_t actual_ratio   = result.measurements.coefficients[i_rx_port * 2 + i_tx_port] / reference_actual;
+      cf_t expected_ratio = make_channel_coefficient(i_rx_port, i_tx_port) / reference_expected;
+      EXPECT_NEAR(actual_ratio.real(), expected_ratio.real(), 0.05F) << "port pair " << i_rx_port << ", " << i_tx_port;
+      EXPECT_NEAR(actual_ratio.imag(), expected_ratio.imag(), 0.05F) << "port pair " << i_rx_port << ", " << i_tx_port;
+    }
+  }
+}
+
+TEST_F(srs_estimator_kernel_test, a_sounding_that_arrives_without_delay_reports_no_time_alignment)
+{
+  cuda::srs_estimator_result result;
+  ASSERT_NO_FATAL_FAILURE(estimate(1, 1, result));
+
+  // The grid carries the sequence as it was generated, so the correlation peaks at the first lag.
+  EXPECT_NEAR(result.time_alignment.time_alignment_s, 0.0F, result.time_alignment.resolution_s);
+  EXPECT_GT(result.time_alignment.resolution_s, 0.0F);
+}
+
+TEST_F(srs_estimator_kernel_test, the_powers_the_measurement_rests_on_are_reported)
+{
+  cuda::srs_estimator_result result;
+  ASSERT_NO_FATAL_FAILURE(estimate(1, 1, result));
+
+  // A noiseless grid carries all of its energy in the sounding, so the received power accounts for
+  // the energy per resource element and the variance left over is small beside it.
+  EXPECT_GT(result.measurements.epre_linear, 0.0F);
+  EXPECT_GT(result.measurements.rsrp_linear, 0.0F);
+  EXPECT_LT(result.measurements.noise_variance, result.measurements.rsrp_linear);
+}
+
+TEST_F(srs_estimator_kernel_test, estimating_without_a_configuration_is_reported)
+{
+  cuda::cuda_expected<cuda::srs_estimator_backend> created = cuda::srs_estimator_backend::create();
+  ASSERT_TRUE(created.has_value());
+
+  cuda::srs_estimator_result                       result;
+  cuda::cuda_expected<cuda::srs_estimator_outcome> outcome =
+      created.value().estimate(result, nullptr, std::chrono::milliseconds(100), stream);
+  EXPECT_FALSE(outcome.has_value());
+}
