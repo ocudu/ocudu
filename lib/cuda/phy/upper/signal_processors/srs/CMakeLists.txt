@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+# Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
+
+add_library(ocudu_cuda_srs srs_estimator.cu)
+
+target_compile_definitions(ocudu_cuda_srs PRIVATE VKFFT_BACKEND=1)
+target_include_directories(ocudu_cuda_srs PRIVATE ${VkFFT_INCLUDE_DIRS})
+target_link_libraries(ocudu_cuda_srs ocudu_cuda_adt ocudu_support CUDA::cudart CUDA::cuda_driver CUDA::nvrtc)
+
+add_to_exported_libs(ocudu_cuda_srs)
