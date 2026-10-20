@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 #include "ocudu/cuda/adt/cuda_event.h"
-#include "cuda_wait.h"
 #include "ocudu/cuda/adt/cuda_stream.h"
+#include "ocudu/cuda/adt/cuda_wait.h"
 #include <cuda_runtime.h>
 #include <utility>
 
