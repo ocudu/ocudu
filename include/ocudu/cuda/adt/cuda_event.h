@@ -5,6 +5,7 @@
 #pragma once
 
 #include "ocudu/cuda/adt/cuda_error.h"
+#include <chrono>
 
 namespace ocudu {
 namespace cuda {
@@ -14,9 +15,9 @@ class cuda_stream;
 /// \brief Owning (RAII) handle of a CUDA event.
 ///
 /// Events mark a point in a stream so that the host can tell when the work queued up to that point
-/// has completed. Their most common use is to bound the lifetime of a host buffer handed to an
+/// has completed. The main use is to bound the lifetime of a host buffer handed to an
 /// asynchronous copy: the buffer may only be reused once the event recorded after the copy has
-/// completed, otherwise the copy reads memory the host has already overwritten.
+/// completed, otherwise the copy reads memory already overwritten by the host.
 class cuda_event
 {
 public:
@@ -60,7 +61,20 @@ public:
   /// priority cannot starve the driver threads that would report completion.
   cuda_result synchronize() const;
 
-  /// \brief Returns true if the recorded work has completed, without waiting.
+  /// \brief Waits until the recorded work has completed giving up after \c timeout microseconds.
+  ///
+  /// \param[in] timeout Longest the caller waits before treating the work as stuck.
+  /// \return A successful result, or a description of the error which covers the work not having
+  ///         completed within \c timeout.
+  ///
+  /// \remark This yields between checks for the reason \ref synchronize() gives.
+  ///
+  /// \remark Giving up does not cancel the work. It stays queued and may still read or write the
+  /// buffers it was given, so a caller that gives up must not make those buffers available to
+  /// anything else until a later \ref is_completed() reports that it has finished.
+  cuda_result wait_for(std::chrono::microseconds timeout) const;
+
+  /// \brief Returns true if the recorded work has completed without waiting.
   bool is_completed() const;
 
 private:

@@ -71,6 +71,17 @@ cuda_result cuda_event::synchronize() const
                           "event synchronization");
 }
 
+cuda_result cuda_event::wait_for(std::chrono::microseconds timeout) const
+{
+  if (handle == nullptr) {
+    return make_unexpected(std::string("CUDA event wait failed: the event is not valid"));
+  }
+
+  ::cudaEvent_t event = static_cast<::cudaEvent_t>(handle);
+  return check_cuda_error(ocudu::cuda::detail::wait_bounded([event]() { return ::cudaEventQuery(event); }, timeout),
+                          "event wait");
+}
+
 bool cuda_event::is_completed() const
 {
   if (handle == nullptr) {
