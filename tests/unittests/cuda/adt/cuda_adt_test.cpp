@@ -7,6 +7,7 @@
 #include "ocudu/cuda/adt/cuda_stream.h"
 #include "ocudu/cuda/adt/device_vector.h"
 #include "ocudu/cuda/adt/managed_vector.h"
+#include "ocudu/cuda/adt/pinned_vector.h"
 #include "ocudu/cuda/support/cuda_device.h"
 #include <algorithm>
 #include <chrono>
@@ -201,6 +202,27 @@ TEST_F(cuda_adt_test, waiting_on_an_event_that_is_not_valid_reports_an_error)
   cuda_event  invalid;
   cuda_result waited = stream.value().wait_event(invalid);
   ASSERT_FALSE(waited.has_value());
+}
+
+TEST_F(cuda_adt_test, waiting_for_a_recorded_event_returns_once_it_completes)
+{
+  cuda_expected<cuda_stream> stream = cuda_stream::create();
+  ASSERT_TRUE(stream.has_value()) << stream.error();
+  cuda_expected<cuda_event> event = cuda_event::create();
+  ASSERT_TRUE(event.has_value()) << event.error();
+
+  cuda_result recorded = event.value().record(stream.value());
+  ASSERT_TRUE(recorded.has_value()) << recorded.error();
+
+  cuda_result waited = event.value().wait_for(std::chrono::milliseconds(500));
+  ASSERT_TRUE(waited.has_value()) << waited.error();
+  ASSERT_TRUE(event.value().is_completed());
+}
+
+TEST_F(cuda_adt_test, waiting_for_an_invalid_event_reports_an_error)
+{
+  cuda_event invalid;
+  ASSERT_FALSE(invalid.wait_for(std::chrono::milliseconds(1)).has_value());
 }
 
 TEST_F(cuda_adt_test, event_on_an_invalid_stream_reports_an_error)
@@ -455,6 +477,72 @@ TEST_F(cuda_adt_test, a_view_larger_than_the_destination_reports_an_error)
   std::vector<int> destination(8, -1);
   cuda_result      read = copy_to_host(span<int>(destination), span<const int>(block.value()));
   ASSERT_FALSE(read.has_value());
+}
+
+TEST_F(cuda_adt_test, pinned_vector_allocates_the_requested_size)
+{
+  cuda_expected<pinned_vector<int>> data = pinned_vector<int>::create(64);
+  ASSERT_TRUE(data.has_value()) << data.error();
+  ASSERT_NE(data.value().data(), nullptr);
+  ASSERT_EQ(data.value().size(), 64);
+  ASSERT_EQ(data.value().size_bytes(), 64 * sizeof(int));
+  ASSERT_FALSE(data.value().empty());
+}
+
+TEST_F(cuda_adt_test, empty_pinned_vector_is_valid)
+{
+  cuda_expected<pinned_vector<int>> data = pinned_vector<int>::create(0);
+  ASSERT_TRUE(data.has_value()) << data.error();
+  ASSERT_EQ(data.value().data(), nullptr);
+  ASSERT_TRUE(data.value().empty());
+}
+
+TEST_F(cuda_adt_test, moved_from_pinned_vector_releases_ownership)
+{
+  cuda_expected<pinned_vector<int>> data = pinned_vector<int>::create(16);
+  ASSERT_TRUE(data.has_value()) << data.error();
+
+  pinned_vector<int> moved = std::move(data.value());
+  ASSERT_NE(moved.data(), nullptr);
+  ASSERT_EQ(moved.size(), 16);
+  ASSERT_EQ(data.value().data(), nullptr);
+  ASSERT_TRUE(data.value().empty());
+}
+
+TEST_F(cuda_adt_test, pinned_memory_is_addressable_from_the_host)
+{
+  cuda_expected<pinned_vector<int>> data = pinned_vector<int>::create(32);
+  ASSERT_TRUE(data.has_value()) << data.error();
+
+  std::iota(data.value().data(), data.value().data() + data.value().size(), 0);
+  for (std::size_t i = 0; i != data.value().size(); ++i) {
+    ASSERT_EQ(data.value().data()[i], static_cast<int>(i));
+  }
+}
+
+TEST_F(cuda_adt_test, an_asynchronous_copy_out_of_pinned_memory_reaches_the_device)
+{
+  cuda_expected<cuda_stream> stream = cuda_stream::create();
+  ASSERT_TRUE(stream.has_value()) << stream.error();
+
+  cuda_expected<pinned_vector<int>> source = pinned_vector<int>::create(128);
+  ASSERT_TRUE(source.has_value()) << source.error();
+  std::iota(source.value().data(), source.value().data() + source.value().size(), 1);
+
+  cuda_expected<device_vector<int>> destination = device_vector<int>::create(128);
+  ASSERT_TRUE(destination.has_value()) << destination.error();
+
+  cuda_result queued = copy_to_device_async(
+      destination.value(), span<const int>(source.value().data(), source.value().size()), stream.value());
+  ASSERT_TRUE(queued.has_value()) << queued.error();
+  ASSERT_TRUE(stream.value().synchronize().has_value());
+
+  std::vector<int> read_back(128);
+  cuda_result      copied = copy_to_host(span<int>(read_back), destination.value());
+  ASSERT_TRUE(copied.has_value()) << copied.error();
+  for (std::size_t i = 0; i != read_back.size(); ++i) {
+    ASSERT_EQ(read_back[i], static_cast<int>(i) + 1);
+  }
 }
 
 TEST_F(cuda_adt_test, managed_vector_allocates_the_requested_size)
