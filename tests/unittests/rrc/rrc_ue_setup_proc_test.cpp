@@ -282,3 +282,20 @@ TEST_F(rrc_ue_setup, when_malformed_setup_complete_received_then_ue_deleted)
   // Verify that RRC requested UE context release.
   check_ue_release_requested();
 }
+
+class rrc_ue_setup_redcap_test : public rrc_ue_setup, public ::testing::WithParamInterface<bool>
+{
+protected:
+  void SetUp() override { init({}, std::nullopt, true, GetParam()); }
+};
+
+TEST_P(rrc_ue_setup_redcap_test, initial_ue_message_preserves_redcap_indication)
+{
+  receive_setup_request();
+  receive_setup_complete();
+
+  check_initial_ue_message_sent();
+  ASSERT_EQ(rrc_ue_ngap_notifier.initial_ue_msg_is_redcap, GetParam());
+}
+
+INSTANTIATE_TEST_SUITE_P(redcap_and_ordinary_ue, rrc_ue_setup_redcap_test, ::testing::Bool());

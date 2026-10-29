@@ -144,6 +144,11 @@ inline void fill_asn1_initial_ue_message(asn1::ngap::init_ue_msg_s&      asn1_ms
     asn1_msg->five_g_s_tmsi.five_g_tmsi.from_number(msg.five_g_s_tmsi.value().get_five_g_tmsi());
   }
 
+  if (msg.is_redcap) {
+    asn1_msg->red_cap_ind_present = true;
+    asn1_msg->red_cap_ind         = asn1::ngap::red_cap_ind_opts::redcap;
+  }
+
   // TODO: Add missing optional values.
 }
 

@@ -183,6 +183,8 @@ void rrc_setup_procedure::send_initial_ue_msg()
     init_ue_msg.five_g_s_tmsi = context.five_g_s_tmsi.value();
   }
 
+  init_ue_msg.is_redcap = context.is_redcap;
+
   ngap_notifier.on_initial_ue_message(init_ue_msg);
 }
 

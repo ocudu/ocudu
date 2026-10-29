@@ -34,7 +34,8 @@ public:
   void on_initial_ue_message(const cu_cp_initial_ue_message& msg) override
   {
     logger.info("Received Initial UE Message");
-    initial_ue_msg_received = true;
+    initial_ue_msg_received  = true;
+    initial_ue_msg_is_redcap = msg.is_redcap;
   }
 
   bool on_ul_nas_transport_message(const cu_cp_ul_nas_transport& msg) override
@@ -45,7 +46,8 @@ public:
     return true;
   }
 
-  bool initial_ue_msg_received = false;
+  bool initial_ue_msg_received  = false;
+  bool initial_ue_msg_is_redcap = false;
   /// Number of UL NAS Transport messages the RRC UE forwarded.
   unsigned nof_ul_nas_transport_msgs = 0;
   /// User Location Information of the last UL NAS Transport message the RRC UE forwarded.

@@ -30,6 +30,7 @@ public:
               rrc_ue_srb_pdcp_manager&               pdcp_manager_,
               cu_cp_ue_index_t                       ue_index_,
               rnti_t                                 c_rnti_,
+              bool                                   is_redcap_,
               const rrc_cell_context&                cell_,
               const rrc_ue_cfg_t&                    cfg_,
               const byte_buffer&                     du_to_cu_container_,

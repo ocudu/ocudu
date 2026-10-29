@@ -1189,6 +1189,51 @@ TEST_F(cu_cp_connectivity_test, when_ng_f1_e1_are_setup_then_ues_can_attach)
             1);
 }
 
+class cu_cp_redcap_indication_test : public cu_cp_connectivity_test, public ::testing::WithParamInterface<bool>
+{};
+
+TEST_P(cu_cp_redcap_indication_test, initial_ue_message_preserves_redcap_indication)
+{
+  run_ng_setup();
+  auto du_idx = connect_new_du();
+  ASSERT_TRUE(du_idx.has_value());
+  ASSERT_TRUE(run_f1_setup(du_idx.value()));
+  auto cu_up_idx = connect_new_cu_up();
+  ASSERT_TRUE(cu_up_idx.has_value());
+  ASSERT_TRUE(run_e1_setup(cu_up_idx.value()));
+
+  auto  du_ue_id                     = int_to_gnb_du_ue_f1ap_id(0);
+  auto  initial_rrc                  = test_helpers::generate_init_ul_rrc_message_transfer(du_ue_id, to_rnti(0x4601));
+  auto& initial                      = initial_rrc.pdu.init_msg().value.init_ul_rrc_msg_transfer();
+  initial->nr_red_cap_ue_ind_present = GetParam();
+  if (GetParam()) {
+    initial->nr_red_cap_ue_ind = asn1::f1ap::nr_red_cap_ue_ind_opts::true_value;
+  }
+  get_du(du_idx.value()).push_ul_pdu(initial_rrc);
+  f1ap_message setup;
+  ASSERT_TRUE(wait_for_f1ap_tx_pdu(du_idx.value(), setup));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(setup));
+  get_du(du_idx.value())
+      .push_rrc_ul_dcch_message(
+          du_ue_id, srb_id_t::srb1, test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_setup_complete()));
+
+  ngap_message message;
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(message));
+  byte_buffer   encoded;
+  asn1::bit_ref writer(encoded);
+  ASSERT_EQ(asn1::pack(writer, message.pdu), asn1::OCUDUASN_SUCCESS);
+  ngap_message   decoded;
+  asn1::cbit_ref reader(encoded);
+  ASSERT_EQ(asn1::unpack(decoded.pdu, reader), asn1::OCUDUASN_SUCCESS);
+  const auto& initial_ue = decoded.pdu.init_msg().value.init_ue_msg();
+  ASSERT_EQ(initial_ue->red_cap_ind_present, GetParam());
+  if (GetParam()) {
+    ASSERT_EQ(initial_ue->red_cap_ind.value, asn1::ngap::red_cap_ind_opts::redcap);
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(redcap_and_ordinary_ue, cu_cp_redcap_indication_test, ::testing::Bool());
+
 TEST_F(cu_cp_connectivity_test, when_e1_is_not_setup_then_new_ues_are_rejected)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-ARCH-INTF-11");

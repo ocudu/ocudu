@@ -209,6 +209,7 @@ public:
                                            *pdcp_ctx,
                                            ue_index,
                                            to_rnti(0x1234),
+                                           false,
                                            cell,
                                            rrc_ue_cfg,
                                            du_to_cu_container,

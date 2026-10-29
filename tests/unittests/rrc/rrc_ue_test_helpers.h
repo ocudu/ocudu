@@ -94,7 +94,8 @@ protected:
 
   void init(const rrc_ue_test_cell_params&         cell_params             = {},
             std::optional<rrc_ue_transfer_context> transfer_context        = std::nullopt,
-            bool                                   with_du_to_cu_container = true)
+            bool                                   with_du_to_cu_container = true,
+            bool                                   is_redcap               = false)
   {
     // Add UE to UE manager.
     allocated_ue_index = ue_mng.add_ue(cu_cp_du_index_t::min);
@@ -105,8 +106,9 @@ protected:
 
     // Create RRC UE.
     rrc_ue_creation_message rrc_ue_create_msg{};
-    rrc_ue_create_msg.ue_index = allocated_ue_index;
-    rrc_ue_create_msg.c_rnti   = to_rnti(0x1234);
+    rrc_ue_create_msg.ue_index  = allocated_ue_index;
+    rrc_ue_create_msg.c_rnti    = to_rnti(0x1234);
+    rrc_ue_create_msg.is_redcap = is_redcap;
     if (with_du_to_cu_container) {
       (void)rrc_ue_create_msg.du_to_cu_container.resize(1);
     }
@@ -146,6 +148,7 @@ protected:
                                            *pdcp_ctx,
                                            rrc_ue_create_msg.ue_index,
                                            rrc_ue_create_msg.c_rnti,
+                                           rrc_ue_create_msg.is_redcap,
                                            rrc_ue_create_msg.cell,
                                            rrc_ue_cfg,
                                            std::move(rrc_ue_create_msg.du_to_cu_container),

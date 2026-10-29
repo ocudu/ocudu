@@ -414,6 +414,7 @@ rrc_ue_interface* rrc_du_impl::add_ue(const rrc_ue_creation_message& msg)
                                                          *msg.pdcp_manager,
                                                          msg.ue_index,
                                                          msg.c_rnti,
+                                                         msg.is_redcap,
                                                          rrc_cell,
                                                          ue_cfg,
                                                          msg.du_to_cu_container.copy(),

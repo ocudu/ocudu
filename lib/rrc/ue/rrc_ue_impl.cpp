@@ -25,6 +25,7 @@ rrc_ue_impl::rrc_ue_impl(rrc_pdu_f1ap_notifier&                 f1ap_pdu_notifie
                          rrc_ue_srb_pdcp_manager&               pdcp_manager_,
                          const cu_cp_ue_index_t                 ue_index_,
                          const rnti_t                           c_rnti_,
+                         bool                                   is_redcap_,
                          const rrc_cell_context&                cell_,
                          const rrc_ue_cfg_t&                    cfg_,
                          const byte_buffer&                     du_to_cu_container_,
@@ -42,6 +43,8 @@ rrc_ue_impl::rrc_ue_impl(rrc_pdu_f1ap_notifier&                 f1ap_pdu_notifie
   event_mng(std::make_unique<rrc_ue_event_manager>(cu_cp_ue_notifier.get_timer_factory()))
 {
   ocudu_assert(context.cell.bands.empty() == false, "Band must be present in RRC cell configuration.");
+
+  context.is_redcap = is_redcap_;
 
   // Update security context and keys.
   if (rrc_context.has_value()) {

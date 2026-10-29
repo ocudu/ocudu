@@ -86,6 +86,7 @@ using ul_ccch_msg_info_t = std::variant<establishment_cause_t, rrc_reest_request
 struct rrc_ue_creation_message {
   cu_cp_ue_index_t                       ue_index;
   rnti_t                                 c_rnti;
+  bool                                   is_redcap = false;
   rrc_cell_context                       cell;
   rrc_pdu_f1ap_notifier*                 f1ap_pdu_notifier;
   rrc_ue_ngap_notifier*                  ngap_notifier;

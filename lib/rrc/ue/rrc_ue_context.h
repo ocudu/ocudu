@@ -40,6 +40,7 @@ public:
   std::optional<rrc_meas_cfg>    meas_cfg;
   std::optional<uint8_t>         serving_cell_mo;
   std::optional<five_g_s_tmsi_t> five_g_s_tmsi;
+  bool                           is_redcap = false;
   std::variant<uint64_t, asn1::fixed_bitstring<39>>
                                                   setup_ue_id; ///< this is either a random value or the 5G-S-TMSI-PART1
   establishment_cause_t                           connection_cause;

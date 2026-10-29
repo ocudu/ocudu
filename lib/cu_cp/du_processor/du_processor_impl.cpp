@@ -482,6 +482,7 @@ bool du_processor_impl::create_rrc_ue(cu_cp_ue&                              ue,
   // Create new RRC UE entity.
   rrc_ue_creation_message rrc_ue_create_msg{.ue_index              = ue_index,
                                             .c_rnti                = c_rnti,
+                                            .is_redcap             = ue.get_ue_context().is_redcap,
                                             .cell                  = rrc_cell_context{.cgi                = cgi,
                                                                                       .tac                = cell.tac,
                                                                                       .tac_list           = cell.tac_list,
