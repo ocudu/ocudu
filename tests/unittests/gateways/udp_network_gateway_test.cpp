@@ -131,6 +131,98 @@ TEST_F(udp_network_gateway_tester, when_binding_on_bogus_v6_address_then_bind_fa
   ASSERT_FALSE(server->create_and_bind());
 }
 
+TEST_F(udp_network_gateway_tester, when_binding_on_invalid_interface_then_bind_fails)
+{
+  udp_network_gateway_config valid_config;
+  valid_config.bind_address   = "127.0.0.1";
+  valid_config.bind_port      = 0;
+  valid_config.bind_interface = "lo";
+
+  udp_network_gateway_config invalid_config = valid_config;
+  invalid_config.bind_interface             = "invalid";
+
+  set_config(valid_config, invalid_config);
+
+  ASSERT_TRUE(server->create_and_bind());
+  std::optional<uint16_t> server_port = server->get_bind_port();
+  ASSERT_TRUE(server_port.has_value());
+  ASSERT_NE(server_port.value(), 0);
+
+  ASSERT_FALSE(client->create_and_bind());
+  EXPECT_EQ(client->get_socket_fd(), -1);
+  EXPECT_FALSE(client->get_bind_port().has_value());
+
+  std::string client_address = "sentinel";
+  EXPECT_FALSE(client->get_bind_address(client_address));
+  EXPECT_EQ(client_address, "no address");
+}
+
+TEST_F(udp_network_gateway_tester, when_binding_with_an_empty_address_then_bind_fails)
+{
+  udp_network_gateway_config valid_config;
+  valid_config.bind_address = "127.0.0.1";
+  valid_config.bind_port    = 0;
+
+  udp_network_gateway_config invalid_config = valid_config;
+  invalid_config.bind_address               = "";
+
+  set_config(valid_config, invalid_config);
+
+  ASSERT_TRUE(server->create_and_bind());
+  EXPECT_TRUE(server->get_bind_port().has_value());
+
+  ASSERT_FALSE(client->create_and_bind());
+  EXPECT_EQ(client->get_socket_fd(), -1);
+  EXPECT_FALSE(client->get_bind_port().has_value());
+}
+
+TEST_F(udp_network_gateway_tester, when_binding_to_a_port_already_in_use_then_bind_fails)
+{
+  udp_network_gateway_config server_config;
+  server_config.bind_address = "127.0.0.1";
+  server_config.bind_port    = 0;
+
+  server = create_udp_network_gateway({server_config, server_data_notifier, io_tx_executor, io_tx_executor});
+  ASSERT_NE(server, nullptr);
+  ASSERT_TRUE(server->create_and_bind());
+
+  std::optional<uint16_t> server_port = server->get_bind_port();
+  ASSERT_TRUE(server_port.has_value());
+  ASSERT_NE(server_port.value(), 0);
+
+  udp_network_gateway_config conflicting_config = server_config;
+  conflicting_config.bind_port                  = server_port.value();
+
+  client = create_udp_network_gateway({conflicting_config, client_data_notifier, io_tx_executor, io_tx_executor});
+  ASSERT_NE(client, nullptr);
+
+  ASSERT_FALSE(client->create_and_bind());
+  EXPECT_EQ(client->get_socket_fd(), -1);
+  EXPECT_FALSE(client->get_bind_port().has_value());
+  EXPECT_EQ(server->get_bind_port(), server_port);
+}
+
+TEST_F(udp_network_gateway_tester, when_socket_not_initialized_then_getters_report_unavailable)
+{
+  udp_network_gateway_config config;
+  config.bind_address = "127.0.0.1";
+  config.bind_port    = 0;
+
+  set_config(config, config);
+
+  EXPECT_FALSE(server->get_bind_port().has_value());
+
+  std::string address = "sentinel";
+  EXPECT_FALSE(server->get_bind_address(address));
+  EXPECT_EQ(address, "no address");
+
+  ASSERT_TRUE(server->create_and_bind());
+  EXPECT_TRUE(server->get_bind_port().has_value());
+
+  EXPECT_TRUE(server->get_bind_address(address));
+  EXPECT_EQ(address, "127.0.0.1");
+}
+
 TEST_F(udp_network_gateway_tester, when_binding_on_localhost_then_bind_succeeds)
 {
   udp_network_gateway_config config;
