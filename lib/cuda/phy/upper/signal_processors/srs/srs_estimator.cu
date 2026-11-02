@@ -7,6 +7,7 @@
 
 #include "vkFFT.h"
 #include "ocudu/cuda/adt/cuda_error.h"
+#include "ocudu/cuda/adt/device_vector.h"
 #include "ocudu/cuda/phy/upper/signal_processors/srs/srs_estimator.h"
 #include <algorithm>
 #include <cfloat>
@@ -92,35 +93,26 @@ public:
 
   srs_estimator_config_t config = {};
 
-  cuFloatComplex*                 d_sequences             = nullptr;
-  cuFloatComplex*                 d_lse                   = nullptr;
-  cuFloatComplex*                 d_idft                  = nullptr;
-  cuFloatComplex*                 d_twiddles              = nullptr;
-  cuFloatComplex*                 d_noise_help            = nullptr;
-  cuFloatComplex*                 d_coeff                 = nullptr;
-  float*                          d_correlation           = nullptr;
-  srs_estimator_time_alignment_t* d_time_alignment_per_tx = nullptr;
-  float*                          d_epre_partials         = nullptr;
-  float*                          d_noise_partials        = nullptr;
-  float*                          d_rsrp_partials         = nullptr;
-  srs_estimator_device_result*    d_result                = nullptr;
-  srs_estimator_device_result*    h_result                = nullptr;
+  device_vector<cuFloatComplex>                 d_sequences;
+  device_vector<cuFloatComplex>                 d_lse;
+  device_vector<cuFloatComplex>                 d_idft;
+  device_vector<cuFloatComplex>                 d_twiddles;
+  device_vector<cuFloatComplex>                 d_noise_help;
+  device_vector<cuFloatComplex>                 d_coeff;
+  device_vector<float>                          d_correlation;
+  device_vector<srs_estimator_time_alignment_t> d_time_alignment_per_tx;
+  device_vector<float>                          d_epre_partials;
+  device_vector<float>                          d_noise_partials;
+  device_vector<float>                          d_rsrp_partials;
+  device_vector<srs_estimator_device_result>    d_result;
+
+  /// Result read back from the device, in page-locked host memory so that the copy is asynchronous.
+  /// The adt carries no page-locked host block, so this one is allocated and released by hand.
+  srs_estimator_device_result* h_result = nullptr;
 
   cudaGraph_t     graph            = nullptr;
   cudaGraphExec_t graph_exec       = nullptr;
   const void*     graph_grid_cbf16 = nullptr;
-
-  size_t sequences_capacity             = 0;
-  size_t lse_capacity                   = 0;
-  size_t idft_capacity                  = 0;
-  size_t twiddles_capacity              = 0;
-  size_t noise_help_capacity            = 0;
-  size_t coeff_capacity                 = 0;
-  size_t correlation_capacity           = 0;
-  size_t time_alignment_per_tx_capacity = 0;
-  size_t epre_partials_capacity         = 0;
-  size_t noise_partials_capacity        = 0;
-  size_t rsrp_partials_capacity         = 0;
 
   VkFFTApplication vkfft_app{};
   CUdevice         vkfft_device      = 0;
@@ -193,27 +185,26 @@ __device__ __forceinline__ cuFloatComplex quantized_phase(float phase)
   return make_cuFloatComplex(c, s);
 }
 
-bool reserve_device(void** ptr, size_t& capacity, size_t required)
+/// \brief Grows a block so that it holds \c required elements, keeping it when it already does.
+///
+/// The block is replaced rather than resized, so its contents do not survive a growth. Every caller
+/// writes the block before reading it.
+template <typename T>
+bool reserve_device(device_vector<T>& buffer, size_t required)
 {
   if (required == 0) {
     return false;
   }
-  if (required <= capacity) {
+  if (required <= buffer.size()) {
     return true;
   }
 
-  if (*ptr != nullptr) {
-    cudaFree(*ptr);
-    *ptr     = nullptr;
-    capacity = 0;
-  }
-
-  if (cudaMalloc(ptr, required) != cudaSuccess) {
-    *ptr = nullptr;
+  cuda_expected<device_vector<T>> grown = device_vector<T>::create(required);
+  if (!grown.has_value()) {
     return false;
   }
 
-  capacity = required;
+  buffer = std::move(grown.value());
   return true;
 }
 
@@ -317,38 +308,18 @@ bool srs_estimator_backend::impl::ensure_capacity(srs_estimator_backend::impl* c
   size_t nof_epre_partials  = static_cast<size_t>(cfg.nof_tx_ports) * cfg.nof_rx_ports * nof_sequence_blocks;
   size_t nof_noise_partials = static_cast<size_t>(cfg.nof_rx_ports) * ((cfg.interleaved_pilots != 0) ? 2U : 1U);
 
-  if (nof_idft * sizeof(cuFloatComplex) > ctx->idft_capacity) {
+  if (nof_idft > ctx->d_idft.size()) {
     destroy_vkfft_plan(ctx);
   }
 
-  return reserve_device(
-             reinterpret_cast<void**>(&ctx->d_sequences), ctx->sequences_capacity, nof_seq * sizeof(cuFloatComplex)) &&
-         reserve_device(reinterpret_cast<void**>(&ctx->d_lse), ctx->lse_capacity, nof_lse * sizeof(cuFloatComplex)) &&
-         reserve_device(
-             reinterpret_cast<void**>(&ctx->d_idft), ctx->idft_capacity, nof_idft * sizeof(cuFloatComplex)) &&
-         reserve_device(reinterpret_cast<void**>(&ctx->d_twiddles),
-                        ctx->twiddles_capacity,
-                        nof_twiddles * sizeof(cuFloatComplex)) &&
-         reserve_device(reinterpret_cast<void**>(&ctx->d_noise_help),
-                        ctx->noise_help_capacity,
-                        nof_noise * sizeof(cuFloatComplex)) &&
-         reserve_device(
-             reinterpret_cast<void**>(&ctx->d_coeff), ctx->coeff_capacity, nof_coeff * sizeof(cuFloatComplex)) &&
-         reserve_device(
-             reinterpret_cast<void**>(&ctx->d_correlation), ctx->correlation_capacity, nof_corr * sizeof(float)) &&
-         reserve_device(reinterpret_cast<void**>(&ctx->d_time_alignment_per_tx),
-                        ctx->time_alignment_per_tx_capacity,
-                        static_cast<size_t>(cfg.nof_tx_ports) * sizeof(srs_estimator_time_alignment_t)) &&
-         reserve_device(reinterpret_cast<void**>(&ctx->d_epre_partials),
-                        ctx->epre_partials_capacity,
-                        nof_epre_partials * sizeof(float)) &&
-         reserve_device(reinterpret_cast<void**>(&ctx->d_noise_partials),
-                        ctx->noise_partials_capacity,
-                        nof_noise_partials * sizeof(float)) &&
-         reserve_device(
-             reinterpret_cast<void**>(&ctx->d_rsrp_partials), ctx->rsrp_partials_capacity, nof_coeff * sizeof(float)) &&
-         (ctx->d_result != nullptr ||
-          cudaMalloc(reinterpret_cast<void**>(&ctx->d_result), sizeof(srs_estimator_device_result)) == cudaSuccess) &&
+  return reserve_device(ctx->d_sequences, nof_seq) && reserve_device(ctx->d_lse, nof_lse) &&
+         reserve_device(ctx->d_idft, nof_idft) && reserve_device(ctx->d_twiddles, nof_twiddles) &&
+         reserve_device(ctx->d_noise_help, nof_noise) && reserve_device(ctx->d_coeff, nof_coeff) &&
+         reserve_device(ctx->d_correlation, nof_corr) &&
+         reserve_device(ctx->d_time_alignment_per_tx, static_cast<size_t>(cfg.nof_tx_ports)) &&
+         reserve_device(ctx->d_epre_partials, nof_epre_partials) &&
+         reserve_device(ctx->d_noise_partials, nof_noise_partials) && reserve_device(ctx->d_rsrp_partials, nof_coeff) &&
+         reserve_device(ctx->d_result, 1) &&
          (ctx->h_result != nullptr || cudaHostAlloc(reinterpret_cast<void**>(&ctx->h_result),
                                                     sizeof(srs_estimator_device_result),
                                                     cudaHostAllocDefault) == cudaSuccess);
@@ -360,7 +331,7 @@ bool srs_estimator_backend::impl::ensure_vkfft_plan(srs_estimator_backend::impl*
   int                           batch = cfg.nof_tx_ports * cfg.nof_rx_ports;
 
   if (ctx->vkfft_valid && ctx->vkfft_dft_size == cfg.dft_size && ctx->vkfft_batch == batch &&
-      ctx->vkfft_stream == stream && ctx->vkfft_buffer == ctx->d_idft) {
+      ctx->vkfft_stream == stream && ctx->vkfft_buffer == ctx->d_idft.data()) {
     return true;
   }
 
@@ -372,7 +343,7 @@ bool srs_estimator_backend::impl::ensure_vkfft_plan(srs_estimator_backend::impl*
   }
 
   ctx->vkfft_stream      = stream;
-  ctx->vkfft_buffer      = ctx->d_idft;
+  ctx->vkfft_buffer      = ctx->d_idft.data();
   ctx->vkfft_buffer_size = static_cast<pfUINT>(static_cast<size_t>(batch) * cfg.dft_size * sizeof(cuFloatComplex));
 
   VkFFTConfiguration configuration     = {};
@@ -932,25 +903,25 @@ cuda_result srs_estimator_backend::impl::launch_fast_auto_ta_operations(srs_esti
 
   dim3 blocks_lse(cfg.nof_tx_ports, cfg.nof_rx_ports, (cfg.sequence_length + threads - 1) / threads);
   srs_extract_lse_partial_kernel<<<blocks_lse, threads, 0, stream>>>(static_cast<const unsigned int*>(d_grid_cbf16),
-                                                                     handle->d_sequences,
-                                                                     handle->d_lse,
-                                                                     handle->d_noise_help,
-                                                                     handle->d_epre_partials,
+                                                                     handle->d_sequences.data(),
+                                                                     handle->d_lse.data(),
+                                                                     handle->d_noise_help.data(),
+                                                                     handle->d_epre_partials.data(),
                                                                      cfg);
 
   if (uses_windowed_correlation(cfg)) {
     dim3 blocks_corr(cfg.correlation_window_size * 2, cfg.nof_tx_ports);
     srs_correlation_window_kernel<<<blocks_corr, threads, 0, stream>>>(
-        handle->d_lse, handle->d_twiddles, handle->d_correlation, cfg);
+        handle->d_lse.data(), handle->d_twiddles.data(), handle->d_correlation.data(), cfg);
   } else {
     size_t idft_bytes =
         static_cast<size_t>(cfg.nof_tx_ports) * cfg.nof_rx_ports * cfg.dft_size * sizeof(cuFloatComplex);
-    if (cudaMemsetAsync(handle->d_idft, 0, idft_bytes, stream) != cudaSuccess) {
+    if (cudaMemsetAsync(handle->d_idft.data(), 0, idft_bytes, stream) != cudaSuccess) {
       return make_unexpected(std::string("The SRS estimation failed on the device"));
     }
 
     dim3 blocks_pack(cfg.nof_tx_ports * cfg.nof_rx_ports, (cfg.sequence_length + threads - 1) / threads);
-    srs_pack_lse_for_idft_kernel<<<blocks_pack, threads, 0, stream>>>(handle->d_lse, handle->d_idft, cfg);
+    srs_pack_lse_for_idft_kernel<<<blocks_pack, threads, 0, stream>>>(handle->d_lse.data(), handle->d_idft.data(), cfg);
 
     if (!ensure_vkfft_plan(handle, stream)) {
       return make_unexpected(std::string("The SRS estimation failed on the device"));
@@ -962,35 +933,41 @@ cuda_result srs_estimator_backend::impl::launch_fast_auto_ta_operations(srs_esti
     }
 
     dim3 blocks_corr((cfg.dft_size + threads - 1) / threads, cfg.nof_tx_ports);
-    srs_correlation_from_idft_kernel<<<blocks_corr, threads, 0, stream>>>(handle->d_idft, handle->d_correlation, cfg);
+    srs_correlation_from_idft_kernel<<<blocks_corr, threads, 0, stream>>>(
+        handle->d_idft.data(), handle->d_correlation.data(), cfg);
   }
 
   srs_estimate_ta_kernel<<<cfg.nof_tx_ports, threads, 0, stream>>>(
-      handle->d_correlation, handle->d_time_alignment_per_tx, cfg);
+      handle->d_correlation.data(), handle->d_time_alignment_per_tx.data(), cfg);
 
   dim3 blocks_coeff(cfg.nof_rx_ports, cfg.nof_tx_ports);
-  srs_coeff_partial_kernel<<<blocks_coeff, threads, 0, stream>>>(
-      handle->d_lse, handle->d_coeff, handle->d_rsrp_partials, 0.0f, handle->d_time_alignment_per_tx, 1, cfg);
-
-  int  nof_sets = (cfg.interleaved_pilots != 0) ? 2 : 1;
-  dim3 blocks_noise(cfg.nof_rx_ports, nof_sets);
-  srs_noise_partial_kernel<<<blocks_noise, threads, 0, stream>>>(handle->d_noise_help,
-                                                                 handle->d_sequences,
-                                                                 handle->d_coeff,
-                                                                 handle->d_noise_partials,
+  srs_coeff_partial_kernel<<<blocks_coeff, threads, 0, stream>>>(handle->d_lse.data(),
+                                                                 handle->d_coeff.data(),
+                                                                 handle->d_rsrp_partials.data(),
                                                                  0.0f,
-                                                                 handle->d_time_alignment_per_tx,
+                                                                 handle->d_time_alignment_per_tx.data(),
                                                                  1,
                                                                  cfg);
 
-  srs_finalize_result_kernel<<<1, threads, 0, stream>>>(handle->d_coeff,
-                                                        handle->d_epre_partials,
-                                                        handle->d_noise_partials,
-                                                        handle->d_rsrp_partials,
-                                                        handle->d_time_alignment_per_tx,
+  int  nof_sets = (cfg.interleaved_pilots != 0) ? 2 : 1;
+  dim3 blocks_noise(cfg.nof_rx_ports, nof_sets);
+  srs_noise_partial_kernel<<<blocks_noise, threads, 0, stream>>>(handle->d_noise_help.data(),
+                                                                 handle->d_sequences.data(),
+                                                                 handle->d_coeff.data(),
+                                                                 handle->d_noise_partials.data(),
+                                                                 0.0f,
+                                                                 handle->d_time_alignment_per_tx.data(),
+                                                                 1,
+                                                                 cfg);
+
+  srs_finalize_result_kernel<<<1, threads, 0, stream>>>(handle->d_coeff.data(),
+                                                        handle->d_epre_partials.data(),
+                                                        handle->d_noise_partials.data(),
+                                                        handle->d_rsrp_partials.data(),
+                                                        handle->d_time_alignment_per_tx.data(),
                                                         1,
                                                         0.0f,
-                                                        handle->d_result,
+                                                        handle->d_result.data(),
                                                         cfg);
   return {};
 }
@@ -1018,18 +995,7 @@ void srs_estimator_backend::impl::destroy(srs_estimator_backend::impl* handle)
 
   destroy_graph(handle);
   destroy_vkfft_plan(handle);
-  cudaFree(handle->d_sequences);
-  cudaFree(handle->d_lse);
-  cudaFree(handle->d_idft);
-  cudaFree(handle->d_twiddles);
-  cudaFree(handle->d_noise_help);
-  cudaFree(handle->d_coeff);
-  cudaFree(handle->d_correlation);
-  cudaFree(handle->d_time_alignment_per_tx);
-  cudaFree(handle->d_epre_partials);
-  cudaFree(handle->d_noise_partials);
-  cudaFree(handle->d_rsrp_partials);
-  cudaFree(handle->d_result);
+  // The device blocks release themselves. The page-locked result does not.
   cudaFreeHost(handle->h_result);
   delete handle;
 }
@@ -1057,7 +1023,7 @@ cuda_result srs_estimator_backend::impl::configure(srs_estimator_backend::impl* 
 
   size_t      nof_sequences = static_cast<size_t>(cfg->nof_tx_ports) * cfg->sequence_length;
   cudaError_t err           = cudaMemcpyAsync(
-      handle->d_sequences, sequences, nof_sequences * sizeof(cuFloatComplex), cudaMemcpyHostToDevice, stream);
+      handle->d_sequences.data(), sequences, nof_sequences * sizeof(cuFloatComplex), cudaMemcpyHostToDevice, stream);
   if (err != cudaSuccess) {
     return make_unexpected(std::string("The SRS estimation failed on the device"));
   }
@@ -1067,7 +1033,7 @@ cuda_result srs_estimator_backend::impl::configure(srs_estimator_backend::impl* 
                                           handle->twiddle_window_size != cfg->correlation_window_size)) {
     constexpr int threads = 256;
     dim3          blocks(cfg->correlation_window_size * 2, (cfg->sequence_length + threads - 1) / threads);
-    srs_generate_twiddles_kernel<<<blocks, threads, 0, stream>>>(handle->d_twiddles, *cfg);
+    srs_generate_twiddles_kernel<<<blocks, threads, 0, stream>>>(handle->d_twiddles.data(), *cfg);
     if (cudaGetLastError() != cudaSuccess) {
       handle->twiddles_valid = false;
       return make_unexpected(std::string("The SRS estimation failed on the device"));
@@ -1090,7 +1056,7 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
                                               const cuda_stream&              stream)
 {
   if (handle == nullptr || d_grid_cbf16 == nullptr || time_alignment == nullptr || metrics == nullptr ||
-      handle->d_result == nullptr || handle->h_result == nullptr) {
+      handle->d_result.data() == nullptr || handle->h_result == nullptr) {
     return make_unexpected(std::string("The SRS estimation call carries an invalid configuration"));
   }
 
@@ -1115,7 +1081,7 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
       if (cudaStreamBeginCapture(native_stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess) {
         cuda_result launch_status  = launch_fast_auto_ta_operations(handle, d_grid_cbf16, native_stream);
         cudaError_t copy_status    = cudaMemcpyAsync(handle->h_result,
-                                                  handle->d_result,
+                                                  handle->d_result.data(),
                                                   sizeof(srs_estimator_device_result),
                                                   cudaMemcpyDeviceToHost,
                                                   native_stream);
@@ -1143,8 +1109,11 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
       return make_unexpected(launch_status.error());
     }
 
-    cudaError_t err = cudaMemcpyAsync(
-        handle->h_result, handle->d_result, sizeof(srs_estimator_device_result), cudaMemcpyDeviceToHost, native_stream);
+    cudaError_t err = cudaMemcpyAsync(handle->h_result,
+                                      handle->d_result.data(),
+                                      sizeof(srs_estimator_device_result),
+                                      cudaMemcpyDeviceToHost,
+                                      native_stream);
     if (err != cudaSuccess) {
       return make_unexpected(std::string("The SRS estimation failed on the device"));
     }
