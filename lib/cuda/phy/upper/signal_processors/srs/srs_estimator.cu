@@ -17,8 +17,8 @@
 #include <cuComplex.h>
 #include <cuda.h>
 #include <cuda_runtime.h>
+#include <memory>
 #include <mutex>
-#include <new>
 
 namespace ocudu {
 namespace cuda {
@@ -80,8 +80,7 @@ public:
   static bool        ensure_capacity(impl* ctx);
   static bool        ensure_vkfft_plan(impl* ctx, cudaStream_t stream);
   static cuda_result launch_fast_auto_ta_operations(impl* handle, const void* d_grid_cbf16, cudaStream_t stream);
-  static cuda_result create(impl** handle);
-  static void        destroy(impl* handle);
+  static std::unique_ptr<impl> create();
   static cuda_result
   configure(impl* handle, const srs_estimator_config_t* cfg, const srs_estimator_cf_t* sequences, cudaStream_t stream);
   static cuda_expected<srs_estimator_outcome> estimate_auto_ta(impl*                           handle,
@@ -90,6 +89,12 @@ public:
                                                                srs_estimator_metrics_t*        metrics,
                                                                std::chrono::microseconds       wait_timeout,
                                                                const cuda_stream&              stream);
+
+  impl() = default;
+  ~impl();
+
+  impl(const impl&)            = delete;
+  impl& operator=(const impl&) = delete;
 
   srs_estimator_config_t config = {};
 
@@ -972,32 +977,17 @@ cuda_result srs_estimator_backend::impl::launch_fast_auto_ta_operations(srs_esti
   return {};
 }
 
-cuda_result srs_estimator_backend::impl::create(srs_estimator_backend::impl** handle)
+std::unique_ptr<srs_estimator_backend::impl> srs_estimator_backend::impl::create()
 {
-  if (handle == nullptr) {
-    return make_unexpected(std::string("The SRS estimation call carries an invalid configuration"));
-  }
-
-  srs_estimator_backend::impl* ctx = new (std::nothrow) srs_estimator_backend::impl();
-  if (ctx == nullptr) {
-    return make_unexpected(std::string("The SRS estimator could not reserve its device memory"));
-  }
-
-  *handle = ctx;
-  return {};
+  return std::make_unique<srs_estimator_backend::impl>();
 }
 
-void srs_estimator_backend::impl::destroy(srs_estimator_backend::impl* handle)
+srs_estimator_backend::impl::~impl()
 {
-  if (handle == nullptr) {
-    return;
-  }
-
-  destroy_graph(handle);
-  destroy_vkfft_plan(handle);
+  destroy_graph(this);
+  destroy_vkfft_plan(this);
   // The device blocks release themselves. The page-locked result does not.
-  cudaFreeHost(handle->h_result);
-  delete handle;
+  cudaFreeHost(h_result);
 }
 
 cuda_result srs_estimator_backend::impl::configure(srs_estimator_backend::impl*  handle,
@@ -1143,13 +1133,7 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
 
 cuda_expected<srs_estimator_backend> srs_estimator_backend::create()
 {
-  impl*       raw    = nullptr;
-  cuda_result status = impl::create(&raw);
-  if (!status.has_value()) {
-    return make_unexpected(status.error());
-  }
-
-  return srs_estimator_backend(std::unique_ptr<impl>(raw));
+  return srs_estimator_backend(impl::create());
 }
 
 srs_estimator_backend::srs_estimator_backend() = default;
@@ -1160,14 +1144,7 @@ srs_estimator_backend::srs_estimator_backend(srs_estimator_backend&& other) noex
 
 srs_estimator_backend& srs_estimator_backend::operator=(srs_estimator_backend&& other) noexcept = default;
 
-srs_estimator_backend::~srs_estimator_backend()
-{
-  if (pimpl != nullptr) {
-    // The helper releases the device memory and then the state itself, so the pointer must not be
-    // deleted a second time.
-    impl::destroy(pimpl.release());
-  }
-}
+srs_estimator_backend::~srs_estimator_backend() = default;
 
 bool srs_estimator_backend::is_valid() const
 {
