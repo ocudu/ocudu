@@ -7,7 +7,6 @@
 
 #include "vkFFT.h"
 #include "ocudu/cuda/adt/cuda_error.h"
-#include "ocudu/cuda/adt/cuda_wait.h"
 #include "ocudu/cuda/phy/upper/signal_processors/srs/srs_estimator.h"
 #include <algorithm>
 #include <cfloat>
@@ -89,7 +88,7 @@ public:
                                                                srs_estimator_time_alignment_t* time_alignment,
                                                                srs_estimator_metrics_t*        metrics,
                                                                std::chrono::microseconds       wait_timeout,
-                                                               cudaStream_t                    stream);
+                                                               const cuda_stream&              stream);
 
   srs_estimator_config_t config = {};
 
@@ -1088,19 +1087,21 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
                                               srs_estimator_time_alignment_t* time_alignment,
                                               srs_estimator_metrics_t*        metrics,
                                               std::chrono::microseconds       wait_timeout,
-                                              cudaStream_t                    stream)
+                                              const cuda_stream&              stream)
 {
   if (handle == nullptr || d_grid_cbf16 == nullptr || time_alignment == nullptr || metrics == nullptr ||
       handle->d_result == nullptr || handle->h_result == nullptr) {
     return make_unexpected(std::string("The SRS estimation call carries an invalid configuration"));
   }
 
+  ::cudaStream_t native_stream = static_cast<::cudaStream_t>(stream.native());
+
   const srs_estimator_config_t& cfg            = handle->config;
   bool                          graph_launched = false;
 
   if (uses_windowed_correlation(cfg)) {
     if ((handle->graph_exec != nullptr) && (handle->graph_grid_cbf16 == d_grid_cbf16)) {
-      if (cudaGraphLaunch(handle->graph_exec, stream) == cudaSuccess) {
+      if (cudaGraphLaunch(handle->graph_exec, native_stream) == cudaSuccess) {
         graph_launched = true;
       } else {
         destroy_graph(handle);
@@ -1111,17 +1112,20 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
       std::lock_guard<std::mutex> lock(graph_capture_mutex());
       destroy_graph(handle);
       cudaGraph_t captured_graph = nullptr;
-      if (cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess) {
-        cuda_result launch_status = launch_fast_auto_ta_operations(handle, d_grid_cbf16, stream);
-        cudaError_t copy_status   = cudaMemcpyAsync(
-            handle->h_result, handle->d_result, sizeof(srs_estimator_device_result), cudaMemcpyDeviceToHost, stream);
-        cudaError_t capture_status = cudaStreamEndCapture(stream, &captured_graph);
+      if (cudaStreamBeginCapture(native_stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess) {
+        cuda_result launch_status  = launch_fast_auto_ta_operations(handle, d_grid_cbf16, native_stream);
+        cudaError_t copy_status    = cudaMemcpyAsync(handle->h_result,
+                                                  handle->d_result,
+                                                  sizeof(srs_estimator_device_result),
+                                                  cudaMemcpyDeviceToHost,
+                                                  native_stream);
+        cudaError_t capture_status = cudaStreamEndCapture(native_stream, &captured_graph);
         if (launch_status.has_value() && copy_status == cudaSuccess && capture_status == cudaSuccess &&
             captured_graph != nullptr &&
             cudaGraphInstantiate(&handle->graph_exec, captured_graph, nullptr, nullptr, 0) == cudaSuccess) {
           handle->graph            = captured_graph;
           handle->graph_grid_cbf16 = d_grid_cbf16;
-          if (cudaGraphLaunch(handle->graph_exec, stream) == cudaSuccess) {
+          if (cudaGraphLaunch(handle->graph_exec, native_stream) == cudaSuccess) {
             graph_launched = true;
           } else {
             destroy_graph(handle);
@@ -1134,13 +1138,13 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
   }
 
   if (!graph_launched) {
-    cuda_result launch_status = launch_fast_auto_ta_operations(handle, d_grid_cbf16, stream);
+    cuda_result launch_status = launch_fast_auto_ta_operations(handle, d_grid_cbf16, native_stream);
     if (!launch_status.has_value()) {
       return make_unexpected(launch_status.error());
     }
 
     cudaError_t err = cudaMemcpyAsync(
-        handle->h_result, handle->d_result, sizeof(srs_estimator_device_result), cudaMemcpyDeviceToHost, stream);
+        handle->h_result, handle->d_result, sizeof(srs_estimator_device_result), cudaMemcpyDeviceToHost, native_stream);
     if (err != cudaSuccess) {
       return make_unexpected(std::string("The SRS estimation failed on the device"));
     }
@@ -1149,13 +1153,13 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
   if (cudaPeekAtLastError() != cudaSuccess) {
     return make_unexpected(std::string("The SRS estimation failed on the device"));
   }
-  cudaError_t wait_status = detail::wait_bounded([stream]() { return cudaStreamQuery(stream); }, wait_timeout);
-  if (wait_status == cudaErrorTimeout) {
+  cuda_expected<cuda_wait_outcome> drained = stream.synchronize_for(wait_timeout);
+  if (!drained.has_value()) {
+    return make_unexpected(std::string("The SRS estimation failed on the device"));
+  }
+  if (drained.value() == cuda_wait_outcome::timed_out) {
     // The estimation stays queued, so the caller takes the estimator out of use until it drains.
     return srs_estimator_outcome::timed_out;
-  }
-  if (wait_status != cudaSuccess) {
-    return make_unexpected(std::string("The SRS estimation failed on the device"));
   }
 
   *time_alignment = handle->h_result->time_alignment;
@@ -1259,8 +1263,8 @@ cuda_expected<srs_estimator_outcome> srs_estimator_backend::estimate(srs_estimat
   srs_estimator_time_alignment_t time_alignment = {};
   srs_estimator_metrics_t        metrics        = {};
 
-  cuda_expected<srs_estimator_outcome> outcome = impl::estimate_auto_ta(
-      pimpl.get(), d_grid, &time_alignment, &metrics, wait_timeout, static_cast<::cudaStream_t>(stream.native()));
+  cuda_expected<srs_estimator_outcome> outcome =
+      impl::estimate_auto_ta(pimpl.get(), d_grid, &time_alignment, &metrics, wait_timeout, stream);
   if (!outcome.has_value() || (outcome.value() == srs_estimator_outcome::timed_out)) {
     return outcome;
   }

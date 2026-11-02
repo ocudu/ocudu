@@ -82,6 +82,26 @@ cuda_result cuda_stream::wait_event(const cuda_event& event) const
       "stream wait on an event");
 }
 
+cuda_expected<cuda_wait_outcome> cuda_stream::synchronize_for(std::chrono::microseconds timeout) const
+{
+  if (handle == nullptr) {
+    return make_unexpected(std::string("CUDA stream synchronization failed: the stream is not valid"));
+  }
+
+  ::cudaStream_t stream = static_cast<::cudaStream_t>(handle);
+  ::cudaError_t  status = ocudu::cuda::detail::wait_bounded([stream]() { return ::cudaStreamQuery(stream); }, timeout);
+  if (status == cudaErrorTimeout) {
+    return cuda_wait_outcome::timed_out;
+  }
+
+  cuda_result result = check_cuda_error(status, "stream synchronization");
+  if (!result.has_value()) {
+    return make_unexpected(result.error());
+  }
+
+  return cuda_wait_outcome::completed;
+}
+
 bool cuda_stream::is_completed() const
 {
   if (handle == nullptr) {

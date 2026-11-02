@@ -57,6 +57,44 @@ TEST_F(cuda_adt_test, stream_is_created_and_synchronizes)
   ASSERT_TRUE(stream.value().is_completed());
 }
 
+TEST_F(cuda_adt_test, bounded_wait_returns_on_a_drained_stream)
+{
+  cuda_expected<cuda_stream> stream = cuda_stream::create();
+  ASSERT_TRUE(stream.has_value()) << stream.error();
+
+  cuda_expected<cuda_wait_outcome> outcome = stream.value().synchronize_for(std::chrono::seconds(10));
+  ASSERT_TRUE(outcome.has_value()) << outcome.error();
+  ASSERT_EQ(outcome.value(), cuda_wait_outcome::completed);
+}
+
+TEST_F(cuda_adt_test, bounded_wait_gives_up_on_work_that_outlasts_it)
+{
+  cuda_expected<cuda_stream> stream = cuda_stream::create();
+  ASSERT_TRUE(stream.has_value()) << stream.error();
+
+  // A host function holds the stream for longer than the wait allows, so the wait has to give up
+  // without the outcome resting on how fast the device is.
+  ASSERT_EQ(cudaLaunchHostFunc(static_cast<cudaStream_t>(stream.value().native()), occupy_stream, nullptr),
+            cudaSuccess);
+
+  cuda_expected<cuda_wait_outcome> outcome = stream.value().synchronize_for(std::chrono::milliseconds(1));
+  ASSERT_TRUE(outcome.has_value()) << outcome.error();
+  ASSERT_EQ(outcome.value(), cuda_wait_outcome::timed_out);
+
+  // Giving up leaves the work queued, so the stream is drained before it is destroyed.
+  cuda_result drained = stream.value().synchronize();
+  ASSERT_TRUE(drained.has_value()) << drained.error();
+}
+
+TEST_F(cuda_adt_test, bounded_wait_on_a_stream_that_is_not_valid_reports_an_error)
+{
+  cuda_stream stream;
+  ASSERT_FALSE(stream.is_valid());
+
+  cuda_expected<cuda_wait_outcome> outcome = stream.synchronize_for(std::chrono::milliseconds(1));
+  ASSERT_FALSE(outcome.has_value());
+}
+
 TEST_F(cuda_adt_test, high_priority_stream_is_created)
 {
   // The priority is an optimization: a device that does not support it must still produce a stream.
