@@ -233,21 +233,15 @@ ntn_configuration_manager_impl::ntn_configuration_manager_impl(const ntn_configu
       logger.error("Duplicate cell={:#x} in NTN configuration, skipping", cell_config.nr_cgi.nci);
       continue;
     }
-    auto& ctx = it->second;
-    ctx.cell_cfg_queue.push(cell_config_snapshot{time_point{}, cell_config});
+    auto& ctx  = it->second;
+    ctx.active = cell_config;
 
-    if (auto derived_cfg = derive_post_switch_config(cell_config)) {
-      if (!ctx.cell_cfg_queue.try_push(
-              cell_config_snapshot{*cell_config.ntn_cfg->t_service, std::move(*derived_cfg)})) {
-        logger.warning("Cell config queue full, cell={:#x}, dropping initial sat-switch snapshot",
-                       cell_config.nr_cgi.nci);
-      } else {
-        logger.info("Sat-switch promotion scheduled, cell={:#x} serving satellite {} -> {} at t_service={:%T}",
-                    cell_config.nr_cgi.nci,
-                    cell_config.ntn_cfg->satellite_index,
-                    cell_config.sat_switch->satellite_index,
-                    *cell_config.ntn_cfg->t_service);
-      }
+    if (derive_post_switch_config(cell_config)) {
+      logger.info("Sat-switch promotion scheduled, cell={:#x} serving satellite {} -> {} at t_service={:%T}",
+                  cell_config.nr_cgi.nci,
+                  cell_config.ntn_cfg->satellite_index,
+                  cell_config.sat_switch->satellite_index,
+                  *cell_config.ntn_cfg->t_service);
     }
 
     // Create per-cell timer for the periodic update task, aligned to the SI period when SIB19 is scheduled.
@@ -285,21 +279,34 @@ void ntn_configuration_manager_impl::run_cell_update(const nr_cell_global_id_t& 
   }
 }
 
-const ntn_cell_config& ntn_configuration_manager_impl::get_cell_config(per_cell_context& ctx, time_point t) const
+const ntn_cell_config& ntn_configuration_manager_impl::advance_cell_config(per_cell_context& ctx, time_point t)
 {
-  auto& q = ctx.cell_cfg_queue;
-  while (q.size() > 1 && t >= q[1].epoch_time) {
-    if (q[0].config.ntn_cfg && q[1].config.ntn_cfg &&
-        q[0].config.ntn_cfg->satellite_index != q[1].config.ntn_cfg->satellite_index) {
-      logger.info("Sat-switch promotion applied, cell={:#x} serving satellite {} -> {} time={:%T}",
-                  q[1].config.nr_cgi.nci,
-                  q[0].config.ntn_cfg->satellite_index,
-                  q[1].config.ntn_cfg->satellite_index,
-                  t);
+  ntn_cell_config& active = ctx.active;
+  while (true) {
+    const pending_cell_update* next =
+        (not ctx.pending.empty() and ctx.pending.front().start_time <= t) ? &ctx.pending.front() : nullptr;
+    // The promotion is due at t_service, see derive_post_switch_config.
+    std::optional<ntn_cell_config> promoted;
+    if (active.ntn_cfg and active.ntn_cfg->t_service and *active.ntn_cfg->t_service <= t) {
+      promoted = derive_post_switch_config(active);
     }
-    q.pop();
+
+    if (next != nullptr and (not promoted or next->start_time <= *active.ntn_cfg->t_service)) {
+      merge_cell_config_update(active, next->update);
+      ctx.pending.erase(ctx.pending.begin());
+      continue;
+    }
+    if (promoted) {
+      logger.info("Sat-switch promotion applied, cell={:#x} serving satellite {} -> {} time={:%T}",
+                  active.nr_cgi.nci,
+                  active.ntn_cfg->satellite_index,
+                  promoted->ntn_cfg->satellite_index,
+                  t);
+      active = std::move(*promoted);
+      continue;
+    }
+    return active;
   }
-  return q[0].config;
 }
 
 ntn_configuration_manager_impl::per_satellite_context*
@@ -408,27 +415,20 @@ bool ntn_configuration_manager_impl::handle_ntn_cell_config_update(const ntn_cel
 
   auto& ctx = it->second;
 
-  // Merge the update onto the most recent snapshot and enqueue for epoch-gated selection.
-  ntn_cell_config merged_cfg = ctx.cell_cfg_queue[ctx.cell_cfg_queue.size() - 1].config;
-  merge_cell_config_update(merged_cfg, cell_req);
-  if (!ctx.cell_cfg_queue.try_push(cell_config_snapshot{cell_req.epoch_time, std::move(merged_cfg)})) {
+  // Keep the update until its start time, after the pending updates that start no later.
+  if (ctx.pending.full()) {
     logger.warning("Cell config queue full, cell={:#x}, dropping update", cell_req.nr_cgi.nci);
     return false;
   }
+  auto pos = std::upper_bound(ctx.pending.begin(),
+                              ctx.pending.end(),
+                              cell_req.epoch_time,
+                              [](time_point t, const pending_cell_update& p) { return t < p.start_time; });
+  ctx.pending.insert(pos, pending_cell_update{cell_req.epoch_time, cell_req});
 
-  const ntn_cell_config& base_cfg = ctx.cell_cfg_queue[ctx.cell_cfg_queue.size() - 1].config;
-
-  if (auto derived_cfg = derive_post_switch_config(base_cfg)) {
-    if (!ctx.cell_cfg_queue.try_push(cell_config_snapshot{*base_cfg.ntn_cfg->t_service, std::move(*derived_cfg)})) {
-      logger.warning("Cell config queue full, cell={:#x}, dropping derived post-switch snapshot", cell_req.nr_cgi.nci);
-    } else {
-      logger.info("Sat-switch promotion scheduled, cell={:#x} serving satellite {} -> {} at t_service={:%T}",
-                  cell_req.nr_cgi.nci,
-                  base_cfg.ntn_cfg->satellite_index,
-                  base_cfg.sat_switch->satellite_index,
-                  *base_cfg.ntn_cfg->t_service);
-    }
-  }
+  // Config the cell has once the update is in effect, used to find the satellites the update feeds.
+  ntn_cell_config base_cfg = ctx.active;
+  merge_cell_config_update(base_cfg, cell_req);
 
   if (!base_cfg.ntn_cfg) {
     logger.debug("Skipping serving satellite ephemeris update, TN cell={:#x}", cell_req.nr_cgi.nci);
@@ -583,7 +583,7 @@ void ntn_configuration_manager_impl::periodic_ntn_config_update_task(const nr_ce
 
   auto& ctx = it->second;
 
-  const ntn_cell_config& cell_cfg = get_cell_config(ctx, tp);
+  const ntn_cell_config& cell_cfg = advance_cell_config(ctx, tp);
 
   // Derive the epoch slot: from the SI windows when SIB19 is scheduled for this cell, otherwise the current slot.
   slot_point next_si_win_start;

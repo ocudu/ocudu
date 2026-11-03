@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ntn_orbital_compute_module.h"
+#include "ocudu/adt/static_vector.h"
 #include "ocudu/ntn/ntn_configuration_manager.h"
 #include "ocudu/ntn/ntn_configuration_manager_config.h"
 #include "ocudu/ntn/ntn_configuration_manager_dependencies.h"
@@ -79,11 +80,14 @@ private:
     std::optional<cached_result> last_result;
   };
 
-  /// Full cell config snapshot at a specific epoch time.
-  struct cell_config_snapshot {
-    time_point      epoch_time;
-    ntn_cell_config config;
+  /// Cell update waiting for its start time.
+  struct pending_cell_update {
+    time_point                  start_time;
+    ntn_cell_config_update_info update;
   };
+
+  /// Maximum number of cell updates waiting for their start time, per cell.
+  static constexpr unsigned max_nof_pending_cell_updates = 8;
 
   /// Per-cell context holding cell-specific NTN assistance info.
   struct per_cell_context {
@@ -91,17 +95,17 @@ private:
     /// Common subcarrier spacing of the cell, used to resolve the mapping on the node timeline.
     subcarrier_spacing        common_scs = subcarrier_spacing::kHz15;
     std::optional<sib19_info> last_sib19;
-    /// Queue of full cell config snapshots ordered by epoch_time. Always non-empty (seeded at construction).
-    static_ring_buffer<cell_config_snapshot, 8> cell_cfg_queue;
+    /// Cell config in effect.
+    ntn_cell_config active;
+    /// Cell updates not yet in effect, ordered by start time, ties in arrival order.
+    static_vector<pending_cell_update, max_nof_pending_cell_updates> pending;
   };
 
-  /// \brief Returns the cell config applicable for the given epoch time.
+  /// \brief Brings the cell config in effect up to the time t and returns it.
   ///
-  /// Pops snapshots superseded by a newer applicable entry and returns a reference to the
-  /// most recent snapshot whose epoch_time <= t.
-  /// \param ctx Per-cell context.
-  /// \param t   SIB19 epoch time.
-  const ntn_cell_config& get_cell_config(per_cell_context& ctx, time_point t) const;
+  /// Applies, in time order, every pending update whose start time is not after t and the sat-switch promotion due at
+  /// t_service, so that the promotion is derived from the config in effect at that time.
+  const ntn_cell_config& advance_cell_config(per_cell_context& ctx, time_point t);
 
   /// \brief Runs one update for the given cell, if the node timeline already provides a slot mapping.
   void run_cell_update(const nr_cell_global_id_t& nr_cgi, per_cell_context& ctx);

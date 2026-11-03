@@ -181,6 +181,25 @@ protected:
     return ntn_time_slot_mapping{slot_point{subcarrier_spacing::kHz15, sfn, 0}, t0};
   }
 
+  /// Mapping of SFN 0, slot 0 to the time point t.
+  ntn_time_slot_mapping make_mapping_at(time_point t) const
+  {
+    return ntn_time_slot_mapping{slot_point{subcarrier_spacing::kHz15, 0, 0}, t};
+  }
+
+  /// Ticks one update period of a SIB19 cell scheduled with si_period_rf = 1, with the node timeline mapped to t.
+  void tick_sib19_at(time_point t)
+  {
+    time_provider->mapping = make_mapping_at(t);
+    tick(10);
+  }
+
+  /// Returns the distance threshold of the last SIB19 sent.
+  std::optional<unsigned> last_distance_threshold() const
+  {
+    return sib19_handler->reqs.empty() ? std::nullopt : sib19_handler->reqs.back().sib19.distance_thres;
+  }
+
   manual_task_worker                         worker{64};
   timer_manager                              timers;
   fake_ntn_time_provider*                    time_provider = nullptr;
@@ -318,4 +337,30 @@ TEST_F(ntn_configuration_manager_test, config_update_from_another_thread_waits_f
   }
   caller.join();
   EXPECT_EQ(result.failed.size(), 1U);
+}
+
+// A cell update takes effect at its start time, whatever the order in which the updates arrive.
+TEST_F(ntn_configuration_manager_test, pending_updates_apply_in_start_time_order)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  create_manager(cfg);
+
+  auto make_update = [&](time_point start, unsigned distance_threshold) {
+    ntn_config_update_info       req;
+    ntn_cell_config_update_info& cell  = req.cells.emplace_back();
+    cell.nr_cgi                        = cfg.cells.front().nr_cgi;
+    cell.epoch_time                    = start;
+    cell.ntn_ul_sync_validity_duration = 30;
+    cell.ephemeris_info                = cfg.satellites.front().ephemeris_info;
+    cell.distance_threshold            = distance_threshold;
+    return req;
+  };
+  ASSERT_TRUE(manager->handle_ntn_config_update(make_update(t0 + std::chrono::milliseconds(200), 10)).failed.empty());
+  ASSERT_TRUE(manager->handle_ntn_config_update(make_update(t0 + std::chrono::milliseconds(100), 20)).failed.empty());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(150));
+  EXPECT_EQ(last_distance_threshold(), 20U);
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(250));
+  EXPECT_EQ(last_distance_threshold(), 10U);
 }
