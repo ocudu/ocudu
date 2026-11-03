@@ -9,8 +9,10 @@
 #include "ocudu/ran/ntn.h"
 #include "ocudu/support/json_utils.h"
 #include <ctime>
+#include <initializer_list>
 #include <iomanip>
 #include <sstream>
+#include <string_view>
 
 using namespace ocudu;
 using namespace ocudu_ntn;
@@ -109,6 +111,45 @@ static expected<int64_t, std::string> parse_timestamp_ms(const std::string& date
   return static_cast<int64_t>(seconds * 1000 + milliseconds);
 }
 
+/// Parses the time field key of json, given as milliseconds since the Unix epoch or as a UTC string.
+static expected<std::chrono::system_clock::time_point, std::string> parse_time_field(const nlohmann::json& json,
+                                                                                     const char*           key)
+{
+  auto it = json.find(key);
+  if (it == json.end()) {
+    return make_unexpected(fmt::format("'{}' is required", key));
+  }
+  int64_t ms;
+  if (it->is_number_integer()) {
+    ms = it->get<int64_t>();
+  } else if (it->is_string()) {
+    auto ms_result = parse_timestamp_ms(it->get<std::string>());
+    if (!ms_result) {
+      return make_unexpected(fmt::format("Failed to parse '{}': {}", key, ms_result.error()));
+    }
+    ms = *ms_result;
+  } else {
+    return make_unexpected(
+        fmt::format("'{}' must be either a number (milliseconds) or a string (YYYY-MM-DDTHH:MM:SS[.mmm])", key));
+  }
+  return std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
+}
+
+/// Parses the satellite index field key of json.
+static expected<unsigned, std::string> parse_satellite_idx(const nlohmann::json& json, const char* key)
+{
+  auto result = validate_json<unsigned>(json, key);
+  if (!result) {
+    return make_unexpected(result.error());
+  }
+  unsigned satellite_idx = result->get<unsigned>();
+  if (satellite_idx > ocudu_ntn::MAX_NTN_SATELLITE_IDX) {
+    return make_unexpected(
+        fmt::format("'{}' must be in range [0, {}]", key, static_cast<unsigned>(ocudu_ntn::MAX_NTN_SATELLITE_IDX)));
+  }
+  return satellite_idx;
+}
+
 static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_time(const nlohmann::json& json)
 {
   auto epoch_field = json.find("epoch_timestamp");
@@ -174,19 +215,6 @@ static expected<std::optional<feeder_link_info_t>, std::string> parse_feeder_lin
   return std::nullopt;
 }
 
-static expected<std::optional<geodetic_coordinates_t>, std::string>
-parse_ntn_gateway_location(const nlohmann::json& json)
-{
-  if (json.contains("ntn_gateway_location")) {
-    auto gateway_location_result = validate_json<geodetic_coordinates_t>(json, "ntn_gateway_location");
-    if (!gateway_location_result) {
-      return make_unexpected(gateway_location_result.error());
-    }
-    return *gateway_location_result;
-  }
-  return std::nullopt;
-}
-
 static expected<ntn_polarization_t::polarization_type, std::string> parse_polarization_type(const std::string& s)
 {
   if (s == to_string(ntn_polarization_t::polarization_type::rhcp)) {
@@ -247,7 +275,8 @@ parse_t_service(const nlohmann::json& json)
   return std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
 }
 
-static expected<std::optional<std::vector<neighbor_ntn_cell>>, std::string> parse_ncells(const nlohmann::json& json)
+static expected<std::optional<std::vector<ntn_neighbor_cell_update_info>>, std::string>
+parse_ncells(const nlohmann::json& json)
 {
   if (!json.contains("ncells")) {
     return std::nullopt;
@@ -263,7 +292,7 @@ static expected<std::optional<std::vector<neighbor_ntn_cell>>, std::string> pars
         fmt::format("'ncells' supports at most {} entries", static_cast<unsigned>(MAX_NOF_NTN_NEIGHBORS)));
   }
 
-  std::vector<neighbor_ntn_cell> ncells;
+  std::vector<ntn_neighbor_cell_update_info> ncells;
   ncells.reserve(ncells_json.size());
 
   for (size_t i = 0; i != ncells_json.size(); ++i) {
@@ -272,15 +301,24 @@ static expected<std::optional<std::vector<neighbor_ntn_cell>>, std::string> pars
       return make_unexpected(fmt::format("'ncells[{}]' must be an object", i));
     }
 
-    // Strict schema: only pci and carrier_freq are supported via WS.
+    // Strict schema: only pci, carrier_freq and satellite_idx are supported via WS.
     for (auto it = entry.begin(); it != entry.end(); ++it) {
-      if (it.key() != "pci" && it.key() != "carrier_freq") {
+      if (it.key() != "pci" && it.key() != "carrier_freq" && it.key() != "satellite_idx") {
         return make_unexpected(
-            fmt::format("'ncells[{}].{}' is not supported; only 'pci' and 'carrier_freq' are allowed", i, it.key()));
+            fmt::format("'ncells[{}].{}' is not supported; only 'pci', 'carrier_freq' and 'satellite_idx' are allowed",
+                        i,
+                        it.key()));
       }
     }
 
-    neighbor_ntn_cell neigh;
+    ntn_neighbor_cell_update_info neigh;
+    if (entry.contains("satellite_idx")) {
+      auto result = parse_satellite_idx(entry, "satellite_idx");
+      if (!result) {
+        return make_unexpected(fmt::format("'ncells[{}].satellite_idx': {}", i, result.error()));
+      }
+      neigh.satellite_idx = *result;
+    }
     if (entry.contains("pci")) {
       auto result = validate_json<unsigned>(entry, "pci");
       if (!result) {
@@ -384,70 +422,34 @@ static expected<ntn_config, std::string> parse_sat_switch_ntn_cfg(const nlohmann
   }
   cfg.polarization = *pol_result;
 
-  if (json.contains("ephemeris_info")) {
-    auto result = parse_ephemeris_info(json);
-    if (!result) {
-      return make_unexpected(result.error());
-    }
-    cfg.ephemeris_info = *result;
-  }
-
   return cfg;
 }
 
-static expected<std::optional<sat_switch_with_resync_t>, std::string>
+static expected<std::optional<ntn_sat_switch_update_info>, std::string>
 parse_sat_switch_with_resync(const nlohmann::json& json)
 {
   if (!json.contains("sat_switch_with_resync")) {
     return std::nullopt;
   }
 
-  const auto&              sat_json = json["sat_switch_with_resync"];
-  sat_switch_with_resync_t sat;
+  const auto&                sat_json = json["sat_switch_with_resync"];
+  ntn_sat_switch_update_info sat;
 
-  if (sat_json.contains("epoch_timestamp")) {
-    const auto& field = sat_json["epoch_timestamp"];
-    int64_t     ms;
-    if (field.is_number()) {
-      ms = field.get<int64_t>();
-    } else if (field.is_string()) {
-      auto ms_result = parse_timestamp_ms(field.get<std::string>());
-      if (!ms_result) {
-        return make_unexpected(
-            fmt::format("Failed to parse 'sat_switch_with_resync.epoch_timestamp': {}", ms_result.error()));
-      }
-      ms = *ms_result;
-    } else {
-      return make_unexpected("'sat_switch_with_resync.epoch_timestamp' must be a number (ms) or ISO string");
-    }
-    sat.epoch_timestamp = std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
+  if (!sat_json.contains("satellite_idx")) {
+    return make_unexpected("'sat_switch_with_resync.satellite_idx' is required");
   }
-
-  if (sat_json.contains("ntn_gateway_location")) {
-    auto result = validate_json<geodetic_coordinates_t>(sat_json, "ntn_gateway_location");
-    if (!result) {
-      return make_unexpected(
-          fmt::format("Failed to parse 'sat_switch_with_resync.ntn_gateway_location': {}", result.error()));
-    }
-    sat.ntn_gateway_location = *result;
+  auto sat_idx_result = parse_satellite_idx(sat_json, "satellite_idx");
+  if (!sat_idx_result) {
+    return make_unexpected(fmt::format("'sat_switch_with_resync.satellite_idx': {}", sat_idx_result.error()));
   }
+  sat.satellite_idx = *sat_idx_result;
 
   if (sat_json.contains("t_service_start")) {
-    const auto& field = sat_json["t_service_start"];
-    int64_t     ms;
-    if (field.is_number()) {
-      ms = field.get<int64_t>();
-    } else if (field.is_string()) {
-      auto ms_result = parse_timestamp_ms(field.get<std::string>());
-      if (!ms_result) {
-        return make_unexpected(
-            fmt::format("Failed to parse 'sat_switch_with_resync.t_service_start': {}", ms_result.error()));
-      }
-      ms = *ms_result;
-    } else {
-      return make_unexpected("'sat_switch_with_resync.t_service_start' must be a number (ms) or ISO string");
+    auto result = parse_time_field(sat_json, "t_service_start");
+    if (!result) {
+      return make_unexpected(fmt::format("Failed to parse 'sat_switch_with_resync': {}", result.error()));
     }
-    sat.t_service_start = std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
+    sat.t_service_start = *result;
   }
 
   if (sat_json.contains("ssb_time_offset_sf")) {
@@ -475,11 +477,73 @@ parse_sat_switch_with_resync(const nlohmann::json& json)
   return sat;
 }
 
-/// Unified function to parse NTN config from JSON.
-/// If base_config is provided, fields are optional (cell overrides common config).
-/// If base_config is not provided, required fields must be present (complete config per cell).
+/// Parses the time window of a cell update.
+static expected<ntn_time_window, std::string> parse_time_window(const nlohmann::json& json)
+{
+  if (!json.is_object()) {
+    return make_unexpected("'time_window' must be an object");
+  }
+  auto start = parse_time_field(json, "start_time");
+  if (!start) {
+    return make_unexpected(fmt::format("'time_window': {}", start.error()));
+  }
+  auto end = parse_time_field(json, "end_time");
+  if (!end) {
+    return make_unexpected(fmt::format("'time_window': {}", end.error()));
+  }
+  if (*end <= *start) {
+    return make_unexpected("'time_window.end_time' must be later than 'time_window.start_time'");
+  }
+  if (*end < std::chrono::system_clock::now()) {
+    return make_unexpected("'time_window.end_time' value is in past");
+  }
+  return ntn_time_window{*start, *end};
+}
+
+/// Parses one entry of the satellites list.
+static expected<ntn_satellite_update_info, std::string> parse_satellite(const nlohmann::json& json, size_t index)
+{
+  if (!json.is_object()) {
+    return make_unexpected(fmt::format("'satellites[{}]' must be an object", index));
+  }
+  ntn_satellite_update_info sat;
+
+  auto sat_idx_result = parse_satellite_idx(json, "satellite_idx");
+  if (!sat_idx_result) {
+    return make_unexpected(fmt::format("'satellites[{}]': {}", index, sat_idx_result.error()));
+  }
+  sat.satellite_idx = *sat_idx_result;
+
+  auto epoch_result = parse_epoch_time(json);
+  if (!epoch_result) {
+    return make_unexpected(fmt::format("'satellites[{}]': {}", index, epoch_result.error()));
+  }
+  sat.epoch_time = *epoch_result;
+
+  auto ephemeris_result = parse_ephemeris_info(json);
+  if (!ephemeris_result) {
+    return make_unexpected(fmt::format("'satellites[{}]': {}", index, ephemeris_result.error()));
+  }
+  sat.ephemeris_info = *ephemeris_result;
+
+  if (json.contains("gateway_location")) {
+    auto result = validate_json<geodetic_coordinates_t>(json, "gateway_location");
+    if (!result) {
+      return make_unexpected(fmt::format("'satellites[{}].gateway_location': {}", index, result.error()));
+    }
+    sat.gateway_location = result->get<geodetic_coordinates_t>();
+  }
+  return sat;
+}
+
+/// \brief Parses the NTN config update of a cell.
+///
+/// Every field is optional and only changes what it carries. If base_config is provided (common_ntn_config), the cell
+/// fields override it.
+/// \param path Location of json in the request, used in error messages.
 static expected<ntn_cell_config_update_info, std::string>
 parse_cell_ntn_config(const nlohmann::json&                    json,
+                      std::string_view                         path,
                       const plmn_identity&                     plmn,
                       const nr_cell_identity&                  nci,
                       const ntn_cell_config_update_info* const base_config = nullptr)
@@ -495,18 +559,22 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
   cell_req.nr_cgi.plmn_id = plmn;
   cell_req.nr_cgi.nci     = nci;
 
-  // Parse epoch_time (required if no base_config, optional otherwise).
-  if (json.contains("epoch_timestamp")) {
-    auto epoch_result = parse_epoch_time(json);
-    if (!epoch_result) {
-      return make_unexpected(epoch_result.error());
+  if (json.contains("time_window")) {
+    auto result = parse_time_window(json["time_window"]);
+    if (!result) {
+      return make_unexpected(result.error());
     }
-    cell_req.epoch_time = *epoch_result;
-  } else if (!base_config) {
-    return make_unexpected("'epoch_timestamp' is required when no common config is provided");
+    cell_req.time_window = *result;
   }
 
-  // Parse ntn_ul_sync_validity_duration (required if no base_config, optional otherwise).
+  if (json.contains("satellite_idx")) {
+    auto result = parse_satellite_idx(json, "satellite_idx");
+    if (!result) {
+      return make_unexpected(result.error());
+    }
+    cell_req.satellite_idx = *result;
+  }
+
   if (json.contains("ntn_ul_sync_validity_duration")) {
     auto ul_sync_duration_result = validate_json<int>(json, "ntn_ul_sync_validity_duration");
     if (!ul_sync_duration_result) {
@@ -517,22 +585,8 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
       return make_unexpected("ntn_ul_sync_validity_duration must be non-negative");
     }
     cell_req.ntn_ul_sync_validity_duration = static_cast<unsigned>(duration_val);
-  } else if (!base_config) {
-    return make_unexpected("'ntn_ul_sync_validity_duration' is required when no common config is provided");
   }
 
-  // Parse ephemeris_info (required if no base_config, optional otherwise).
-  if (json.contains("ephemeris_info")) {
-    auto ephemeris_info_result = parse_ephemeris_info(json);
-    if (!ephemeris_info_result) {
-      return make_unexpected(ephemeris_info_result.error());
-    }
-    cell_req.ephemeris_info = *ephemeris_info_result;
-  } else if (!base_config) {
-    return make_unexpected("'ephemeris_info' is required when no common config is provided");
-  }
-
-  // Parse optional fields (always optional).
   if (json.contains("ta_info")) {
     auto ta_info_result = parse_ta_info(json);
     if (!ta_info_result) {
@@ -550,16 +604,6 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
     }
     if (feeder_link_result->has_value()) {
       cell_req.feeder_link_info = *feeder_link_result;
-    }
-  }
-
-  if (json.contains("ntn_gateway_location")) {
-    auto gateway_location_result = parse_ntn_gateway_location(json);
-    if (!gateway_location_result) {
-      return make_unexpected(gateway_location_result.error());
-    }
-    if (gateway_location_result->has_value()) {
-      cell_req.ntn_gateway_location = *gateway_location_result;
     }
   }
 
@@ -591,13 +635,17 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
   if (!t_service_result) {
     return make_unexpected(t_service_result.error());
   }
-  cell_req.t_service = *t_service_result;
+  if (t_service_result->has_value()) {
+    cell_req.t_service = *t_service_result;
+  }
 
   auto pol_result = parse_polarization(json);
   if (!pol_result) {
     return make_unexpected(pol_result.error());
   }
-  cell_req.polarization = *pol_result;
+  if (pol_result->has_value()) {
+    cell_req.polarization = *pol_result;
+  }
 
   if (json.contains("ta_report")) {
     auto result = validate_json<bool>(json, "ta_report");
@@ -611,13 +659,17 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
   if (!ncells_result) {
     return make_unexpected(ncells_result.error());
   }
-  cell_req.ncells = *ncells_result;
+  if (ncells_result->has_value()) {
+    cell_req.ncells = *ncells_result;
+  }
 
   auto sat_switch_result = parse_sat_switch_with_resync(json);
   if (!sat_switch_result) {
     return make_unexpected(sat_switch_result.error());
   }
-  cell_req.sat_switch_with_resync = *sat_switch_result;
+  if (sat_switch_result->has_value()) {
+    cell_req.sat_switch_with_resync = *sat_switch_result;
+  }
 
   if (json.contains("moving_ref_location")) {
     const auto& mov_json   = json["moving_ref_location"];
@@ -640,18 +692,28 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
 
 expected<nlohmann::json, std::string> ntn_config_update_remote_command::execute(const nlohmann::json& json)
 {
-  // Validate cells array presence.
-  auto cells_it = json.find("cells");
-  if (cells_it == json.end()) {
-    return make_unexpected("'cells' field is required");
+  ntn_config_update_info req;
+
+  if (auto sats_it = json.find("satellites"); sats_it != json.end()) {
+    if (!sats_it->is_array()) {
+      return make_unexpected("'satellites' must be an array");
+    }
+    req.satellites.reserve(sats_it->size());
+    for (size_t i = 0; i != sats_it->size(); ++i) {
+      auto sat_result = parse_satellite((*sats_it)[i], i);
+      if (!sat_result) {
+        return make_unexpected(sat_result.error());
+      }
+      req.satellites.push_back(*sat_result);
+    }
   }
 
-  if (!cells_it->is_array()) {
+  auto cells_it = json.find("cells");
+  if (cells_it != json.end() and !cells_it->is_array()) {
     return make_unexpected("'cells' must be an array");
   }
-
-  if (cells_it->empty()) {
-    return make_unexpected("'cells' array is empty");
+  if (json.contains("common_ntn_config") and (cells_it == json.end() or cells_it->empty())) {
+    return make_unexpected("'common_ntn_config' requires a non-empty 'cells' array");
   }
 
   // Check if common config is provided.
@@ -661,57 +723,64 @@ expected<nlohmann::json, std::string> ntn_config_update_remote_command::execute(
     // Parse common config using unified parser with dummy plmn/nci (will be overridden per cell).
     plmn_identity    dummy_plmn    = plmn_identity::test_value();
     nr_cell_identity dummy_nci     = nr_cell_identity::max();
-    auto             common_result = parse_cell_ntn_config(*common_it, dummy_plmn, dummy_nci, nullptr);
+    auto             common_result = parse_cell_ntn_config(*common_it, "common_ntn_config", dummy_plmn, dummy_nci);
     if (!common_result) {
       return make_unexpected(fmt::format("Failed to parse common_ntn_config: {}", common_result.error()));
     }
     common_config = *common_result;
   }
 
-  // Build request with cell configs.
   // If any cell fails parsing, reject the entire request.
-  ntn_config_update_info req;
-  req.cells.reserve(cells_it->size());
+  if (cells_it != json.end()) {
+    req.cells.reserve(cells_it->size());
+    for (size_t i = 0; i != cells_it->size(); ++i) {
+      const auto& cell_json = (*cells_it)[i];
 
-  for (const auto& cell_json : *cells_it) {
-    // Parse cell identity.
-    auto plmn_result = parse_plmn(cell_json);
-    if (!plmn_result) {
-      return make_unexpected(fmt::format("Failed to parse cell identity: {}", plmn_result.error()));
+      auto plmn_result = parse_plmn(cell_json);
+      if (!plmn_result) {
+        return make_unexpected(fmt::format("Failed to parse cell identity: {}", plmn_result.error()));
+      }
+
+      auto nci_result = parse_nci(cell_json);
+      if (!nci_result) {
+        return make_unexpected(fmt::format("Failed to parse cell NCI: {}", nci_result.error()));
+      }
+
+      const ntn_cell_config_update_info* base_config_ptr = common_config.has_value() ? &(*common_config) : nullptr;
+      auto                               cell_req_result =
+          parse_cell_ntn_config(cell_json, fmt::format("cells[{}]", i), *plmn_result, *nci_result, base_config_ptr);
+      if (!cell_req_result) {
+        return make_unexpected(
+            fmt::format("Failed to parse config for cell NCI={}: {}", nci_result->value(), cell_req_result.error()));
+      }
+
+      req.cells.push_back(*cell_req_result);
     }
-
-    auto nci_result = parse_nci(cell_json);
-    if (!nci_result) {
-      return make_unexpected(fmt::format("Failed to parse cell NCI: {}", nci_result.error()));
-    }
-
-    // Parse cell config: if common_config exists, use it as base (overrides optional);
-    // otherwise, parse complete config (required fields must be present).
-    const ntn_cell_config_update_info* base_config_ptr = common_config.has_value() ? &(*common_config) : nullptr;
-    auto cell_req_result = parse_cell_ntn_config(cell_json, *plmn_result, *nci_result, base_config_ptr);
-    if (!cell_req_result) {
-      return make_unexpected(
-          fmt::format("Failed to parse config for cell NCI={}: {}", nci_result->value(), cell_req_result.error()));
-    }
-
-    req.cells.push_back(*cell_req_result);
   }
 
-  // Send multi-cell update.
+  if (req.satellites.empty() and req.cells.empty()) {
+    return make_unexpected("At least one of 'satellites' or 'cells' must be non-empty");
+  }
+
   auto result = ntn_cfgr.handle_ntn_config_update(req);
 
-  if (!result.failed.empty()) {
-    // Format failed cells list with PLMN and NCI information.
+  if (!result.error.empty()) {
+    return make_unexpected(result.error);
+  }
+
+  if (!result.failed.empty() or !result.failed_satellites.empty()) {
     std::vector<std::string> failed_cells_str;
     failed_cells_str.reserve(result.failed.size());
-
     for (const auto& cell : result.failed) {
       failed_cells_str.push_back(fmt::format("PLMN={}, NCI={}", cell.plmn_id, cell.nci));
     }
 
-    return make_unexpected(fmt::format("NTN update command procedure failed for {} cell(s): [{}]",
-                                       result.failed.size(),
-                                       fmt::join(failed_cells_str, ", ")));
+    return make_unexpected(
+        fmt::format("NTN update command procedure failed for {} cell(s): [{}] and {} satellite(s): [{}]",
+                    result.failed.size(),
+                    fmt::join(failed_cells_str, ", "),
+                    result.failed_satellites.size(),
+                    fmt::join(result.failed_satellites, ", ")));
   }
 
   return {};

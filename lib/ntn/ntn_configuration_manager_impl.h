@@ -57,6 +57,10 @@ private:
   /// Applies an NTN configuration update. Runs in the manager execution context.
   ntn_config_update_result apply_ntn_config_update(const ntn_config_update_info& req);
 
+  /// Checks an NTN configuration update against the current state, before any of it is applied.
+  /// \return Empty if the update is valid, otherwise the first problem found.
+  std::string validate_config_update(const ntn_config_update_info& req) const;
+
   /// \brief Handle NTN configuration update for a single cell.
   ///
   /// \param cell_req NTN configuration update request for one cell.
@@ -83,6 +87,7 @@ private:
   /// Cell update waiting for its start time.
   struct pending_cell_update {
     time_point                  start_time;
+    std::optional<time_point>   end_time;
     ntn_cell_config_update_info update;
   };
 

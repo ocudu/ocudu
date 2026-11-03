@@ -14,8 +14,11 @@
 #include "ocudu/support/ocudu_assert.h"
 #include "ocudu/support/synchronization/sync_event.h"
 #include "fmt/chrono.h"
+#include "fmt/format.h"
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 #include <thread>
 
 using namespace ocudu;
@@ -99,15 +102,21 @@ static std::optional<std::chrono::microseconds> compute_ref_location_ul_ta(const
   return ul_ta;
 }
 
-/// \brief Merges a sparse cell config update into a full cell config snapshot.
+/// \brief Merges a sparse cell config update into a full cell config.
 ///
 /// ntn_cell_config_update_info uses optional fields as a patch: only the fields present in the update are applied;
 /// absent fields leave the existing values in cfg unchanged. This allows O&M to send partial updates, e.g. only a
-/// new feeder_link_info without repeating unchanged parameters.
+/// new feeder_link_info without repeating unchanged parameters. The sat-switch is the exception: an update without it
+/// removes the sat-switch of the cell.
 static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config_update_info& update)
 {
   if (cfg.ntn_cfg) {
-    cfg.ntn_cfg->ntn_ul_sync_validity_dur = update.ntn_ul_sync_validity_duration;
+    if (update.satellite_idx) {
+      cfg.ntn_cfg->satellite_index = *update.satellite_idx;
+    }
+    if (update.ntn_ul_sync_validity_duration) {
+      cfg.ntn_cfg->ntn_ul_sync_validity_dur = *update.ntn_ul_sync_validity_duration;
+    }
     if (update.ta_info && update.ta_info->ta_common_offset) {
       cfg.ntn_cfg->ta_common_offset = update.ta_info->ta_common_offset;
     }
@@ -133,11 +142,12 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
       cfg.ntn_cfg->feeder_link_info = update.feeder_link_info;
     }
   }
-  if (update.ncells && cfg.ntn_cfg) {
+  if (update.ncells) {
     cfg.ncells.clear();
     for (const auto& ncell : *update.ncells) {
-      auto& nc_cfg           = cfg.ncells.emplace_back();
-      nc_cfg.satellite_index = cfg.ntn_cfg->satellite_index;
+      auto& nc_cfg = cfg.ncells.emplace_back();
+      // A neighbour without its own satellite only exists in an NTN cell, see validate_config_update.
+      nc_cfg.satellite_index = ncell.satellite_idx ? *ncell.satellite_idx : cfg.ntn_cfg->satellite_index;
       nc_cfg.carrier_freq    = ncell.carrier_freq;
       nc_cfg.phys_cell_id    = ncell.phys_cell_id;
       if (ncell.ntn_cfg) {
@@ -150,9 +160,8 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
     }
   }
   if (update.sat_switch_with_resync) {
-    const auto& sat_sw  = *update.sat_switch_with_resync;
-    unsigned    sat_idx = cfg.sat_switch ? cfg.sat_switch->satellite_index : 0;
-    cfg.sat_switch      = ntn_sat_switch_config{sat_idx,
+    const ntn_sat_switch_update_info& sat_sw = *update.sat_switch_with_resync;
+    cfg.sat_switch                           = ntn_sat_switch_config{sat_sw.satellite_idx,
                                            sat_sw.t_service_start,
                                            sat_sw.ssb_time_offset_sf,
                                            sat_sw.ntn_cfg.ntn_ul_sync_validity_dur,
@@ -162,6 +171,24 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
                                            sat_sw.ntn_cfg.ta_report};
   } else {
     cfg.sat_switch.reset();
+  }
+}
+
+/// Adds to refs the satellites that a cell update names.
+static void add_satellite_refs(const ntn_cell_config_update_info& update, std::set<unsigned>& refs)
+{
+  if (update.satellite_idx) {
+    refs.insert(*update.satellite_idx);
+  }
+  if (update.sat_switch_with_resync) {
+    refs.insert(update.sat_switch_with_resync->satellite_idx);
+  }
+  if (update.ncells) {
+    for (const auto& ncell : *update.ncells) {
+      if (ncell.satellite_idx) {
+        refs.insert(*ncell.satellite_idx);
+      }
+    }
   }
 }
 
@@ -380,13 +407,118 @@ ntn_config_update_result ntn_configuration_manager_impl::handle_ntn_config_updat
   return result;
 }
 
+std::string ntn_configuration_manager_impl::validate_config_update(const ntn_config_update_info& req) const
+{
+  if (req.satellites.empty() and req.cells.empty()) {
+    return "the update is empty";
+  }
+
+  std::set<unsigned> updated;
+  for (const auto& sat : req.satellites) {
+    if (sat.satellite_idx > MAX_NTN_SATELLITE_IDX) {
+      return fmt::format("satellite_idx {} is out of range [0, {}]", sat.satellite_idx, MAX_NTN_SATELLITE_IDX);
+    }
+    if (not updated.insert(sat.satellite_idx).second) {
+      return fmt::format("satellite_idx {} is listed more than once", sat.satellite_idx);
+    }
+    const auto sat_ctx = satellite_contexts.find(sat.satellite_idx);
+    if (sat_ctx == satellite_contexts.end()) {
+      return fmt::format("satellite_idx {} does not exist", sat.satellite_idx);
+    }
+    // Reject what would not fit rather than let the enqueue fail once part of the update has been applied.
+    if (sat_ctx->second.ocm.ephemeris_queue_full()) {
+      return fmt::format("satellite_idx {} holds no room for another ephemeris", sat.satellite_idx);
+    }
+    if (sat.gateway_location and sat_ctx->second.ocm.gateway_queue_full()) {
+      return fmt::format("satellite_idx {} holds no room for another gateway location", sat.satellite_idx);
+    }
+  }
+
+  // Number of updates of this request that each cell keeps pending.
+  std::map<nr_cell_global_id_t, unsigned> nof_new_pending;
+  for (const auto& cell_req : req.cells) {
+    const auto it = cells.find(cell_req.nr_cgi);
+    if (it == cells.end()) {
+      return fmt::format("cell={:#x} does not exist", cell_req.nr_cgi.nci);
+    }
+    const per_cell_context& ctx    = it->second;
+    const bool              is_ntn = ctx.active.ntn_cfg.has_value();
+
+    if (cell_req.time_window) {
+      if (cell_req.time_window->end_time <= cell_req.time_window->start_time) {
+        return fmt::format("cell={:#x} time_window end_time is not later than its start_time", cell_req.nr_cgi.nci);
+      }
+      if (ctx.pending.size() + nof_new_pending[cell_req.nr_cgi]++ >= max_nof_pending_cell_updates) {
+        return fmt::format(
+            "cell={:#x} has more than {} pending updates", cell_req.nr_cgi.nci, max_nof_pending_cell_updates);
+      }
+    }
+    if (not is_ntn and cell_req.satellite_idx) {
+      return fmt::format("cell={:#x} is a TN cell and has no serving satellite", cell_req.nr_cgi.nci);
+    }
+    if (not is_ntn and cell_req.sat_switch_with_resync) {
+      return fmt::format("cell={:#x} is a TN cell and has no satellite switch", cell_req.nr_cgi.nci);
+    }
+    if (cell_req.ncells) {
+      if (cell_req.ncells->size() > MAX_NOF_NTN_NEIGHBORS) {
+        return fmt::format("cell={:#x} has more than {} neighbours", cell_req.nr_cgi.nci, MAX_NOF_NTN_NEIGHBORS);
+      }
+      for (const auto& ncell : *cell_req.ncells) {
+        if (not is_ntn and not ncell.satellite_idx) {
+          return fmt::format("cell={:#x} is a TN cell, so each neighbour needs a satellite_idx", cell_req.nr_cgi.nci);
+        }
+      }
+    }
+
+    // Every satellite the update uses must exist.
+    std::set<unsigned> refs;
+    add_satellite_refs(cell_req, refs);
+    for (unsigned satellite_idx : refs) {
+      if (satellite_contexts.count(satellite_idx) == 0) {
+        return fmt::format("cell={:#x} uses unknown satellite_idx {}", cell_req.nr_cgi.nci, satellite_idx);
+      }
+    }
+  }
+
+  return {};
+}
+
 ntn_config_update_result ntn_configuration_manager_impl::apply_ntn_config_update(const ntn_config_update_info& req)
 {
   ntn_config_update_result result;
 
-  if (req.cells.empty()) {
-    logger.warning("Received empty NTN config update request");
+  result.error = validate_config_update(req);
+  if (not result.error.empty()) {
+    logger.warning("Rejected NTN config update: {}", result.error);
+    for (const auto& cell_req : req.cells) {
+      result.failed.push_back(cell_req.nr_cgi);
+    }
+    for (const auto& sat : req.satellites) {
+      result.failed_satellites.push_back(sat.satellite_idx);
+    }
     return result;
+  }
+
+  for (const auto& sat : req.satellites) {
+    // validate_config_update checked that the satellite exists.
+    auto it      = satellite_contexts.find(sat.satellite_idx);
+    bool success = it->second.ocm.enqueue_ephemeris_info(ephemeris_info_update{sat.epoch_time, sat.ephemeris_info});
+    if (success and sat.gateway_location) {
+      ntn_gateway_location_info gw_location{sat.epoch_time, std::nullopt, *sat.gateway_location, std::nullopt};
+      success = it->second.ocm.enqueue_ntn_gw_location(gw_location);
+    }
+    if (not success) {
+      // validate_config_update checked that both queues hold room, so the enqueue only fails if the state changed
+      // underneath. Stop before the cells, which the caller would otherwise see applied behind a failed update.
+      result.error = fmt::format("failed to enqueue the ephemeris of satellite_idx {}", sat.satellite_idx);
+      logger.error("Rejected NTN config update: {}", result.error);
+      result.failed_satellites.push_back(sat.satellite_idx);
+      for (const auto& cell_req : req.cells) {
+        result.failed.push_back(cell_req.nr_cgi);
+      }
+      return result;
+    }
+    result.succeeded_satellites.push_back(sat.satellite_idx);
   }
 
   for (const auto& cell_req : req.cells) {
@@ -402,84 +534,29 @@ ntn_config_update_result ntn_configuration_manager_impl::apply_ntn_config_update
 
 bool ntn_configuration_manager_impl::handle_ntn_cell_config_update(const ntn_cell_config_update_info& cell_req)
 {
-  auto it = cells.find(cell_req.nr_cgi);
-  if (it == cells.end()) {
-    logger.warning("Received NTN config update for unknown cell={:#x}", cell_req.nr_cgi.nci);
-    return false;
+  per_cell_context& ctx = cells.at(cell_req.nr_cgi);
+
+  if (not cell_req.time_window) {
+    logger.debug("Applying config update cell={:#x}", cell_req.nr_cgi.nci);
+    merge_cell_config_update(ctx.active, cell_req);
+    return true;
   }
 
-  logger.debug("Received config update cell={:#x} epoch_time={:%T} format={}",
+  logger.debug("Scheduling config update cell={:#x} start_time={:%T} end_time={:%T}",
                cell_req.nr_cgi.nci,
-               cell_req.epoch_time,
-               std::holds_alternative<ecef_coordinates_t>(cell_req.ephemeris_info) ? "ecef" : "orbital");
-
-  auto& ctx = it->second;
-
-  // Keep the update until its start time, after the pending updates that start no later.
+               cell_req.time_window->start_time,
+               cell_req.time_window->end_time);
   if (ctx.pending.full()) {
     logger.warning("Cell config queue full, cell={:#x}, dropping update", cell_req.nr_cgi.nci);
     return false;
   }
+  // Keep the update until its start time, after the pending updates that start no later.
   auto pos = std::upper_bound(ctx.pending.begin(),
                               ctx.pending.end(),
-                              cell_req.epoch_time,
+                              cell_req.time_window->start_time,
                               [](time_point t, const pending_cell_update& p) { return t < p.start_time; });
-  ctx.pending.insert(pos, pending_cell_update{cell_req.epoch_time, cell_req});
-
-  // Config the cell has once the update is in effect, used to find the satellites the update feeds.
-  ntn_cell_config base_cfg = ctx.active;
-  merge_cell_config_update(base_cfg, cell_req);
-
-  if (!base_cfg.ntn_cfg) {
-    logger.debug("Skipping serving satellite ephemeris update, TN cell={:#x}", cell_req.nr_cgi.nci);
-    return true;
-  }
-
-  per_satellite_context* sat_ctx = find_satellite_context(base_cfg.ntn_cfg->satellite_index);
-  if (sat_ctx == nullptr) {
-    logger.warning("Satellite index {} not found, cell={:#x}", base_cfg.ntn_cfg->satellite_index, cell_req.nr_cgi.nci);
-    return false;
-  }
-
-  if (!sat_ctx->ocm.enqueue_ephemeris_info(ephemeris_info_update{cell_req.epoch_time, cell_req.ephemeris_info})) {
-    return false;
-  }
-
-  if (cell_req.ntn_gateway_location) {
-    ntn_gateway_location_info gw_location{
-        cell_req.epoch_time, std::nullopt, *cell_req.ntn_gateway_location, std::nullopt};
-    if (not sat_ctx->ocm.enqueue_ntn_gw_location(gw_location)) {
-      return false;
-    }
-  }
-
-  // Enqueue sat-switch ephemeris and gateway immediately (time-gated by sat_switch.epoch_timestamp).
-  if (cell_req.sat_switch_with_resync && base_cfg.sat_switch) {
-    const sat_switch_with_resync_t& sat_sw     = *cell_req.sat_switch_with_resync;
-    per_satellite_context*          sat_sw_ctx = find_satellite_context(base_cfg.sat_switch->satellite_index);
-    if (sat_sw_ctx == nullptr) {
-      logger.warning("Sat-switch satellite index {} not found, cell={:#x}",
-                     base_cfg.sat_switch->satellite_index,
-                     cell_req.nr_cgi.nci);
-      return false;
-    }
-    if (sat_sw.epoch_timestamp && sat_sw.ntn_cfg.ephemeris_info) {
-      if (!sat_sw_ctx->ocm.enqueue_ephemeris_info(
-              ephemeris_info_update{*sat_sw.epoch_timestamp, *sat_sw.ntn_cfg.ephemeris_info})) {
-        logger.warning("Failed to enqueue sat-switch ephemeris, cell={:#x}", cell_req.nr_cgi.nci);
-        return false;
-      }
-      if (sat_sw.ntn_gateway_location) {
-        ntn_gateway_location_info gw_location{
-            *sat_sw.epoch_timestamp, std::nullopt, *sat_sw.ntn_gateway_location, std::nullopt};
-        if (!sat_sw_ctx->ocm.enqueue_ntn_gw_location(gw_location)) {
-          logger.warning("Failed to enqueue sat-switch gateway location, cell={:#x}", cell_req.nr_cgi.nci);
-          return false;
-        }
-      }
-    }
-  }
-
+  ctx.pending.insert(pos,
+                     pending_cell_update{cell_req.time_window->start_time, cell_req.time_window->end_time, cell_req});
   return true;
 }
 

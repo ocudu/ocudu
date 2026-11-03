@@ -9,6 +9,7 @@
 #include "ocudu/ntn/ntn_configuration_manager.h"
 #include "ocudu/ocudulog/logger.h"
 #include "fmt/format.h"
+#include <ctime>
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -32,6 +33,51 @@ public:
   ntn_config_update_result result_to_return;
 };
 
+/// Returns the milliseconds since the Unix epoch of the current time plus offset_ms.
+static int64_t now_ms_plus(int64_t offset_ms)
+{
+  return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+             .count() +
+         offset_ms;
+}
+
+static int64_t to_ms(std::chrono::system_clock::time_point t)
+{
+  return std::chrono::duration_cast<std::chrono::milliseconds>(t.time_since_epoch()).count();
+}
+
+/// Builds a satellite entry with an ECEF ephemeris.
+static nlohmann::json make_satellite(unsigned satellite_idx, int64_t epoch_ms)
+{
+  nlohmann::json sat;
+  sat["satellite_idx"]                         = satellite_idx;
+  sat["epoch_timestamp"]                       = static_cast<uint64_t>(epoch_ms);
+  sat["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
+  sat["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
+  sat["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
+  sat["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
+  sat["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
+  sat["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
+  return sat;
+}
+
+/// Builds a cell entry of PLMN 00101 that changes nothing.
+static nlohmann::json make_cell(uint64_t nci = 1)
+{
+  nlohmann::json cell;
+  cell["plmn"] = "00101";
+  cell["nci"]  = nci;
+  return cell;
+}
+
+static nr_cell_global_id_t make_cgi(uint64_t nci)
+{
+  nr_cell_global_id_t cgi;
+  cgi.plmn_id = plmn_identity::parse("00101").value();
+  cgi.nci     = nr_cell_identity::create(nci).value();
+  return cgi;
+}
+
 /// Test fixture for NTN config update remote command tests.
 class ntn_config_update_remote_command_test : public ::testing::Test
 {
@@ -48,573 +94,209 @@ protected:
     ocudulog::flush();
   }
 
-  dummy_ntn_configuration_manager ntn_cfg_manager;
-  ocudulog::basic_logger&         logger = ocudulog::fetch_basic_logger("TEST");
+  /// Runs the command with req, expecting it to fail with an error containing text.
+  void expect_error(const nlohmann::json& req, const std::string& text)
+  {
+    expected<nlohmann::json, std::string> result = cmd.execute(req);
+    ASSERT_FALSE(result.has_value());
+    logger.info("Received error: {}", result.error());
+    EXPECT_NE(result.error().find(text), std::string::npos)
+        << "Expected error containing '" << text << "', got: " << result.error();
+  }
+
+  /// Runs the command with req, expecting it to succeed.
+  void expect_success(const nlohmann::json& req)
+  {
+    expected<nlohmann::json, std::string> result = cmd.execute(req);
+    ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
+  }
+
+  /// Builds a request with one satellite and one cell.
+  nlohmann::json make_request(const nlohmann::json& cell) const
+  {
+    nlohmann::json req;
+    req["satellites"] = nlohmann::json::array({make_satellite(1, future_ms)});
+    req["cells"]      = nlohmann::json::array({cell});
+    return req;
+  }
+
+  dummy_ntn_configuration_manager  ntn_cfg_manager;
+  ntn_config_update_remote_command cmd{ntn_cfg_manager};
+  ocudulog::basic_logger&          logger    = ocudulog::fetch_basic_logger("TEST");
+  const int64_t                    future_ms = now_ms_plus(10000);
 };
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_succeeds)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Build request with one valid cell.
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-
-  // Optional fields.
-  cell["ta_info"]["ta_common"]               = 7874.95;
-  cell["ta_info"]["ta_common_drift"]         = 0.5;
-  cell["ta_info"]["ta_common_drift_variant"] = 0.1;
-
+  nlohmann::json sat                                      = make_satellite(1, future_ms);
+  sat["gateway_location"]["latitude"]                     = 45.0;
+  sat["gateway_location"]["longitude"]                    = 15.0;
+  sat["gateway_location"]["altitude"]                     = 100.0;
+  nlohmann::json cell                                     = make_cell();
+  cell["satellite_idx"]                                   = 1U;
+  cell["ntn_ul_sync_validity_duration"]                   = 5;
+  cell["ta_info"]["ta_common"]                            = 7874.95;
+  cell["ta_info"]["ta_common_drift"]                      = 0.5;
+  cell["ta_info"]["ta_common_drift_variant"]              = 0.1;
   cell["feeder_link_info"]["enable_doppler_compensation"] = true;
   cell["feeder_link_info"]["dl_freq"]                     = 2185000000.0;
   cell["feeder_link_info"]["ul_freq"]                     = 1995000000.0;
+  nlohmann::json req;
+  req["satellites"] = nlohmann::json::array({sat});
+  req["cells"]      = nlohmann::json::array({cell});
+  ntn_cfg_manager.result_to_return.succeeded.push_back(make_cgi(1));
 
-  cell["ntn_gateway_location"]["latitude"]  = 45.0;  // degrees
-  cell["ntn_gateway_location"]["longitude"] = 15.0;  // degrees
-  cell["ntn_gateway_location"]["altitude"]  = 100.0; // meters
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
 
-  req["cells"].push_back(cell);
-
-  // Setup expected result
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
-
-  // Execute command
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command succeeded
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].nr_cgi.nci.value(), 1);
-
-  // Verify epoch timestamp.
-  auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                      ntn_cfg_manager.last_request.cells[0].epoch_time.time_since_epoch())
-                      .count();
-  EXPECT_EQ(epoch_ms, future_time_ms);
-
-  // Verify required fields.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].ntn_ul_sync_validity_duration, 5);
-  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info));
-
-  // Verify ECEF coordinates.
-  auto& ecef = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info);
+  const ntn_config_update_info& last = ntn_cfg_manager.last_request;
+  ASSERT_EQ(last.satellites.size(), 1);
+  EXPECT_EQ(last.satellites[0].satellite_idx, 1U);
+  EXPECT_EQ(to_ms(last.satellites[0].epoch_time), future_ms);
+  ASSERT_TRUE(std::holds_alternative<ecef_coordinates_t>(last.satellites[0].ephemeris_info));
+  const auto& ecef = std::get<ecef_coordinates_t>(last.satellites[0].ephemeris_info);
   EXPECT_DOUBLE_EQ(ecef.position_x, 3578630.0);
   EXPECT_DOUBLE_EQ(ecef.position_y, 1234567.0);
   EXPECT_DOUBLE_EQ(ecef.position_z, 5432109.0);
   EXPECT_DOUBLE_EQ(ecef.velocity_vx, 1500.0);
   EXPECT_DOUBLE_EQ(ecef.velocity_vy, 3073.0);
   EXPECT_DOUBLE_EQ(ecef.velocity_vz, -2500.0);
+  ASSERT_TRUE(last.satellites[0].gateway_location.has_value());
+  EXPECT_DOUBLE_EQ(last.satellites[0].gateway_location->latitude, 45.0);
+  EXPECT_DOUBLE_EQ(last.satellites[0].gateway_location->longitude, 15.0);
+  EXPECT_DOUBLE_EQ(last.satellites[0].gateway_location->altitude, 100.0);
 
-  // Verify optional fields were parsed.
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ta_info.has_value());
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common, 7874.95);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common_drift, 0.5);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common_drift_variant, 0.1);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].feeder_link_info.has_value());
-  EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].feeder_link_info->enable_doppler_compensation);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].feeder_link_info->dl_freq, 2185000000.0);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].feeder_link_info->ul_freq, 1995000000.0);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location.has_value());
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location->latitude, 45.0);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location->longitude, 15.0);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location->altitude, 100.0);
+  ASSERT_EQ(last.cells.size(), 1);
+  const ntn_cell_config_update_info& c = last.cells[0];
+  EXPECT_EQ(c.nr_cgi.nci.value(), 1);
+  EXPECT_FALSE(c.time_window.has_value());
+  EXPECT_EQ(c.satellite_idx, 1U);
+  EXPECT_EQ(c.ntn_ul_sync_validity_duration, 5U);
+  ASSERT_TRUE(c.ta_info.has_value());
+  EXPECT_DOUBLE_EQ(c.ta_info->ta_common, 7874.95);
+  EXPECT_DOUBLE_EQ(c.ta_info->ta_common_drift, 0.5);
+  EXPECT_DOUBLE_EQ(c.ta_info->ta_common_drift_variant, 0.1);
+  ASSERT_TRUE(c.feeder_link_info.has_value());
+  EXPECT_TRUE(c.feeder_link_info->enable_doppler_compensation);
+  EXPECT_DOUBLE_EQ(c.feeder_link_info->dl_freq, 2185000000.0);
+  EXPECT_DOUBLE_EQ(c.feeder_link_info->ul_freq, 1995000000.0);
 }
 
 TEST_F(ntn_config_update_remote_command_test, multi_cell_with_complete_config)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Use future timestamp (current time + 10 seconds).
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  // Build JSON request: Multi-cell with complete config per cell.
+  nlohmann::json cell1                   = make_cell(1);
+  cell1["satellite_idx"]                 = 1U;
+  cell1["ntn_ul_sync_validity_duration"] = 5;
+  nlohmann::json cell2                   = make_cell(2);
+  cell2["satellite_idx"]                 = 2U;
+  cell2["ntn_ul_sync_validity_duration"] = 10;
   nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
+  req["satellites"] = nlohmann::json::array({make_satellite(1, future_ms), make_satellite(2, future_ms + 1000)});
+  req["cells"]      = nlohmann::json::array({cell1, cell2});
 
-  nlohmann::json cell1;
-  cell1["plmn"]                                  = "00101";
-  cell1["nci"]                                   = static_cast<uint64_t>(1);
-  cell1["epoch_timestamp"]                       = future_time_ms;
-  cell1["ntn_ul_sync_validity_duration"]         = 5;
-  cell1["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell1["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell1["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
 
-  nlohmann::json cell2;
-  cell2["plmn"]                                         = "00101";
-  cell2["nci"]                                          = static_cast<uint64_t>(2);
-  cell2["epoch_timestamp"]                              = future_time_ms + 10000ULL;
-  cell2["ntn_ul_sync_validity_duration"]                = 5;
-  cell2["ephemeris_info"]["orbital"]["semi_major_axis"] = 6917000.0;
-  cell2["ephemeris_info"]["orbital"]["eccentricity"]    = 0.001;
-  cell2["ephemeris_info"]["orbital"]["periapsis"]       = 0.5236;
-  cell2["ephemeris_info"]["orbital"]["longitude"]       = 1.0472;
-  cell2["ephemeris_info"]["orbital"]["inclination"]     = 1.5708;
-  cell2["ephemeris_info"]["orbital"]["mean_anomaly"]    = 0.7854;
-
-  req["cells"].push_back(cell1);
-  req["cells"].push_back(cell2);
-
-  // Setup expected result.
-  nr_cell_global_id_t cgi1;
-  cgi1.plmn_id = plmn_identity::parse("00101").value();
-  cgi1.nci     = nr_cell_identity::create(1).value();
-
-  nr_cell_global_id_t cgi2;
-  cgi2.plmn_id = plmn_identity::parse("00101").value();
-  cgi2.nci     = nr_cell_identity::create(2).value();
-
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi1);
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi2);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command succeeded.
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-
-  // Verify correct number of cells were sent to manager.
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 2);
-
-  // Verify first cell config.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].nr_cgi.nci.value(), 1);
-
-  // Verify epoch timestamp for cell 1.
-  auto epoch1_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[0].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch1_ms, future_time_ms);
-
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].ntn_ul_sync_validity_duration, 5);
-  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info));
-
-  // Verify all ECEF coordinates for cell 1.
-  auto& ecef1 = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef1.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vz, -2500.0);
-
-  // Verify second cell config (uses orbital parameters).
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].nr_cgi.nci.value(), 2);
-
-  // Verify epoch timestamp for cell 2.
-  auto epoch2_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[1].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch2_ms, future_time_ms + 10000ULL);
-
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].ntn_ul_sync_validity_duration, 5);
-  EXPECT_TRUE(std::holds_alternative<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info));
-
-  // Verify all orbital parameters for cell 2.
-  auto& orbital2 = std::get<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info);
-  EXPECT_DOUBLE_EQ(orbital2.semi_major_axis, 6917000.0);
-  EXPECT_DOUBLE_EQ(orbital2.eccentricity, 0.001);
-  EXPECT_DOUBLE_EQ(orbital2.periapsis, 0.5236);
-  EXPECT_DOUBLE_EQ(orbital2.longitude, 1.0472);
-  EXPECT_DOUBLE_EQ(orbital2.inclination, 1.5708);
-  EXPECT_DOUBLE_EQ(orbital2.mean_anomaly, 0.7854);
+  const ntn_config_update_info& last = ntn_cfg_manager.last_request;
+  ASSERT_EQ(last.satellites.size(), 2);
+  EXPECT_EQ(last.satellites[1].satellite_idx, 2U);
+  EXPECT_EQ(to_ms(last.satellites[1].epoch_time), future_ms + 1000);
+  ASSERT_EQ(last.cells.size(), 2);
+  EXPECT_EQ(last.cells[0].satellite_idx, 1U);
+  EXPECT_EQ(last.cells[0].ntn_ul_sync_validity_duration, 5U);
+  EXPECT_EQ(last.cells[1].nr_cgi.nci.value(), 2);
+  EXPECT_EQ(last.cells[1].satellite_idx, 2U);
+  EXPECT_EQ(last.cells[1].ntn_ul_sync_validity_duration, 10U);
 }
 
 TEST_F(ntn_config_update_remote_command_test, common_config_with_overrides)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Build JSON request: Common config + per-cell overrides.
   nlohmann::json req;
+  req["common_ntn_config"]["ntn_ul_sync_validity_duration"] = 5;
+  req["common_ntn_config"]["time_window"]["start_time"]     = future_ms;
+  req["common_ntn_config"]["time_window"]["end_time"]       = future_ms + 5000;
+  nlohmann::json cell2                                      = make_cell(2);
+  cell2["ntn_ul_sync_validity_duration"]                    = 10;
+  nlohmann::json cell3                                      = make_cell(3);
+  cell3["satellite_idx"]                                    = 4U;
+  req["cells"]                                              = nlohmann::json::array({make_cell(1), cell2, cell3});
 
-  // Use future timestamp.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
 
-  // Common NTN config
-  req["common_ntn_config"]["epoch_timestamp"]                       = future_time_ms;
-  req["common_ntn_config"]["ntn_ul_sync_validity_duration"]         = 5;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-
-  // Cells array.
-  req["cells"] = nlohmann::json::array();
-
-  // Cell 1: Uses common config (no cell-specific fields).
-  nlohmann::json cell1;
-  cell1["plmn"] = "00101";
-  cell1["nci"]  = static_cast<uint64_t>(1);
-
-  // Cell 2: Override epoch_timestamp (directly in cell, no "overrides" wrapper).
-  nlohmann::json cell2;
-  cell2["plmn"]            = "00101";
-  cell2["nci"]             = static_cast<uint64_t>(2);
-  cell2["epoch_timestamp"] = future_time_ms + 10000ULL;
-
-  // Cell 3: Override epoch and ephemeris with orbital parameters (directly in cell).
-  nlohmann::json cell3;
-  cell3["plmn"]                                         = "00101";
-  cell3["nci"]                                          = static_cast<uint64_t>(3);
-  cell3["epoch_timestamp"]                              = future_time_ms + 20000ULL;
-  cell3["ephemeris_info"]["orbital"]["semi_major_axis"] = 6917000.0;
-  cell3["ephemeris_info"]["orbital"]["eccentricity"]    = 0.001;
-  cell3["ephemeris_info"]["orbital"]["periapsis"]       = 0.5236;
-  cell3["ephemeris_info"]["orbital"]["longitude"]       = 1.0472;
-  cell3["ephemeris_info"]["orbital"]["inclination"]     = 1.5708;
-  cell3["ephemeris_info"]["orbital"]["mean_anomaly"]    = 0.7854;
-
-  req["cells"].push_back(cell1);
-  req["cells"].push_back(cell2);
-  req["cells"].push_back(cell3);
-
-  // Setup expected result.
-  nr_cell_global_id_t cgi1, cgi2, cgi3;
-  cgi1.plmn_id = plmn_identity::parse("00101").value();
-  cgi1.nci     = nr_cell_identity::create(1).value();
-  cgi2.plmn_id = plmn_identity::parse("00101").value();
-  cgi2.nci     = nr_cell_identity::create(2).value();
-  cgi3.plmn_id = plmn_identity::parse("00101").value();
-  cgi3.nci     = nr_cell_identity::create(3).value();
-
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi1);
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi2);
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi3);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command succeeded.
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-
-  // Verify correct number of cells.
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 3);
-
-  // Verify Cell 1: Uses common config.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].nr_cgi.nci.value(), 1);
-  auto epoch1_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[0].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch1_ms, future_time_ms);
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all ECEF coordinates from common config.
-  auto& ecef1 = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef1.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vz, -2500.0);
-
-  // Verify Cell 2: Overridden epoch_timestamp, other parameters from common config.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].nr_cgi.nci.value(), 2);
-
-  // Verify epoch timestamp (cell-specific override).
-  auto epoch2_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[1].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch2_ms, future_time_ms + 10000ULL);
-
-  // Verify ntn_ul_sync_validity_duration (from common config).
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all ECEF coordinates (from common config).
-  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info));
-  auto& ecef2 = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef2.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef2.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef2.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef2.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef2.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef2.velocity_vz, -2500.0);
-
-  // Verify Cell 3: Overridden epoch_timestamp and ephemeris_info, ntn_ul_sync_validity_duration from common config.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[2].nr_cgi.nci.value(), 3);
-
-  // Verify epoch timestamp (cell-specific override).
-  auto epoch3_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[2].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch3_ms, future_time_ms + 20000ULL);
-
-  // Verify ntn_ul_sync_validity_duration (from common config).
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[2].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all orbital parameters (cell-specific override - uses orbital instead of ECEF).
-  EXPECT_TRUE(std::holds_alternative<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[2].ephemeris_info));
-  auto& orbital3 = std::get<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[2].ephemeris_info);
-  EXPECT_DOUBLE_EQ(orbital3.semi_major_axis, 6917000.0);
-  EXPECT_DOUBLE_EQ(orbital3.eccentricity, 0.001);
-  EXPECT_DOUBLE_EQ(orbital3.periapsis, 0.5236);
-  EXPECT_DOUBLE_EQ(orbital3.longitude, 1.0472);
-  EXPECT_DOUBLE_EQ(orbital3.inclination, 1.5708);
-  EXPECT_DOUBLE_EQ(orbital3.mean_anomaly, 0.7854);
+  const auto& cells = ntn_cfg_manager.last_request.cells;
+  ASSERT_EQ(cells.size(), 3);
+  for (const auto& c : cells) {
+    ASSERT_TRUE(c.time_window.has_value());
+    EXPECT_EQ(to_ms(c.time_window->start_time), future_ms);
+    EXPECT_EQ(to_ms(c.time_window->end_time), future_ms + 5000);
+  }
+  EXPECT_EQ(cells[0].ntn_ul_sync_validity_duration, 5U);
+  EXPECT_FALSE(cells[0].satellite_idx.has_value());
+  EXPECT_EQ(cells[1].ntn_ul_sync_validity_duration, 10U);
+  EXPECT_EQ(cells[2].ntn_ul_sync_validity_duration, 5U);
+  EXPECT_EQ(cells[2].satellite_idx, 4U);
 }
 
 TEST_F(ntn_config_update_remote_command_test, common_config_without_cells_fails)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Build request with common_ntn_config but without cells array.
   nlohmann::json req;
-
-  // Use future timestamp.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  // Common NTN config - but no cells defined.
-  req["common_ntn_config"]["epoch_timestamp"]                       = future_time_ms;
-  req["common_ntn_config"]["ntn_ul_sync_validity_duration"]         = 5;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-
-  // No cells array provided - cell identities (NCIs) are unknown.
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command failed - cannot apply config without knowing which cells to update.
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("cells") != std::string::npos ||
-              result.error().find("must have") != std::string::npos)
-      << "Expected error about missing cells, got: " << result.error();
+  req["satellites"]                                         = nlohmann::json::array({make_satellite(1, future_ms)});
+  req["common_ntn_config"]["ntn_ul_sync_validity_duration"] = 5;
+  expect_error(req, "common_ntn_config");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_cells_array_is_empty_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Build request with empty cells array.
   nlohmann::json req;
   req["cells"] = nlohmann::json::array();
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command failed - empty cells array.
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("empty") != std::string::npos)
-      << "Expected error about empty cells array, got: " << result.error();
+  expect_error(req, "At least one of");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_some_cells_fail_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Build simple request.
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  // Use future timestamp.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json cell1;
-  cell1["plmn"]                                  = "00101";
-  cell1["nci"]                                   = static_cast<uint64_t>(1);
-  cell1["epoch_timestamp"]                       = future_time_ms;
-  cell1["ntn_ul_sync_validity_duration"]         = 5;
-  cell1["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell1["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell1["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-
-  req["cells"].push_back(cell1);
-
-  // Setup result with failed cell.
-  nr_cell_global_id_t cgi1;
-  cgi1.plmn_id = plmn_identity::parse("00101").value();
-  cgi1.nci     = nr_cell_identity::create(1).value();
-
-  ntn_cfg_manager.result_to_return.failed.push_back(cgi1);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command failed.
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  // Check for the enhanced error format with cell details
-  EXPECT_TRUE(result.error().find("failed") != std::string::npos || result.error().find("Failed") != std::string::npos)
-      << "Expected error about failed cells, got: " << result.error();
+  ntn_cfg_manager.result_to_return.failed.push_back(make_cgi(1));
+  expect_error(make_request(make_cell()), "failed for 1 cell(s)");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_invalid_format_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Build invalid request (missing cells array).
   nlohmann::json req;
   req["epoch_timestamp"] = 1706000000000ULL;
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command failed.
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("'cells' field is required") != std::string::npos)
-      << "Expected error about missing cells array, got: " << result.error();
+  expect_error(req, "At least one of");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_request_has_invalid_field_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  cell["polarization"]["dl"]                    = "circular"; // Not one of rhcp/lhcp/linear.
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("polarization") != std::string::npos ||
-              result.error().find("Invalid") != std::string::npos)
-      << "Expected error about invalid polarization type, got: " << result.error();
+  nlohmann::json cell = make_cell();
+  // Not one of rhcp/lhcp/linear.
+  cell["polarization"]["dl"] = "circular";
+  expect_error(make_request(cell), "polarization");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_one_cell_has_invalid_config_then_entire_request_is_rejected)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Use future timestamp.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  // Build JSON request with multiple cells where one has invalid config.
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  // Cell 1: Valid config.
-  nlohmann::json cell1;
-  cell1["plmn"]                                  = "00101";
-  cell1["nci"]                                   = static_cast<uint64_t>(1);
-  cell1["epoch_timestamp"]                       = future_time_ms;
-  cell1["ntn_ul_sync_validity_duration"]         = 5;
-  cell1["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell1["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell1["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell1["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-
-  // Cell 2: Invalid config (missing required field: epoch_timestamp).
-  nlohmann::json cell2;
-  cell2["plmn"] = "00101";
-  cell2["nci"]  = static_cast<uint64_t>(2);
-  // Missing epoch_timestamp - should cause parsing to fail
-  cell2["ntn_ul_sync_validity_duration"]         = 5;
-  cell2["ephemeris_info"]["ecef"]["position_x"]  = 4000000.0;
-  cell2["ephemeris_info"]["ecef"]["position_y"]  = 2000000.0;
-  cell2["ephemeris_info"]["ecef"]["position_z"]  = 3500000.0;
-  cell2["ephemeris_info"]["ecef"]["velocity_vx"] = 2000.0;
-  cell2["ephemeris_info"]["ecef"]["velocity_vy"] = 2500.0;
-  cell2["ephemeris_info"]["ecef"]["velocity_vz"] = -1800.0;
-
-  req["cells"].push_back(cell1);
+  nlohmann::json cell2 = make_cell(2);
+  // Not an integer.
+  cell2["satellite_idx"] = "one";
+  nlohmann::json req     = make_request(make_cell(1));
   req["cells"].push_back(cell2);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command failed - entire request should be rejected when one cell fails parsing.
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("epoch_timestamp") != std::string::npos ||
-              result.error().find("Failed to parse") != std::string::npos)
-      << "Expected error about missing required field, got: " << result.error();
+  expect_error(req, "Failed to parse config for cell NCI=2");
 }
 
 TEST_F(ntn_config_update_remote_command_test,
@@ -622,1217 +304,474 @@ TEST_F(ntn_config_update_remote_command_test,
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Use future timestamp.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  // Build JSON request with common config and multiple cells, where one cell has invalid override.
   nlohmann::json req;
-
-  // Common NTN config (valid).
-  req["common_ntn_config"]["epoch_timestamp"]                       = future_time_ms;
-  req["common_ntn_config"]["ntn_ul_sync_validity_duration"]         = 5;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  req["common_ntn_config"]["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-
-  // Cells array.
-  req["cells"] = nlohmann::json::array();
-
-  // Cell 1: Valid (uses common config).
-  nlohmann::json cell1;
-  cell1["plmn"] = "00101";
-  cell1["nci"]  = static_cast<uint64_t>(1);
-
-  // Cell 2: Invalid override (invalid PLMN format).
-  nlohmann::json cell2;
-  cell2["plmn"] = "invalid_plmn"; // Invalid PLMN should cause parsing to fail
-  cell2["nci"]  = static_cast<uint64_t>(2);
-
-  req["cells"].push_back(cell1);
-  req["cells"].push_back(cell2);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command failed - entire request should be rejected when one cell fails parsing.
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("Failed to parse") != std::string::npos)
-      << "Expected error about failed parsing, got: " << result.error();
+  req["common_ntn_config"]["ntn_ul_sync_validity_duration"] = 5;
+  nlohmann::json cell2                                      = make_cell(2);
+  cell2["plmn"]                                             = "invalid_plmn";
+  req["cells"]                                              = nlohmann::json::array({make_cell(1), cell2});
+  expect_error(req, "Failed to parse");
 }
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_from_json_string)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Calculate future timestamp.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  auto t_service_ms = future_time_ms + 2000ULL;
-  auto sat_start_ms = future_time_ms + 5000ULL;
-  auto sat_epoch_ms = future_time_ms + 3000ULL;
-
-  // Define NTN config update request as JSON string with all possible fields supported by WS update.
+  // Every field the WebSocket update supports.
   std::string json_str = fmt::format(R"json(
 {{
+  "satellites": [
+    {{
+      "satellite_idx": 1,
+      "epoch_timestamp": {0},
+      "ephemeris_info": {{
+        "orbital": {{
+          "semi_major_axis": 6917000.0, "eccentricity": 0.001, "periapsis": 0.5236,
+          "longitude": 1.0472, "inclination": 1.5708, "mean_anomaly": 0.7854
+        }}
+      }},
+      "gateway_location": {{ "latitude": 45.0, "longitude": 15.0, "altitude": 100.0 }}
+    }},
+    {{
+      "satellite_idx": 2,
+      "epoch_timestamp": {0},
+      "ephemeris_info": {{
+        "ecef": {{
+          "position_x": 1.0, "position_y": 2.0, "position_z": 3.0,
+          "velocity_vx": 4.0, "velocity_vy": 5.0, "velocity_vz": 6.0
+        }}
+      }}
+    }}
+  ],
   "cells": [
     {{
       "plmn": "00101",
       "nci": 1,
-      "epoch_timestamp": {},
+      "time_window": {{ "start_time": {1}, "end_time": {2} }},
+      "satellite_idx": 1,
       "ntn_ul_sync_validity_duration": 5,
-      "ephemeris_info": {{
-        "ecef": {{
-          "position_x": 3578630.0,
-          "position_y": 1234567.0,
-          "position_z": 5432109.0,
-          "velocity_vx": 1500.0,
-          "velocity_vy": 3073.0,
-          "velocity_vz": -2500.0
-        }}
-      }},
-      "ta_info": {{
-        "ta_common": 7874.95,
-        "ta_common_drift": 0.5,
-        "ta_common_drift_variant": 0.1
-      }},
-      "feeder_link_info": {{
-        "enable_doppler_compensation": true,
-        "dl_freq": 2185000000.0,
-        "ul_freq": 1995000000.0
-      }},
-      "ntn_gateway_location": {{
-        "latitude": 45.0,
-        "longitude": 15.0,
-        "altitude": 100.0
-      }},
-      "reference_location": {{
-        "latitude": 44.5,
-        "longitude": 14.5
-      }},
-      "distance_threshold": 10000,
-      "t_service": {},
-      "polarization": {{
-        "dl": "lhcp",
-        "ul": "rhcp"
-      }},
+      "ta_info": {{ "ta_common": 7874.95, "ta_common_drift": 0.5, "ta_common_drift_variant": 0.1 }},
+      "feeder_link_info": {{ "enable_doppler_compensation": true, "dl_freq": 2185000000.0, "ul_freq": 1995000000.0 }},
+      "reference_location": {{ "latitude": 46.0, "longitude": 16.0 }},
+      "distance_threshold": 10,
+      "t_service": {3},
+      "polarization": {{ "dl": "rhcp", "ul": "lhcp" }},
       "ta_report": true,
-      "moving_ref_location": {{
-        "latitude": 44.1,
-        "longitude": 14.1
-      }},
-      "ncells": [
-        {{
-          "pci": 2,
-          "carrier_freq": 650000
-        }},
-        {{
-          "pci": 3,
-          "carrier_freq": 650001
-        }}
-      ],
+      "moving_ref_location": {{ "latitude": 47.0, "longitude": 17.0 }},
+      "ncells": [ {{ "pci": 2, "carrier_freq": 650000, "satellite_idx": 2 }} ],
       "sat_switch_with_resync": {{
-        "epoch_timestamp": {},
-        "ntn_gateway_location": {{
-          "latitude": 46.1,
-          "longitude": 16.2,
-          "altitude": 120.0
-        }},
-        "t_service_start": {},
+        "satellite_idx": 2,
+        "t_service_start": {4},
         "ssb_time_offset_sf": 60,
-        "ntn_cfg": {{
-          "cell_specific_koffset": 16,
-          "k_mac": 32,
-          "ntn_ul_sync_validity_dur": 10,
-          "ta_report": true,
-          "ta_info": {{
-            "ta_common": 100.0,
-            "ta_common_drift": 0.01,
-            "ta_common_drift_variant": 0.001
-          }},
-          "polarization": {{
-            "dl": "rhcp",
-            "ul": "lhcp"
-          }},
-          "ephemeris_info": {{
-            "orbital": {{
-              "semi_major_axis": 7000000.0,
-              "eccentricity": 0.002,
-              "periapsis": 0.3,
-              "longitude": 1.3,
-              "inclination": 1.5,
-              "mean_anomaly": 0.7
-            }}
-          }}
-        }}
+        "ntn_cfg": {{ "cell_specific_koffset": 16, "k_mac": 32, "ntn_ul_sync_validity_dur": 10, "ta_report": true }}
       }}
     }}
   ]
 }}
 )json",
-                                     future_time_ms,
-                                     t_service_ms,
-                                     sat_epoch_ms,
-                                     sat_start_ms);
+                                     future_ms,
+                                     future_ms + 1000,
+                                     future_ms + 6000,
+                                     future_ms + 2000,
+                                     future_ms + 5000);
 
-  // Parse JSON string.
-  nlohmann::json req = nlohmann::json::parse(json_str);
-  logger.info("Parsed JSON request:\n{}", req.dump(2));
+  ASSERT_NO_FATAL_FAILURE(expect_success(nlohmann::json::parse(json_str)));
 
-  // Setup expected result.
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
+  const ntn_config_update_info& last = ntn_cfg_manager.last_request;
+  ASSERT_EQ(last.satellites.size(), 2);
+  ASSERT_TRUE(std::holds_alternative<orbital_coordinates_t>(last.satellites[0].ephemeris_info));
+  const auto& orbital = std::get<orbital_coordinates_t>(last.satellites[0].ephemeris_info);
+  EXPECT_DOUBLE_EQ(orbital.semi_major_axis, 6917000.0);
+  EXPECT_DOUBLE_EQ(orbital.eccentricity, 0.001);
+  EXPECT_DOUBLE_EQ(orbital.periapsis, 0.5236);
+  EXPECT_DOUBLE_EQ(orbital.longitude, 1.0472);
+  EXPECT_DOUBLE_EQ(orbital.inclination, 1.5708);
+  EXPECT_DOUBLE_EQ(orbital.mean_anomaly, 0.7854);
+  EXPECT_TRUE(last.satellites[0].gateway_location.has_value());
+  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(last.satellites[1].ephemeris_info));
+  EXPECT_FALSE(last.satellites[1].gateway_location.has_value());
 
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command succeeded.
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].nr_cgi.nci.value(), 1);
-
-  // Verify epoch timestamp.
-  auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                      ntn_cfg_manager.last_request.cells[0].epoch_time.time_since_epoch())
-                      .count();
-  EXPECT_EQ(epoch_ms, future_time_ms);
-
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all ECEF coordinates.
-  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info));
-  auto& ecef = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef.velocity_vz, -2500.0);
-
-  // Verify optional fields were parsed.
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ta_info.has_value());
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common, 7874.95);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common_drift, 0.5);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common_drift_variant, 0.1);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].feeder_link_info.has_value());
-  EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].feeder_link_info->enable_doppler_compensation);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].feeder_link_info->dl_freq, 2185000000.0);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].feeder_link_info->ul_freq, 1995000000.0);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location.has_value());
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location->latitude, 45.0);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location->longitude, 15.0);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ntn_gateway_location->altitude, 100.0);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].reference_location.has_value());
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].reference_location->latitude, 44.5);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].reference_location->longitude, 14.5);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].distance_threshold.has_value());
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].distance_threshold.value(), 10000U);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].t_service.has_value());
-  auto t_service_parsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 ntn_cfg_manager.last_request.cells[0].t_service->time_since_epoch())
-                                 .count();
-  EXPECT_EQ(t_service_parsed_ms, t_service_ms);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].polarization.has_value());
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].polarization->dl.has_value());
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].polarization->ul.has_value());
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].polarization->dl.value(),
-            ntn_polarization_t::polarization_type::lhcp);
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].polarization->ul.value(),
-            ntn_polarization_t::polarization_type::rhcp);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ta_report.has_value());
-  EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].ta_report.value());
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].moving_ref_location.has_value());
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].moving_ref_location->latitude, 44.1);
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].moving_ref_location->longitude, 14.1);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells.has_value());
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells[0].ncells->size(), 2);
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[0].phys_cell_id.has_value());
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[0].carrier_freq.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[0].phys_cell_id.value(), 2);
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[0].carrier_freq->value(), 650000);
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[1].phys_cell_id.has_value());
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[1].carrier_freq.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[1].phys_cell_id.value(), 3);
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[1].carrier_freq->value(), 650001);
-
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync.has_value());
-  const auto& sat_sw = *ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync;
-  ASSERT_TRUE(sat_sw.t_service_start.has_value());
-  auto sat_start_parsed_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(sat_sw.t_service_start->time_since_epoch()).count();
-  EXPECT_EQ(sat_start_parsed_ms, sat_start_ms);
-  ASSERT_TRUE(sat_sw.epoch_timestamp.has_value());
-  auto sat_epoch_parsed_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(sat_sw.epoch_timestamp->time_since_epoch()).count();
-  EXPECT_EQ(sat_epoch_parsed_ms, sat_epoch_ms);
-  ASSERT_TRUE(sat_sw.ntn_gateway_location.has_value());
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_gateway_location->latitude, 46.1);
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_gateway_location->longitude, 16.2);
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_gateway_location->altitude, 120.0);
-  ASSERT_TRUE(sat_sw.ssb_time_offset_sf.has_value());
-  EXPECT_EQ(sat_sw.ssb_time_offset_sf->value(), 60);
-
-  ASSERT_TRUE(sat_sw.ntn_cfg.cell_specific_koffset.has_value());
-  EXPECT_EQ(sat_sw.ntn_cfg.cell_specific_koffset->count(), 16);
-  ASSERT_TRUE(sat_sw.ntn_cfg.k_mac.has_value());
-  EXPECT_EQ(sat_sw.ntn_cfg.k_mac->count(), 32);
-  ASSERT_TRUE(sat_sw.ntn_cfg.ntn_ul_sync_validity_dur.has_value());
-  EXPECT_EQ(sat_sw.ntn_cfg.ntn_ul_sync_validity_dur.value(), 10U);
-  ASSERT_TRUE(sat_sw.ntn_cfg.ta_report.has_value());
-  EXPECT_TRUE(sat_sw.ntn_cfg.ta_report.value());
-  ASSERT_TRUE(sat_sw.ntn_cfg.ta_info.has_value());
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_cfg.ta_info->ta_common, 100.0);
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_cfg.ta_info->ta_common_drift, 0.01);
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_cfg.ta_info->ta_common_drift_variant, 0.001);
-  ASSERT_TRUE(sat_sw.ntn_cfg.polarization.has_value());
-  ASSERT_TRUE(sat_sw.ntn_cfg.polarization->dl.has_value());
-  ASSERT_TRUE(sat_sw.ntn_cfg.polarization->ul.has_value());
-  EXPECT_EQ(sat_sw.ntn_cfg.polarization->dl.value(), ntn_polarization_t::polarization_type::rhcp);
-  EXPECT_EQ(sat_sw.ntn_cfg.polarization->ul.value(), ntn_polarization_t::polarization_type::lhcp);
-  ASSERT_TRUE(sat_sw.ntn_cfg.ephemeris_info.has_value());
-  EXPECT_TRUE(std::holds_alternative<orbital_coordinates_t>(sat_sw.ntn_cfg.ephemeris_info.value()));
-  const auto& sat_orb = std::get<orbital_coordinates_t>(sat_sw.ntn_cfg.ephemeris_info.value());
-  EXPECT_DOUBLE_EQ(sat_orb.semi_major_axis, 7000000.0);
-  EXPECT_DOUBLE_EQ(sat_orb.eccentricity, 0.002);
-  EXPECT_DOUBLE_EQ(sat_orb.periapsis, 0.3);
-  EXPECT_DOUBLE_EQ(sat_orb.longitude, 1.3);
-  EXPECT_DOUBLE_EQ(sat_orb.inclination, 1.5);
-  EXPECT_DOUBLE_EQ(sat_orb.mean_anomaly, 0.7);
+  ASSERT_EQ(last.cells.size(), 1);
+  const ntn_cell_config_update_info& c = last.cells[0];
+  ASSERT_TRUE(c.time_window.has_value());
+  EXPECT_EQ(to_ms(c.time_window->start_time), future_ms + 1000);
+  EXPECT_EQ(to_ms(c.time_window->end_time), future_ms + 6000);
+  EXPECT_EQ(c.satellite_idx, 1U);
+  EXPECT_EQ(c.ntn_ul_sync_validity_duration, 5U);
+  ASSERT_TRUE(c.reference_location.has_value());
+  EXPECT_DOUBLE_EQ(c.reference_location->latitude, 46.0);
+  EXPECT_EQ(c.distance_threshold, 10U);
+  ASSERT_TRUE(c.t_service.has_value());
+  EXPECT_EQ(to_ms(*c.t_service), future_ms + 2000);
+  ASSERT_TRUE(c.polarization.has_value());
+  EXPECT_EQ(c.polarization->dl, ntn_polarization_t::polarization_type::rhcp);
+  EXPECT_EQ(c.polarization->ul, ntn_polarization_t::polarization_type::lhcp);
+  EXPECT_EQ(c.ta_report, true);
+  ASSERT_TRUE(c.moving_ref_location.has_value());
+  EXPECT_DOUBLE_EQ(c.moving_ref_location->longitude, 17.0);
+  ASSERT_TRUE(c.ncells.has_value());
+  ASSERT_EQ(c.ncells->size(), 1);
+  EXPECT_EQ((*c.ncells)[0].satellite_idx, 2U);
+  EXPECT_EQ((*c.ncells)[0].phys_cell_id, 2);
+  ASSERT_TRUE(c.sat_switch_with_resync.has_value());
+  EXPECT_EQ(c.sat_switch_with_resync->satellite_idx, 2U);
+  ASSERT_TRUE(c.sat_switch_with_resync->t_service_start.has_value());
+  EXPECT_EQ(to_ms(*c.sat_switch_with_resync->t_service_start), future_ms + 5000);
 }
 
-TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_iso_timestamp_string)
+TEST_F(ntn_config_update_remote_command_test, satellite_update_with_iso_timestamp_string)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Generate future ISO timestamp string (current time + 10 seconds, without milliseconds).
+  // ISO timestamp string without milliseconds.
   auto        future_time       = std::chrono::system_clock::now() + std::chrono::seconds(10);
   std::time_t time_t_future     = std::chrono::system_clock::to_time_t(future_time);
-  int64_t     expected_epoch_ms = static_cast<int64_t>(time_t_future) * 1000; // No milliseconds
+  int64_t     expected_epoch_ms = static_cast<int64_t>(time_t_future) * 1000;
   std::tm     tm_future         = *std::gmtime(&time_t_future);
   char        iso_buffer[32];
   std::strftime(iso_buffer, sizeof(iso_buffer), "%Y-%m-%dT%H:%M:%S", &tm_future);
-  std::string iso_timestamp = std::string(iso_buffer);
 
-  // Build request with ISO timestamp string.
   nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
+  nlohmann::json sat     = make_satellite(1, 0);
+  sat["epoch_timestamp"] = std::string(iso_buffer);
+  req["satellites"]      = nlohmann::json::array({sat});
 
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = iso_timestamp; // ISO format without milliseconds
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
 
-  req["cells"].push_back(cell);
-
-  // Setup expected result.
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command succeeded.
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].nr_cgi.nci.value(), 1);
-
-  // Verify timestamp parsed correctly from ISO format (without milliseconds).
-  auto epoch_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                      ntn_cfg_manager.last_request.cells[0].epoch_time.time_since_epoch())
-                      .count();
-  EXPECT_EQ(epoch_ms, expected_epoch_ms);
-
-  // Verify ntn_ul_sync_validity_duration.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all ECEF coordinates.
-  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info));
-  auto& ecef = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef.velocity_vz, -2500.0);
-}
-
-TEST_F(ntn_config_update_remote_command_test, multi_cell_update_from_json_string)
-{
-  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
-
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Calculate future timestamp in milliseconds for cell 1.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  // Generate future ISO timestamp string for cell 2 (current time + 20 seconds).
-  auto        future_time        = std::chrono::system_clock::now() + std::chrono::seconds(20);
-  std::time_t time_t_future      = std::chrono::system_clock::to_time_t(future_time);
-  int64_t     expected_epoch2_ms = static_cast<int64_t>(time_t_future) * 1000; // No milliseconds
-  std::tm     tm_future          = *std::gmtime(&time_t_future);
-  char        iso_buffer[32];
-  std::strftime(iso_buffer, sizeof(iso_buffer), "%Y-%m-%dT%H:%M:%S", &tm_future);
-  std::string iso_timestamp = std::string(iso_buffer);
-
-  // Define multi-cell NTN config update request as JSON string.
-  // Cell 1 uses milliseconds (number), Cell 2 uses ISO timestamp (string).
-  std::string json_str = fmt::format(R"json(
-{{
-  "cells": [
-    {{
-      "plmn": "00101",
-      "nci": 1,
-      "epoch_timestamp": {},
-      "ntn_ul_sync_validity_duration": 5,
-      "ephemeris_info": {{
-        "ecef": {{
-          "position_x": 3578630.0,
-          "position_y": 1234567.0,
-          "position_z": 5432109.0,
-          "velocity_vx": 1500.0,
-          "velocity_vy": 3073.0,
-          "velocity_vz": -2500.0
-        }}
-      }}
-    }},
-    {{
-      "plmn": "00101",
-      "nci": 2,
-      "epoch_timestamp": "{}",
-      "ntn_ul_sync_validity_duration": 5,
-      "ephemeris_info": {{
-        "orbital": {{
-          "semi_major_axis": 6917000.0,
-          "eccentricity": 0.001,
-          "periapsis": 0.5236,
-          "longitude": 1.0472,
-          "inclination": 1.5708,
-          "mean_anomaly": 0.7854
-        }}
-      }}
-    }}
-  ]
-}}
-)json",
-                                     future_time_ms,
-                                     iso_timestamp);
-
-  // Parse JSON string.
-  nlohmann::json req = nlohmann::json::parse(json_str);
-  logger.info("Parsed multi-cell JSON request:\n{}", req.dump(2));
-
-  // Setup expected result.
-  nr_cell_global_id_t cgi1, cgi2;
-  cgi1.plmn_id = plmn_identity::parse("00101").value();
-  cgi1.nci     = nr_cell_identity::create(1).value();
-  cgi2.plmn_id = plmn_identity::parse("00101").value();
-  cgi2.nci     = nr_cell_identity::create(2).value();
-
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi1);
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi2);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command succeeded.
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 2);
-
-  // Verify first cell (uses milliseconds timestamp).
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].nr_cgi.nci.value(), 1);
-
-  // Verify epoch timestamp for cell 1.
-  auto epoch1_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[0].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch1_ms, future_time_ms);
-
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all ECEF coordinates for cell 1.
-  auto& ecef1 = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef1.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vz, -2500.0);
-
-  // Verify second cell (uses orbital parameters and ISO timestamp string).
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].nr_cgi.nci.value(), 2);
-
-  // Verify epoch timestamp for cell 2 (parsed from ISO string).
-  auto epoch2_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[1].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch2_ms, expected_epoch2_ms);
-
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].ntn_ul_sync_validity_duration, 5);
-  EXPECT_TRUE(std::holds_alternative<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info));
-
-  // Verify all orbital parameters for cell 2.
-  auto& orbital2 = std::get<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info);
-  EXPECT_DOUBLE_EQ(orbital2.semi_major_axis, 6917000.0);
-  EXPECT_DOUBLE_EQ(orbital2.eccentricity, 0.001);
-  EXPECT_DOUBLE_EQ(orbital2.periapsis, 0.5236);
-  EXPECT_DOUBLE_EQ(orbital2.longitude, 1.0472);
-  EXPECT_DOUBLE_EQ(orbital2.inclination, 1.5708);
-  EXPECT_DOUBLE_EQ(orbital2.mean_anomaly, 0.7854);
-}
-
-TEST_F(ntn_config_update_remote_command_test, common_config_with_overrides_from_json_string)
-{
-  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
-
-  // Create remote command.
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  // Calculate future timestamp in milliseconds.
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  // Generate future ISO timestamp string with milliseconds for cell 3 (current time + 20 seconds).
-  auto        future_time    = std::chrono::system_clock::now() + std::chrono::seconds(20);
-  std::time_t time_t_future  = std::chrono::system_clock::to_time_t(future_time);
-  auto        ms_since_epoch = std::chrono::duration_cast<std::chrono::milliseconds>(future_time.time_since_epoch());
-  int64_t     expected_epoch3_ms = ms_since_epoch.count(); // Save expected value for verification
-  int         milliseconds_part  = expected_epoch3_ms % 1000;
-  std::tm     tm_future          = *std::gmtime(&time_t_future);
-  char        iso_buffer[32];
-  std::strftime(iso_buffer, sizeof(iso_buffer), "%Y-%m-%dT%H:%M:%S", &tm_future);
-  std::string iso_timestamp = fmt::format("{}.{:03d}", iso_buffer, milliseconds_part);
-
-  // Define common config with per-cell overrides as JSON string.
-  // Cell 2 uses milliseconds override, Cell 3 uses ISO timestamp override.
-  std::string json_str = fmt::format(R"json(
-{{
-  "common_ntn_config": {{
-    "epoch_timestamp": {},
-    "ntn_ul_sync_validity_duration": 5,
-    "ephemeris_info": {{
-      "ecef": {{
-        "position_x": 3578630.0,
-        "position_y": 1234567.0,
-        "position_z": 5432109.0,
-        "velocity_vx": 1500.0,
-        "velocity_vy": 3073.0,
-        "velocity_vz": -2500.0
-      }}
-    }}
-  }},
-  "cells": [
-    {{
-      "plmn": "00101",
-      "nci": 1
-    }},
-    {{
-      "plmn": "00101",
-      "nci": 2,
-      "epoch_timestamp": {}
-    }},
-    {{
-      "plmn": "00101",
-      "nci": 3,
-      "epoch_timestamp": "{}",
-      "ephemeris_info": {{
-        "orbital": {{
-          "semi_major_axis": 6917000.0,
-          "eccentricity": 0.001,
-          "periapsis": 0.5236,
-          "longitude": 1.0472,
-          "inclination": 1.5708,
-          "mean_anomaly": 0.7854
-        }}
-      }}
-    }}
-  ]
-}}
-)json",
-                                     future_time_ms,
-                                     future_time_ms + 10000ULL,
-                                     iso_timestamp);
-
-  // Parse JSON string.
-  nlohmann::json req = nlohmann::json::parse(json_str);
-  logger.info("Parsed common config with overrides JSON request:\n{}", req.dump(2));
-
-  // Setup expected result.
-  nr_cell_global_id_t cgi1, cgi2, cgi3;
-  cgi1.plmn_id = plmn_identity::parse("00101").value();
-  cgi1.nci     = nr_cell_identity::create(1).value();
-  cgi2.plmn_id = plmn_identity::parse("00101").value();
-  cgi2.nci     = nr_cell_identity::create(2).value();
-  cgi3.plmn_id = plmn_identity::parse("00101").value();
-  cgi3.nci     = nr_cell_identity::create(3).value();
-
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi1);
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi2);
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi3);
-
-  // Execute command.
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  // Verify command succeeded.
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 3);
-
-  // Verify Cell 1: Uses common config.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].nr_cgi.nci.value(), 1);
-  auto epoch1_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[0].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch1_ms, future_time_ms);
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].ntn_ul_sync_validity_duration, 5);
-  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info));
-  auto& ecef1 = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[0].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef1.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef1.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef1.velocity_vz, -2500.0);
-
-  // Verify Cell 2: Overridden epoch_timestamp, other parameters from common config.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].nr_cgi.nci.value(), 2);
-
-  // Verify epoch timestamp (cell-specific override).
-  auto epoch2_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[1].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch2_ms, future_time_ms + 10000ULL);
-
-  // Verify ntn_ul_sync_validity_duration (from common config).
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[1].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all ECEF coordinates (from common config).
-  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info));
-  auto& ecef2 = std::get<ecef_coordinates_t>(ntn_cfg_manager.last_request.cells[1].ephemeris_info);
-  EXPECT_DOUBLE_EQ(ecef2.position_x, 3578630.0);
-  EXPECT_DOUBLE_EQ(ecef2.position_y, 1234567.0);
-  EXPECT_DOUBLE_EQ(ecef2.position_z, 5432109.0);
-  EXPECT_DOUBLE_EQ(ecef2.velocity_vx, 1500.0);
-  EXPECT_DOUBLE_EQ(ecef2.velocity_vy, 3073.0);
-  EXPECT_DOUBLE_EQ(ecef2.velocity_vz, -2500.0);
-
-  // Verify Cell 3: Overridden epoch_timestamp (ISO format with milliseconds) and ephemeris_info,
-  // ntn_ul_sync_validity_duration from common config.
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[2].nr_cgi.nci.value(), 3);
-
-  // Verify epoch timestamp (cell-specific override).
-  auto epoch3_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                       ntn_cfg_manager.last_request.cells[2].epoch_time.time_since_epoch())
-                       .count();
-  EXPECT_EQ(epoch3_ms, expected_epoch3_ms);
-
-  // Verify ntn_ul_sync_validity_duration (from common config).
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[2].ntn_ul_sync_validity_duration, 5);
-
-  // Verify all orbital parameters (cell-specific override).
-  EXPECT_TRUE(std::holds_alternative<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[2].ephemeris_info));
-  auto& orbital3 = std::get<orbital_coordinates_t>(ntn_cfg_manager.last_request.cells[2].ephemeris_info);
-  EXPECT_DOUBLE_EQ(orbital3.semi_major_axis, 6917000.0);
-  EXPECT_DOUBLE_EQ(orbital3.eccentricity, 0.001);
-  EXPECT_DOUBLE_EQ(orbital3.periapsis, 0.5236);
-  EXPECT_DOUBLE_EQ(orbital3.longitude, 1.0472);
-  EXPECT_DOUBLE_EQ(orbital3.inclination, 1.5708);
-  EXPECT_DOUBLE_EQ(orbital3.mean_anomaly, 0.7854);
+  ASSERT_EQ(ntn_cfg_manager.last_request.satellites.size(), 1);
+  EXPECT_EQ(to_ms(ntn_cfg_manager.last_request.satellites[0].epoch_time), expected_epoch_ms);
 }
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_ncells_pci_and_carrier_freq)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
+  nlohmann::json cell = make_cell();
+  cell["ncells"] =
+      nlohmann::json::array({{{"pci", 2U}, {"carrier_freq", 650000U}}, {{"pci", 3U}, {"carrier_freq", 650001U}}});
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
 
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  cell["ncells"] = nlohmann::json::array({{{"pci", static_cast<uint64_t>(2)}, {"carrier_freq", 650000U}},
-                                          {{"pci", static_cast<uint64_t>(3)}, {"carrier_freq", 650001U}}});
-  req["cells"].push_back(cell);
-
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells.has_value());
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells[0].ncells->size(), 2);
-
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[0].phys_cell_id.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[0].phys_cell_id.value(), 2);
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[0].carrier_freq.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[0].carrier_freq->value(), 650000);
-
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[1].phys_cell_id.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[1].phys_cell_id.value(), 3);
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[1].carrier_freq.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[1].carrier_freq->value(), 650001);
+  const auto& ncells = ntn_cfg_manager.last_request.cells[0].ncells;
+  ASSERT_TRUE(ncells.has_value());
+  ASSERT_EQ(ncells->size(), 2);
+  EXPECT_EQ((*ncells)[0].phys_cell_id, 2);
+  ASSERT_TRUE((*ncells)[0].carrier_freq.has_value());
+  EXPECT_EQ((*ncells)[0].carrier_freq->value(), 650000);
+  EXPECT_FALSE((*ncells)[0].satellite_idx.has_value());
+  EXPECT_EQ((*ncells)[1].phys_cell_id, 3);
+  ASSERT_TRUE((*ncells)[1].carrier_freq.has_value());
+  EXPECT_EQ((*ncells)[1].carrier_freq->value(), 650001);
 }
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_ncells_partial_entries)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
+  nlohmann::json cell = make_cell();
+  cell["ncells"]      = nlohmann::json::array({{{"pci", 7U}}, {{"carrier_freq", 700123U}}});
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
 
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  cell["ncells"] = nlohmann::json::array({{{"pci", static_cast<uint64_t>(7)}}, {{"carrier_freq", 700123U}}});
-  req["cells"].push_back(cell);
-
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells.has_value());
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells[0].ncells->size(), 2);
-
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[0].phys_cell_id.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[0].phys_cell_id.value(), 7);
-  EXPECT_FALSE((*ntn_cfg_manager.last_request.cells[0].ncells)[0].carrier_freq.has_value());
-
-  EXPECT_FALSE((*ntn_cfg_manager.last_request.cells[0].ncells)[1].phys_cell_id.has_value());
-  ASSERT_TRUE((*ntn_cfg_manager.last_request.cells[0].ncells)[1].carrier_freq.has_value());
-  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[1].carrier_freq->value(), 700123);
+  const auto& ncells = ntn_cfg_manager.last_request.cells[0].ncells;
+  ASSERT_TRUE(ncells.has_value());
+  ASSERT_EQ(ncells->size(), 2);
+  EXPECT_EQ((*ncells)[0].phys_cell_id, 7);
+  EXPECT_FALSE((*ncells)[0].carrier_freq.has_value());
+  EXPECT_FALSE((*ncells)[1].phys_cell_id.has_value());
+  ASSERT_TRUE((*ncells)[1].carrier_freq.has_value());
+  EXPECT_EQ((*ncells)[1].carrier_freq->value(), 700123);
 }
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_sat_switch_ntn_cfg_fields)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-  auto sat_start_ms = future_time_ms + 5000ULL;
-  auto sat_epoch_ms = future_time_ms + 3000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                                          = "00101";
-  cell["nci"]                                                           = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                                               = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]                                 = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]                          = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]                          = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]                          = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"]                         = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"]                         = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"]                         = -2500.0;
-  cell["sat_switch_with_resync"]["t_service_start"]                     = sat_start_ms;
-  cell["sat_switch_with_resync"]["epoch_timestamp"]                     = sat_epoch_ms;
-  cell["sat_switch_with_resync"]["ntn_gateway_location"]["latitude"]    = 46.1;
-  cell["sat_switch_with_resync"]["ntn_gateway_location"]["longitude"]   = 16.2;
-  cell["sat_switch_with_resync"]["ntn_gateway_location"]["altitude"]    = 120.0;
+  nlohmann::json cell                                                   = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"]                       = 2U;
+  cell["sat_switch_with_resync"]["t_service_start"]                     = future_ms + 5000;
   cell["sat_switch_with_resync"]["ssb_time_offset_sf"]                  = 60U;
   cell["sat_switch_with_resync"]["ntn_cfg"]["cell_specific_koffset"]    = 16U;
   cell["sat_switch_with_resync"]["ntn_cfg"]["k_mac"]                    = 32U;
   cell["sat_switch_with_resync"]["ntn_cfg"]["ntn_ul_sync_validity_dur"] = 10U;
   cell["sat_switch_with_resync"]["ntn_cfg"]["ta_report"]                = true;
-  req["cells"].push_back(cell);
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
 
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
   ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync.has_value());
-
-  const auto& sat_sw = *ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync;
+  const ntn_sat_switch_update_info& sat_sw = *ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync;
+  EXPECT_EQ(sat_sw.satellite_idx, 2U);
   ASSERT_TRUE(sat_sw.t_service_start.has_value());
-  auto parsed_start_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(sat_sw.t_service_start->time_since_epoch()).count();
-  EXPECT_EQ(parsed_start_ms, sat_start_ms);
-  ASSERT_TRUE(sat_sw.epoch_timestamp.has_value());
-  auto parsed_epoch_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(sat_sw.epoch_timestamp->time_since_epoch()).count();
-  EXPECT_EQ(parsed_epoch_ms, sat_epoch_ms);
-  ASSERT_TRUE(sat_sw.ntn_gateway_location.has_value());
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_gateway_location->latitude, 46.1);
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_gateway_location->longitude, 16.2);
-  EXPECT_DOUBLE_EQ(sat_sw.ntn_gateway_location->altitude, 120.0);
+  EXPECT_EQ(to_ms(*sat_sw.t_service_start), future_ms + 5000);
   ASSERT_TRUE(sat_sw.ssb_time_offset_sf.has_value());
   EXPECT_EQ(sat_sw.ssb_time_offset_sf->value(), 60);
-
   ASSERT_TRUE(sat_sw.ntn_cfg.cell_specific_koffset.has_value());
   EXPECT_EQ(sat_sw.ntn_cfg.cell_specific_koffset->count(), 16);
   ASSERT_TRUE(sat_sw.ntn_cfg.k_mac.has_value());
   EXPECT_EQ(sat_sw.ntn_cfg.k_mac->count(), 32);
-  ASSERT_TRUE(sat_sw.ntn_cfg.ntn_ul_sync_validity_dur.has_value());
-  EXPECT_EQ(sat_sw.ntn_cfg.ntn_ul_sync_validity_dur.value(), 10);
-  ASSERT_TRUE(sat_sw.ntn_cfg.ta_report.has_value());
-  EXPECT_TRUE(sat_sw.ntn_cfg.ta_report.value());
+  EXPECT_EQ(sat_sw.ntn_cfg.ntn_ul_sync_validity_dur, 10U);
+  EXPECT_EQ(sat_sw.ntn_cfg.ta_report, true);
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_epoch_timestamp_is_in_past_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto past_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() -
-      10000ULL;
-
   nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = past_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("past") != std::string::npos)
-      << "Expected error about past timestamp, got: " << result.error();
+  req["satellites"] = nlohmann::json::array({make_satellite(1, now_ms_plus(-10000))});
+  expect_error(req, "past");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_ephemeris_info_has_no_known_subkey_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
+  nlohmann::json sat    = make_satellite(1, future_ms);
+  sat["ephemeris_info"] = {{"unknown", {{"x", 1.0}}}};
   nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                = "00101";
-  cell["nci"]                                 = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                     = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]       = 5;
-  cell["ephemeris_info"]["eci"]["position_x"] = 3578630.0; // "eci" is not supported.
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("ephemeris_info") != std::string::npos ||
-              result.error().find("Invalid") != std::string::npos)
-      << "Expected error about invalid ephemeris_info, got: " << result.error();
+  req["satellites"] = nlohmann::json::array({sat});
+  expect_error(req, "Invalid ephemeris_info");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_sat_switch_with_resync_has_no_ntn_cfg_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                         = "00101";
-  cell["nci"]                                          = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                              = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]                = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]         = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]         = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]         = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"]        = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"]        = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"]        = -2500.0;
-  cell["sat_switch_with_resync"]["ssb_time_offset_sf"] = 60U; // ntn_cfg is absent.
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("ntn_cfg") != std::string::npos)
-      << "Expected error about missing ntn_cfg, got: " << result.error();
+  nlohmann::json cell                             = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"] = 2U;
+  // ntn_cfg is absent.
+  cell["sat_switch_with_resync"]["ssb_time_offset_sf"] = 60U;
+  expect_error(make_request(cell), "ntn_cfg");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_ncells_entry_has_unsupported_field_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
+  nlohmann::json cell = make_cell();
   // "arfcn" is not a supported field in ncells entries.
   cell["ncells"] = nlohmann::json::array({{{"pci", 2U}, {"carrier_freq", 650000U}, {"arfcn", 700000U}}});
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("arfcn") != std::string::npos ||
-              result.error().find("not supported") != std::string::npos)
-      << "Expected error about unsupported ncells field, got: " << result.error();
+  expect_error(make_request(cell), "arfcn");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_ssb_time_offset_sf_is_out_of_range_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                                       = "00101";
-  cell["nci"]                                                        = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                                            = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]                              = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]                       = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]                       = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]                       = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"]                      = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"]                      = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"]                      = -2500.0;
-  cell["sat_switch_with_resync"]["ssb_time_offset_sf"]               = 160U; // Max is 159.
+  nlohmann::json cell                             = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"] = 2U;
+  // Max is 159.
+  cell["sat_switch_with_resync"]["ssb_time_offset_sf"]               = 160U;
   cell["sat_switch_with_resync"]["ntn_cfg"]["cell_specific_koffset"] = 16U;
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("ssb_time_offset_sf") != std::string::npos)
-      << "Expected error about ssb_time_offset_sf range, got: " << result.error();
+  expect_error(make_request(cell), "ssb_time_offset_sf");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_ncells_pci_is_out_of_range_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  cell["ncells"]                                = nlohmann::json::array({{{"pci", 1008U}}}); // MAX_PCI is 1007.
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("pci") != std::string::npos)
-      << "Expected error about PCI out of range, got: " << result.error();
+  nlohmann::json cell = make_cell();
+  // MAX_PCI is 1007.
+  cell["ncells"] = nlohmann::json::array({{{"pci", 1008U}}});
+  expect_error(make_request(cell), "pci");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_ncells_carrier_freq_is_out_of_range_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  cell["ncells"] = nlohmann::json::array({{{"carrier_freq", 3279166U}}}); // Max is 3279165.
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("carrier_freq") != std::string::npos)
-      << "Expected error about carrier_freq out of range, got: " << result.error();
+  nlohmann::json cell = make_cell();
+  // Max is 3279165.
+  cell["ncells"] = nlohmann::json::array({{{"carrier_freq", 3279166U}}});
+  expect_error(make_request(cell), "carrier_freq");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_ncells_exceeds_max_count_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
-
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-
-  // Add 9 ncells entries, exceeding MAX_NOF_NTN_NEIGHBORS (8).
-  cell["ncells"] = nlohmann::json::array();
+  nlohmann::json cell = make_cell();
+  cell["ncells"]      = nlohmann::json::array();
   for (unsigned i = 0; i < 9; ++i) {
     cell["ncells"].push_back({{"pci", i}});
   }
-  req["cells"].push_back(cell);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_FALSE(result.has_value());
-  logger.info("Received error: {}", result.error());
-  EXPECT_TRUE(result.error().find("ncells") != std::string::npos)
-      << "Expected error about ncells count limit, got: " << result.error();
+  expect_error(make_request(cell), "ncells");
 }
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_linear_polarization)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
+  nlohmann::json cell        = make_cell();
+  cell["polarization"]["dl"] = "linear";
+  cell["polarization"]["ul"] = "linear";
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
 
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  cell["polarization"]["dl"]                    = "linear";
-  cell["polarization"]["ul"]                    = "linear";
-  req["cells"].push_back(cell);
-
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].polarization.has_value());
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].polarization->dl.has_value());
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].polarization->ul.has_value());
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].polarization->dl.value(),
-            ntn_polarization_t::polarization_type::linear);
-  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].polarization->ul.value(),
-            ntn_polarization_t::polarization_type::linear);
+  const auto& pol = ntn_cfg_manager.last_request.cells[0].polarization;
+  ASSERT_TRUE(pol.has_value());
+  EXPECT_EQ(pol->dl, ntn_polarization_t::polarization_type::linear);
+  EXPECT_EQ(pol->ul, ntn_polarization_t::polarization_type::linear);
 }
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_ta_info_only_ta_common)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  ntn_config_update_remote_command cmd(ntn_cfg_manager);
+  nlohmann::json cell          = make_cell();
+  cell["ta_info"]["ta_common"] = 5000.0; // drift fields omitted.
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
 
-  auto future_time_ms =
-      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-          .count() +
-      10000ULL;
-
-  nlohmann::json req;
-  req["cells"] = nlohmann::json::array();
-
-  nlohmann::json cell;
-  cell["plmn"]                                  = "00101";
-  cell["nci"]                                   = static_cast<uint64_t>(1);
-  cell["epoch_timestamp"]                       = future_time_ms;
-  cell["ntn_ul_sync_validity_duration"]         = 5;
-  cell["ephemeris_info"]["ecef"]["position_x"]  = 3578630.0;
-  cell["ephemeris_info"]["ecef"]["position_y"]  = 1234567.0;
-  cell["ephemeris_info"]["ecef"]["position_z"]  = 5432109.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vx"] = 1500.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vy"] = 3073.0;
-  cell["ephemeris_info"]["ecef"]["velocity_vz"] = -2500.0;
-  cell["ta_info"]["ta_common"]                  = 5000.0; // drift fields omitted.
-  req["cells"].push_back(cell);
-
-  nr_cell_global_id_t cgi;
-  cgi.plmn_id = plmn_identity::parse("00101").value();
-  cgi.nci     = nr_cell_identity::create(1).value();
-  ntn_cfg_manager.result_to_return.succeeded.push_back(cgi);
-
-  expected<nlohmann::json, std::string> result = cmd.execute(req);
-
-  ASSERT_TRUE(result.has_value()) << "Command failed: " << result.error();
-  ASSERT_EQ(ntn_cfg_manager.last_request.cells.size(), 1);
   ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ta_info.has_value());
   EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common, 5000.0);
+}
+
+TEST_F(ntn_config_update_remote_command_test, satellites_only_request_succeeds)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req;
+  req["satellites"] = nlohmann::json::array({make_satellite(7, future_ms)});
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
+
+  EXPECT_TRUE(ntn_cfg_manager.last_request.cells.empty());
+  ASSERT_EQ(ntn_cfg_manager.last_request.satellites.size(), 1);
+  EXPECT_EQ(ntn_cfg_manager.last_request.satellites[0].satellite_idx, 7U);
+}
+
+TEST_F(ntn_config_update_remote_command_test, empty_request_fails)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  expect_error(nlohmann::json::object(), "At least one of");
+}
+
+TEST_F(ntn_config_update_remote_command_test, cell_time_window_is_parsed)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell               = make_cell();
+  cell["time_window"]["start_time"] = future_ms + 1000;
+  cell["time_window"]["end_time"]   = future_ms + 2000;
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  const auto& window = ntn_cfg_manager.last_request.cells[0].time_window;
+  ASSERT_TRUE(window.has_value());
+  EXPECT_EQ(to_ms(window->start_time), future_ms + 1000);
+  EXPECT_EQ(to_ms(window->end_time), future_ms + 2000);
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_time_window_end_is_not_after_start_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell               = make_cell();
+  cell["time_window"]["start_time"] = future_ms + 1000;
+  cell["time_window"]["end_time"]   = future_ms + 1000;
+  expect_error(make_request(cell), "end_time' must be later");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_time_window_end_is_in_past_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell               = make_cell();
+  cell["time_window"]["start_time"] = now_ms_plus(-20000);
+  cell["time_window"]["end_time"]   = now_ms_plus(-10000);
+  expect_error(make_request(cell), "past");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_time_window_lacks_end_time_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell               = make_cell();
+  cell["time_window"]["start_time"] = future_ms;
+  expect_error(make_request(cell), "'end_time' is required");
+}
+
+TEST_F(ntn_config_update_remote_command_test, ncells_satellite_idx_is_parsed)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell = make_cell();
+  cell["ncells"]      = nlohmann::json::array({{{"pci", 2U}, {"satellite_idx", 2U}}});
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  EXPECT_EQ((*ntn_cfg_manager.last_request.cells[0].ncells)[0].satellite_idx, 2U);
+}
+
+TEST_F(ntn_config_update_remote_command_test, sat_switch_satellite_idx_is_parsed)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                    = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"]        = 9U;
+  cell["sat_switch_with_resync"]["ntn_cfg"]["ta_report"] = true;
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync.has_value());
+  EXPECT_EQ(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync->satellite_idx, 9U);
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_sat_switch_lacks_satellite_idx_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                    = make_cell();
+  cell["sat_switch_with_resync"]["ntn_cfg"]["ta_report"] = true;
+  expect_error(make_request(cell), "'sat_switch_with_resync.satellite_idx' is required");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_satellite_idx_exceeds_99999_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req;
+  req["satellites"] = nlohmann::json::array({make_satellite(100000, future_ms)});
+  expect_error(req, "satellite_idx");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_manager_reports_error_then_it_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  ntn_cfg_manager.result_to_return.error = "cell=0x1 uses unknown satellite_idx 1";
+  expect_error(make_request(make_cell()), "cell=0x1 uses unknown satellite_idx 1");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_some_satellites_fail_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  ntn_cfg_manager.result_to_return.failed_satellites.push_back(7);
+  expect_error(make_request(make_cell()), "1 satellite(s): [7]");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_satellites_is_not_an_array_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req;
+  req["satellites"] = make_satellite(1, future_ms);
+  expect_error(req, "'satellites' must be an array");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_a_satellite_entry_is_not_an_object_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req;
+  req["satellites"] = nlohmann::json::array({3});
+  expect_error(req, "'satellites[0]' must be an object");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_a_satellite_lacks_a_required_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  for (const char* field : {"satellite_idx", "epoch_timestamp", "ephemeris_info"}) {
+    nlohmann::json sat = make_satellite(1, future_ms);
+    sat.erase(field);
+    nlohmann::json req;
+    req["satellites"] = nlohmann::json::array({sat});
+    SCOPED_TRACE(field);
+    expect_error(req, "'satellites[0]'");
+    expect_error(req, field);
+  }
 }
