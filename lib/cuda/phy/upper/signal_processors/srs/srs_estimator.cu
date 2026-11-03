@@ -190,29 +190,6 @@ __device__ __forceinline__ cuFloatComplex quantized_phase(float phase)
   return make_cuFloatComplex(c, s);
 }
 
-/// \brief Grows a block so that it holds \c required elements, keeping it when it already does.
-///
-/// The block is replaced rather than resized, so its contents do not survive a growth. Every caller
-/// writes the block before reading it.
-template <typename T>
-bool reserve_device(device_vector<T>& buffer, size_t required)
-{
-  if (required == 0) {
-    return false;
-  }
-  if (required <= buffer.size()) {
-    return true;
-  }
-
-  cuda_expected<device_vector<T>> grown = device_vector<T>::create(required);
-  if (!grown.has_value()) {
-    return false;
-  }
-
-  buffer = std::move(grown.value());
-  return true;
-}
-
 void srs_estimator_backend::impl::destroy_graph(srs_estimator_backend::impl* ctx)
 {
   if (ctx == nullptr) {
@@ -313,18 +290,20 @@ bool srs_estimator_backend::impl::ensure_capacity(srs_estimator_backend::impl* c
   size_t nof_epre_partials  = static_cast<size_t>(cfg.nof_tx_ports) * cfg.nof_rx_ports * nof_sequence_blocks;
   size_t nof_noise_partials = static_cast<size_t>(cfg.nof_rx_ports) * ((cfg.interleaved_pilots != 0) ? 2U : 1U);
 
-  if (nof_idft > ctx->d_idft.size()) {
+  // The plan is built against the address of the inverse DFT block, which a growth of its capacity
+  // moves.
+  if (nof_idft > ctx->d_idft.capacity()) {
     destroy_vkfft_plan(ctx);
   }
 
-  return reserve_device(ctx->d_sequences, nof_seq) && reserve_device(ctx->d_lse, nof_lse) &&
-         reserve_device(ctx->d_idft, nof_idft) && reserve_device(ctx->d_twiddles, nof_twiddles) &&
-         reserve_device(ctx->d_noise_help, nof_noise) && reserve_device(ctx->d_coeff, nof_coeff) &&
-         reserve_device(ctx->d_correlation, nof_corr) &&
-         reserve_device(ctx->d_time_alignment_per_tx, static_cast<size_t>(cfg.nof_tx_ports)) &&
-         reserve_device(ctx->d_epre_partials, nof_epre_partials) &&
-         reserve_device(ctx->d_noise_partials, nof_noise_partials) && reserve_device(ctx->d_rsrp_partials, nof_coeff) &&
-         reserve_device(ctx->d_result, 1) &&
+  return ctx->d_sequences.resize(nof_seq).has_value() && ctx->d_lse.resize(nof_lse).has_value() &&
+         ctx->d_idft.resize(nof_idft).has_value() && ctx->d_twiddles.resize(nof_twiddles).has_value() &&
+         ctx->d_noise_help.resize(nof_noise).has_value() && ctx->d_coeff.resize(nof_coeff).has_value() &&
+         ctx->d_correlation.resize(nof_corr).has_value() &&
+         ctx->d_time_alignment_per_tx.resize(static_cast<size_t>(cfg.nof_tx_ports)).has_value() &&
+         ctx->d_epre_partials.resize(nof_epre_partials).has_value() &&
+         ctx->d_noise_partials.resize(nof_noise_partials).has_value() &&
+         ctx->d_rsrp_partials.resize(nof_coeff).has_value() && ctx->d_result.resize(1).has_value() &&
          (ctx->h_result != nullptr || cudaHostAlloc(reinterpret_cast<void**>(&ctx->h_result),
                                                     sizeof(srs_estimator_device_result),
                                                     cudaHostAllocDefault) == cudaSuccess);
