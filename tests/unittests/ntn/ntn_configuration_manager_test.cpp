@@ -575,3 +575,43 @@ TEST_F(ntn_configuration_manager_test, satellite_refresh_beyond_the_queue_depth_
   tick_sib19_at(t0);
   EXPECT_EQ(last_distance_threshold(), before);
 }
+
+// An update that has not taken effect by its end time is dropped, so that a late update is not applied long after the
+// geometry that motivated it.
+TEST_F(ntn_configuration_manager_test, pending_update_missed_by_its_end_time_is_dropped)
+{
+  create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().time_window        = window_ms(100, 150);
+  req.cells.back().distance_threshold = 10;
+  ASSERT_TRUE(manager->handle_ntn_config_update(req).error.empty());
+
+  // The threshold is read from the last SIB19 ever sent, so check that this period sent one of its own.
+  const size_t nof_reqs = sib19_handler->reqs.size();
+  tick_sib19_at(t0 + std::chrono::milliseconds(200));
+  ASSERT_GT(sib19_handler->reqs.size(), nof_reqs);
+  EXPECT_FALSE(last_distance_threshold().has_value());
+}
+
+// The end time bounds when an update may take effect, not how long it lasts.
+TEST_F(ntn_configuration_manager_test, applied_update_is_not_reverted_at_its_end_time)
+{
+  create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().time_window        = window_ms(100, 150);
+  req.cells.back().distance_threshold = 10;
+  ASSERT_TRUE(manager->handle_ntn_config_update(req).error.empty());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(120));
+  EXPECT_EQ(last_distance_threshold(), 10U);
+
+  // The threshold is read from the last SIB19 ever sent, so check that this period sent one of its own.
+  const size_t nof_reqs = sib19_handler->reqs.size();
+  tick_sib19_at(t0 + std::chrono::milliseconds(300));
+  ASSERT_GT(sib19_handler->reqs.size(), nof_reqs);
+  EXPECT_EQ(last_distance_threshold(), 10U);
+}

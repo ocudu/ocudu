@@ -319,7 +319,17 @@ const ntn_cell_config& ntn_configuration_manager_impl::advance_cell_config(per_c
     }
 
     if (next != nullptr and (not promoted or next->start_time <= *active.ntn_cfg->t_service)) {
-      merge_cell_config_update(active, next->update);
+      if (next->end_time and *next->end_time < t) {
+        // Not applied in its time window: drop it rather than apply it late. See ntn_time_window.
+        logger.warning("Dropping config update not applied in its time window, cell={:#x} start={:%T} end={:%T} "
+                       "time={:%T}",
+                       active.nr_cgi.nci,
+                       next->start_time,
+                       *next->end_time,
+                       t);
+      } else {
+        merge_cell_config_update(active, next->update);
+      }
       ctx.pending.erase(ctx.pending.begin());
       continue;
     }
