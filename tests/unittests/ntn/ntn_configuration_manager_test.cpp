@@ -615,3 +615,96 @@ TEST_F(ntn_configuration_manager_test, applied_update_is_not_reverted_at_its_end
   ASSERT_GT(sib19_handler->reqs.size(), nof_reqs);
   EXPECT_EQ(last_distance_threshold(), 10U);
 }
+
+// A sat-switch promotion configured at startup must survive a cell update that does not mention the sat-switch.
+TEST_F(ntn_configuration_manager_test, startup_sat_switch_promotion_survives_a_cell_update_without_sat_switch)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  ntn_satellite_config&            sat = cfg.satellites.emplace_back();
+  sat.satellite_index                  = 1;
+  sat.epoch_timestamp                  = t0;
+  sat.ephemeris_info                   = sat_b_ecef();
+  cfg.cells.front().ntn_cfg->t_service = t0 + std::chrono::milliseconds(100);
+  ntn_sat_switch_config sat_switch{};
+  sat_switch.satellite_index    = 1;
+  sat_switch.promote_to_serving = true;
+  cfg.cells.front().sat_switch  = sat_switch;
+  create_manager(cfg);
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().distance_threshold = 5;
+  ASSERT_TRUE(manager->handle_ntn_config_update(req).error.empty());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(50));
+  ASSERT_FALSE(sib19_handler->reqs.empty());
+  EXPECT_TRUE(sib19_handler->reqs.back().sib19.sat_switch_with_resync.has_value());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(150));
+  EXPECT_FALSE(sib19_handler->reqs.back().sib19.t_service.has_value()) << "the switch must have been promoted";
+  ASSERT_TRUE(last_serving_position_x().has_value());
+  EXPECT_GT(*last_serving_position_x(), 0.0);
+  EXPECT_EQ(last_distance_threshold(), 5U);
+}
+
+// An update applied at once lands on top of the updates already due, even if no periodic update has applied them yet.
+TEST_F(ntn_configuration_manager_test, immediate_update_overrides_a_due_pending_update_not_yet_applied)
+{
+  create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
+
+  ntn_config_update_info scheduled;
+  scheduled.cells.push_back(make_cell_update());
+  scheduled.cells.back().time_window        = window_ms(100, 1000);
+  scheduled.cells.back().distance_threshold = 10;
+  ASSERT_TRUE(manager->handle_ntn_config_update(scheduled).error.empty());
+
+  // The node timeline is past the scheduled start, but no periodic update has run since.
+  time_provider->mapping = make_mapping_at(t0 + std::chrono::milliseconds(200));
+
+  ntn_config_update_info immediate;
+  immediate.cells.push_back(make_cell_update());
+  immediate.cells.back().distance_threshold = 20;
+  ASSERT_TRUE(manager->handle_ntn_config_update(immediate).error.empty());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(250));
+  EXPECT_EQ(last_distance_threshold(), 20U);
+}
+
+// A switch in preparation outlives the updates that do not mention it, so removing it takes an explicit request.
+TEST_F(ntn_configuration_manager_test, sat_switch_is_removed_on_request)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  add_second_satellite(cfg);
+  create_manager(cfg);
+
+  ntn_config_update_info add_switch;
+  add_switch.cells.push_back(make_cell_update());
+  add_switch.cells.back().sat_switch_with_resync.emplace().satellite_idx = 1;
+  ASSERT_TRUE(manager->handle_ntn_config_update(add_switch).error.empty());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(10));
+  ASSERT_FALSE(sib19_handler->reqs.empty());
+  ASSERT_TRUE(sib19_handler->reqs.back().sib19.sat_switch_with_resync.has_value());
+
+  ntn_config_update_info remove_switch;
+  remove_switch.cells.push_back(make_cell_update());
+  remove_switch.cells.back().remove_sat_switch = true;
+  ntn_config_update_result result              = manager->handle_ntn_config_update(remove_switch);
+  EXPECT_TRUE(result.error.empty()) << result.error;
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(20));
+  EXPECT_FALSE(sib19_handler->reqs.back().sib19.sat_switch_with_resync.has_value());
+}
+
+TEST_F(ntn_configuration_manager_test, setting_and_removing_the_same_sat_switch_is_rejected)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  add_second_satellite(cfg);
+  create_manager(cfg);
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().sat_switch_with_resync.emplace().satellite_idx = 1;
+  req.cells.back().remove_sat_switch                              = true;
+  EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+}

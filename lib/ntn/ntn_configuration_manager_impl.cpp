@@ -106,8 +106,9 @@ static std::optional<std::chrono::microseconds> compute_ref_location_ul_ta(const
 ///
 /// ntn_cell_config_update_info uses optional fields as a patch: only the fields present in the update are applied;
 /// absent fields leave the existing values in cfg unchanged. This allows O&M to send partial updates, e.g. only a
-/// new feeder_link_info without repeating unchanged parameters. The sat-switch is the exception: an update without it
-/// removes the sat-switch of the cell.
+/// new feeder_link_info without repeating unchanged parameters. A sat-switch to the target the cell already switches to
+/// keeps the promotion settings of that switch, which updates cannot carry. The sat-switch itself goes away only on
+/// an explicit remove_sat_switch, so that an update about something else does not cancel a switch in preparation.
 static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config_update_info& update)
 {
   if (cfg.ntn_cfg) {
@@ -158,15 +159,22 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
   }
   if (update.sat_switch_with_resync) {
     const ntn_sat_switch_update_info& sat_sw = *update.sat_switch_with_resync;
-    cfg.sat_switch                           = ntn_sat_switch_config{sat_sw.satellite_idx,
-                                           sat_sw.t_service_start,
-                                           sat_sw.ssb_time_offset_sf,
-                                           sat_sw.ntn_cfg.ntn_ul_sync_validity_dur,
-                                           sat_sw.ntn_cfg.cell_specific_koffset,
-                                           sat_sw.ntn_cfg.k_mac,
-                                           sat_sw.ntn_cfg.polarization,
-                                           sat_sw.ntn_cfg.ta_report};
-  } else {
+    ntn_sat_switch_config             new_sw{sat_sw.satellite_idx,
+                                 sat_sw.t_service_start,
+                                 sat_sw.ssb_time_offset_sf,
+                                 sat_sw.ntn_cfg.ntn_ul_sync_validity_dur,
+                                 sat_sw.ntn_cfg.cell_specific_koffset,
+                                 sat_sw.ntn_cfg.k_mac,
+                                 sat_sw.ntn_cfg.polarization,
+                                 sat_sw.ntn_cfg.ta_report};
+    if (cfg.sat_switch and cfg.sat_switch->satellite_index == sat_sw.satellite_idx) {
+      new_sw.use_state_vector   = cfg.sat_switch->use_state_vector;
+      new_sw.promote_to_serving = cfg.sat_switch->promote_to_serving;
+      new_sw.promote_neighbors  = cfg.sat_switch->promote_neighbors;
+    }
+    cfg.sat_switch = new_sw;
+  }
+  if (update.remove_sat_switch) {
     cfg.sat_switch.reset();
   }
 }
@@ -466,6 +474,9 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
     if (not is_ntn and cell_req.sat_switch_with_resync) {
       return fmt::format("cell={:#x} is a TN cell and has no satellite switch", cell_req.nr_cgi.nci);
     }
+    if (cell_req.sat_switch_with_resync and cell_req.remove_sat_switch) {
+      return fmt::format("cell={:#x} both sets and removes its satellite switch", cell_req.nr_cgi.nci);
+    }
     if (cell_req.ncells) {
       if (cell_req.ncells->size() > MAX_NOF_NTN_NEIGHBORS) {
         return fmt::format("cell={:#x} has more than {} neighbours", cell_req.nr_cgi.nci, MAX_NOF_NTN_NEIGHBORS);
@@ -545,6 +556,10 @@ bool ntn_configuration_manager_impl::handle_ntn_cell_config_update(const ntn_cel
 
   if (not cell_req.time_window) {
     logger.debug("Applying config update cell={:#x}", cell_req.nr_cgi.nci);
+    // Apply first what is already due, so that it does not override this update at the next periodic update.
+    if (const auto mapping = time_provider->get_last_mapping(cell_req.nr_cgi, ctx.common_scs)) {
+      advance_cell_config(ctx, mapping->time_point);
+    }
     merge_cell_config_update(ctx.active, cell_req);
     return true;
   }

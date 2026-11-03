@@ -965,6 +965,28 @@ TEST_F(ntn_config_update_remote_command_test, when_manager_reports_error_then_it
   expect_error(make_request(make_cell()), "cell=0x1 uses unknown satellite_idx 1");
 }
 
+TEST_F(ntn_config_update_remote_command_test, null_sat_switch_removes_it)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell            = make_cell();
+  cell["sat_switch_with_resync"] = nullptr;
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].remove_sat_switch);
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync.has_value());
+}
+
+TEST_F(ntn_config_update_remote_command_test, absent_sat_switch_leaves_it_alone)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(make_cell())));
+
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].remove_sat_switch);
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync.has_value());
+}
+
 TEST_F(ntn_config_update_remote_command_test, when_position_velocity_carries_an_unknown_field_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");

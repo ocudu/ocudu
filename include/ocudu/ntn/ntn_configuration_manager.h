@@ -83,8 +83,10 @@ struct ntn_cell_config_update_info {
   std::optional<std::vector<ntn_neighbor_cell_update_info>> ncells;
   // SIB19 exempt fields (changes do not trigger SIB1 systemInfoValueTag increment).
   std::optional<geodetic_coordinates_t> moving_ref_location;
-  /// SIB19 tracked sat-switch field. Absent: the cell has no sat-switch.
+  /// SIB19 tracked sat-switch field. Absent: the sat-switch of the cell is left as it is.
   std::optional<ntn_sat_switch_update_info> sat_switch_with_resync;
+  /// Removes the sat-switch of the cell. Mutually exclusive with \c sat_switch_with_resync.
+  bool remove_sat_switch = false;
 };
 
 /// NTN config update. Rejected as a whole if any part fails validation.

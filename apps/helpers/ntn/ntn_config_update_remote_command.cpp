@@ -764,12 +764,19 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
     cell_req.ncells = *ncells_result;
   }
 
-  auto sat_switch_result = parse_sat_switch_with_resync(json);
-  if (!sat_switch_result) {
-    return make_unexpected(sat_switch_result.error());
-  }
-  if (sat_switch_result->has_value()) {
-    cell_req.sat_switch_with_resync = *sat_switch_result;
+  if (json.contains("sat_switch_with_resync") and json["sat_switch_with_resync"].is_null()) {
+    // A null removes the switch, where an absent field leaves the one the cell already has.
+    cell_req.sat_switch_with_resync.reset();
+    cell_req.remove_sat_switch = true;
+  } else {
+    auto sat_switch_result = parse_sat_switch_with_resync(json);
+    if (!sat_switch_result) {
+      return make_unexpected(sat_switch_result.error());
+    }
+    if (sat_switch_result->has_value()) {
+      cell_req.sat_switch_with_resync = *sat_switch_result;
+      cell_req.remove_sat_switch      = false;
+    }
   }
 
   if (json.contains("moving_ref_location")) {
