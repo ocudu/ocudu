@@ -360,6 +360,21 @@ void ntn_configuration_manager_impl::stop()
 
 ntn_config_update_result ntn_configuration_manager_impl::handle_ntn_config_update(const ntn_config_update_info& req)
 {
+  // The periodic updates read the per-cell and per-satellite state from the manager execution context. Apply the
+  // update from that context too and block until it is done, as start() and stop() do.
+  ntn_config_update_result result;
+  sync_event               ev;
+  while (not executor.execute(
+      [this, &req, &result, tk = ev.get_token()]() mutable { result = apply_ntn_config_update(req); })) {
+    logger.warning("Unable to dispatch NTN configuration update. Retrying...");
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  ev.wait();
+  return result;
+}
+
+ntn_config_update_result ntn_configuration_manager_impl::apply_ntn_config_update(const ntn_config_update_info& req)
+{
   ntn_config_update_result result;
 
   if (req.cells.empty()) {

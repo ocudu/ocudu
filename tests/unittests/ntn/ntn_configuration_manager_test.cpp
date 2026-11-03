@@ -13,7 +13,9 @@
 #include "ocudu/ntn/ntn_time_provider.h"
 #include "ocudu/support/executors/manual_task_worker.h"
 #include "ocudu/support/timers.h"
+#include <atomic>
 #include <gtest/gtest.h>
+#include <thread>
 
 using namespace ocudu;
 using namespace ocudu_ntn;
@@ -286,4 +288,34 @@ TEST_F(ntn_configuration_manager_test, si_window_start_is_correct_for_window_pos
   const slot_point win_start = sib19_handler->reqs.front().slot;
   EXPECT_EQ(win_start.sfn(), 0U); // the previous code returned SFN 7
   EXPECT_EQ(win_start.slot_index(), 5U);
+}
+
+// The WebSocket server calls the manager from its own thread, while the periodic updates run on the manager executor.
+// The update must run on that executor too, or the two race on the per-cell and per-satellite state.
+TEST_F(ntn_configuration_manager_test, config_update_from_another_thread_waits_for_the_manager_executor)
+{
+  create_manager(make_meas_cell_config());
+
+  // An update for an unknown cell, so that its outcome is visible in the result.
+  ntn_config_update_info       req;
+  ntn_cell_config_update_info& cell  = req.cells.emplace_back();
+  cell.nr_cgi.plmn_id                = plmn_identity::test_value();
+  cell.nr_cgi.nci                    = nr_cell_identity::create(0x1).value();
+  cell.epoch_time                    = t0;
+  cell.ntn_ul_sync_validity_duration = 30;
+  cell.ephemeris_info                = ecef_coordinates_t{7000000, 0, 0, 0, 7500, 0};
+
+  std::atomic<bool>        done{false};
+  ntn_config_update_result result;
+  std::thread              caller([&]() {
+    result = manager->handle_ntn_config_update(req);
+    done   = true;
+  });
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(done) << "the update must run on the manager executor, not on the caller thread";
+  while (not done) {
+    worker.run_pending_tasks();
+  }
+  caller.join();
+  EXPECT_EQ(result.failed.size(), 1U);
 }

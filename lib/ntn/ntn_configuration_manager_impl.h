@@ -53,6 +53,9 @@ public:
   void stop() override;
 
 private:
+  /// Applies an NTN configuration update. Runs in the manager execution context.
+  ntn_config_update_result apply_ntn_config_update(const ntn_config_update_info& req);
+
   /// \brief Handle NTN configuration update for a single cell.
   ///
   /// \param cell_req NTN configuration update request for one cell.
