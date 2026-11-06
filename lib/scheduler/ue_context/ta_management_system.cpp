@@ -168,6 +168,15 @@ void ta_management_system::handle_ue_ta_cmds(ue_ta_context& u)
       u.lc_ch_mgr.handle_mac_ce_indication(
           {.ce_lcid = lcid_dl_sch_t::TA_CMD, .ce_payload = ta_cmd_ce_payload{tag_id, ta_cmd}});
       ta_cmd_sent = true;
+
+      // The UE corrects its N_TA by the commanded amount, as per TS 38.213, Section 4.2. Shifting the outlier
+      // detection statistics by the same amount keeps the N_TA updates at the new timing from being discarded as
+      // outliers, which would leave only the updates measured before the correction.
+      const double n_ta_step = static_cast<double>(static_cast<int>(ta_cmd) - ta_cmd_offset_zero) * 16 * 64 /
+                               get_nof_slots_per_subframe(u.ul_scs);
+      const double mean = ta_meas.n_ta_diff_averager.average();
+      ta_meas.n_ta_diff_averager.add_offset(-n_ta_step);
+      ta_meas.n_ta_diff_sq_averager.add_offset(n_ta_step * n_ta_step - 2 * n_ta_step * mean);
     }
 
     // Reset stored measurements within the measurement window.

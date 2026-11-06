@@ -67,6 +67,9 @@ public:
   /// Get the current average value.
   T average() const { return avg; }
 
+  /// Adds \c offset to the current average, as if every accumulated sample had been offset by it.
+  void add_offset(T offset) { avg += offset; }
+
   void set_alpha(T alpha_val)
   {
     ocudu_assert(alpha_value > 0 and alpha_value < 1, "Alpha must be higher than 0 and less than 1");
