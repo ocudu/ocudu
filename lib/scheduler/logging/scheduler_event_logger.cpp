@@ -222,6 +222,9 @@ void format_debug_level(FormatContext& ctx, const Event& ev)
                      ev.h_id,
                      to_string(ev.crc));
     }
+    if (ev.time_advance_offset.has_value()) {
+      fmt::format_to(ctx.out(), " ta={:.1f}ns", ev.time_advance_offset->template to_seconds<double>() * 1e9);
+    }
   } else if constexpr (std::is_same_v<Event, dl_mac_ce_indication>) {
     fmt::format_to(ctx.out(), "\n- MAC CE: ue={} lcid={}", ev.ue_index, ev.ce_lcid.value());
   } else if constexpr (std::is_same_v<Event, dl_buffer_state_indication_message>) {

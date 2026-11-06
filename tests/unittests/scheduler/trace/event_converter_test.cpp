@@ -130,6 +130,35 @@ TEST(event_converter_test, intervals_are_encoded_as_start_and_length)
   EXPECT_EQ(wire_ssb.sym_length(), 4U);
 }
 
+TEST(event_converter_test, pdsch_ta_cmds_roundtrip)
+{
+  dl_msg_alloc pdsch{};
+  pdsch.tb_list.emplace_back();
+  pdsch.tb_list[0].lc_chs_to_sched.push_back(
+      dl_msg_lc_info{lcid_dl_sch_t::TA_CMD, 1, ta_cmd_ce_payload{time_alignment_group::id_t{1}, 30}});
+  pdsch.tb_list[0].lc_chs_to_sched.push_back(dl_msg_lc_info{lcid_dl_sch_t{LCID_SRB1}, 100, dummy_ce_payload{}});
+
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(convert_pdsch_to_fb(fbb, pdsch));
+  const auto& wire = *flatbuffers::GetRoot<fbs::Pdsch>(fbb.GetBufferPointer());
+
+  // Only the TA command MAC CE is on the wire.
+  ASSERT_NE(wire.ta_cmds(), nullptr);
+  ASSERT_EQ(wire.ta_cmds()->size(), 1U);
+  EXPECT_EQ(wire.ta_cmds()->Get(0)->tag_id(), 1U);
+  EXPECT_EQ(wire.ta_cmds()->Get(0)->ta_cmd(), 30U);
+
+  dl_msg_alloc decoded{};
+  convert_fb_to_pdsch(decoded, wire, &make_test_schedtrace_cell_cfg().init_dl_bwp.generic_params);
+  ASSERT_EQ(decoded.tb_list.size(), 1U);
+  ASSERT_EQ(decoded.tb_list[0].lc_chs_to_sched.size(), 1U);
+  const dl_msg_lc_info& lc = decoded.tb_list[0].lc_chs_to_sched[0];
+  EXPECT_EQ(lc.lcid, lcid_dl_sch_t::TA_CMD);
+  ASSERT_TRUE(std::holds_alternative<ta_cmd_ce_payload>(lc.ce_payload));
+  EXPECT_EQ(std::get<ta_cmd_ce_payload>(lc.ce_payload).tag_id.value(), 1U);
+  EXPECT_EQ(std::get<ta_cmd_ce_payload>(lc.ce_payload).ta_cmd, 30U);
+}
+
 TEST(event_converter_test, cell_cfg_pucch_resources_gathering)
 {
   test_helpers::test_sched_config_manager cfg_mng{cell_config_builder_params{}};

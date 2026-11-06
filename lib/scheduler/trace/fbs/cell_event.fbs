@@ -22,7 +22,7 @@ enum FileFormatVersionMajor : uint16 {
 ///
 /// Bump on backward compatible changes, such as appending fields to a table or adding tables.
 enum FileFormatVersionMinor : uint16 {
-  Value = 1,
+  Value = 2,
 }
 
 union CellEventValue {

@@ -146,7 +146,8 @@ The `dci:` fields:
   - `reps`/`reps_remaining` only when the grant is part of a Rel-16 PDSCH repetition bundle (`reps` = nominal bundle
     size, `reps_remaining` = repetitions still to be transmitted after this occasion, decrementing to 0 at the last
     one).
-  - Per-logical-channel `grants:` list when a TB is built, then a `cw[1] grants: ...` list for the second TB.
+  - Per-logical-channel `grants:` list when a TB is built, then a `cw[1] grants: ...` list for the second TB. A TA
+    command MAC CE grant appends `tag_id=<n> ta_cmd=<n>` to its `lcid=<lcid>: size=<n>` entry.
 
 **UL shared channel and control:**
 
@@ -212,7 +213,7 @@ Processed slot events pci=1:
 | CSI                                           | debug        | `cqi` / `ri` / `pmi` when present, else `invalid`                                                                                                                                              |
 | BSR                                           | debug        | `type` (Short/Long/...), `report={...}`. Long, long truncated or all-LCG reports list all 8 LCGs, comma-separated, with `-` for an LCG not reported. Other reports list `<lcg>: <bytes>` pairs |
 | HARQ-ACK                                      | debug        | `ack` status (0/1/2); `tbs` shown on ACK                                                                                                                                                       |
-| CRC                                           | debug        | `crc=ok\|ko\|dtx`, `sinr=<n>dB` or `sinr=N/A`                                                                                                                                                  |
+| CRC                                           | debug        | `crc=ok\|ko\|dtx`, `sinr=<n>dB` or `sinr=N/A`, then `ta=<x>ns` when the PHY reports a time advance offset                                                                                      |
 | MAC CE                                        | debug        | `ue=<idx> lcid=<lcid>`                                                                                                                                                                         |
 | RLC Buffer State                              | debug        | `ue=<idx> lcid=<lcid> pending_bytes=<n>`                                                                                                                                                       |
 | PHR                                           | debug        | `ue=<idx> rnti=<rnti>`, then for each cell `scell=<id> ph=<n>dB` and optional `p_cmax=<n>dBm`                                                                                                  |

@@ -641,20 +641,20 @@ static auto make_ue_dl_msg_debug_log_entry(const dl_msg_alloc& ue_grant)
     if (nof_reps > 1) {
       fmt::format_to(ctx.out(), " reps={} reps_remaining={}", nof_reps, reps_remaining);
     }
-    if (not lc_grants.empty()) {
-      for (const dl_msg_lc_info& lc : lc_grants) {
+    const auto format_lc_grants = [&ctx](const static_vector<dl_msg_lc_info, MAX_LC_PER_TB>& grants,
+                                         const char*                                         list_prefix) {
+      for (const dl_msg_lc_info& lc : grants) {
         fmt::format_to(
-            ctx.out(), "{}lcid={}: size={}", (&lc == &lc_grants.front()) ? " grants: " : ", ", lc.lcid, lc.sched_bytes);
-      }
-      if (not lc_grants_cw1.empty()) {
-        for (const dl_msg_lc_info& lc : lc_grants_cw1) {
-          fmt::format_to(ctx.out(),
-                         "{}lcid={}: size={}",
-                         (&lc == &lc_grants_cw1.front()) ? " cw[1] grants: " : ", ",
-                         lc.lcid,
-                         lc.sched_bytes);
+            ctx.out(), "{}lcid={}: size={}", (&lc == &grants.front()) ? list_prefix : ", ", lc.lcid, lc.sched_bytes);
+        if (lc.lcid == lcid_dl_sch_t::TA_CMD and std::holds_alternative<ta_cmd_ce_payload>(lc.ce_payload)) {
+          const auto& ce = std::get<ta_cmd_ce_payload>(lc.ce_payload);
+          fmt::format_to(ctx.out(), " tag_id={} ta_cmd={}", ce.tag_id.value(), ce.ta_cmd);
         }
       }
+    };
+    if (not lc_grants.empty()) {
+      format_lc_grants(lc_grants, " grants: ");
+      format_lc_grants(lc_grants_cw1, " cw[1] grants: ");
     }
     return ctx.out();
   });

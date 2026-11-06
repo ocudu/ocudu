@@ -102,7 +102,9 @@ flatbuffers::Offset<fbs::Pdsch> convert_pdsch_to_fb(flatbuffers::FlatBufferBuild
 
 /// \brief Convert a flatbuffer PDSCH into the original UE PDSCH allocation.
 ///
-/// \p dl_bwp provides the out-of-band cell context the PDSCH points into.
+/// \p dl_bwp provides the out-of-band cell context the PDSCH points into. \p pdsch must be default-constructed, as
+/// the codewords and the logical channel grants are appended. Only the TA command MAC CEs of the logical channel
+/// grants are part of the wire format, and they are restored in the first TB.
 void convert_fb_to_pdsch(dl_msg_alloc& pdsch, const fbs::Pdsch& fb, const bwp_configuration* dl_bwp);
 
 /// Convert a SIB PDSCH allocation to the respective flatbuffer table.

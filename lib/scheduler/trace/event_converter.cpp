@@ -711,6 +711,17 @@ flatbuffers::Offset<fbs::Pdsch> schedtrace::convert_pdsch_to_fb(flatbuffers::Fla
   }
   const auto cws_vec = nof_cws == 0 ? 0 : fbb.CreateVectorOfStructs(cws.data(), nof_cws);
 
+  static_vector<fbs::TaCmd, MAX_CODEWORDS_PER_PDSCH * MAX_LC_PER_TB> ta_cmds;
+  for (const dl_msg_tb_info& tb : pdsch.tb_list) {
+    for (const dl_msg_lc_info& lc : tb.lc_chs_to_sched) {
+      if (lc.lcid == lcid_dl_sch_t::TA_CMD and std::holds_alternative<ta_cmd_ce_payload>(lc.ce_payload)) {
+        const auto& ce = std::get<ta_cmd_ce_payload>(lc.ce_payload);
+        ta_cmds.emplace_back(static_cast<uint8_t>(ce.tag_id.value()), static_cast<uint8_t>(ce.ta_cmd));
+      }
+    }
+  }
+  const auto ta_cmds_vec = ta_cmds.empty() ? 0 : fbb.CreateVectorOfStructs(ta_cmds.data(), ta_cmds.size());
+
   return fbs::CreatePdsch(fbb,
                           to_underlying(pcfg.rnti),
                           rbs.type,
@@ -721,7 +732,8 @@ flatbuffers::Offset<fbs::Pdsch> schedtrace::convert_pdsch_to_fb(flatbuffers::Fla
                           static_cast<uint8_t>(pcfg.harq_id),
                           static_cast<uint16_t>(pdsch.context.ue_index),
                           pdsch.context.nof_retxs,
-                          pdsch.context.k1);
+                          pdsch.context.k1,
+                          ta_cmds_vec);
 }
 
 void schedtrace::convert_fb_to_pdsch(dl_msg_alloc& pdsch, const fbs::Pdsch& fb, const bwp_configuration* dl_bwp)
@@ -746,6 +758,20 @@ void schedtrace::convert_fb_to_pdsch(dl_msg_alloc& pdsch, const fbs::Pdsch& fb, 
   pdsch.context.ue_index  = to_du_ue_index(fb.ue_index());
   pdsch.context.nof_retxs = fb.nof_retxs();
   pdsch.context.k1        = fb.k1();
+  // Only the TA command MAC CEs of the PDSCH are part of the wire format. They are restored in the first TB.
+  if (fb.ta_cmds() != nullptr and fb.ta_cmds()->size() > 0) {
+    if (pdsch.tb_list.empty()) {
+      pdsch.tb_list.emplace_back();
+    }
+    for (const fbs::TaCmd* ta_ev : *fb.ta_cmds()) {
+      if (pdsch.tb_list[0].lc_chs_to_sched.full()) {
+        break;
+      }
+      const lcid_dl_sch_t lcid{lcid_dl_sch_t::TA_CMD};
+      pdsch.tb_list[0].lc_chs_to_sched.push_back(dl_msg_lc_info{
+          lcid, lcid.sizeof_ce(), ta_cmd_ce_payload{time_alignment_group::id_t{ta_ev->tag_id()}, ta_ev->ta_cmd()}});
+    }
+  }
 }
 
 flatbuffers::Offset<fbs::SibPdsch> schedtrace::convert_sib_pdsch_to_fb(flatbuffers::FlatBufferBuilder& fbb,
