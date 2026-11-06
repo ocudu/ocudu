@@ -160,11 +160,8 @@ void ta_management_system::handle_ue_ta_cmds(ue_ta_context& u)
     }
 
     bool ta_cmd_sent = false;
+    // The new Timing Advance Command ranges from 0 to 63, and 31 means no change, as per TS 38.213, Section 4.2.
     if (abs(ta_meas.last_t_a - ta_cmd_offset_zero) >= ta_cfg.ta_cmd_offset_threshold) {
-      // This TAG has a pending TA CMD to be sent.
-      // Note: We need to check the threshold again here, because it could happen that a UE was added to the wheel, but
-      // later last_t_a was updated with a value below the threshold.
-
       // Send Timing Advance Command to UE.
       const time_alignment_group::id_t tag_id = ta_meas.tag_id;
       const unsigned                   ta_cmd = std::max(0, ta_meas.last_t_a);
@@ -287,32 +284,20 @@ void ta_management_system::handle_ul_n_ta_update_indication(soa::row_id         
   ++tag_meas.window_count_samples;
   tag_meas.last_t_a = compute_new_t_a(compute_avg_n_ta_difference(tag_meas), u.ul_scs);
 
-  // If UE has already pending TA CMDs, no need to add it again to the time wheel.
   wheel_list_node& ue_node = ues.at<ue_component::wheel_next_node>(ue_id);
   if (ue_node.wheel_meas_pos.has_value()) {
-    // UE is already in the time wheel.
+    // The measurement window of the UE is already open.
     return;
   }
 
-  if (not ue_node.meas_start_time.has_value()) {
-    // First measurement in the measurement window for this UE. Set the measurement start time.
-    ue_node.meas_start_time = next_wheel_index - 1;
-  }
-
-  // Send Timing Advance command only if the offset is equal to or greater than the threshold.
-  // The new Timing Advance Command is a value ranging from [0,...,63] as per TS 38.213, clause 4.2. Hence, we
-  // need to subtract a value of 31 (as per equation in the same clause) to get the change in Timing Advance
-  // Command.
-  const bool new_t_a_passed = std::abs(tag_meas.last_t_a - ta_cmd_offset_zero) >= ta_cfg.ta_cmd_offset_threshold;
-  if (new_t_a_passed) {
-    // When the new TA command passes the threshold and the UE is not already in the time wheel, we add it.
-    // For that reason, we push this UE to the time wheel.
-    unsigned offset        = (ue_node.meas_start_time.value() + ta_cfg.measurement_period);
-    ue_node.wheel_meas_pos = offset;
-    auto& wheel_head       = time_wheel[offset].head;
-    ue_node.next           = wheel_head;
-    wheel_head             = ue_id;
-  }
+  // First sample of a measurement window. The window closes measurement_period slots later, whether or not its
+  // estimate passes the threshold. Otherwise, the samples of a window without TA command would carry over to the next
+  // windows, and the averaged estimate would lag behind a drifting UE.
+  const unsigned window_end = next_wheel_index - 1 + ta_cfg.measurement_period;
+  ue_node.wheel_meas_pos    = window_end;
+  auto& wheel_head          = time_wheel[window_end].head;
+  ue_node.next              = wheel_head;
+  wheel_head                = ue_id;
 }
 
 ue_ta_manager::~ue_ta_manager()

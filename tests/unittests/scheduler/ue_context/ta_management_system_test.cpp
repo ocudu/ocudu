@@ -313,6 +313,33 @@ TEST_F(single_ue_ta_manager_test, n_ta_indications_considered_after_prohibit_per
   ASSERT_EQ(ta_cmd_ce.ta_cmd, new_ta_cmd2) << "New TA command does not match the expected TA command value";
 }
 
+TEST_F(single_ue_ta_manager_test, ta_cmd_is_not_delayed_by_samples_of_measurement_windows_without_ta_cmd)
+{
+  const unsigned meas_period = expert_cfg.ue.ta_control.measurement_period;
+  const float    ul_sinr     = expert_cfg.ue.ta_control.update_measurement_ul_sinr_threshold + 10;
+
+  // The UE stays aligned over several measurement windows, with one N_TA update per slot.
+  for (unsigned i = 0; i != 4 * meas_period; ++i) {
+    ta_mgr->handle_ul_n_ta_update_indication(
+        time_alignment_group::id_t{0}, compute_n_ta_diff_leading_to_new_ta_cmd(31), ul_sinr);
+    run_slot();
+    ASSERT_FALSE(fetch_ta_cmd_mac_ce_allocation().has_value()) << "TA command triggered for an aligned UE";
+  }
+
+  // The UE arrives one TA unit late. The first measurement window that only holds late samples ends within two
+  // measurement periods.
+  const uint8_t                 new_ta_cmd = 32;
+  std::optional<dl_msg_lc_info> ta_cmd_mac_ce_alloc;
+  for (unsigned i = 0; i != 2 * meas_period and not ta_cmd_mac_ce_alloc.has_value(); ++i) {
+    ta_mgr->handle_ul_n_ta_update_indication(
+        time_alignment_group::id_t{0}, compute_n_ta_diff_leading_to_new_ta_cmd(new_ta_cmd), ul_sinr);
+    run_slot();
+    ta_cmd_mac_ce_alloc = fetch_ta_cmd_mac_ce_allocation();
+  }
+  ASSERT_TRUE(ta_cmd_mac_ce_alloc.has_value()) << "TA command delayed by samples of earlier measurement windows";
+  ASSERT_EQ(std::get<ta_cmd_ce_payload>(ta_cmd_mac_ce_alloc->ce_payload).ta_cmd, new_ta_cmd);
+}
+
 /// Test fixture for the TA management of a multiple UEs.
 class multi_ue_ta_manager_test : public base_ta_management_system_test, public ::testing::Test
 {

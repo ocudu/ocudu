@@ -89,10 +89,8 @@ private:
   };
 
   struct wheel_list_node {
-    /// Position in the time wheel.
+    /// Position in the time wheel at which the measurement window of the UE closes. Absent if no window is open.
     std::optional<unsigned> wheel_meas_pos;
-    /// Time at which the UE started the measurement period.
-    std::optional<unsigned> meas_start_time;
     /// Next node in the linked list of a given time wheel slot.
     soa::row_id next = invalid_row_id;
   };
