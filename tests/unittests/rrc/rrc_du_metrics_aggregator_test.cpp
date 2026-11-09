@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "lib/rrc/metrics/rrc_du_metrics_aggregator.h"
+#include "tests/ocudu_test_requirements.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -22,6 +23,21 @@ TEST(rrc_du_metrics_aggregator_test, when_resume_cause_is_unknown_then_only_the_
   for (unsigned i = 0, e = metrics.successful_rrc_connection_resumes.size(); i != e; ++i) {
     ASSERT_EQ(metrics.successful_rrc_connection_resumes.get_count(i), 0) << "cause index " << i;
   }
+}
+
+TEST(rrc_du_metrics_aggregator_test, when_eps_fallback_redirections_are_added_then_they_are_counted)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  rrc_du_metrics_aggregator aggregator;
+
+  aggregator.aggregate_eps_fallback_redirection();
+  aggregator.aggregate_eps_fallback_redirection();
+
+  rrc_du_metrics metrics;
+  aggregator.collect_metrics(metrics);
+
+  ASSERT_EQ(metrics.nof_eps_fallback_redirections, 2);
 }
 
 TEST(rrc_du_metrics_aggregator_test, when_one_rrc_connection_is_added_then_mean_and_max_are_one)

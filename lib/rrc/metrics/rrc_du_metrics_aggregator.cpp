@@ -115,6 +115,11 @@ void rrc_du_metrics_aggregator::aggregate_attempted_connection_resume_followed_b
   connection_resume_metrics.attempted_rrc_connection_resumes_followed_by_rrc_setup.increase(cause);
 }
 
+void rrc_du_metrics_aggregator::aggregate_eps_fallback_redirection()
+{
+  ++nof_eps_fallback_redirections;
+}
+
 void rrc_du_metrics_aggregator::collect_metrics(rrc_du_metrics& metrics)
 {
   metrics.mean_nof_rrc_connections          = connection_metrics.get_mean_nof_rrc_connections();
@@ -152,6 +157,7 @@ void rrc_du_metrics_aggregator::collect_metrics(rrc_du_metrics& metrics)
       connection_resume_metrics.rrc_connection_resumes_followed_by_suspension;
   metrics.attempted_rrc_connection_resumes_followed_by_rrc_setup =
       connection_resume_metrics.attempted_rrc_connection_resumes_followed_by_rrc_setup;
+  metrics.nof_eps_fallback_redirections = nof_eps_fallback_redirections;
   connection_metrics.reset();
   inactive_connection_metrics.reset();
   connection_setup_time_ms.reset();

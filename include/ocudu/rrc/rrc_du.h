@@ -201,6 +201,9 @@ public:
 
   /// \brief Add the attempted RRC connection resume followed by RRC setup to the metrics.
   virtual void handle_attempted_rrc_resume_followed_by_rrc_setup(resume_cause_t cause) = 0;
+
+  /// \brief Add the RRC release with redirection for the EPS fallback to the metrics.
+  virtual void handle_eps_fallback_redirection() = 0;
 };
 
 class rrc_du_metrics_collector

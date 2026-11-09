@@ -157,6 +157,11 @@ TEST_F(cu_cp_eps_fallback_test,
   ASSERT_FALSE(this->get_cu_up(cu_up_idx).try_pop_rx_pdu(e1ap_pdu)) << "Unexpected E1AP message";
 
   check_release_with_redirection_to_eutra(true);
+
+  // The CU-CP counts the redirection (TS 28.552 section 5.1.1.6.4.1).
+  cu_cp_metrics_report report = get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.dus.size(), 1);
+  ASSERT_EQ(report.dus[0].rrc_metrics.nof_eps_fallback_redirections, 1);
 }
 
 TEST_F(cu_cp_eps_fallback_test,

@@ -524,6 +524,11 @@ void rrc_du_impl::handle_attempted_rrc_resume_followed_by_rrc_setup(resume_cause
   metrics_aggregator.aggregate_attempted_connection_resume_followed_by_rrc_setup(cause);
 }
 
+void rrc_du_impl::handle_eps_fallback_redirection()
+{
+  metrics_aggregator.aggregate_eps_fallback_redirection();
+}
+
 void rrc_du_impl::release_ues()
 {
   // TODO: release all UEs connected to this RRC entity.

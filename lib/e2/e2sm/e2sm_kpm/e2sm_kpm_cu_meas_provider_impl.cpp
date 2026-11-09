@@ -51,6 +51,10 @@ e2sm_kpm_cu_cp_meas_provider_impl::e2sm_kpm_cu_cp_meas_provider_impl() : e2sm_kp
   supported_metrics.emplace("RRC.ConnMax",
                             e2sm_kpm_supported_metric_t{
                                 NO_LABEL, E2_NODE_LEVEL, false, &e2sm_kpm_cu_cp_meas_provider_impl::get_rrc_conn_max});
+  supported_metrics.emplace(
+      "MM.Redirection.5gsToEpsFallback",
+      e2sm_kpm_supported_metric_t{
+          NO_LABEL, E2_NODE_LEVEL, false, &e2sm_kpm_cu_cp_meas_provider_impl::get_mm_redirection_5gs_to_eps_fallback});
 }
 
 bool e2sm_kpm_cu_meas_provider_impl::check_e2sm_kpm_metrics_definitions(span<const e2sm_kpm_metric_t> metric_defs)
@@ -593,6 +597,36 @@ bool e2sm_kpm_cu_meas_provider_impl::get_rrc_conn_max(const label_info_list_l   
       conn_max = std::max<uint64_t>(conn_max, du_metric.rrc_metrics.max_nof_rrc_connections);
     }
     meas_record_item.set_integer() = static_cast<int64_t>(conn_max);
+    items.push_back(meas_record_item);
+    meas_collected = true;
+  }
+  return meas_collected;
+}
+
+bool e2sm_kpm_cu_meas_provider_impl::get_mm_redirection_5gs_to_eps_fallback(const label_info_list_l     label_info_list,
+                                                                            const std::vector<ue_id_c>& ues,
+                                                                            const std::optional<cgi_c>  cell_global_id,
+                                                                            std::vector<meas_record_item_c>& items)
+{
+  bool meas_collected = false;
+  if (!cu_cp_metrics.has_value() || cu_cp_metrics->dus.empty()) {
+    return handle_no_meas_data_available(ues, items, meas_record_item_c::types::options::integer);
+  }
+  if ((label_info_list.size() > 1 or
+       (label_info_list.size() == 1 and not label_info_list[0].meas_label.no_label_present))) {
+    logger.debug("Metric: MM.Redirection.5gsToEpsFallback supports only NO_LABEL label");
+    return meas_collected;
+  }
+  if (cell_global_id.has_value()) {
+    logger.debug("Metric: MM.Redirection.5gsToEpsFallback currently does not support cell_global_id filter");
+  }
+  if (ues.empty()) {
+    meas_record_item_c meas_record_item;
+    uint64_t           nof_redirections = 0;
+    for (const auto& du_metric : cu_cp_metrics->dus) {
+      nof_redirections += du_metric.rrc_metrics.nof_eps_fallback_redirections;
+    }
+    meas_record_item.set_integer() = static_cast<int64_t>(nof_redirections);
     items.push_back(meas_record_item);
     meas_collected = true;
   }

@@ -142,6 +142,8 @@ struct rrc_du_metrics {
   rrc_connection_resume_counter_with_cause rrc_connection_resumes_followed_by_network_release;
   rrc_connection_resume_counter_with_cause rrc_connection_resumes_followed_by_suspension;
   rrc_connection_resume_counter_with_cause attempted_rrc_connection_resumes_followed_by_rrc_setup;
+  /// \brief RRC releases with redirection for the EPS fallback for IMS voice, see TS 28.552 section 5.1.1.6.4.1.
+  unsigned nof_eps_fallback_redirections;
 };
 
 } // namespace ocudu

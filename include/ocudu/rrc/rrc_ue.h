@@ -741,6 +741,9 @@ public:
 
   /// \brief Notify the RRC DU about the attempted RRC connection resume followed by RRC setup.
   virtual void on_attempted_rrc_connection_resume_followed_by_rrc_setup(resume_cause_t cause) = 0;
+
+  /// \brief Notify the RRC DU about an RRC release with redirection for the EPS fallback.
+  virtual void on_eps_fallback_redirection() = 0;
 };
 
 /// Result of a PDCP TX (encryption) operation on an RRC PDU.

@@ -194,6 +194,10 @@ inline std::string format_rrc_metrics(const std::vector<cu_cp_metrics_report::du
     }
     fmt::format_to(std::back_inserter(buffer), " ]");
 
+    fmt::format_to(std::back_inserter(buffer),
+                   " nof_eps_fallback_redirections={}",
+                   du_info.rrc_metrics.nof_eps_fallback_redirections);
+
     fmt::format_to(std::back_inserter(buffer), " ],");
   }
 

@@ -282,6 +282,8 @@ public:
 
   void on_attempted_rrc_connection_resume_followed_by_rrc_setup(resume_cause_t cause) override {}
 
+  void on_eps_fallback_redirection() override {}
+
   /// Counts the new RRC connections the RRC UE reported.
   unsigned nof_new_rrc_connections = 0;
 

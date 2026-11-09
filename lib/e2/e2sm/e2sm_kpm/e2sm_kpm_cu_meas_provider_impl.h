@@ -99,6 +99,7 @@ protected:
   metric_meas_getter_func_t get_rrc_reestab_succ_with_ue_context;
   metric_meas_getter_func_t get_rrc_conn_mean;
   metric_meas_getter_func_t get_rrc_conn_max;
+  metric_meas_getter_func_t get_mm_redirection_5gs_to_eps_fallback;
 
   ocudulog::basic_logger& logger;
 

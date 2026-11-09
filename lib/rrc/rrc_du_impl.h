@@ -75,6 +75,8 @@ public:
     metrics_handler.handle_attempted_rrc_resume_followed_by_rrc_setup(cause);
   }
 
+  void on_eps_fallback_redirection() override { metrics_handler.handle_eps_fallback_redirection(); }
+
 private:
   rrc_du_connection_event_handler& metrics_handler;
 };
@@ -135,6 +137,7 @@ public:
   void handle_rrc_resume_followed_by_network_release(resume_cause_t cause) override;
   void handle_rrc_resume_followed_by_suspension(resume_cause_t cause) override;
   void handle_attempted_rrc_resume_followed_by_rrc_setup(resume_cause_t cause) override;
+  void handle_eps_fallback_redirection() override;
 
   rrc_du_cell_manager&             get_rrc_du_cell_manager() override { return *this; }
   rrc_du_ue_repository&            get_rrc_du_ue_repository() override { return *this; }

@@ -682,7 +682,8 @@ TEST_F(e2sm_kpm_cu_cp_meas_provider_metrics_test, e2sm_kpm_cu_cp_supported_metri
                                                "RRC.ReEstabAtt",
                                                "RRC.ReEstabSuccWithUeContext",
                                                "RRC.ConnMean",
-                                               "RRC.ConnMax"};
+                                               "RRC.ConnMax",
+                                               "MM.Redirection.5gsToEpsFallback"};
 
   auto supported_metrics = cu_cp_meas_provider->get_supported_metric_names(E2_NODE_LEVEL);
   for (const auto& metric : expected_metrics) {
@@ -748,6 +749,8 @@ TEST_F(e2sm_kpm_cu_cp_meas_provider_metrics_test, e2sm_kpm_cu_cp_returns_expecte
   }
   report.dus[1].rrc_metrics.attempted_rrc_connection_reestablishments                  = 6;
   report.dus[1].rrc_metrics.successful_rrc_connection_reestablishments_with_ue_context = 1;
+  report.dus[0].rrc_metrics.nof_eps_fallback_redirections                              = 2;
+  report.dus[1].rrc_metrics.nof_eps_fallback_redirections                              = 3;
 
   report.ngaps.resize(2);
   report.ngaps[0].metrics.nof_ue_associated_logical_ng_connection_establishment_attempts  = 4;
@@ -765,7 +768,8 @@ TEST_F(e2sm_kpm_cu_cp_meas_provider_metrics_test, e2sm_kpm_cu_cp_returns_expecte
                                                           {"RRC.ReEstabAtt", 10},
                                                           {"RRC.ReEstabSuccWithUeContext", 4},
                                                           {"RRC.ConnMean", 17},
-                                                          {"RRC.ConnMax", 20}};
+                                                          {"RRC.ConnMax", 20},
+                                                          {"MM.Redirection.5gsToEpsFallback", 5}};
 
   label_info_list_l label_info_list;
   label_info_item_s label_info_item           = {};

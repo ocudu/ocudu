@@ -1103,6 +1103,9 @@ rrc_ue_release_context rrc_ue_impl::get_rrc_ue_release_context(bool             
 
       release_context.rrc_pdu = pdcp_packing_result.pop_pdu();
       release_context.srb_id  = srb_id_t::srb1;
+      if (redirect_info.has_value() and redirect_info->voice_fallback_ind) {
+        metrics_notifier.on_eps_fallback_redirection();
+      }
 
       if (!inactivity_context.has_value()) {
         // Notify metrics about the idle-state RRCRelease sent without a suspend configuration, see TS 28.552

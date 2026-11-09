@@ -85,6 +85,8 @@ public:
 
   void aggregate_attempted_connection_resume_followed_by_rrc_setup(resume_cause_t cause);
 
+  void aggregate_eps_fallback_redirection();
+
   void collect_metrics(rrc_du_metrics& metrics) override;
 
 private:
@@ -185,6 +187,7 @@ private:
   sample_statistics<unsigned>            connection_setup_time_ms;
   rrc_connection_reestablishment_metrics connection_reestablishment_metrics;
   rrc_connection_resume_metrics          connection_resume_metrics;
+  unsigned                               nof_eps_fallback_redirections = 0;
 };
 
 } // namespace ocudu::ocucp
