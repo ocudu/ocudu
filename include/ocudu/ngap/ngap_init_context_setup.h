@@ -34,8 +34,8 @@ struct ngap_init_context_setup_request {
   // TODO: Add optional emergency_fallback_ind
   std::optional<cu_cp_rrc_inactive_transition_report_request> rrc_inactive_transition_report_request;
   std::optional<cu_cp_ue_radio_cap_for_paging>                ue_radio_cap_for_paging;
-  // TODO: Add optional redirection_voice_fallback
-  std::optional<location_report_request> location_report_request_type;
+  std::optional<cu_cp_redirection_voice_fallback>             redirection_voice_fallback;
+  std::optional<location_report_request>                      location_report_request_type;
   // TODO: Add optional cn_assisted_ran_tuning
 };
 

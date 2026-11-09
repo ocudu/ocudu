@@ -153,6 +153,26 @@ TEST_F(ngap_ue_context_management_procedure_test,
   ASSERT_EQ(allowed_nssai[0].sd.value(), 0xdb2700);
 }
 
+TEST_F(ngap_ue_context_management_procedure_test,
+       when_initial_context_setup_request_has_redirection_voice_fallback_then_it_is_stored)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  cu_cp_ue_index_t ue_index = this->start_procedure();
+  auto&            ue       = test_ues.at(ue_index);
+  ASSERT_FALSE(ngap->get_redirection_voice_fallback(ue_index).has_value());
+
+  ngap_message init_context_setup_request =
+      generate_valid_initial_context_setup_request_message(ue.amf_ue_id.value(), ue.ran_ue_id.value());
+  auto& asn1_request = init_context_setup_request.pdu.init_msg().value.init_context_setup_request();
+  asn1_request->redirection_voice_fallback_present = true;
+  asn1_request->redirection_voice_fallback         = asn1::ngap::redirection_voice_fallback_opts::not_possible;
+  ngap->handle_message(init_context_setup_request);
+
+  ASSERT_TRUE(was_initial_context_setup_response_sent());
+  ASSERT_EQ(ngap->get_redirection_voice_fallback(ue_index), cu_cp_redirection_voice_fallback::not_possible);
+}
+
 /// Test Initial Context Setup Request with PDUSessionResourceSetupListCxtReq.
 TEST_F(ngap_ue_context_management_procedure_test,
        when_initial_context_setup_request_with_pdu_session_received_then_response_send)

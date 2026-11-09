@@ -23,6 +23,9 @@
 
 namespace ocudu {
 
+/// Whether the AMF and the UE support the redirection for EPS fallback for voice (TS 38.413 section 9.3.1.116).
+enum class cu_cp_redirection_voice_fallback : uint8_t { possible, not_possible };
+
 /// \brief Ue_index internally used to identify the UE CU-CP-wide.
 enum class cu_cp_ue_index_t : uint64_t {
   min     = 0,

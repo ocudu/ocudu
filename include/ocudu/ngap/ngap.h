@@ -386,6 +386,9 @@ public:
   /// Returns the Allowed NSSAI of the UE, if the AMF has signalled it.
   virtual std::vector<s_nssai_t> get_allowed_nssai(cu_cp_ue_index_t ue_index) = 0;
 
+  /// Returns the last Redirection for Voice EPS Fallback of the UE, if the AMF has signalled it.
+  virtual std::optional<cu_cp_redirection_voice_fallback> get_redirection_voice_fallback(cu_cp_ue_index_t ue_index) = 0;
+
   /// \brief Removes a UE association without signalling, because a new AMF serves the UE.
   ///
   /// The NGAP removes the UE association only if it sent the INITIAL UE MESSAGE of the UE, the UE got no INITIAL

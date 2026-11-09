@@ -44,7 +44,9 @@ struct ngap_ue_context {
   bool                                                       release_requested                     = false;
   bool                                                       release_scheduled                     = false;
   std::optional<cu_cp_core_network_assist_info_for_inactive> core_network_assist_info_for_inactive = std::nullopt;
-  cu_cp_rrc_inactive_transition_report_request               rrc_inactive_transition_report_request =
+  /// Last Redirection for Voice EPS Fallback from the AMF (TS 38.413 section 9.3.1.116).
+  std::optional<cu_cp_redirection_voice_fallback> redirection_voice_fallback;
+  cu_cp_rrc_inactive_transition_report_request    rrc_inactive_transition_report_request =
       cu_cp_rrc_inactive_transition_report_request::cancel_report;
   byte_buffer last_pdu_session_resource_modify_request; // To check if a received modify request is a duplicate
   // Declare the logger before the transaction manager. Destroying "ev_mng" cancels its pending transactions, which

@@ -479,6 +479,11 @@ inline bool fill_ngap_initial_context_setup_request(ngap_init_context_setup_requ
     request.location_report_request_type = std::move(location_report_request_type.value());
   }
 
+  // Fill Redirection for Voice EPS Fallback.
+  if (asn1_request->redirection_voice_fallback_present) {
+    request.redirection_voice_fallback = asn1_to_redirection_voice_fallback(asn1_request->redirection_voice_fallback);
+  }
+
   // TODO: Add missing optional values.
 
   return true;
@@ -1034,7 +1039,10 @@ inline bool fill_ngap_handover_request(ngap_handover_request& request, const asn
   }
   request.guami = guami.value();
 
-  // TODO: Add redirection voice fallback.
+  // Fill Redirection for Voice EPS Fallback.
+  if (asn1_request->redirection_voice_fallback_present) {
+    request.redirection_voice_fallback = asn1_to_redirection_voice_fallback(asn1_request->redirection_voice_fallback);
+  }
 
   // TODO: Add CN assisted RAN tuning.
 

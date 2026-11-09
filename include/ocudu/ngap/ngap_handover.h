@@ -99,7 +99,7 @@ struct ngap_handover_request {
   std::optional<location_report_request>                      location_report_request_type;
   std::optional<cu_cp_rrc_inactive_transition_report_request> rrc_inactive_transition_report_request;
   guami_t                                                     guami;
-  // TODO: Add optional redirection_voice_fallback
+  std::optional<cu_cp_redirection_voice_fallback>             redirection_voice_fallback;
   // TODO: Add optional cn_assisted_ran_tuning
 };
 

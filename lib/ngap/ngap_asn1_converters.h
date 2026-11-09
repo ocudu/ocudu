@@ -1130,6 +1130,17 @@ inline bool asn1_to_pdu_session_type(pdu_session_type_t&                   pdu_s
   return true;
 }
 
+/// \brief Convert NGAP ASN1 Redirection for Voice EPS Fallback to common type.
+/// \param[in] asn1_redirection The ASN1 Redirection for Voice EPS Fallback.
+/// \return The common type Redirection for Voice EPS Fallback.
+inline cu_cp_redirection_voice_fallback
+asn1_to_redirection_voice_fallback(const asn1::ngap::redirection_voice_fallback_e& asn1_redirection)
+{
+  return asn1_redirection == asn1::ngap::redirection_voice_fallback_opts::possible
+             ? cu_cp_redirection_voice_fallback::possible
+             : cu_cp_redirection_voice_fallback::not_possible;
+}
+
 /// \brief Convert common type \c pdu_session_type_t to NGAP ASN.1.
 /// \param[in] pdu_session_type The common type pdu session type.
 /// \return The ASN.1 type pdu session type.

@@ -175,6 +175,14 @@ std::vector<s_nssai_t> ngap_impl::get_allowed_nssai(cu_cp_ue_index_t ue_index)
   return ue_ctxt_list[ue_index].allowed_nssai;
 }
 
+std::optional<cu_cp_redirection_voice_fallback> ngap_impl::get_redirection_voice_fallback(cu_cp_ue_index_t ue_index)
+{
+  if (!ue_ctxt_list.contains(ue_index)) {
+    return std::nullopt;
+  }
+  return ue_ctxt_list[ue_index].redirection_voice_fallback;
+}
+
 bool ngap_impl::handle_amf_tnl_connection_request()
 {
   // This could be a reconnection, so make sure the tx_pdu_notifier is released before creating a new one.
@@ -1043,6 +1051,11 @@ void ngap_impl::handle_initial_context_setup_request(const asn1::ngap::init_cont
   // Store Core Network Assist Info for Inactive if present.
   if (init_ctxt_setup_req.core_network_assist_info_for_inactive.has_value()) {
     ue_ctxt.core_network_assist_info_for_inactive = init_ctxt_setup_req.core_network_assist_info_for_inactive.value();
+  }
+
+  // Store Redirection for Voice EPS Fallback if present.
+  if (init_ctxt_setup_req.redirection_voice_fallback.has_value()) {
+    ue_ctxt.redirection_voice_fallback = init_ctxt_setup_req.redirection_voice_fallback;
   }
 
   // Store the GUAMI of the AMF that serves the UE, and the Allowed NSSAI of the UE. A new AMF cannot take over the UE

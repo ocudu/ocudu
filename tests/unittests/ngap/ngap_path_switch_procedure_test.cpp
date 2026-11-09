@@ -157,6 +157,25 @@ TEST_F(ngap_path_switch_procedure_test, when_path_switch_request_ack_is_received
   ASSERT_EQ(allowed_nssai[0].sst.value(), 1);
 }
 
+TEST_F(ngap_path_switch_procedure_test, when_path_switch_request_ack_has_redirection_voice_fallback_then_it_is_stored)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  cu_cp_ue_index_t                       ue_index = create_ue();
+  async_task<cu_cp_path_switch_response> t =
+      ngap->handle_path_switch_request_required(generate_path_switch_request(ue_index), guami_t{});
+  lazy_task_launcher<cu_cp_path_switch_response> t_launcher(t);
+
+  ngap_message path_switch_request_ack = generate_path_switch_request_ack(amf_ue_id_t::min, ran_ue_id_t::min);
+  auto&        asn1_ack = path_switch_request_ack.pdu.successful_outcome().value.path_switch_request_ack();
+  asn1_ack->redirection_voice_fallback_present = true;
+  asn1_ack->redirection_voice_fallback         = asn1::ngap::redirection_voice_fallback_opts::possible;
+  ngap->handle_message(path_switch_request_ack);
+
+  ASSERT_TRUE(t.ready());
+  ASSERT_EQ(ngap->get_redirection_voice_fallback(ue_index), cu_cp_redirection_voice_fallback::possible);
+}
+
 /// Test that the procedure survives the removal of the NGAP UE context while it awaits the Path Switch Request Ack.
 /// Destroying the UE context cancels the pending transaction, which resumes this procedure from within the destructor.
 TEST_F(ngap_path_switch_procedure_test, when_ue_context_is_removed_then_path_switch_procedure_fails)

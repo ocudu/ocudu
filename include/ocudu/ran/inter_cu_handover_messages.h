@@ -178,6 +178,7 @@ struct cu_cp_path_switch_request_ack {
   std::vector<s_nssai_t>                                      allowed_nssai;
   std::optional<cu_cp_core_network_assist_info_for_inactive>  core_network_assist_info_for_inactive;
   std::optional<cu_cp_rrc_inactive_transition_report_request> rrc_inactive_transition_report_request;
+  std::optional<cu_cp_redirection_voice_fallback>             redirection_voice_fallback;
 };
 
 struct cu_cp_path_switch_request_failure {

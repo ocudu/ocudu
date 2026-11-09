@@ -201,6 +201,11 @@ ngap_path_switch_procedure::handle_successful_outcome(const asn1::ngap::path_swi
       ue_ctxt->core_network_assist_info_for_inactive = request_ack.core_network_assist_info_for_inactive.value();
     }
 
+    // Store Redirection for Voice EPS Fallback if present.
+    if (request_ack.redirection_voice_fallback.has_value()) {
+      ue_ctxt->redirection_voice_fallback = request_ack.redirection_voice_fallback;
+    }
+
     // Store RRC inactive transition report request if present.
     if (request_ack.rrc_inactive_transition_report_request.has_value()) {
       ue_ctxt->rrc_inactive_transition_report_request = request_ack.rrc_inactive_transition_report_request.value();
@@ -291,6 +296,11 @@ bool ngap_path_switch_procedure::asn1_to_path_switch_request_ack(
   if (asn1_response->rrc_inactive_transition_report_request_present) {
     res.rrc_inactive_transition_report_request =
         asn1_to_rrc_inactive_transition_report_request(asn1_response->rrc_inactive_transition_report_request);
+  }
+
+  // Convert Redirection for Voice EPS Fallback if present.
+  if (asn1_response->redirection_voice_fallback_present) {
+    res.redirection_voice_fallback = asn1_to_redirection_voice_fallback(asn1_response->redirection_voice_fallback);
   }
 
   return true;

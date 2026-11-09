@@ -56,6 +56,11 @@ void ngap_handover_resource_allocation_procedure::operator()(coro_context<async_
         ue_ctxt.core_network_assist_info_for_inactive = request.core_network_assist_info_for_inactive.value();
       }
 
+      // Store Redirection for Voice EPS Fallback if present.
+      if (request.redirection_voice_fallback.has_value()) {
+        ue_ctxt.redirection_voice_fallback = request.redirection_voice_fallback;
+      }
+
       // Store RRC inactive transition report request if present.
       if (request.rrc_inactive_transition_report_request.has_value()) {
         ue_ctxt.rrc_inactive_transition_report_request = request.rrc_inactive_transition_report_request.value();
