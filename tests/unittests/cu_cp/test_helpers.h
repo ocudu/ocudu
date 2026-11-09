@@ -945,6 +945,7 @@ public:
   bool is_conditional_handover_event_a4_supported() const override { return true; }
   bool is_conditional_handover_location_based_supported() const override { return true; }
   bool is_conditional_handover_time_based_supported() const override { return true; }
+  bool is_eutra_band_supported(uint16_t band) const override { return true; }
 
   // RRC UE Reestablishment proc notifier.
   void on_new_as_security_context(bool security_mode_active) override {}

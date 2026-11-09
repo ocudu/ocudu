@@ -10,6 +10,7 @@
 #include "ocudu/asn1/rrc_nr/rrc_nr.h"
 #include "ocudu/ran/band_helper.h"
 #include "ocudu/support/ocudu_assert.h"
+#include <algorithm>
 
 using namespace ocudu;
 using namespace ocucp;
@@ -115,6 +116,13 @@ void rrc_ue_impl::update_c_rnti(rnti_t crnti)
 {
   context.c_rnti = crnti;
   logger.set_prefix(rrc_ue_log_prefix{context.ue_index, crnti});
+}
+
+bool rrc_ue_impl::is_eutra_band_supported(uint16_t band) const
+{
+  return std::find(context.capabilities.supported_eutra_bands.begin(),
+                   context.capabilities.supported_eutra_bands.end(),
+                   band) != context.capabilities.supported_eutra_bands.end();
 }
 
 void rrc_ue_impl::update_cell_group_config(byte_buffer cell_group_config)

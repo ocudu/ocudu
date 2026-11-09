@@ -137,6 +137,7 @@ public:
   {
     return context.capabilities.conditional_handover_time_based_supported;
   }
+  bool is_eutra_band_supported(uint16_t band) const override;
 
 private:
   void stop() override;

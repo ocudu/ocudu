@@ -92,6 +92,13 @@ static rrc_ue_capabilities_t decode_capabilities(const asn1::rrc_nr::ue_nr_cap_s
     capabilities.rrc_inactive_supported = true;
   }
 
+  // Set the supported E-UTRA bands.
+  if (ue_capabilities.non_crit_ext_present and ue_capabilities.non_crit_ext.inter_rat_params_present and
+      ue_capabilities.non_crit_ext.inter_rat_params.eutra_present) {
+    const auto& eutra_bands = ue_capabilities.non_crit_ext.inter_rat_params.eutra.supported_band_list_eutra;
+    capabilities.supported_eutra_bands.assign(eutra_bands.begin(), eutra_bands.end());
+  }
+
   // Set CHO support flags. Per TS 38.306 Section 4.2.7.2 each capability must be set consistently
   // across all bands in the same band group, so a single OR across all bands is sufficient.
   for (const auto& band : ue_capabilities.rf_params.supported_band_list_nr) {
@@ -143,6 +150,9 @@ rrc_ue_capabilities_t ocudu::ocucp::get_capabilities(asn1::rrc_nr::ue_nr_cap_s& 
   }
   if (decoded.conditional_handover_time_based_supported) {
     logger.log_debug("CHO time-based (Rel-17) supported by UE");
+  }
+  if (not decoded.supported_eutra_bands.empty()) {
+    logger.log_debug("E-UTRA bands supported by UE: {}", fmt::join(decoded.supported_eutra_bands, ", "));
   }
 
   return decoded;

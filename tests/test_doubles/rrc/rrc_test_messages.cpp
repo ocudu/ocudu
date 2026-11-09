@@ -105,7 +105,9 @@ ul_dcch_msg_s ocudu::test_helpers::create_rrc_setup_complete(uint8_t sel_plmn_id
   return msg;
 }
 
-ul_dcch_msg_s ocudu::test_helpers::create_ue_capability_info(uint8_t transaction_id, bool rrc_inactive_supported)
+ul_dcch_msg_s ocudu::test_helpers::create_ue_capability_info(uint8_t                      transaction_id,
+                                                             bool                         rrc_inactive_supported,
+                                                             const std::vector<uint16_t>& supported_eutra_bands)
 {
   ul_dcch_msg_s msg;
 
@@ -398,6 +400,14 @@ ul_dcch_msg_s ocudu::test_helpers::create_ue_capability_info(uint8_t transaction
   // Fill non critical extension.
   nr_cap.non_crit_ext_present                = true;
   nr_cap.non_crit_ext.inactive_state_present = rrc_inactive_supported;
+  if (!supported_eutra_bands.empty()) {
+    nr_cap.non_crit_ext.inter_rat_params_present       = true;
+    nr_cap.non_crit_ext.inter_rat_params.eutra_present = true;
+    nr_cap.non_crit_ext.inter_rat_params.eutra.supported_band_list_eutra.resize(supported_eutra_bands.size());
+    std::copy(supported_eutra_bands.begin(),
+              supported_eutra_bands.end(),
+              nr_cap.non_crit_ext.inter_rat_params.eutra.supported_band_list_eutra.begin());
+  }
   // > Fill non critical extension.
   nr_cap.non_crit_ext.non_crit_ext_present                                              = true;
   nr_cap.non_crit_ext.non_crit_ext.ims_params_present                                   = true;

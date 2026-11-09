@@ -8,6 +8,7 @@
 #include "ocudu/adt/byte_buffer.h"
 #include "ocudu/adt/static_vector.h"
 #include <optional>
+#include <vector>
 
 namespace ocudu::ocucp {
 
@@ -61,6 +62,9 @@ struct rrc_ue_capabilities_t {
 
   /// RedCap capabilities, present when supportOfRedCap-r17 is reported.
   std::optional<rrc_redcap_ue_capabilities> redcap;
+
+  /// E-UTRA bands that the UE supports (supportedBandListEUTRA, TS 38.306 section 4.2.10).
+  std::vector<uint16_t> supported_eutra_bands;
 };
 
 /// Decodes an NR capability container, as per TS 38.331, Section 6.3.3.

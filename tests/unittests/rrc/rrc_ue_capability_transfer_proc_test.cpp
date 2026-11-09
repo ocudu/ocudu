@@ -5,6 +5,7 @@
 
 #include "rrc_ue_test_helpers.h"
 #include "rrc_ue_test_messages.h"
+#include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/rrc/redcap_ue_capability_fixture.h"
 #include "tests/test_doubles/rrc/rrc_test_messages.h"
 #include "ocudu/adt/format.h"
@@ -79,9 +80,11 @@ protected:
 
   /// Packs UE capabilities into the UERadioAccessCapabilityInformation that the AMF sends in the UE Radio Capability
   /// IE.
-  static byte_buffer pack_ue_radio_access_cap_info(bool rrc_inactive_supported)
+  static byte_buffer pack_ue_radio_access_cap_info(bool                         rrc_inactive_supported,
+                                                   const std::vector<uint16_t>& supported_eutra_bands = {})
   {
-    asn1::rrc_nr::ul_dcch_msg_s ue_cap_info = test_helpers::create_ue_capability_info(0, rrc_inactive_supported);
+    asn1::rrc_nr::ul_dcch_msg_s ue_cap_info =
+        test_helpers::create_ue_capability_info(0, rrc_inactive_supported, supported_eutra_bands);
 
     byte_buffer rat_container_list;
     {
@@ -131,6 +134,20 @@ TEST_F(rrc_ue_capability_transfer_proc_test,
   ASSERT_TRUE(get_rrc_ue_control_message_handler()->store_ue_capabilities(pack_ue_radio_access_cap_info(true)));
 
   ASSERT_TRUE(rrc_ue->is_rrc_inactive_supported());
+}
+
+TEST_F(rrc_ue_capability_transfer_proc_test,
+       when_ue_capabilities_with_eutra_bands_are_stored_from_amf_then_the_eutra_bands_are_supported)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  ASSERT_FALSE(rrc_ue->is_eutra_band_supported(7));
+
+  ASSERT_TRUE(get_rrc_ue_control_message_handler()->store_ue_capabilities(pack_ue_radio_access_cap_info(true, {3, 7})));
+
+  ASSERT_TRUE(rrc_ue->is_eutra_band_supported(3));
+  ASSERT_TRUE(rrc_ue->is_eutra_band_supported(7));
+  ASSERT_FALSE(rrc_ue->is_eutra_band_supported(20));
 }
 
 TEST_F(rrc_ue_capability_transfer_proc_test,

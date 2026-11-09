@@ -47,7 +47,9 @@ asn1::rrc_nr::ul_dcch_msg_s create_rrc_setup_complete(uint8_t                 se
                                                       std::optional<uint64_t> ng_5g_s_tmsi = std::nullopt);
 
 /// \brief Generates a dummy UE Capability Info message.
-asn1::rrc_nr::ul_dcch_msg_s create_ue_capability_info(uint8_t transaction_id = 0, bool rrc_inactive_supported = true);
+asn1::rrc_nr::ul_dcch_msg_s create_ue_capability_info(uint8_t                      transaction_id         = 0,
+                                                      bool                         rrc_inactive_supported = true,
+                                                      const std::vector<uint16_t>& supported_eutra_bands  = {});
 
 /// \brief Generates a dummy Security Mode Complete message.
 asn1::rrc_nr::ul_dcch_msg_s create_security_mode_complete(uint8_t transaction_id = 0);

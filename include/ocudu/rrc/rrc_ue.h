@@ -696,6 +696,9 @@ public:
 
   /// \brief Check if time-based CHO (Rel-17) is supported by the UE.
   virtual bool is_conditional_handover_time_based_supported() const = 0;
+
+  /// \brief Check if the UE supports the given E-UTRA band.
+  virtual bool is_eutra_band_supported(uint16_t band) const = 0;
 };
 
 class rrc_ue_event_notifier
