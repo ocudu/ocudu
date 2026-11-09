@@ -384,6 +384,20 @@ static void configure_cli11_ncell_args(CLI::App& app, cu_cp_unit_neighbor_cell_c
       app, "--report_configs", config.report_cfg_ids, "Report configurations to configure for this neighbor cell");
 }
 
+/// Configures the CLI11 E-UTRA neighbor cell arguments.
+static void configure_cli11_eutra_ncell_args(CLI::App& app, cu_cp_unit_eutra_neighbor_cell_config_item& config)
+{
+  add_option(app, "--eutra_cell_id", config.eutra_cell_id, "E-UTRA neighbor cell id")->range(0U, 0xfffffffU);
+}
+
+/// Configures the CLI11 E-UTRA cell arguments.
+static void configure_cli11_eutra_cells_args(CLI::App& app, cu_cp_unit_eutra_cell_config_item& config)
+{
+  add_option(app, "--eutra_cell_id", config.eutra_cell_id, "E-UTRAN Cell Identity")->range(0U, 0xfffffffU);
+  add_option(app, "--dl_earfcn", config.dl_earfcn, "E-UTRA downlink EARFCN")->range(0U, 262143U);
+  add_option(app, "--band", config.band, "E-UTRA operating band")->range(1, 256);
+}
+
 /// Configues the CLI11 cells arguments.
 static void configure_cli11_cells_args(CLI::App& app, cu_cp_unit_cell_config_item& config)
 {
@@ -441,6 +455,12 @@ static void configure_cli11_cells_args(CLI::App& app, cu_cp_unit_cell_config_ite
   // report configuration parameters.
   add_option_object_list<cu_cp_unit_neighbor_cell_config_item>(
       app, "--ncells", config.ncells, configure_cli11_ncell_args, "Sets the list of neighbor cells known to the CU-CP");
+  add_option_object_list<cu_cp_unit_eutra_neighbor_cell_config_item>(
+      app,
+      "--eutra_ncells",
+      config.eutra_ncells,
+      configure_cli11_eutra_ncell_args,
+      "Sets the list of E-UTRA neighbor cells of this cell, in order of preference");
 }
 
 /// Configures the CLI11 NTN location area arguments.
@@ -500,10 +520,23 @@ static void configure_cli11_mobility_args(CLI::App& app, cu_cp_unit_mobility_con
   // Cell map parameters.
   add_option_object_list<cu_cp_unit_cell_config_item>(
       app, "--cells", config.cells, configure_cli11_cells_args, "Sets the list of cells known to the CU-CP");
+  add_option_object_list<cu_cp_unit_eutra_cell_config_item>(app,
+                                                            "--eutra_cells",
+                                                            config.eutra_cells,
+                                                            configure_cli11_eutra_cells_args,
+                                                            "Sets the list of E-UTRA cells known to the CU-CP");
 
   // report configuration parameters.
   add_option_object_list<cu_cp_unit_report_config>(
       app, "--report_configs", config.report_configs, configure_cli11_report_args, "Sets report configurations");
+}
+
+/// Configures the CLI11 EPS fallback arguments.
+static void configure_cli11_eps_fallback_args(CLI::App& app, cu_cp_unit_eps_fallback_config& config)
+{
+  add_option(
+      app, "--enabled", config.enabled, "Whether to move a UE to E-UTRA when the AMF requests a QoS flow for IMS voice")
+      ->capture_default_str();
 }
 
 /// Configures the CLI11 RRC arguments.
@@ -856,6 +889,9 @@ static void configure_cli11_cu_cp_args(CLI::App& app, cu_cp_unit_config& cu_cp_p
 
   CLI::App* mobility_subcmd = add_subcommand(app, "mobility", "Mobility configuration");
   configure_cli11_mobility_args(*mobility_subcmd, cu_cp_params.mobility_config);
+
+  CLI::App* eps_fallback_subcmd = add_subcommand(app, "eps_fallback", "EPS fallback for IMS voice configuration");
+  configure_cli11_eps_fallback_args(*eps_fallback_subcmd, cu_cp_params.eps_fallback_config);
 
   // Coarse UE location to TAC mapping, TS 38.413 UE Location Derived TAC in NR NTN.
   add_option_object_list<cu_cp_unit_ntn_location_mapping_item>(app,

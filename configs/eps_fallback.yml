@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright (C) 2021-2026 Software Radio Systems Limited
+# SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
+# SPDX-License-Identifier: BSD-3-Clause-Open-MPI
+
+
+# Example configuration file for EPS fallback for IMS voice.
+
+cu_cp:
+  eps_fallback:
+    enabled: true # Move the UE to E-UTRA when the AMF requests a QoS flow for IMS voice (5QI 1).
+  mobility:
+    # List of all E-UTRA cells known to the CU-CP.
+    eutra_cells:
+      - eutra_cell_id: 0x19B01 # E-UTRAN Cell Identity (28 bits).
+        dl_earfcn: 3350
+        band: 7
+    cells:
+      - nr_cell_id: 0x66C000 # For the default gnb_id=411 (gnb_id_bit_length=22), NR cell IDs start with 0x66C000 and increment for each cell of the DU.
+        eutra_ncells: # E-UTRA neighbor cells of this serving cell, in order of preference.
+          - eutra_cell_id: 0x19B01

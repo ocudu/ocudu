@@ -145,6 +145,17 @@ static YAML::Node build_cu_cp_mobility_ncells_section(const cu_cp_unit_neighbor_
   return node;
 }
 
+static YAML::Node build_cu_cp_mobility_eutra_cells_section(const cu_cp_unit_eutra_cell_config_item& config)
+{
+  YAML::Node node;
+
+  node["eutra_cell_id"] = config.eutra_cell_id;
+  node["dl_earfcn"]     = config.dl_earfcn;
+  node["band"]          = config.band;
+
+  return node;
+}
+
 static YAML::Node build_cu_cp_mobility_cells_section(const cu_cp_unit_cell_config_item& config)
 {
   YAML::Node node;
@@ -196,6 +207,11 @@ static YAML::Node build_cu_cp_mobility_cells_section(const cu_cp_unit_cell_confi
 
   for (const auto& ncell : config.ncells) {
     node["ncells"].push_back(build_cu_cp_mobility_ncells_section(ncell));
+  }
+  for (const auto& eutra_ncell : config.eutra_ncells) {
+    YAML::Node eutra_ncell_node;
+    eutra_ncell_node["eutra_cell_id"] = eutra_ncell.eutra_cell_id;
+    node["eutra_ncells"].push_back(eutra_ncell_node);
   }
 
   return node;
@@ -339,6 +355,9 @@ static YAML::Node build_cu_cp_mobility_section(const cu_cp_unit_mobility_config&
   for (const auto& cell : config.cells) {
     node["cells"].push_back(build_cu_cp_mobility_cells_section(cell));
   }
+  for (const auto& eutra_cell : config.eutra_cells) {
+    node["eutra_cells"].push_back(build_cu_cp_mobility_eutra_cells_section(eutra_cell));
+  }
   for (const auto& report : config.report_configs) {
     node["report_configs"].push_back(build_cu_cp_mobility_report_section(report));
   }
@@ -391,7 +410,8 @@ static void fill_cu_cp_section(YAML::Node node, const cu_cp_unit_config& config)
   if (!config.xnap_config.gateways.empty()) {
     node["xnap"] = build_cu_cp_xnap_section(config.xnap_config);
   }
-  node["mobility"] = build_cu_cp_mobility_section(config.mobility_config);
+  node["mobility"]                = build_cu_cp_mobility_section(config.mobility_config);
+  node["eps_fallback"]["enabled"] = config.eps_fallback_config.enabled;
   for (const auto& cell_mapping : config.ntn_location_mapping) {
     node["ntn_location_mapping"].push_back(build_cu_cp_ntn_location_mapping_section(cell_mapping));
   }

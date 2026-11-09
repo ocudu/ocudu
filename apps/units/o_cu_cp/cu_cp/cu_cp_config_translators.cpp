@@ -11,6 +11,7 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/cu_cp/cu_cp_configuration_helpers.h"
 #include "ocudu/ran/plmn_identity.h"
+#include <algorithm>
 
 using namespace ocudu;
 
@@ -680,6 +681,26 @@ static std::vector<ntn_cell_location_mapping> generate_ntn_location_mappings(con
   return mappings;
 }
 
+/// Generates the EPS fallback configuration and returns it.
+static ocucp::eps_fallback_configuration generate_eps_fallback_conf(const cu_cp_unit_config& cu_cfg)
+{
+  ocucp::eps_fallback_configuration out_cfg;
+  for (const cu_cp_unit_cell_config_item& cell : cu_cfg.mobility_config.cells) {
+    for (const cu_cp_unit_eutra_neighbor_cell_config_item& eutra_ncell : cell.eutra_ncells) {
+      auto eutra_cell =
+          std::find_if(cu_cfg.mobility_config.eutra_cells.begin(),
+                       cu_cfg.mobility_config.eutra_cells.end(),
+                       [&eutra_ncell](const auto& item) { return item.eutra_cell_id == eutra_ncell.eutra_cell_id; });
+      ocudu_assert(eutra_cell != cu_cfg.mobility_config.eutra_cells.end(),
+                   "E-UTRA cell eutra_cell_id={:#x} not configured",
+                   eutra_ncell.eutra_cell_id);
+      out_cfg.eutra_ncells[nr_cell_identity::create(cell.nr_cell_id).value()].push_back(
+          {eutra_cell->dl_earfcn, eutra_cell->band});
+    }
+  }
+  return out_cfg;
+}
+
 ocucp::cu_cp_configuration ocudu::generate_cu_cp_config(const cu_cp_unit_config& cu_cfg)
 {
   auto out_cfg = ocucp::cu_cp_configuration{.node      = generate_node_conf(cu_cfg),
@@ -706,6 +727,10 @@ ocucp::cu_cp_configuration ocudu::generate_cu_cp_config(const cu_cp_unit_config&
   }
 
   out_cfg.ntn_location_mappings = generate_ntn_location_mappings(cu_cfg);
+
+  if (cu_cfg.eps_fallback_config.enabled) {
+    out_cfg.eps_fallback = generate_eps_fallback_conf(cu_cfg);
+  }
 
   if (!config_helpers::is_valid_configuration(out_cfg, ocudulog::fetch_basic_logger("CU-CP"))) {
     report_error("Invalid CU-CP configuration.\n");

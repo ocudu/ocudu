@@ -397,7 +397,46 @@ static bool validate_mobility_appconfig(gnb_id_t gnb_id, const cu_cp_unit_mobili
     }
   }
 
+  // Verify that the E-UTRA cell identities are unique.
+  std::set<uint32_t> eutra_cell_ids;
+  for (const auto& eutra_cell : config.eutra_cells) {
+    if (!eutra_cell_ids.insert(eutra_cell.eutra_cell_id).second) {
+      fmt::print("E-UTRA cell eutra_cell_id={:#x} is configured more than once.\n", eutra_cell.eutra_cell_id);
+      return false;
+    }
+  }
+
+  // Verify that each configured E-UTRA neighbor cell is present.
+  for (const auto& cell : config.cells) {
+    for (const auto& eutra_ncell : cell.eutra_ncells) {
+      if (eutra_cell_ids.count(eutra_ncell.eutra_cell_id) == 0) {
+        fmt::print("E-UTRA neighbor cell config for nci={:#x} incomplete. No configuration for E-UTRA cell "
+                   "eutra_cell_id={:#x} found.\n",
+                   cell.nr_cell_id,
+                   eutra_ncell.eutra_cell_id);
+        return false;
+      }
+    }
+  }
+
   return true;
+}
+
+/// Validates the EPS fallback configuration. Returns true on success, otherwise false.
+static bool validate_eps_fallback_appconfig(const cu_cp_unit_config& config)
+{
+  if (!config.eps_fallback_config.enabled) {
+    return true;
+  }
+
+  // The EPS fallback needs at least one E-UTRA target.
+  for (const auto& cell : config.mobility_config.cells) {
+    if (!cell.eutra_ncells.empty()) {
+      return true;
+    }
+  }
+  fmt::print("EPS fallback is enabled, but no cell in the mobility configuration has E-UTRA neighbor cells.\n");
+  return false;
 }
 
 /// Validates the given PDCP configuration. Returns true on success, otherwise false.
@@ -827,6 +866,11 @@ static bool validate_cu_cp_appconfig(const gnb_id_t gnb_id, const cu_cp_unit_con
 
   // validate mobility config
   if (!validate_mobility_appconfig(gnb_id, config.mobility_config)) {
+    return false;
+  }
+
+  // validate EPS fallback config
+  if (!validate_eps_fallback_appconfig(config)) {
     return false;
   }
 

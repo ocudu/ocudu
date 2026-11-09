@@ -68,7 +68,9 @@ TEST_P(cu_cp_example_config_test, roundtrip)
   assert_roundtrip(read_file(CONFIGS + "/" + name), &load_and_emit, name);
 }
 
-INSTANTIATE_TEST_SUITE_P(, cu_cp_example_config_test, ::testing::Values("cu_cp.yml", "mobility.yml"));
+INSTANTIATE_TEST_SUITE_P(,
+                         cu_cp_example_config_test,
+                         ::testing::Values("cu_cp.yml", "mobility.yml", "eps_fallback.yml"));
 
 TEST(cu_cp_default_config_test, roundtrip)
 {

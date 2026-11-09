@@ -162,6 +162,12 @@ struct cu_cp_unit_neighbor_cell_config_item {
   std::vector<uint64_t> report_cfg_ids;
 };
 
+/// E-UTRA neighbor of an NR cell, referenced by its E-UTRAN Cell Identity.
+struct cu_cp_unit_eutra_neighbor_cell_config_item {
+  /// E-UTRAN Cell Identity.
+  uint32_t eutra_cell_id;
+};
+
 /// Each item describes the relationship between one cell to all other cells.
 struct cu_cp_unit_cell_config_item {
   /// Cell id.
@@ -193,7 +199,19 @@ struct cu_cp_unit_cell_config_item {
   std::optional<cu_cp_unit_cell_ntn_config> ntn_cfg;
   /// Vector of cells that are a neighbor of this cell.
   std::vector<cu_cp_unit_neighbor_cell_config_item> ncells;
+  /// E-UTRA cells that are a neighbor of this cell, in order of preference.
+  std::vector<cu_cp_unit_eutra_neighbor_cell_config_item> eutra_ncells;
   // TODO: Add optional SSB parameters.
+};
+
+/// E-UTRA cell known to the CU-CP.
+struct cu_cp_unit_eutra_cell_config_item {
+  /// E-UTRAN Cell Identity (TS 36.331 section 6.3.4, CellIdentity).
+  uint32_t eutra_cell_id;
+  /// E-UTRA downlink EARFCN (TS 36.101 section 5.7.3).
+  uint32_t dl_earfcn;
+  /// E-UTRA operating band (TS 36.101 section 5.5).
+  uint16_t band;
 };
 
 /// \brief Logical cell configuration item, parsed by the CU-CP from the logical_cells list of the cu_cp section.
@@ -219,6 +237,8 @@ struct cu_cp_unit_logical_cell_config {
 struct cu_cp_unit_mobility_config {
   /// List of all cells known to the CU-CP.
   std::vector<cu_cp_unit_cell_config_item> cells;
+  /// List of all E-UTRA cells known to the CU-CP.
+  std::vector<cu_cp_unit_eutra_cell_config_item> eutra_cells;
   /// Report config.
   std::vector<cu_cp_unit_report_config> report_configs;
   /// Whether to start HO if neighbor cell measurements arrive.
@@ -229,6 +249,12 @@ struct cu_cp_unit_mobility_config {
   unsigned cho_timeout_ms = 10000;
   /// Period, in milliseconds, of the NTN neighbour cell info updates in the measurement configuration.
   unsigned ntn_update_period_ms = 1000;
+};
+
+/// EPS fallback for IMS voice configuration (TS 23.502 section 4.13.6.1).
+struct cu_cp_unit_eps_fallback_config {
+  /// Whether the CU-CP moves a UE to E-UTRA when the AMF requests a QoS flow for IMS voice.
+  bool enabled = false;
 };
 
 /// RRC specific configuration parameters.
@@ -553,6 +579,8 @@ struct cu_cp_unit_config {
   cu_cp_unit_xnap_config xnap_config;
   /// Mobility configuration.
   cu_cp_unit_mobility_config mobility_config;
+  /// EPS fallback for IMS voice configuration.
+  cu_cp_unit_eps_fallback_config eps_fallback_config;
   /// Coarse UE location to TAC mappings, one entry per NTN cell.
   std::vector<cu_cp_unit_ntn_location_mapping_item> ntn_location_mapping;
   /// RRC configuration.

@@ -44,6 +44,20 @@ struct mobility_configuration {
   mobility_manager_config  mobility_mgr_config;
 };
 
+/// E-UTRA neighbor cell of an NR cell.
+struct eutra_neighbor_cell_configuration {
+  /// E-UTRA downlink EARFCN.
+  uint32_t dl_earfcn;
+  /// E-UTRA operating band.
+  uint16_t band;
+};
+
+/// EPS fallback for IMS voice configuration (TS 23.502 section 4.13.6.1).
+struct eps_fallback_configuration {
+  /// E-UTRA neighbor cells of each NR cell, in order of preference.
+  std::map<nr_cell_identity, std::vector<eutra_neighbor_cell_configuration>> eutra_ncells;
+};
+
 /// Operator-declared configuration of one CU-CP logical cell.
 ///
 /// A logical cell is the CU-CP-side managed object for a cell: it carries the operator's administrative
@@ -196,6 +210,8 @@ struct cu_cp_configuration {
   metrics_configuration metrics;
   /// Public Warning System parameters.
   pws_configuration pws;
+  /// EPS fallback for IMS voice. Present if EPS fallback is enabled.
+  std::optional<eps_fallback_configuration> eps_fallback;
   /// Optional NTN configuration. When present with at least one cell, the CU-CP creates an NTN configuration manager
   /// that periodically refreshes the NTN neighbour cell info of the measurement configuration, fed by DU reference
   /// time reports.
