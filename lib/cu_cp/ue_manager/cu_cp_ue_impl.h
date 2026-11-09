@@ -36,9 +36,9 @@ struct cu_cp_ue_context {
   bool inter_gnb_handover_execution_requested = false;
   /// \brief Flag set when the target DU generated a full configuration for an inter-gNB handover.
   bool inter_gnb_handover_full_config = false;
-  /// \brief Pending NR redirect target set before the NGAP round-trip (NGAP carries no redirectedCarrierInfo).
+  /// \brief Pending redirect target set before the NGAP round-trip (NGAP carries no redirectedCarrierInfo).
   /// Consumed by ue_context_release_routine once the AMF responds with UE Context Release Command.
-  std::optional<cu_cp_release_redirect_nr_info> pending_redirect_nr_info;
+  std::optional<cu_cp_release_redirect_info> pending_redirect_info;
   /// Early RedCap indication received in Initial UL RRC Message Transfer.
   bool is_redcap = false;
 };

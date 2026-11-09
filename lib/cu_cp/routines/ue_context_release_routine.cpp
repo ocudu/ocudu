@@ -35,9 +35,9 @@ void ue_context_release_routine::operator()(coro_context<async_task<cu_cp_ue_con
 
   // Redirect info is stored in the UE context before the NGAP round-trip (NGAP carries no redirectedCarrierInfo).
   if (cu_cp_ue* ue = ue_mng.find_du_ue(command.ue_index);
-      ue != nullptr && ue->get_ue_context().pending_redirect_nr_info.has_value()) {
+      ue != nullptr && ue->get_ue_context().pending_redirect_info.has_value()) {
     command.requires_rrc_message = true;
-    command.redirect_nr_info     = ue->get_ue_context().pending_redirect_nr_info;
+    command.redirect_info        = ue->get_ue_context().pending_redirect_info;
   }
 
   // After a successful handover the UE is connected to the target, so release the source without an RRC message.
@@ -59,7 +59,7 @@ void ue_context_release_routine::operator()(coro_context<async_task<cu_cp_ue_con
           ue_mng.find_du_ue(command.ue_index)
               ->get_rrc_ue()
               ->get_rrc_ue_release_context(
-                  command.requires_rrc_message, command.release_wait_time, std::nullopt, command.redirect_nr_info);
+                  command.requires_rrc_message, command.release_wait_time, std::nullopt, command.redirect_info);
       release_complete.user_location_info = release_context.user_location_info;
     } else {
       release_context.rrc_pdu = du_proc.get_rrc_du_handler().get_rrc_reject();

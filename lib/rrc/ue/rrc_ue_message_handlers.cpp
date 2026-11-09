@@ -987,11 +987,10 @@ async_task<bool> rrc_ue_impl::handle_rrc_ue_capability_transfer_request(const rr
   return launch_async<rrc_ue_capability_transfer_procedure>(context, *this, *event_mng, logger);
 }
 
-rrc_ue_release_context
-rrc_ue_impl::get_rrc_ue_release_context(bool                                          requires_rrc_message,
-                                        std::optional<std::chrono::seconds>           release_wait_time,
-                                        std::optional<rrc_inactivity_context>         inactivity_context,
-                                        std::optional<cu_cp_release_redirect_nr_info> redirect_nr_info)
+rrc_ue_release_context rrc_ue_impl::get_rrc_ue_release_context(bool                                requires_rrc_message,
+                                                               std::optional<std::chrono::seconds> release_wait_time,
+                                                               std::optional<rrc_inactivity_context> inactivity_context,
+                                                               std::optional<cu_cp_release_redirect_info> redirect_info)
 {
   // Prepare location info to return.
   rrc_ue_release_context release_context;
@@ -1056,11 +1055,25 @@ rrc_ue_impl::get_rrc_ue_release_context(bool                                    
         asn1::number_to_enum(release.suspend_cfg.t380, inactivity_context->t380.count());
       }
 
-      if (redirect_nr_info.has_value()) {
+      if (redirect_info.has_value()) {
         release.redirected_carrier_info_present = true;
-        auto& nr_info                           = release.redirected_carrier_info.set_nr();
-        nr_info.carrier_freq                    = redirect_nr_info->arfcn;
-        nr_info.ssb_subcarrier_spacing          = subcarrier_spacing_to_rrc_asn1(redirect_nr_info->ssb_scs);
+        if (const auto* nr_target =
+                std::get_if<cu_cp_release_redirect_nr_info>(&redirect_info->redirected_carrier_info)) {
+          auto& nr_info                  = release.redirected_carrier_info.set_nr();
+          nr_info.carrier_freq           = nr_target->arfcn;
+          nr_info.ssb_subcarrier_spacing = subcarrier_spacing_to_rrc_asn1(nr_target->ssb_scs);
+        } else {
+          const auto& eutra_target =
+              std::get<cu_cp_release_redirect_eutra_info>(redirect_info->redirected_carrier_info);
+          auto& eutra_info      = release.redirected_carrier_info.set_eutra();
+          eutra_info.eutra_freq = eutra_target.eutra_freq;
+          if (eutra_target.cn_type.has_value()) {
+            eutra_info.cn_type_present = true;
+            eutra_info.cn_type         = *eutra_target.cn_type == cu_cp_eutra_cn_type::epc
+                                             ? redirected_carrier_info_eutra_s::cn_type_opts::epc
+                                             : redirected_carrier_info_eutra_s::cn_type_opts::five_gc;
+          }
+        }
       }
 
       // Pack DL DCCH msg.

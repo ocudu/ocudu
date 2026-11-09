@@ -5,6 +5,8 @@
 
 #include "test_helpers.h"
 #include "../rrc/rrc_ue_test_helpers.h"
+#include "tests/test_doubles/f1ap/f1ap_test_message_validators.h"
+#include "tests/test_doubles/f1ap/f1ap_test_messages.h"
 #include "tests/test_doubles/rrc/rrc_test_messages.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/f1ap/f1ap.h"
@@ -59,6 +61,20 @@ byte_buffer ocudu::ocucp::generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_
 byte_buffer ocudu::ocucp::generate_rrc_reconfiguration_complete_pdu(unsigned transaction_id, uint8_t count)
 {
   return generate_protected_ul_dcch_pdu(test_helpers::create_rrc_reconfiguration_complete(transaction_id), count);
+}
+
+std::optional<asn1::rrc_nr::rrc_release_ies_s>
+ocudu::ocucp::decode_rrc_release(const f1ap_message& ue_context_release_command)
+{
+  byte_buffer dl_dcch_bytes =
+      test_helpers::extract_dl_dcch_msg(test_helpers::get_rrc_container(ue_context_release_command));
+  asn1::cbit_ref              bref{dl_dcch_bytes};
+  asn1::rrc_nr::dl_dcch_msg_s dl_dcch;
+  if (asn1::unpack(dl_dcch, bref) != asn1::OCUDUASN_SUCCESS or
+      dl_dcch.msg.c1().type() != asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::rrc_release) {
+    return std::nullopt;
+  }
+  return dl_dcch.msg.c1().rrc_release().crit_exts.rrc_release();
 }
 
 rrc_timers_t ocudu::ocucp::get_timers(const asn1::f1ap::f1_setup_request_s& f1_setup_req)

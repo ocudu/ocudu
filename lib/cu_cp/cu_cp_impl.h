@@ -207,9 +207,9 @@ public:
   void             handle_pending_ue_task_cancellation(cu_cp_ue_index_t ue_index) override;
 
   // cu_cp_ue_release_command_handler.
-  void trigger_release(pci_t                                         source_pci,
-                       rnti_t                                        rnti,
-                       std::optional<cu_cp_release_redirect_nr_info> redirect_info = std::nullopt) override;
+  void trigger_release(pci_t                                      source_pci,
+                       rnti_t                                     rnti,
+                       std::optional<cu_cp_release_redirect_info> redirect_info = std::nullopt) override;
 
   // cu_cp_ntn_meas_update_handler.
   void update_ntn_neighbour_info(nr_cell_identity                              serving_nci,

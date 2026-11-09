@@ -1028,9 +1028,9 @@ async_task<bool> cu_cp_impl::handle_handover_ue_context_push(cu_cp_ue_index_t so
   });
 }
 
-void cu_cp_impl::trigger_release(pci_t                                         source_pci,
-                                 rnti_t                                        rnti,
-                                 std::optional<cu_cp_release_redirect_nr_info> redirect_info)
+void cu_cp_impl::trigger_release(pci_t                                      source_pci,
+                                 rnti_t                                     rnti,
+                                 std::optional<cu_cp_release_redirect_info> redirect_info)
 {
   cu_cp_ue_index_t ue_index = ue_mng.get_ue_index(source_pci, rnti);
   if (ue_index == cu_cp_ue_index_t::invalid) {
@@ -1043,7 +1043,7 @@ void cu_cp_impl::trigger_release(pci_t                                         s
     return;
   }
   if (redirect_info.has_value()) {
-    logger.info("ue={}: Triggering RRC Release with NR redirection, arfcn={}", ue_index, redirect_info->arfcn);
+    logger.info("ue={}: Triggering RRC Release with redirection to {}", ue_index, *redirect_info);
   } else {
     logger.info("ue={}: Triggering RRC Release", ue_index);
   }
@@ -1052,7 +1052,7 @@ void cu_cp_impl::trigger_release(pci_t                                         s
   request.ue_index = ue_index;
   request.cause =
       redirect_info.has_value() ? ngap_cause_radio_network_t::redirection : ngap_cause_radio_network_t::unspecified;
-  request.redirect_nr_info = redirect_info;
+  request.redirect_info = redirect_info;
 
   u->get_task_sched().schedule_async_task(handle_ue_context_release(request));
 }
@@ -1070,7 +1070,7 @@ async_task<void> cu_cp_impl::handle_ue_context_release(const cu_cp_ue_context_re
 
   // Store redirect target in UE context; it will be picked up by ue_context_release_routine after the AMF
   // responds to the NGAP UE Context Release Request (NGAP has no field for redirectedCarrierInfo).
-  ue->get_ue_context().pending_redirect_nr_info = request.redirect_nr_info;
+  ue->get_ue_context().pending_redirect_info = request.redirect_info;
 
   auto* ngap = ngap_db.find_ngap(ue->get_ue_context().amf_index);
 

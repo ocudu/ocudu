@@ -11,6 +11,7 @@
 #include "lib/cu_cp/du_processor/du_processor.h"
 #include "lib/cu_cp/ue_manager/ue_manager_impl.h"
 #include "ocudu/asn1/f1ap/f1ap.h"
+#include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
 #include "ocudu/asn1/rrc_nr/ul_dcch_msg.h"
 #include "ocudu/asn1/rrc_nr/ul_dcch_msg_ies.h"
 #include "ocudu/cu_cp/cu_cp_ref_time_report_notifier.h"
@@ -36,6 +37,9 @@ byte_buffer generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_dcch_msg_s& ms
 
 // Generate RRC Reconfiguration Complete PDU.
 byte_buffer generate_rrc_reconfiguration_complete_pdu(unsigned transaction_id, uint8_t count);
+
+// Decode the RRCRelease in the RRC container of an F1AP UE Context Release Command.
+std::optional<asn1::rrc_nr::rrc_release_ies_s> decode_rrc_release(const f1ap_message& ue_context_release_command);
 
 // Extract RRC timers from F1 Setup Request.
 rrc_timers_t get_timers(const asn1::f1ap::f1_setup_request_s& f1_setup_req);
@@ -815,10 +819,10 @@ public:
   void request_coarse_ue_location() override {}
 
   rrc_ue_release_context
-  get_rrc_ue_release_context(bool                                          requires_rrc_msg,
-                             std::optional<std::chrono::seconds>           release_wait_time,
-                             std::optional<rrc_inactivity_context>         inactivity_context = std::nullopt,
-                             std::optional<cu_cp_release_redirect_nr_info> redirect_nr_info   = std::nullopt) override
+  get_rrc_ue_release_context(bool                                       requires_rrc_msg,
+                             std::optional<std::chrono::seconds>        release_wait_time,
+                             std::optional<rrc_inactivity_context>      inactivity_context = std::nullopt,
+                             std::optional<cu_cp_release_redirect_info> redirect_info      = std::nullopt) override
   {
     logger.info("Received a new request to get RRC UE release context");
     rrc_ue_release_context release_context;

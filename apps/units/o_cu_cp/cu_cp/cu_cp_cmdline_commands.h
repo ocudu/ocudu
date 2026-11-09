@@ -235,10 +235,14 @@ public:
   }
 };
 
-/// Application command to trigger RRC Release, optionally with NR redirection.
-/// Usage: release <serving_pci> <rnti> [<target_arfcn> [scs <15|30|60|120|240>]]
+/// Application command to trigger RRC Release, optionally with NR or E-UTRA redirection.
+/// Usage: release <serving_pci> <rnti>
+///        [nr <target_arfcn> [scs <15|30|60|120|240>] | eutra <target_earfcn> [cn <epc|5gc>]]
 class release_app_command : public app_services::cmdline_command
 {
+  static constexpr std::string_view usage =
+      " <serving_pci> <rnti> [nr <target_arfcn> [scs <15|30|60|120|240>] | eutra <target_earfcn> [cn <epc|5gc>]]";
+
   ocucp::cu_cp_command_handler& cu_cp;
 
 public:
@@ -248,15 +252,14 @@ public:
 
   std::string_view get_description() const override
   {
-    return " <serving_pci> <rnti> [<target_arfcn> [scs <15|30|60|120|240>]]: release UE to RRC_IDLE, optionally with "
-           "NR redirection";
+    return " <serving_pci> <rnti> [nr <target_arfcn> [scs <15|30|60|120|240>] | eutra <target_earfcn> [cn <epc|5gc>]]: "
+           "release UE to RRC_IDLE, optionally with NR or E-UTRA redirection";
   }
 
   void execute(span<const std::string> args) override
   {
     if (args.size() < 2) {
-      fmt::print(
-          "Invalid release command. Usage: release <serving_pci> <rnti> [<target_arfcn> [scs <15|30|60|120|240>]]\n");
+      fmt::print("Invalid release command. Usage: release{}\n", usage);
       return;
     }
 
@@ -276,9 +279,14 @@ public:
     }
     ++arg;
 
-    std::optional<ocucp::cu_cp_release_redirect_nr_info> redirect_info;
+    std::optional<ocucp::cu_cp_release_redirect_info> redirect_info;
 
-    if (arg != args.end()) {
+    if (arg != args.end() and *arg == "nr") {
+      ++arg;
+      if (arg == args.end()) {
+        fmt::print("Missing target ARFCN after 'nr' keyword.\n");
+        return;
+      }
       expected<unsigned, std::string> arfcn = parse_int<unsigned>(*arg);
       if (not arfcn.has_value()) {
         fmt::print("Invalid target ARFCN. Reason: {}\n", arfcn.error());
@@ -287,43 +295,79 @@ public:
       ++arg;
 
       subcarrier_spacing ssb_scs = subcarrier_spacing::kHz15;
-      if (arg != args.end()) {
-        if (*arg == "scs") {
-          ++arg;
-          if (arg == args.end()) {
-            fmt::print("Missing SCS value after 'scs' keyword.\n");
-            return;
-          }
-          expected<unsigned, std::string> scs_khz = parse_int<unsigned>(*arg);
-          if (not scs_khz.has_value()) {
-            fmt::print("Invalid SCS value: {}.\n", *arg);
-            return;
-          }
-          ssb_scs = khz_to_scs(scs_khz.value());
-          if (ssb_scs == subcarrier_spacing::invalid) {
-            fmt::print("Invalid SCS value {}. Supported: 15, 30, 60, 120, 240.\n", scs_khz.value());
-            return;
-          }
-        } else {
-          fmt::print(
-              "Unknown argument '{}'. Usage: release <serving_pci> <rnti> [<target_arfcn> [scs <15|30|60|120|240>]]\n",
-              *arg);
+      if (arg != args.end() and *arg == "scs") {
+        ++arg;
+        if (arg == args.end()) {
+          fmt::print("Missing SCS value after 'scs' keyword.\n");
           return;
         }
+        expected<unsigned, std::string> scs_khz = parse_int<unsigned>(*arg);
+        if (not scs_khz.has_value()) {
+          fmt::print("Invalid SCS value: {}.\n", *arg);
+          return;
+        }
+        ssb_scs = khz_to_scs(scs_khz.value());
+        if (ssb_scs == subcarrier_spacing::invalid) {
+          fmt::print("Invalid SCS value {}. Supported: 15, 30, 60, 120, 240.\n", scs_khz.value());
+          return;
+        }
+        ++arg;
       }
 
-      redirect_info = ocucp::cu_cp_release_redirect_nr_info{arfcn.value(), ssb_scs};
+      redirect_info = ocucp::cu_cp_release_redirect_info{ocucp::cu_cp_release_redirect_nr_info{arfcn.value(), ssb_scs}};
+    } else if (arg != args.end() and *arg == "eutra") {
+      ++arg;
+      if (arg == args.end()) {
+        fmt::print("Missing target EARFCN after 'eutra' keyword.\n");
+        return;
+      }
+      expected<unsigned, std::string> earfcn = parse_int<unsigned>(*arg);
+      if (not earfcn.has_value()) {
+        fmt::print("Invalid target EARFCN. Reason: {}\n", earfcn.error());
+        return;
+      }
+      // ARFCN-ValueEUTRA range (TS 38.331 section 6.3.2).
+      if (earfcn.value() > 262143U) {
+        fmt::print("Invalid target EARFCN {}. Supported: 0 to 262143.\n", earfcn.value());
+        return;
+      }
+      ++arg;
+
+      std::optional<ocucp::cu_cp_eutra_cn_type> cn_type;
+      if (arg != args.end() and *arg == "cn") {
+        ++arg;
+        if (arg == args.end()) {
+          fmt::print("Missing core network type after 'cn' keyword.\n");
+          return;
+        }
+        if (*arg == "epc") {
+          cn_type = ocucp::cu_cp_eutra_cn_type::epc;
+        } else if (*arg == "5gc") {
+          cn_type = ocucp::cu_cp_eutra_cn_type::five_gc;
+        } else {
+          fmt::print("Invalid core network type {}. Supported: epc, 5gc.\n", *arg);
+          return;
+        }
+        ++arg;
+      }
+
+      redirect_info =
+          ocucp::cu_cp_release_redirect_info{ocucp::cu_cp_release_redirect_eutra_info{earfcn.value(), cn_type}};
+    }
+
+    if (arg != args.end()) {
+      fmt::print("Unknown argument '{}'. Usage: release{}\n", *arg, usage);
+      return;
     }
 
     cu_cp.get_ue_release_command_handler().trigger_release(
         static_cast<pci_t>(serving_pci.value()), static_cast<rnti_t>(rnti.value()), redirect_info);
 
     if (redirect_info.has_value()) {
-      fmt::print("RRC Release with redirection triggered for UE pci={} rnti={} to NR arfcn={} scs={}kHz.\n",
+      fmt::print("RRC Release with redirection triggered for UE pci={} rnti={} to {}.\n",
                  serving_pci.value(),
                  static_cast<rnti_t>(rnti.value()),
-                 redirect_info->arfcn,
-                 scs_to_khz(redirect_info->ssb_scs));
+                 *redirect_info);
     } else {
       fmt::print(
           "RRC Release triggered for UE pci={} rnti={}.\n", serving_pci.value(), static_cast<rnti_t>(rnti.value()));
