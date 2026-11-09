@@ -29,6 +29,9 @@ public:
   static const char* name() { return "PDU Session Resource Setup Procedure"; }
 
 private:
+  /// Returns true if all failed PDU sessions of the response are rejected for the EPS fallback.
+  bool has_only_eps_fallback_failures() const;
+
   void combine_pdu_session_resource_setup_response();
 
   // Result senders.

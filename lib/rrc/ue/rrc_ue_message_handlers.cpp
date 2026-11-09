@@ -1074,6 +1074,11 @@ rrc_ue_release_context rrc_ue_impl::get_rrc_ue_release_context(bool             
                                              : redirected_carrier_info_eutra_s::cn_type_opts::five_gc;
           }
         }
+        if (redirect_info->voice_fallback_ind) {
+          release.non_crit_ext_present                                     = true;
+          release.non_crit_ext.non_crit_ext_present                        = true;
+          release.non_crit_ext.non_crit_ext.voice_fallback_ind_r16_present = true;
+        }
       }
 
       // Pack DL DCCH msg.

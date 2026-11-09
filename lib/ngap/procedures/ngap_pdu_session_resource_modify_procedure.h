@@ -28,6 +28,9 @@ public:
   static const char* name() { return "PDU Session Resource Modify Procedure"; }
 
 private:
+  /// Returns true if the response rejects an IMS voice QoS flow for the EPS fallback.
+  bool has_eps_fallback_rejection() const;
+
   void combine_pdu_session_resource_modify_response();
 
   // Result senders.

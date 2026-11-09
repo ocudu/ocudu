@@ -6,6 +6,7 @@
 #include "cu_cp_impl.h"
 #include "bounded_executor_dispatch.h"
 #include "du_processor/du_processor_repository.h"
+#include "eps_fallback/eps_fallback_helpers.h"
 #include "metrics_handler/metrics_handler_impl.h"
 #include "mobility_manager/mobility_manager_helpers.h"
 #include "routines/amf_connection_loss_routine.h"
@@ -1306,30 +1307,59 @@ cu_cp_impl::handle_new_pdu_session_resource_setup_request(ngap_pdu_session_resou
                request.ue_index);
   const size_t drbs_before = ue->get_up_resource_manager().get_nof_drbs();
 
+  // Reject the IMS voice QoS flows if the CU-CP moves the UE to E-UTRA (TS 23.502 section 4.13.6.1).
+  std::optional<cu_cp_release_redirect_info> eps_fallback_redirect;
+  if (cfg.eps_fallback.has_value() and has_ims_voice_qos_flow(request)) {
+    eps_fallback_redirect = get_eps_fallback_redirection(*ue);
+  }
+  eps_fallback_rejections rejections;
+  if (eps_fallback_redirect.has_value()) {
+    rejections = remove_ims_voice_qos_flows(request);
+  }
+
   auto& bearer_ctxt_mng = cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager();
   auto& du_f1ap_handler = du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler();
 
-  auto pdu_setup_task = launch_async<pdu_session_resource_setup_routine>(request,
-                                                                         ue_mng.get_ue_config(),
-                                                                         ue->get_security_manager().get_up_as_config(),
-                                                                         cfg.security.default_security_indication,
-                                                                         bearer_ctxt_mng,
-                                                                         du_f1ap_handler,
-                                                                         ue->get_rrc_ue(),
-                                                                         get_cu_cp_rrc_ue_interface(),
-                                                                         get_cu_cp_mobility_manager_handler(),
-                                                                         ue->get_task_sched(),
-                                                                         ue->get_up_resource_manager(),
-                                                                         logger);
+  std::optional<async_task<ngap_pdu_session_resource_setup_response>> pdu_setup_task;
+  if (request.pdu_session_res_setup_items.empty()) {
+    // Pass the NAS PDU of the request to the UE (TS 38.413 sections 8.2.1.2 and 8.3.1.2).
+    if (!request.nas_pdu.empty() and ue->get_rrc_ue() != nullptr) {
+      ue->get_rrc_ue()->handle_dl_nas_transport_message(request.nas_pdu.copy());
+    }
+  } else {
+    pdu_setup_task = launch_async<pdu_session_resource_setup_routine>(request,
+                                                                      ue_mng.get_ue_config(),
+                                                                      ue->get_security_manager().get_up_as_config(),
+                                                                      cfg.security.default_security_indication,
+                                                                      bearer_ctxt_mng,
+                                                                      du_f1ap_handler,
+                                                                      ue->get_rrc_ue(),
+                                                                      get_cu_cp_rrc_ue_interface(),
+                                                                      get_cu_cp_mobility_manager_handler(),
+                                                                      ue->get_task_sched(),
+                                                                      ue->get_up_resource_manager(),
+                                                                      logger);
+  }
 
-  return launch_async([this, ue_index = request.ue_index, drbs_before, setup_task = std::move(pdu_setup_task)](
+  return launch_async([this,
+                       ue_index = request.ue_index,
+                       drbs_before,
+                       setup_task            = std::move(pdu_setup_task),
+                       eps_fallback_redirect = std::move(eps_fallback_redirect),
+                       rejections            = std::move(rejections)](
                           coro_context<async_task<ngap_pdu_session_resource_setup_response>>& ctx) mutable {
     ngap_pdu_session_resource_setup_response setup_response;
     CORO_BEGIN(ctx);
-    CORO_AWAIT_VALUE(setup_response, std::move(setup_task));
+    if (setup_task.has_value()) {
+      CORO_AWAIT_VALUE(setup_response, std::move(*setup_task));
+    }
 
-    cu_cp_ue* current_ue = ue_mng.find_du_ue(ue_index);
-    if (current_ue != nullptr) {
+    if (eps_fallback_redirect.has_value()) {
+      add_eps_fallback_rejections(setup_response, rejections);
+      if (cu_cp_ue* current_ue = ue_mng.find_du_ue(ue_index); current_ue != nullptr) {
+        request_ue_release(*current_ue, ngap_cause_radio_network_t::redirection, *eps_fallback_redirect);
+      }
+    } else if (cu_cp_ue* current_ue = ue_mng.find_du_ue(ue_index); current_ue != nullptr) {
       const size_t drbs_after = current_ue->get_up_resource_manager().get_nof_drbs();
       if (drbs_before == 0 && drbs_after > 0) {
         mobility_mng.trigger_auto_conditional_handover(ue_index);
@@ -1341,7 +1371,7 @@ cu_cp_impl::handle_new_pdu_session_resource_setup_request(ngap_pdu_session_resou
 }
 
 async_task<ngap_pdu_session_resource_modify_response>
-cu_cp_impl::handle_new_pdu_session_resource_modify_request(const ngap_pdu_session_resource_modify_request& request)
+cu_cp_impl::handle_new_pdu_session_resource_modify_request(ngap_pdu_session_resource_modify_request& request)
 {
   cu_cp_ue* ue = ue_mng.find_du_ue(request.ue_index);
   ocudu_assert(ue != nullptr, "ue={}: Could not find DU UE", request.ue_index);
@@ -1361,16 +1391,54 @@ cu_cp_impl::handle_new_pdu_session_resource_modify_request(const ngap_pdu_sessio
     return launch_no_op_task(std::move(response));
   }
 
-  return launch_async<pdu_session_resource_modification_routine>(
-      request,
-      cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
-      du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
-      ue->get_rrc_ue(),
-      get_cu_cp_rrc_ue_interface(),
-      get_cu_cp_mobility_manager_handler(),
-      ue->get_task_sched(),
-      ue->get_up_resource_manager(),
-      logger);
+  auto launch_modification_routine = [this, ue](const ngap_pdu_session_resource_modify_request& routine_request) {
+    return launch_async<pdu_session_resource_modification_routine>(
+        routine_request,
+        cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
+        du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
+        ue->get_rrc_ue(),
+        get_cu_cp_rrc_ue_interface(),
+        get_cu_cp_mobility_manager_handler(),
+        ue->get_task_sched(),
+        ue->get_up_resource_manager(),
+        logger);
+  };
+
+  // Reject the new IMS voice QoS flows if the CU-CP moves the UE to E-UTRA (TS 23.502 section 4.13.6.1).
+  std::optional<cu_cp_release_redirect_info> eps_fallback_redirect;
+  if (cfg.eps_fallback.has_value() and has_new_ims_voice_qos_flow(request, ue->get_up_resource_manager())) {
+    eps_fallback_redirect = get_eps_fallback_redirection(*ue);
+  }
+  if (!eps_fallback_redirect.has_value()) {
+    return launch_modification_routine(request);
+  }
+
+  eps_fallback_rejections rejections = remove_new_ims_voice_qos_flows(request, ue->get_up_resource_manager());
+  std::optional<async_task<ngap_pdu_session_resource_modify_response>> modify_task;
+  if (!request.pdu_session_res_modify_items.empty()) {
+    modify_task = launch_modification_routine(request);
+  }
+
+  return launch_async([this,
+                       ue_index    = request.ue_index,
+                       modify_task = std::move(modify_task),
+                       redirect    = *eps_fallback_redirect,
+                       rejections  = std::move(rejections)](
+                          coro_context<async_task<ngap_pdu_session_resource_modify_response>>& ctx) mutable {
+    ngap_pdu_session_resource_modify_response modify_response;
+    CORO_BEGIN(ctx);
+    modify_response.ue_index = ue_index;
+    if (modify_task.has_value()) {
+      CORO_AWAIT_VALUE(modify_response, std::move(*modify_task));
+    }
+
+    add_eps_fallback_rejections(modify_response, rejections);
+    if (cu_cp_ue* current_ue = ue_mng.find_du_ue(ue_index); current_ue != nullptr) {
+      request_ue_release(*current_ue, ngap_cause_radio_network_t::redirection, redirect);
+    }
+
+    CORO_RETURN(std::move(modify_response));
+  });
 }
 
 async_task<ngap_pdu_session_resource_release_response>
@@ -2426,17 +2494,27 @@ bool cu_cp_impl::schedule_ue_task(cu_cp_ue_index_t ue_index, async_task<void> ta
   return ue_mng.find_ue_task_scheduler(ue_index)->schedule_async_task(std::move(task));
 }
 
-void cu_cp_impl::request_ue_release(cu_cp_ue& ue, const ngap_cause_t& cause)
+void cu_cp_impl::request_ue_release(cu_cp_ue&                                  ue,
+                                    const ngap_cause_t&                        cause,
+                                    std::optional<cu_cp_release_redirect_info> redirect_info)
 {
   cu_cp_ue_context_release_request req;
-  req.ue_index = ue.get_ue_index();
-  req.cause    = cause;
+  req.ue_index      = ue.get_ue_index();
+  req.cause         = cause;
+  req.redirect_info = std::move(redirect_info);
 
   // Add PDU Session IDs.
   auto& up_resource_manager            = ue.get_up_resource_manager();
   req.pdu_session_res_list_cxt_rel_req = up_resource_manager.get_pdu_sessions();
 
-  logger.debug("ue={}: Requesting UE context release with cause={}", req.ue_index, req.cause);
+  if (req.redirect_info.has_value()) {
+    logger.info("ue={}: Requesting UE context release with cause={} and redirection to {}",
+                req.ue_index,
+                req.cause,
+                *req.redirect_info);
+  } else {
+    logger.debug("ue={}: Requesting UE context release with cause={}", req.ue_index, req.cause);
+  }
 
   // Schedule on UE task scheduler.
   ue.get_task_sched().schedule_async_task(launch_async([this, req](coro_context<async_task<void>>& ctx) mutable {
@@ -2445,6 +2523,35 @@ void cu_cp_impl::request_ue_release(cu_cp_ue& ue, const ngap_cause_t& cause)
     CORO_AWAIT(handle_ue_context_release(req));
     CORO_RETURN();
   }));
+}
+
+std::optional<cu_cp_release_redirect_info> cu_cp_impl::get_eps_fallback_redirection(cu_cp_ue& ue)
+{
+  if (ue.get_rrc_ue() == nullptr) {
+    return std::nullopt;
+  }
+
+  std::optional<cu_cp_redirection_voice_fallback> redirection_voice_fallback;
+  if (auto* ngap = ngap_db.find_ngap(ue.get_ue_context().amf_index); ngap != nullptr) {
+    redirection_voice_fallback = ngap->get_redirection_voice_fallback(ue.get_ue_index());
+  }
+
+  const nr_cell_identity                     serving_nci = ue.get_rrc_ue()->get_cell_context().cgi.nci;
+  std::optional<cu_cp_release_redirect_info> redirect_info =
+      select_eps_fallback_redirection(*cfg.eps_fallback, serving_nci, redirection_voice_fallback, *ue.get_rrc_ue());
+  if (!redirect_info.has_value()) {
+    if (redirection_voice_fallback == cu_cp_redirection_voice_fallback::not_possible) {
+      logger.info("ue={}: Setting up the IMS voice QoS flow without EPS fallback. Cause: The AMF indicated that the "
+                  "redirection for voice is not possible",
+                  ue.get_ue_index());
+    } else {
+      logger.info("ue={}: Setting up the IMS voice QoS flow without EPS fallback. Cause: Cell nci={:#x} has no E-UTRA "
+                  "neighbor cell in a band that the UE supports",
+                  ue.get_ue_index(),
+                  serving_nci);
+    }
+  }
+  return redirect_info;
 }
 
 void cu_cp_impl::send_ran_paging(cu_cp_ue_index_t ue_index, full_i_rnti_t full_i_rnti)

@@ -262,7 +262,8 @@ ngap_message generate_valid_pdu_session_resource_modify_request_message(
     ran_ue_id_t                       ran_ue_id,
     pdu_session_id_t                  pdu_session_id,
     const std::vector<qos_flow_id_t>& qos_flow_add_or_modify_list = {uint_to_qos_flow_id(1)},
-    const std::vector<qos_flow_id_t>& qos_flow_to_release_list    = {});
+    const std::vector<qos_flow_id_t>& qos_flow_to_release_list    = {},
+    uint16_t                          five_qi                     = 9);
 
 /// \brief Generate an invalid dummy PDU Session Resource Modify Request Message.
 ngap_message generate_invalid_pdu_session_resource_modify_request_message(amf_ue_id_t      amf_ue_id,

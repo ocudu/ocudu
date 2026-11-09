@@ -61,7 +61,11 @@ void ngap_pdu_session_resource_setup_procedure::operator()(coro_context<async_ta
   }
 
   if (!response.pdu_session_res_failed_to_setup_items.empty()) {
-    logger.log_warning("Some or all PDUSessionResourceSetupItems failed to setup");
+    if (has_only_eps_fallback_failures()) {
+      logger.log_info("PDUSessionResourceSetupItems rejected for the EPS fallback for IMS voice");
+    } else {
+      logger.log_warning("Some or all PDUSessionResourceSetupItems failed to setup");
+    }
   }
 
   if (send_pdu_session_resource_setup_response()) {
@@ -71,6 +75,17 @@ void ngap_pdu_session_resource_setup_procedure::operator()(coro_context<async_ta
   }
 
   CORO_RETURN();
+}
+
+bool ngap_pdu_session_resource_setup_procedure::has_only_eps_fallback_failures() const
+{
+  const ngap_cause_t eps_fallback_cause = ngap_cause_radio_network_t::ims_voice_eps_fallback_or_rat_fallback_triggered;
+  for (const auto& failed_item : response.pdu_session_res_failed_to_setup_items) {
+    if (failed_item.unsuccessful_transfer.cause != eps_fallback_cause) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void ngap_pdu_session_resource_setup_procedure::combine_pdu_session_resource_setup_response()

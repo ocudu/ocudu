@@ -16,6 +16,7 @@
 #include "ocudu/ran/cu_cp_types.h"
 #include "ocudu/ran/cu_types.h"
 #include "ocudu/ran/plmn_identity.h"
+#include "ocudu/ran/qos/five_qi_qos_mapping.h"
 #include <vector>
 
 using namespace ocudu;
@@ -827,7 +828,8 @@ ngap_message ocudu::ocucp::generate_valid_pdu_session_resource_modify_request_me
     ran_ue_id_t                       ran_ue_id,
     pdu_session_id_t                  pdu_session_id,
     const std::vector<qos_flow_id_t>& qos_flow_add_or_modify_list,
-    const std::vector<qos_flow_id_t>& qos_flow_to_release_list)
+    const std::vector<qos_flow_id_t>& qos_flow_to_release_list,
+    uint16_t                          five_qi)
 {
   ngap_message ngap_msg = generate_pdu_session_resource_modify_request_base(amf_ue_id, ran_ue_id);
 
@@ -854,7 +856,14 @@ ngap_message ocudu::ocucp::generate_valid_pdu_session_resource_modify_request_me
       // Fill QoS characteristics.
       qos_flow_add_item.qos_flow_level_qos_params_present = true;
       qos_flow_add_item.qos_flow_level_qos_params.qos_characteristics.set_non_dyn5qi();
-      qos_flow_add_item.qos_flow_level_qos_params.qos_characteristics.non_dyn5qi().five_qi = 9;
+      qos_flow_add_item.qos_flow_level_qos_params.qos_characteristics.non_dyn5qi().five_qi = five_qi;
+      if (is_gbr_five_qi(uint_to_five_qi(five_qi))) {
+        qos_flow_add_item.qos_flow_level_qos_params.gbr_qos_info_present                     = true;
+        qos_flow_add_item.qos_flow_level_qos_params.gbr_qos_info.max_flow_bit_rate_dl        = 1000000000U;
+        qos_flow_add_item.qos_flow_level_qos_params.gbr_qos_info.max_flow_bit_rate_ul        = 1000000000U;
+        qos_flow_add_item.qos_flow_level_qos_params.gbr_qos_info.guaranteed_flow_bit_rate_dl = 1000000000U;
+        qos_flow_add_item.qos_flow_level_qos_params.gbr_qos_info.guaranteed_flow_bit_rate_ul = 1000000000U;
+      }
 
       // Fill allocation and retention priority.
       qos_flow_add_item.qos_flow_level_qos_params.alloc_and_retention_prio.prio_level_arp = 8;

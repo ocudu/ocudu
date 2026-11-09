@@ -129,7 +129,7 @@ public:
   async_task<ngap_pdu_session_resource_setup_response>
   handle_new_pdu_session_resource_setup_request(ngap_pdu_session_resource_setup_request& request) override;
   async_task<ngap_pdu_session_resource_modify_response>
-  handle_new_pdu_session_resource_modify_request(const ngap_pdu_session_resource_modify_request& request) override;
+  handle_new_pdu_session_resource_modify_request(ngap_pdu_session_resource_modify_request& request) override;
   async_task<ngap_pdu_session_resource_release_response>
   handle_new_pdu_session_resource_release_command(const ngap_pdu_session_resource_release_command& command) override;
   async_task<cu_cp_ue_context_release_complete>
@@ -299,7 +299,13 @@ private:
   // cu_cp_task_scheduler_handler.
   bool schedule_ue_task(cu_cp_ue_index_t ue_index, async_task<void> task) override;
 
-  void request_ue_release(cu_cp_ue& ue, const ngap_cause_t& cause);
+  void request_ue_release(cu_cp_ue&                                  ue,
+                          const ngap_cause_t&                        cause,
+                          std::optional<cu_cp_release_redirect_info> redirect_info = std::nullopt);
+
+  /// \brief Gets the E-UTRA redirection for the EPS fallback of a UE (TS 23.502 section 4.13.6.1).
+  /// \return The redirection, or std::nullopt if the CU-CP does not perform the EPS fallback for the UE.
+  std::optional<cu_cp_release_redirect_info> get_eps_fallback_redirection(cu_cp_ue& ue);
 
   /// \brief Initiate RAN paging of an inactive UE.
   /// \param[in] ue_index The index of the UE to page.

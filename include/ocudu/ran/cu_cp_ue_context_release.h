@@ -38,6 +38,8 @@ struct cu_cp_release_redirect_eutra_info {
 struct cu_cp_release_redirect_info {
   /// Carrier that the UE selects on entry to RRC_IDLE (redirectedCarrierInfo).
   std::variant<cu_cp_release_redirect_nr_info, cu_cp_release_redirect_eutra_info> redirected_carrier_info;
+  /// Whether the release is for EPS fallback for IMS voice (voiceFallbackIndication).
+  bool voice_fallback_ind = false;
 };
 
 /// Command sent from the CU-CP to the lower layers to release the UE context.
@@ -86,12 +88,16 @@ struct formatter<ocudu::ocucp::cu_cp_release_redirect_info> {
   {
     if (const auto* nr_info =
             std::get_if<ocudu::ocucp::cu_cp_release_redirect_nr_info>(&info.redirected_carrier_info)) {
-      return format_to(ctx.out(), "NR arfcn={} scs={}kHz", nr_info->arfcn, ocudu::scs_to_khz(nr_info->ssb_scs));
+      format_to(ctx.out(), "NR arfcn={} scs={}kHz", nr_info->arfcn, ocudu::scs_to_khz(nr_info->ssb_scs));
+    } else {
+      format_to(ctx.out(),
+                "E-UTRA earfcn={}",
+                std::get<ocudu::ocucp::cu_cp_release_redirect_eutra_info>(info.redirected_carrier_info).eutra_freq);
     }
-    return format_to(
-        ctx.out(),
-        "E-UTRA earfcn={}",
-        std::get<ocudu::ocucp::cu_cp_release_redirect_eutra_info>(info.redirected_carrier_info).eutra_freq);
+    if (info.voice_fallback_ind) {
+      format_to(ctx.out(), " voice_fallback_ind=true");
+    }
+    return ctx.out();
   }
 };
 

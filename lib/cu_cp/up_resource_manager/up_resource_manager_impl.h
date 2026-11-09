@@ -103,6 +103,7 @@ public:
   const up_drb_context&         get_drb_context(drb_id_t drb_id) const;
   bool                          has_drb(drb_id_t drb_id) const;
   bool                          has_pdu_session(pdu_session_id_t pdu_session_id) const;
+  bool                          has_qos_flow(pdu_session_id_t psi, qos_flow_id_t qfi) const;
   size_t                        get_nof_drbs() const;
   size_t                        get_nof_pdu_sessions() const;
   size_t                        get_nof_qos_flows(pdu_session_id_t psi) const;

@@ -83,6 +83,7 @@ add_executable(cu_cp_test
                cu_cp_intra_du_handover_test.cpp
                cu_cp_location_measurement_indication_test.cpp
                cu_cp_location_reporting_test.cpp
+               cu_cp_eps_fallback_test.cpp
                cu_cp_mocn_test.cpp
                cu_cp_ntn_tai_info_test.cpp
                cu_cp_nrppa_test.cpp
@@ -120,6 +121,11 @@ target_link_libraries(cu_cp_test
         ocudu_gtest_main)
 target_include_directories(cu_cp_test PRIVATE ${CMAKE_SOURCE_DIR})
 gtest_discover_tests(cu_cp_test)
+
+add_executable(eps_fallback_helpers_test eps_fallback_helpers_test.cpp)
+target_link_libraries(eps_fallback_helpers_test ocudu_cu_cp GTest::gtest ocudu_gtest_main)
+target_include_directories(eps_fallback_helpers_test PRIVATE ${CMAKE_SOURCE_DIR})
+gtest_discover_tests(eps_fallback_helpers_test)
 
 add_executable(amf_selector_test amf_selector_test.cpp)
 target_link_libraries(amf_selector_test ocudu_cu_cp test_rng GTest::gtest ocudu_gtest_main)

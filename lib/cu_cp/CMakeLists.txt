@@ -30,6 +30,7 @@ set(SOURCES
         du_processor/du_processor_impl.cpp
         du_processor/du_processor_factory.cpp
         du_processor/du_processor_repository.cpp
+        eps_fallback/eps_fallback_helpers.cpp
         metrics_handler/metrics_handler_impl.cpp
         ntn/cu_cp_ntn_ref_time_store.cpp
         ngap_repository.cpp

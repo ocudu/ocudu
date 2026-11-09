@@ -139,7 +139,7 @@ public:
   /// \param[in] request The received PDU Session Resource Modify Request.
   /// \returns The PDU Session Resource Modify Response.
   virtual async_task<ngap_pdu_session_resource_modify_response>
-  handle_new_pdu_session_resource_modify_request(const ngap_pdu_session_resource_modify_request& request) = 0;
+  handle_new_pdu_session_resource_modify_request(ngap_pdu_session_resource_modify_request& request) = 0;
 
   /// \brief Handle the reception of a new PDU Session Resource Release Command.
   /// \param[in] command The received PDU Session Resource Release Command.

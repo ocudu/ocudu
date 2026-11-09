@@ -85,6 +85,10 @@ struct cu_cp_test_env_params {
   std::vector<ocucp::cu_cp_logical_cell_configuration> logical_cells;
   /// Coarse UE location to TAC and Mapped Cell ID mapping, per NTN cell.
   std::vector<ntn_cell_location_mapping> ntn_location_mappings;
+  /// EPS fallback for IMS voice configuration passed to the CU-CP configuration.
+  std::optional<eps_fallback_configuration> eps_fallback;
+  /// E-UTRA bands that the UEs report in their UE capabilities.
+  std::vector<uint16_t> ue_supported_eutra_bands;
 };
 
 class cu_cp_test_environment

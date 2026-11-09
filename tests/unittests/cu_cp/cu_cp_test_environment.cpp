@@ -81,6 +81,7 @@ cu_cp_test_environment::cu_cp_test_environment(cu_cp_test_env_params params_) :
   cu_cp_cfg.admission.max_nof_ues         = params.max_nof_ues;
   cu_cp_cfg.admission.max_nof_drbs_per_ue = params.max_nof_drbs_per_ue;
   cu_cp_cfg.ntn_location_mappings         = params.ntn_location_mappings;
+  cu_cp_cfg.eps_fallback                  = params.eps_fallback;
 
   // Fill NGAP config.
   std::vector<n2_connection_client*> n2_gws;
@@ -840,7 +841,8 @@ bool cu_cp_test_environment::setup_ue_security_and_ue_capabilities(
   }
 
   // Inject UL RRC Message Transfer (containing UE Capability Info).
-  auto capability_info = test_helpers::create_ue_capability_info(2, rrc_inactive_supported);
+  auto capability_info =
+      test_helpers::create_ue_capability_info(2, rrc_inactive_supported, params.ue_supported_eutra_bands);
   if (nr_capabilities.has_value()) {
     auto& list = capability_info.msg.c1().ue_cap_info().crit_exts.ue_cap_info().ue_cap_rat_container_list;
     list.resize(1);
