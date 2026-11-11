@@ -138,16 +138,17 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_time_f
 /// Parses the satellite index field key of json.
 static expected<unsigned, std::string> parse_satellite_idx(const nlohmann::json& json, const char* key)
 {
-  auto result = validate_json<unsigned>(json, key);
+  // Read as 64 bits so that a value above 32 bits fails the range check instead of wrapping around.
+  auto result = validate_json<uint64_t>(json, key);
   if (!result) {
     return make_unexpected(result.error());
   }
-  unsigned satellite_idx = result->get<unsigned>();
+  const uint64_t satellite_idx = result->get<uint64_t>();
   if (satellite_idx > ocudu_ntn::MAX_NTN_SATELLITE_IDX) {
     return make_unexpected(
         fmt::format("'{}' must be in range [0, {}]", key, static_cast<unsigned>(ocudu_ntn::MAX_NTN_SATELLITE_IDX)));
   }
-  return satellite_idx;
+  return static_cast<unsigned>(satellite_idx);
 }
 
 /// \brief Fails if the object json carries a field that keys does not list.

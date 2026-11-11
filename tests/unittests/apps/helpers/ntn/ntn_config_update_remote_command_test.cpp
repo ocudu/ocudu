@@ -841,6 +841,18 @@ TEST_F(ntn_config_update_remote_command_test, when_satellite_idx_exceeds_99999_t
   expect_error(req, "satellite_idx");
 }
 
+TEST_F(ntn_config_update_remote_command_test, when_satellite_idx_exceeds_32_bits_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  // 2^32 must not wrap around to satellite 0.
+  nlohmann::json sat   = make_satellite(0, future_ms);
+  sat["satellite_idx"] = uint64_t{4294967296};
+  nlohmann::json req;
+  req["satellites"] = nlohmann::json::array({sat});
+  expect_error(req, "'satellite_idx' must be in range");
+}
+
 TEST_F(ntn_config_update_remote_command_test, when_manager_reports_error_then_it_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
