@@ -8,6 +8,7 @@
 #include "ocudu/adt/expected.h"
 #include "ocudu/ran/ntn.h"
 #include "ocudu/support/json_utils.h"
+#include <cctype>
 #include <ctime>
 #include <initializer_list>
 #include <iomanip>
@@ -77,38 +78,49 @@ static expected<nr_cell_identity, std::string> parse_nci(const nlohmann::json& j
   return *nci;
 }
 
-/// Parse ISO 8601 with optional milliseconds: "YYYY-MM-DDTHH:MM:SS[.mmm]"
+/// Accepted formats of a time string, quoted in error messages.
+static constexpr const char* timestamp_format = "YYYY-MM-DDTHH:MM:SS[.mmm][Z]";
+
+/// Parses a UTC date-time into milliseconds since the Unix epoch. The only zone designator accepted is Z: an offset is
+/// rejected rather than ignored. Fraction digits after the third are dropped.
 static expected<int64_t, std::string> parse_timestamp_ms(const std::string& datetime)
 {
-  std::tm tm           = {};
-  int     milliseconds = 0;
+  const auto format_error = [&]() {
+    return make_unexpected(fmt::format("Invalid datetime format (expected {})", timestamp_format));
+  };
+  const auto is_digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
 
-  size_t      dot_pos = datetime.find('.');
-  std::string base    = datetime;
-
-  if (dot_pos != std::string::npos) {
-    base = datetime.substr(0, dot_pos);
-  }
-
-  std::istringstream ss(base);
+  // The fraction or the zone follows the seconds, so the search for them starts after the date.
+  size_t             base_end = datetime.find_first_of(".Zz", 10);
+  std::tm            tm       = {};
+  std::istringstream ss(datetime.substr(0, base_end));
   ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
-  if (ss.fail()) {
-    return make_unexpected("Invalid datetime format (expected YYYY-MM-DDTHH:MM:SS[.mmm])");
+  if (ss.fail() || ss.peek() != std::istringstream::traits_type::eof()) {
+    return format_error();
+  }
+  std::string_view rest =
+      base_end == std::string::npos ? std::string_view{} : std::string_view(datetime).substr(base_end);
+
+  int64_t milliseconds = 0;
+  if (!rest.empty() && rest.front() == '.') {
+    rest.remove_prefix(1);
+    size_t nof_digits = 0;
+    while (nof_digits < rest.size() && is_digit(rest[nof_digits])) {
+      ++nof_digits;
+    }
+    if (nof_digits == 0) {
+      return format_error();
+    }
+    for (size_t i = 0; i != 3; ++i) {
+      milliseconds = milliseconds * 10 + (i < nof_digits ? rest[i] - '0' : 0);
+    }
+    rest.remove_prefix(nof_digits);
   }
 
-  if (dot_pos != std::string::npos) {
-    std::string ms_str = datetime.substr(dot_pos + 1);
-    if (ms_str.length() > 3) {
-      ms_str = ms_str.substr(0, 3);
-    }
-    while (ms_str.length() < 3) {
-      ms_str += '0';
-    }
-    milliseconds = std::stoi(ms_str);
+  if (!rest.empty() && rest != "Z" && rest != "z") {
+    return format_error();
   }
-
-  time_t seconds = timegm(&tm);
-  return static_cast<int64_t>(seconds * 1000 + milliseconds);
+  return static_cast<int64_t>(timegm(&tm)) * 1000 + milliseconds;
 }
 
 /// Parses the time field key of json, given as milliseconds since the Unix epoch or as a UTC string.
@@ -130,7 +142,7 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_time_f
     ms = *ms_result;
   } else {
     return make_unexpected(
-        fmt::format("'{}' must be either a number (milliseconds) or a string (YYYY-MM-DDTHH:MM:SS[.mmm])", key));
+        fmt::format("'{}' must be either a number (milliseconds) or a string ({})", key, timestamp_format));
   }
   return std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
 }
@@ -189,7 +201,7 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_
     }
     epoch_ms = static_cast<int64_t>(epoch_ms_result->get<uint64_t>());
   } else if (epoch_field->is_string()) {
-    // Parse as UTC time string (YYYY-MM-DDTHH:MM:SS[.mmm]).
+    // Parse as a UTC time string.
     auto epoch_ms_result = parse_timestamp_ms(epoch_field->get<std::string>());
     if (!epoch_ms_result) {
       return make_unexpected(fmt::format("Failed to parse 'epoch_timestamp': {}", epoch_ms_result.error()));
@@ -197,7 +209,7 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_
     epoch_ms = *epoch_ms_result;
   } else {
     return make_unexpected(
-        "'epoch_timestamp' must be either a number (milliseconds) or a string (YYYY-MM-DDTHH:MM:SS[.mmm])");
+        fmt::format("'epoch_timestamp' must be either a number (milliseconds) or a string ({})", timestamp_format));
   }
 
   // Convert milliseconds to time_point.
@@ -311,7 +323,8 @@ parse_t_service(const nlohmann::json& json)
     }
     ms = *ms_result;
   } else {
-    return make_unexpected("'t_service' must be a number (milliseconds) or a string (YYYY-MM-DDTHH:MM:SS[.mmm])");
+    return make_unexpected(
+        fmt::format("'t_service' must be a number (milliseconds) or a string ({})", timestamp_format));
   }
   return std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
 }

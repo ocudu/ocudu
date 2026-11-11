@@ -11,6 +11,7 @@
 #include "fmt/format.h"
 #include <ctime>
 #include <gtest/gtest.h>
+#include <utility>
 
 using namespace ocudu;
 using namespace ocudu_ntn;
@@ -439,6 +440,70 @@ TEST_F(ntn_config_update_remote_command_test, satellite_update_with_iso_timestam
 
   ASSERT_EQ(ntn_cfg_manager.last_request.satellites.size(), 1);
   EXPECT_EQ(to_ms(ntn_cfg_manager.last_request.satellites[0].epoch_time), expected_epoch_ms);
+}
+
+/// 2099-08-19T14:00:00Z in milliseconds since the Unix epoch.
+static constexpr int64_t utc_reference_ms = 4090831200000;
+
+TEST_F(ntn_config_update_remote_command_test, utc_epoch_timestamps_are_accepted)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  const std::pair<const char*, int64_t> cases[] = {
+      {"2099-08-19T14:00:00", utc_reference_ms},
+      {"2099-08-19T14:00:00Z", utc_reference_ms},
+      {"2099-08-19T14:00:00z", utc_reference_ms},
+      {"2099-08-19T14:00:00.5Z", utc_reference_ms + 500},
+      {"2099-08-19T14:00:00.123456Z", utc_reference_ms + 123},
+      {"2099-08-19T14:00:00.750", utc_reference_ms + 750},
+  };
+  for (const auto& [text, expected_ms] : cases) {
+    nlohmann::json sat     = make_satellite(1, 0);
+    sat["epoch_timestamp"] = text;
+    nlohmann::json req;
+    req["satellites"] = nlohmann::json::array({sat});
+
+    ASSERT_NO_FATAL_FAILURE(expect_success(req));
+    ASSERT_EQ(ntn_cfg_manager.last_request.satellites.size(), 1) << text;
+    EXPECT_EQ(to_ms(ntn_cfg_manager.last_request.satellites[0].epoch_time), expected_ms) << text;
+  }
+}
+
+TEST_F(ntn_config_update_remote_command_test,
+       when_epoch_timestamp_has_a_zone_offset_or_malformed_suffix_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  for (const char* text : {"2099-08-19T14:00:00 UTC",
+                           "2099-08-19T14:00:00+00:00",
+                           "2099-08-19T16:00:00+02:00",
+                           "2099-08-19T09:30:00-04:30",
+                           "2099-08-19T14:00:00.25+00:00",
+                           "2099-08-19T14:00:00.Z",
+                           "2099-08-19T14:00:00.5x",
+                           "2099-08-19T14:00:00ZZ"}) {
+    nlohmann::json sat     = make_satellite(1, 0);
+    sat["epoch_timestamp"] = text;
+    nlohmann::json req;
+    req["satellites"] = nlohmann::json::array({sat});
+    SCOPED_TRACE(text);
+    expect_error(req, "Failed to parse 'epoch_timestamp'");
+  }
+}
+
+TEST_F(ntn_config_update_remote_command_test, utc_time_window_strings_are_accepted)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell               = make_cell();
+  cell["time_window"]["start_time"] = "2099-08-19T14:00:00Z";
+  cell["time_window"]["end_time"]   = "2099-08-19T14:00:01Z";
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  const auto& window = ntn_cfg_manager.last_request.cells[0].time_window;
+  ASSERT_TRUE(window.has_value());
+  EXPECT_EQ(to_ms(window->start_time), utc_reference_ms);
+  EXPECT_EQ(to_ms(window->end_time), utc_reference_ms + 1000);
 }
 
 TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_ncells_pci_and_carrier_freq)
