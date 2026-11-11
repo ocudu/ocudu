@@ -72,7 +72,6 @@ struct ntn_cell_config_update_info {
   /// Satellite serving the cell.
   std::optional<unsigned>           satellite_idx;
   std::optional<unsigned>           ntn_ul_sync_validity_duration;
-  std::optional<ta_info_t>          ta_info;
   std::optional<feeder_link_info_t> feeder_link_info;
   // SIB19 value-tag-tracked fields (changes require SIB1 systemInfoValueTag increment).
   std::optional<geodetic_coordinates_t> reference_location;

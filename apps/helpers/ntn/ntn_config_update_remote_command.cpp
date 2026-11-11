@@ -30,11 +30,6 @@ OCUDU_JSON_DEFINE_TYPE_STRUCT(geodetic_coordinates_t,
                               (longitude, "longitude"),
                               (altitude, "altitude"))
 
-OCUDU_JSON_DEFINE_TYPE_STRUCT(ta_info_t,
-                              (ta_common, "ta_common", required),
-                              (ta_common_drift, "ta_common_drift", optional),
-                              (ta_common_drift_variant, "ta_common_drift_variant", optional))
-
 OCUDU_JSON_DEFINE_TYPE_STRUCT(ecef_coordinates_t,
                               (position_x, "position_x"),
                               (position_y, "position_y"),
@@ -222,18 +217,6 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_
   }
 
   return epoch_time_point;
-}
-
-static expected<std::optional<ta_info_t>, std::string> parse_ta_info(const nlohmann::json& json)
-{
-  if (json.contains("ta_info")) {
-    auto ta_info_result = validate_json<ta_info_t>(json, "ta_info");
-    if (!ta_info_result) {
-      return make_unexpected(ta_info_result.error());
-    }
-    return *ta_info_result;
-  }
-  return std::nullopt;
 }
 
 static expected<std::optional<feeder_link_info_t>, std::string> parse_feeder_link_info(const nlohmann::json& json)
@@ -450,7 +433,7 @@ static expected<ntn_config, std::string> parse_sat_switch_ntn_cfg(const nlohmann
   auto unknown = reject_unknown_fields(
       json,
       "sat_switch_with_resync.ntn_cfg",
-      {"cell_specific_koffset", "k_mac", "ntn_ul_sync_validity_dur", "ta_info", "ta_report", "polarization"});
+      {"cell_specific_koffset", "k_mac", "ntn_ul_sync_validity_dur", "ta_report", "polarization"});
   if (!unknown) {
     return make_unexpected(unknown.error());
   }
@@ -479,14 +462,6 @@ static expected<ntn_config, std::string> parse_sat_switch_ntn_cfg(const nlohmann
       return make_unexpected(result.error());
     }
     cfg.ntn_ul_sync_validity_dur = result->get<unsigned>();
-  }
-
-  if (json.contains("ta_info")) {
-    auto result = parse_ta_info(json);
-    if (!result) {
-      return make_unexpected(result.error());
-    }
-    cfg.ta_info = *result;
   }
 
   if (json.contains("ta_report")) {
@@ -664,7 +639,6 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
                                         "time_window",
                                         "satellite_idx",
                                         "ntn_ul_sync_validity_duration",
-                                        "ta_info",
                                         "feeder_link_info",
                                         "reference_location",
                                         "distance_threshold",
@@ -715,16 +689,6 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
       return make_unexpected("ntn_ul_sync_validity_duration must be non-negative");
     }
     cell_req.ntn_ul_sync_validity_duration = static_cast<unsigned>(duration_val);
-  }
-
-  if (json.contains("ta_info")) {
-    auto ta_info_result = parse_ta_info(json);
-    if (!ta_info_result) {
-      return make_unexpected(ta_info_result.error());
-    }
-    if (ta_info_result->has_value()) {
-      cell_req.ta_info = *ta_info_result;
-    }
   }
 
   if (json.contains("feeder_link_info")) {

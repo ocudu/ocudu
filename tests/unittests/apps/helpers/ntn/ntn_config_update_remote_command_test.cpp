@@ -138,9 +138,6 @@ TEST_F(ntn_config_update_remote_command_test, single_cell_update_succeeds)
   nlohmann::json cell                                     = make_cell();
   cell["satellite_idx"]                                   = 1U;
   cell["ntn_ul_sync_validity_duration"]                   = 5;
-  cell["ta_info"]["ta_common"]                            = 7874.95;
-  cell["ta_info"]["ta_common_drift"]                      = 0.5;
-  cell["ta_info"]["ta_common_drift_variant"]              = 0.1;
   cell["feeder_link_info"]["enable_doppler_compensation"] = true;
   cell["feeder_link_info"]["dl_freq"]                     = 2185000000.0;
   cell["feeder_link_info"]["ul_freq"]                     = 1995000000.0;
@@ -174,10 +171,6 @@ TEST_F(ntn_config_update_remote_command_test, single_cell_update_succeeds)
   EXPECT_FALSE(c.time_window.has_value());
   EXPECT_EQ(c.satellite_idx, 1U);
   EXPECT_EQ(c.ntn_ul_sync_validity_duration, 5U);
-  ASSERT_TRUE(c.ta_info.has_value());
-  EXPECT_DOUBLE_EQ(c.ta_info->ta_common, 7874.95);
-  EXPECT_DOUBLE_EQ(c.ta_info->ta_common_drift, 0.5);
-  EXPECT_DOUBLE_EQ(c.ta_info->ta_common_drift_variant, 0.1);
   ASSERT_TRUE(c.feeder_link_info.has_value());
   EXPECT_TRUE(c.feeder_link_info->enable_doppler_compensation);
   EXPECT_DOUBLE_EQ(c.feeder_link_info->dl_freq, 2185000000.0);
@@ -350,7 +343,6 @@ TEST_F(ntn_config_update_remote_command_test, single_cell_update_from_json_strin
       "time_window": {{ "start_time": {1}, "end_time": {2} }},
       "satellite_idx": 1,
       "ntn_ul_sync_validity_duration": 5,
-      "ta_info": {{ "ta_common": 7874.95, "ta_common_drift": 0.5, "ta_common_drift_variant": 0.1 }},
       "feeder_link_info": {{ "enable_doppler_compensation": true, "dl_freq": 2185000000.0, "ul_freq": 1995000000.0 }},
       "reference_location": {{ "latitude": 46.0, "longitude": 16.0 }},
       "distance_threshold": 10,
@@ -702,16 +694,24 @@ TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_linear_pol
   EXPECT_EQ(pol->ul, ntn_polarization_t::polarization_type::linear);
 }
 
-TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_ta_info_only_ta_common)
+// The gNB computes ta-Info from the satellite ephemeris and gateway location, so a cell cannot set it.
+TEST_F(ntn_config_update_remote_command_test, when_cell_carries_ta_info_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
   nlohmann::json cell          = make_cell();
-  cell["ta_info"]["ta_common"] = 5000.0; // drift fields omitted.
-  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+  cell["ta_info"]["ta_common"] = 5000.0;
+  expect_error(make_request(cell), "'cells[0].ta_info' is not a supported field");
+}
 
-  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ta_info.has_value());
-  EXPECT_DOUBLE_EQ(ntn_cfg_manager.last_request.cells[0].ta_info->ta_common, 5000.0);
+TEST_F(ntn_config_update_remote_command_test, when_sat_switch_ntn_cfg_carries_ta_info_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                               = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"]                   = 2U;
+  cell["sat_switch_with_resync"]["ntn_cfg"]["ta_info"]["ta_common"] = 5000.0;
+  expect_error(make_request(cell), "'sat_switch_with_resync.ntn_cfg.ta_info' is not a supported field");
 }
 
 TEST_F(ntn_config_update_remote_command_test, satellites_only_request_succeeds)
