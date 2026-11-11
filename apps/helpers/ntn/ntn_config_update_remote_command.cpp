@@ -404,21 +404,42 @@ static expected<ntn_ephemeris_info_t, std::string> parse_ephemeris_info(const nl
   if (ephemeris_info_it == json.end()) {
     return make_unexpected("'ephemeris_info' object is missing and it is mandatory");
   }
-  if (ephemeris_info_it->contains("ecef")) {
-    auto result = validate_json<ecef_coordinates_t>(*ephemeris_info_it, "ecef");
+  // Exactly one of the position_velocity and orbital choices, in physical units. Naming the choice comes first, so
+  // that a misspelled or renamed key is reported as the missing choice it is.
+  const bool has_state_vector = ephemeris_info_it->contains("position_velocity");
+  if (has_state_vector == ephemeris_info_it->contains("orbital")) {
+    return make_unexpected("'ephemeris_info' must hold exactly one of 'position_velocity' and 'orbital'");
+  }
+  auto unknown = reject_unknown_fields(*ephemeris_info_it, "ephemeris_info", {"position_velocity", "orbital"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
+  }
+  if (has_state_vector) {
+    auto result = validate_json<ecef_coordinates_t>(*ephemeris_info_it, "position_velocity");
     if (!result) {
       return make_unexpected(result.error());
+    }
+    auto unknown_state_vector =
+        reject_unknown_fields((*ephemeris_info_it)["position_velocity"],
+                              "ephemeris_info.position_velocity",
+                              {"position_x", "position_y", "position_z", "velocity_vx", "velocity_vy", "velocity_vz"});
+    if (!unknown_state_vector) {
+      return make_unexpected(unknown_state_vector.error());
     }
     return result->get<ecef_coordinates_t>();
   }
-  if (ephemeris_info_it->contains("orbital")) {
-    auto result = validate_json<orbital_coordinates_t>(*ephemeris_info_it, "orbital");
-    if (!result) {
-      return make_unexpected(result.error());
-    }
-    return result->get<orbital_coordinates_t>();
+  auto result = validate_json<orbital_coordinates_t>(*ephemeris_info_it, "orbital");
+  if (!result) {
+    return make_unexpected(result.error());
   }
-  return make_unexpected("Invalid ephemeris_info value");
+  auto unknown_orbital = reject_unknown_fields(
+      (*ephemeris_info_it)["orbital"],
+      "ephemeris_info.orbital",
+      {"semi_major_axis", "eccentricity", "periapsis", "longitude", "inclination", "mean_anomaly"});
+  if (!unknown_orbital) {
+    return make_unexpected(unknown_orbital.error());
+  }
+  return result->get<orbital_coordinates_t>();
 }
 
 static expected<ntn_config, std::string> parse_sat_switch_ntn_cfg(const nlohmann::json& json)
