@@ -274,7 +274,7 @@ TEST_F(ntn_config_update_remote_command_test, when_invalid_format_then_error_is_
 
   nlohmann::json req;
   req["epoch_timestamp"] = 1706000000000ULL;
-  expect_error(req, "At least one of");
+  expect_error(req, "'request.epoch_timestamp' is not a supported field");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_request_has_invalid_field_then_error_is_returned)
@@ -716,6 +716,120 @@ TEST_F(ntn_config_update_remote_command_test, when_sat_switch_lacks_satellite_id
   nlohmann::json cell                                    = make_cell();
   cell["sat_switch_with_resync"]["ntn_cfg"]["ta_report"] = true;
   expect_error(make_request(cell), "'sat_switch_with_resync.satellite_idx' is required");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_cell_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                          = make_cell();
+  cell["ephemeris_info"]["ecef"]["position_x"] = 1.0;
+  expect_error(make_request(cell), "'cells[0].ephemeris_info' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_a_cell_field_is_misspelled_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell       = make_cell();
+  cell["distance_treshold"] = 10U;
+  expect_error(make_request(cell), "'cells[0].distance_treshold' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_common_config_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req                          = make_request(make_cell());
+  req["common_ntn_config"]["epoch_timestamp"] = future_ms;
+  expect_error(req, "'common_ntn_config.epoch_timestamp' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_sat_switch_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                    = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"]        = 2U;
+  cell["sat_switch_with_resync"]["epoch_timestamp"]      = future_ms;
+  cell["sat_switch_with_resync"]["ntn_cfg"]["ta_report"] = true;
+  expect_error(make_request(cell), "'sat_switch_with_resync.epoch_timestamp' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_sat_switch_ntn_cfg_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                                               = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"]                                   = 2U;
+  cell["sat_switch_with_resync"]["ntn_cfg"]["ephemeris_info"]["ecef"]["position_x"] = 1.0;
+  expect_error(make_request(cell), "'sat_switch_with_resync.ntn_cfg.ephemeris_info' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_satellite_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json sat          = make_satellite(1, future_ms);
+  sat["ntn_gateway_location"] = nlohmann::json::object();
+  nlohmann::json req;
+  req["satellites"] = nlohmann::json::array({sat});
+  expect_error(req, "'satellites[0].ntn_gateway_location' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_gateway_location_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json sat                   = make_satellite(1, future_ms);
+  sat["gateway_location"]["latitude"]  = 45.0;
+  sat["gateway_location"]["longitude"] = 15.0;
+  sat["gateway_location"]["altitude"]  = 100.0;
+  sat["gateway_location"]["height"]    = 100.0;
+  nlohmann::json req;
+  req["satellites"] = nlohmann::json::array({sat});
+  expect_error(req, "'satellites[0].gateway_location.height' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_feeder_link_info_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                     = make_cell();
+  cell["feeder_link_info"]["enable_doppler_compensation"] = true;
+  cell["feeder_link_info"]["dl_freq"]                     = 2185000000.0;
+  cell["feeder_link_info"]["ul_freq"]                     = 1995000000.0;
+  cell["feeder_link_info"]["ul_frequency"]                = 1995000000.0;
+  expect_error(make_request(cell), "'feeder_link_info.ul_frequency' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_the_request_carries_an_unknown_field_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req = make_request(make_cell());
+  req["cellz"]       = nlohmann::json::array();
+  expect_error(req, "'request.cellz' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_a_top_level_field_is_misspelled_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req;
+  req["cells"]     = nlohmann::json::array({make_cell()});
+  req["satelites"] = nlohmann::json::array({make_satellite(1, future_ms)});
+  expect_error(req, "'request.satelites' is not a supported field");
+}
+
+TEST_F(ntn_config_update_remote_command_test, request_carrying_the_fields_of_the_remote_server_succeeds)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req = make_request(make_cell());
+  req["cmd"]         = "ntn_config_update";
+  req["version"]     = "1.0";
+  expect_success(req);
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_satellite_idx_exceeds_99999_then_error_is_returned)

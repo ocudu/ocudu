@@ -150,6 +150,26 @@ static expected<unsigned, std::string> parse_satellite_idx(const nlohmann::json&
   return satellite_idx;
 }
 
+/// \brief Fails if the object json carries a field that keys does not list.
+///
+/// The parser reads the fields it knows and would otherwise drop the rest without a word, so that a misspelled or
+/// obsolete field looks like an update that worked and changed nothing.
+/// \param path Location of json in the request, used in error messages.
+static error_type<std::string>
+reject_unknown_fields(const nlohmann::json& json, std::string_view path, std::initializer_list<const char*> keys)
+{
+  for (auto it = json.begin(); it != json.end(); ++it) {
+    bool known = false;
+    for (const char* key : keys) {
+      known = known or it.key() == key;
+    }
+    if (not known) {
+      return make_unexpected(fmt::format("'{}.{}' is not a supported field", path, it.key()));
+    }
+  }
+  return {};
+}
+
 static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_time(const nlohmann::json& json)
 {
   auto epoch_field = json.find("epoch_timestamp");
@@ -210,6 +230,11 @@ static expected<std::optional<feeder_link_info_t>, std::string> parse_feeder_lin
     if (!feeder_link_result) {
       return make_unexpected(feeder_link_result.error());
     }
+    auto unknown = reject_unknown_fields(
+        json.at("feeder_link_info"), "feeder_link_info", {"enable_doppler_compensation", "dl_freq", "ul_freq"});
+    if (!unknown) {
+      return make_unexpected(unknown.error());
+    }
     return *feeder_link_result;
   }
   return std::nullopt;
@@ -234,17 +259,32 @@ static expected<std::optional<ntn_polarization_t>, std::string> parse_polarizati
   if (!json.contains("polarization")) {
     return std::nullopt;
   }
-  const auto&        pol_json = json["polarization"];
+  const auto& pol_json = json["polarization"];
+  if (!pol_json.is_object()) {
+    return make_unexpected("'polarization' must be an object");
+  }
+  auto unknown = reject_unknown_fields(pol_json, "polarization", {"dl", "ul"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
+  }
   ntn_polarization_t pol;
   if (pol_json.contains("dl")) {
-    auto dl_result = parse_polarization_type(pol_json["dl"].get<std::string>());
+    auto dl_json = validate_json<std::string>(pol_json, "dl");
+    if (!dl_json) {
+      return make_unexpected(fmt::format("'polarization.dl': {}", dl_json.error()));
+    }
+    auto dl_result = parse_polarization_type(dl_json->get<std::string>());
     if (!dl_result) {
       return make_unexpected(fmt::format("Invalid 'polarization.dl': {}", dl_result.error()));
     }
     pol.dl = *dl_result;
   }
   if (pol_json.contains("ul")) {
-    auto ul_result = parse_polarization_type(pol_json["ul"].get<std::string>());
+    auto ul_json = validate_json<std::string>(pol_json, "ul");
+    if (!ul_json) {
+      return make_unexpected(fmt::format("'polarization.ul': {}", ul_json.error()));
+    }
+    auto ul_result = parse_polarization_type(ul_json->get<std::string>());
     if (!ul_result) {
       return make_unexpected(fmt::format("Invalid 'polarization.ul': {}", ul_result.error()));
     }
@@ -301,14 +341,9 @@ parse_ncells(const nlohmann::json& json)
       return make_unexpected(fmt::format("'ncells[{}]' must be an object", i));
     }
 
-    // Strict schema: only pci, carrier_freq and satellite_idx are supported via WS.
-    for (auto it = entry.begin(); it != entry.end(); ++it) {
-      if (it.key() != "pci" && it.key() != "carrier_freq" && it.key() != "satellite_idx") {
-        return make_unexpected(
-            fmt::format("'ncells[{}].{}' is not supported; only 'pci', 'carrier_freq' and 'satellite_idx' are allowed",
-                        i,
-                        it.key()));
-      }
+    auto unknown = reject_unknown_fields(entry, fmt::format("ncells[{}]", i), {"pci", "carrier_freq", "satellite_idx"});
+    if (!unknown) {
+      return make_unexpected(unknown.error());
     }
 
     ntn_neighbor_cell_update_info neigh;
@@ -374,6 +409,17 @@ static expected<ntn_ephemeris_info_t, std::string> parse_ephemeris_info(const nl
 
 static expected<ntn_config, std::string> parse_sat_switch_ntn_cfg(const nlohmann::json& json)
 {
+  if (!json.is_object()) {
+    return make_unexpected("'sat_switch_with_resync.ntn_cfg' must be an object");
+  }
+  auto unknown = reject_unknown_fields(
+      json,
+      "sat_switch_with_resync.ntn_cfg",
+      {"cell_specific_koffset", "k_mac", "ntn_ul_sync_validity_dur", "ta_info", "ta_report", "polarization"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
+  }
+
   ntn_config cfg;
 
   if (json.contains("cell_specific_koffset")) {
@@ -432,7 +478,16 @@ parse_sat_switch_with_resync(const nlohmann::json& json)
     return std::nullopt;
   }
 
-  const auto&                sat_json = json["sat_switch_with_resync"];
+  const auto& sat_json = json["sat_switch_with_resync"];
+  if (!sat_json.is_object()) {
+    return make_unexpected("'sat_switch_with_resync' must be an object");
+  }
+  auto unknown = reject_unknown_fields(
+      sat_json, "sat_switch_with_resync", {"satellite_idx", "t_service_start", "ssb_time_offset_sf", "ntn_cfg"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
+  }
+
   ntn_sat_switch_update_info sat;
 
   if (!sat_json.contains("satellite_idx")) {
@@ -483,6 +538,10 @@ static expected<ntn_time_window, std::string> parse_time_window(const nlohmann::
   if (!json.is_object()) {
     return make_unexpected("'time_window' must be an object");
   }
+  auto unknown = reject_unknown_fields(json, "time_window", {"start_time", "end_time"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
+  }
   auto start = parse_time_field(json, "start_time");
   if (!start) {
     return make_unexpected(fmt::format("'time_window': {}", start.error()));
@@ -505,6 +564,12 @@ static expected<ntn_satellite_update_info, std::string> parse_satellite(const nl
 {
   if (!json.is_object()) {
     return make_unexpected(fmt::format("'satellites[{}]' must be an object", index));
+  }
+  auto unknown = reject_unknown_fields(json,
+                                       fmt::format("satellites[{}]", index),
+                                       {"satellite_idx", "epoch_timestamp", "ephemeris_info", "gateway_location"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
   }
   ntn_satellite_update_info sat;
 
@@ -531,6 +596,12 @@ static expected<ntn_satellite_update_info, std::string> parse_satellite(const nl
     if (!result) {
       return make_unexpected(fmt::format("'satellites[{}].gateway_location': {}", index, result.error()));
     }
+    auto unknown_gateway = reject_unknown_fields(json.at("gateway_location"),
+                                                 fmt::format("satellites[{}].gateway_location", index),
+                                                 {"latitude", "longitude", "altitude"});
+    if (!unknown_gateway) {
+      return make_unexpected(unknown_gateway.error());
+    }
     sat.gateway_location = result->get<geodetic_coordinates_t>();
   }
   return sat;
@@ -548,6 +619,30 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
                       const nr_cell_identity&                  nci,
                       const ntn_cell_config_update_info* const base_config = nullptr)
 {
+  if (!json.is_object()) {
+    return make_unexpected(fmt::format("'{}' must be an object", path));
+  }
+  auto unknown = reject_unknown_fields(json,
+                                       path,
+                                       {"plmn",
+                                        "nci",
+                                        "time_window",
+                                        "satellite_idx",
+                                        "ntn_ul_sync_validity_duration",
+                                        "ta_info",
+                                        "feeder_link_info",
+                                        "reference_location",
+                                        "distance_threshold",
+                                        "t_service",
+                                        "polarization",
+                                        "ta_report",
+                                        "ncells",
+                                        "moving_ref_location",
+                                        "sat_switch_with_resync"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
+  }
+
   ntn_cell_config_update_info cell_req;
 
   // If base_config is provided, start with it; otherwise start fresh.
@@ -609,7 +704,14 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
 
   if (json.contains("reference_location")) {
     const auto& ref_loc_json = json["reference_location"];
-    auto        lat_result   = validate_json<double>(ref_loc_json, "latitude");
+    if (!ref_loc_json.is_object()) {
+      return make_unexpected("'reference_location' must be an object");
+    }
+    auto unknown_loc = reject_unknown_fields(ref_loc_json, "reference_location", {"latitude", "longitude"});
+    if (!unknown_loc) {
+      return make_unexpected(unknown_loc.error());
+    }
+    auto lat_result = validate_json<double>(ref_loc_json, "latitude");
     if (!lat_result) {
       return make_unexpected(fmt::format("'reference_location.latitude': {}", lat_result.error()));
     }
@@ -672,8 +774,15 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
   }
 
   if (json.contains("moving_ref_location")) {
-    const auto& mov_json   = json["moving_ref_location"];
-    auto        lat_result = validate_json<double>(mov_json, "latitude");
+    const auto& mov_json = json["moving_ref_location"];
+    if (!mov_json.is_object()) {
+      return make_unexpected("'moving_ref_location' must be an object");
+    }
+    auto unknown_loc = reject_unknown_fields(mov_json, "moving_ref_location", {"latitude", "longitude"});
+    if (!unknown_loc) {
+      return make_unexpected(unknown_loc.error());
+    }
+    auto lat_result = validate_json<double>(mov_json, "latitude");
     if (!lat_result) {
       return make_unexpected(fmt::format("'moving_ref_location.latitude': {}", lat_result.error()));
     }
@@ -692,6 +801,16 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
 
 expected<nlohmann::json, std::string> ntn_config_update_remote_command::execute(const nlohmann::json& json)
 {
+  if (!json.is_object()) {
+    return make_unexpected("the request must be an object");
+  }
+  // The remote server selects the command by the cmd field and hands over the whole request, so cmd and the optional
+  // version reach the update as fields of their own.
+  auto unknown = reject_unknown_fields(json, "request", {"cmd", "version", "satellites", "cells", "common_ntn_config"});
+  if (!unknown) {
+    return make_unexpected(unknown.error());
+  }
+
   ntn_config_update_info req;
 
   if (auto sats_it = json.find("satellites"); sats_it != json.end()) {
