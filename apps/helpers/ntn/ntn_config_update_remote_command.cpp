@@ -320,6 +320,10 @@ parse_ncells(const nlohmann::json& json)
   }
 
   const auto& ncells_json = json["ncells"];
+  // A null removes the neighbours, as an empty list does.
+  if (ncells_json.is_null()) {
+    return std::vector<ntn_neighbor_cell_update_info>{};
+  }
   if (!ncells_json.is_array()) {
     return make_unexpected("'ncells' must be an array");
   }

@@ -1025,6 +1025,42 @@ TEST_F(ntn_config_update_remote_command_test, cell_t_service_overrides_a_null_co
   EXPECT_EQ(to_ms(*ntn_cfg_manager.last_request.cells[0].t_service), future_ms + 2000);
 }
 
+// A null removes the neighbours, as an empty list does.
+TEST_F(ntn_config_update_remote_command_test, null_ncells_removes_them)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell = make_cell();
+  cell["ncells"]      = nullptr;
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells.has_value());
+  EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells->empty());
+}
+
+TEST_F(ntn_config_update_remote_command_test, absent_ncells_leaves_them_alone)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(make_cell())));
+
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].ncells.has_value());
+}
+
+TEST_F(ntn_config_update_remote_command_test, null_ncells_of_a_cell_overrides_common_ncells)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                = make_cell();
+  cell["ncells"]                     = nullptr;
+  nlohmann::json req                 = make_request(cell);
+  req["common_ntn_config"]["ncells"] = nlohmann::json::array({{{"pci", 1U}}});
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
+
+  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells.has_value());
+  EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells->empty());
+}
+
 TEST_F(ntn_config_update_remote_command_test, when_position_velocity_carries_an_unknown_field_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
