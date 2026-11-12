@@ -72,8 +72,9 @@ protected:
 
   static constexpr unsigned update_period_ms = 32;
 
-  /// Fixed reference time (2025-06-24T09:00:00 UTC) used as satellite epoch and current time.
-  const time_point t0{std::chrono::seconds{1750755600}};
+  /// Reference time used as satellite epoch and current time. Taken from the host clock, against which the manager
+  /// measures the age of an ephemeris, truncated to a second so a slot mapping lands on a subframe boundary.
+  const time_point t0 = std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
 
   void create_manager(const ntn_configuration_manager_config& cfg)
   {
@@ -444,7 +445,8 @@ TEST_F(ntn_configuration_manager_test, unknown_satellite_reference_rejects_the_w
   create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
 
   ntn_config_update_info req;
-  req.satellites.push_back(make_satellite(0, sat_b_ecef(), t0));
+  // A valid refresh, which the unknown reference of the cell update must keep from being applied.
+  req.satellites.push_back(make_satellite(0, sat_b_ecef(), t0 + std::chrono::milliseconds(1)));
   req.cells.push_back(make_cell_update());
   req.cells.back().satellite_idx = 7;
   EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
@@ -747,4 +749,50 @@ TEST_F(ntn_configuration_manager_test, setting_and_removing_t_service_is_rejecte
   req.cells.back().t_service        = t0 + std::chrono::seconds(10);
   req.cells.back().remove_t_service = true;
   EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+}
+
+// The ephemeris queue of a satellite is kept in epoch order, so a refresh may not reach back to or before the last one.
+TEST_F(ntn_configuration_manager_test, ephemeris_not_newer_than_the_last_is_rejected)
+{
+  create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
+
+  // The fixture satellite 0 has its epoch at t0.
+  for (const time_point epoch : {t0, t0 - std::chrono::seconds(1)}) {
+    ntn_config_update_info req;
+    req.satellites.push_back(make_satellite(0, sat_b_ecef(), epoch));
+    ntn_config_update_result result = manager->handle_ntn_config_update(req);
+    EXPECT_FALSE(result.error.empty());
+    EXPECT_EQ(result.failed_satellites, std::vector<unsigned>{0});
+  }
+
+  ntn_config_update_info newer;
+  newer.satellites.push_back(make_satellite(0, sat_b_ecef(), t0 + std::chrono::milliseconds(1)));
+  ntn_config_update_result result = manager->handle_ntn_config_update(newer);
+  EXPECT_TRUE(result.error.empty()) << result.error;
+}
+
+// An ephemeris older than MAX_NTN_EPHEMERIS_AGE no longer describes the orbit, and the orbit is propagated from the
+// epoch in fixed steps, so accepting one would hold the manager execution context for as long as its age takes to
+// step through.
+TEST_F(ntn_configuration_manager_test, ephemeris_older_than_the_age_limit_is_rejected)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  // Satellite 1 starts without an ephemeris, so that any epoch within the limit is later than its last one.
+  cfg.satellites.emplace_back().satellite_index = 1;
+  create_manager(cfg);
+
+  ntn_config_update_info stale;
+  stale.satellites.push_back(make_satellite(1, sat_b_ecef(), t0 - MAX_NTN_EPHEMERIS_AGE - std::chrono::minutes(1)));
+  ntn_config_update_result result = manager->handle_ntn_config_update(stale);
+  EXPECT_FALSE(result.error.empty());
+  EXPECT_EQ(result.failed_satellites, std::vector<unsigned>{1});
+
+  // An epoch within the limit is accepted, as is one in the future, which costs no propagation until a cell uses it.
+  for (const time_point epoch : {t0 - MAX_NTN_EPHEMERIS_AGE + std::chrono::minutes(1), t0 + std::chrono::hours(6)}) {
+    ntn_config_update_info req;
+    req.satellites.push_back(make_satellite(1, sat_b_ecef(), epoch));
+    ntn_config_update_result accepted = manager->handle_ntn_config_update(req);
+    EXPECT_TRUE(accepted.error.empty()) << accepted.error;
+    EXPECT_EQ(accepted.succeeded_satellites, std::vector<unsigned>{1});
+  }
 }

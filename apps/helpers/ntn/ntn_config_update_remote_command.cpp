@@ -118,6 +118,49 @@ static expected<int64_t, std::string> parse_timestamp_ms(const std::string& date
   return static_cast<int64_t>(timegm(&tm)) * 1000 + milliseconds;
 }
 
+/// \brief Largest count of milliseconds since the Unix epoch that a system clock time point holds.
+///
+/// The clock counts nanoseconds, so converting a larger count overflows the multiplication instead of saturating.
+static constexpr int64_t max_timestamp_ms =
+    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::duration::max()).count();
+
+/// \brief Parses json, given as milliseconds since the Unix epoch or as a UTC string, into a time point.
+///
+/// \param key Name of the field json came from, used in error messages.
+static expected<std::chrono::system_clock::time_point, std::string> parse_time_value(const nlohmann::json& json,
+                                                                                     std::string_view      key)
+{
+  const auto range_error = [&]() {
+    return make_unexpected(
+        fmt::format("'{}' must be in range [{}, {}] milliseconds", key, -max_timestamp_ms, max_timestamp_ms));
+  };
+
+  int64_t ms;
+  if (json.is_number_unsigned()) {
+    // Read as 64 bits unsigned so that a value above the signed range fails the check instead of wrapping around.
+    if (json.get<uint64_t>() > static_cast<uint64_t>(max_timestamp_ms)) {
+      return range_error();
+    }
+    ms = static_cast<int64_t>(json.get<uint64_t>());
+  } else if (json.is_number_integer()) {
+    ms = json.get<int64_t>();
+  } else if (json.is_string()) {
+    auto ms_result = parse_timestamp_ms(json.get<std::string>());
+    if (!ms_result) {
+      return make_unexpected(fmt::format("Failed to parse '{}': {}", key, ms_result.error()));
+    }
+    ms = *ms_result;
+  } else {
+    // A fractional number lands here: reading one as an integer is undefined once it leaves the integer range.
+    return make_unexpected(
+        fmt::format("'{}' must be either a number (milliseconds) or a string ({})", key, timestamp_format));
+  }
+  if (ms > max_timestamp_ms or ms < -max_timestamp_ms) {
+    return range_error();
+  }
+  return std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
+}
+
 /// Parses the time field key of json, given as milliseconds since the Unix epoch or as a UTC string.
 static expected<std::chrono::system_clock::time_point, std::string> parse_time_field(const nlohmann::json& json,
                                                                                      const char*           key)
@@ -126,20 +169,7 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_time_f
   if (it == json.end()) {
     return make_unexpected(fmt::format("'{}' is required", key));
   }
-  int64_t ms;
-  if (it->is_number_integer()) {
-    ms = it->get<int64_t>();
-  } else if (it->is_string()) {
-    auto ms_result = parse_timestamp_ms(it->get<std::string>());
-    if (!ms_result) {
-      return make_unexpected(fmt::format("Failed to parse '{}': {}", key, ms_result.error()));
-    }
-    ms = *ms_result;
-  } else {
-    return make_unexpected(
-        fmt::format("'{}' must be either a number (milliseconds) or a string ({})", key, timestamp_format));
-  }
-  return std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
+  return parse_time_value(*it, key);
 }
 
 /// Parses the satellite index field key of json.
@@ -194,6 +224,11 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_
     if (!epoch_ms_result) {
       return make_unexpected(epoch_ms_result.error());
     }
+    // Check the range before narrowing, as a count above the signed range wraps around when read as int64.
+    if (epoch_ms_result->get<uint64_t>() > static_cast<uint64_t>(max_timestamp_ms)) {
+      return make_unexpected(
+          fmt::format("'epoch_timestamp' must be at most {} milliseconds", static_cast<uint64_t>(max_timestamp_ms)));
+    }
     epoch_ms = static_cast<int64_t>(epoch_ms_result->get<uint64_t>());
   } else if (epoch_field->is_string()) {
     // Parse as a UTC time string.
@@ -206,17 +241,13 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_
     return make_unexpected(
         fmt::format("'epoch_timestamp' must be either a number (milliseconds) or a string ({})", timestamp_format));
   }
-
-  // Convert milliseconds to time_point.
-  auto epoch_time_point = std::chrono::system_clock::time_point(std::chrono::milliseconds(epoch_ms));
-
-  // Validate that the timestamp is in the future.
-  auto now_ts = std::chrono::system_clock::now();
-  if (epoch_time_point < now_ts) {
-    return make_unexpected("'epoch_timestamp' value is in past");
+  if (epoch_ms > max_timestamp_ms) {
+    return make_unexpected(
+        fmt::format("'epoch_timestamp' must be at most {} milliseconds", static_cast<uint64_t>(max_timestamp_ms)));
   }
 
-  return epoch_time_point;
+  // The epoch may lie in the past: the orbit is propagated from it.
+  return std::chrono::system_clock::time_point(std::chrono::milliseconds(epoch_ms));
 }
 
 static expected<std::optional<feeder_link_info_t>, std::string> parse_feeder_link_info(const nlohmann::json& json)
@@ -295,21 +326,11 @@ parse_t_service(const nlohmann::json& json)
   if (!json.contains("t_service")) {
     return std::nullopt;
   }
-  const auto& field = json["t_service"];
-  int64_t     ms;
-  if (field.is_number()) {
-    ms = field.get<int64_t>();
-  } else if (field.is_string()) {
-    auto ms_result = parse_timestamp_ms(field.get<std::string>());
-    if (!ms_result) {
-      return make_unexpected(fmt::format("Failed to parse 't_service': {}", ms_result.error()));
-    }
-    ms = *ms_result;
-  } else {
-    return make_unexpected(
-        fmt::format("'t_service' must be a number (milliseconds) or a string ({})", timestamp_format));
+  auto result = parse_time_value(json["t_service"], "t_service");
+  if (!result) {
+    return make_unexpected(result.error());
   }
-  return std::chrono::system_clock::time_point(std::chrono::milliseconds(ms));
+  return *result;
 }
 
 static expected<std::optional<std::vector<ntn_neighbor_cell_update_info>>, std::string>

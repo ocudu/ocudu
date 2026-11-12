@@ -431,6 +431,8 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
     return "the update is empty";
   }
 
+  const time_point now = std::chrono::system_clock::now();
+
   std::set<unsigned> updated;
   for (const auto& sat : req.satellites) {
     if (sat.satellite_idx > MAX_NTN_SATELLITE_IDX) {
@@ -440,8 +442,16 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
       return fmt::format("satellite_idx {} is listed more than once", sat.satellite_idx);
     }
     const auto sat_ctx = satellite_contexts.find(sat.satellite_idx);
+    if (sat.epoch_time < now - MAX_NTN_EPHEMERIS_AGE) {
+      return fmt::format("satellite_idx {} epoch is more than {} old", sat.satellite_idx, MAX_NTN_EPHEMERIS_AGE);
+    }
     if (sat_ctx == satellite_contexts.end()) {
       return fmt::format("satellite_idx {} does not exist", sat.satellite_idx);
+    }
+    // The ephemeris queue is kept in epoch order, so a refresh may not reach back to or before the last epoch.
+    if (const auto last_epoch = sat_ctx->second.ocm.last_ephemeris_epoch();
+        last_epoch and sat.epoch_time <= *last_epoch) {
+      return fmt::format("satellite_idx {} epoch is not later than the epoch of its last ephemeris", sat.satellite_idx);
     }
     // Reject what would not fit rather than let the enqueue fail once part of the update has been applied.
     if (sat_ctx->second.ocm.ephemeris_queue_full()) {

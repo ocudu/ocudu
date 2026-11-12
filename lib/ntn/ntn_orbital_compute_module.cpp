@@ -86,7 +86,11 @@ bool ntn_orbital_compute_module::enqueue_ephemeris_info(const ephemeris_info_upd
     ecef_rv.velocity.y = pos_vel->velocity_vy;
     ecef_rv.velocity.z = pos_vel->velocity_vz;
     orbit_ephemeris_info ephemeris_info{*orbit_propagator, info.epoch_time, ecef_rv, false};
-    return ephemeris_info_queue.try_push(ephemeris_info);
+    if (not ephemeris_info_queue.try_push(ephemeris_info)) {
+      return false;
+    }
+    last_epoch = info.epoch_time;
+    return true;
   }
 
   const auto*      orbital_coordinates = std::get_if<orbital_coordinates_t>(&info.ephemeris_info);
@@ -99,7 +103,11 @@ bool ntn_orbital_compute_module::enqueue_ephemeris_info(const ephemeris_info_upd
   oe.mean_anomaly    = orbital_coordinates->mean_anomaly;
 
   orbit_ephemeris_info ephemeris_info{*orbit_propagator, info.epoch_time, oe};
-  return ephemeris_info_queue.try_push(ephemeris_info);
+  if (not ephemeris_info_queue.try_push(ephemeris_info)) {
+    return false;
+  }
+  last_epoch = info.epoch_time;
+  return true;
 }
 
 bool ntn_orbital_compute_module::enqueue_ntn_gw_location(ntn_gateway_location_info& ntn_gw_loc_update)

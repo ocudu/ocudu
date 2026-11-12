@@ -11,6 +11,7 @@
 #include "fmt/format.h"
 #include <ctime>
 #include <gtest/gtest.h>
+#include <limits>
 #include <utility>
 
 using namespace ocudu;
@@ -566,13 +567,18 @@ TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_sat_switch
   EXPECT_EQ(sat_sw.ntn_cfg.ta_report, true);
 }
 
-TEST_F(ntn_config_update_remote_command_test, when_epoch_timestamp_is_in_past_then_error_is_returned)
+// An epoch may lie in the past, as the gNB propagates the orbit from it.
+TEST_F(ntn_config_update_remote_command_test, epoch_timestamp_in_the_past_is_accepted)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
+  const int64_t  past_ms = now_ms_plus(-10000);
   nlohmann::json req;
-  req["satellites"] = nlohmann::json::array({make_satellite(1, now_ms_plus(-10000))});
-  expect_error(req, "past");
+  req["satellites"] = nlohmann::json::array({make_satellite(1, past_ms)});
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
+
+  ASSERT_EQ(ntn_cfg_manager.last_request.satellites.size(), 1);
+  EXPECT_EQ(to_ms(ntn_cfg_manager.last_request.satellites[0].epoch_time), past_ms);
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_ephemeris_info_has_no_known_subkey_then_error_is_returned)
@@ -1059,6 +1065,52 @@ TEST_F(ntn_config_update_remote_command_test, null_ncells_of_a_cell_overrides_co
 
   ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells.has_value());
   EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].ncells->empty());
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_a_time_is_beyond_the_clock_range_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  // The system clock counts nanoseconds, so these overflow the conversion rather than naming a far away instant.
+  for (const nlohmann::json& start : {nlohmann::json(99999999999999LL), nlohmann::json("9999-01-01T00:00:00Z")}) {
+    nlohmann::json cell               = make_cell();
+    cell["time_window"]["start_time"] = start;
+    cell["time_window"]["end_time"]   = future_ms + 2000;
+    SCOPED_TRACE(start.dump());
+    expect_error(make_request(cell), "'start_time' must be in range");
+  }
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_a_time_exceeds_the_signed_range_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  // Read as a signed count this wraps around to an instant in the past, which would pass the window checks.
+  nlohmann::json cell               = make_cell();
+  cell["time_window"]["start_time"] = std::numeric_limits<uint64_t>::max();
+  cell["time_window"]["end_time"]   = future_ms + 2000;
+  expect_error(make_request(cell), "'start_time' must be in range");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_an_epoch_is_beyond_the_clock_range_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json req = make_request(make_cell());
+  req["satellites"]  = nlohmann::json::array({make_satellite(1, 0)});
+  // Assigned on its own so that it keeps the unsigned type make_satellite gives the field.
+  req["satellites"][0]["epoch_timestamp"] = 99999999999999ULL;
+  expect_error(req, "'epoch_timestamp' must be at most");
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_t_service_is_fractional_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  // Reading a fractional number as an integer count is undefined once it leaves the integer range.
+  nlohmann::json cell = make_cell();
+  cell["t_service"]   = 1e300;
+  expect_error(make_request(cell), "'t_service' must be either a number");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_position_velocity_carries_an_unknown_field_then_error_is_returned)

@@ -102,6 +102,9 @@ public:
   /// Returns whether the ephemeris queue is full.
   bool ephemeris_queue_full() const { return ephemeris_info_queue.full(); }
 
+  /// Returns the epoch of the last ephemeris enqueued, or std::nullopt before the first one.
+  std::optional<time_point> last_ephemeris_epoch() const { return last_epoch; }
+
   /// Returns whether the NTN gateway queue is full.
   bool gateway_queue_full() const { return ntn_gateway_queue.full(); }
 
@@ -125,6 +128,9 @@ private:
 
   /// Ring buffer to store NTN gateway location info.
   static_ring_buffer<ntn_gateway_location_info, max_nof_entries> ntn_gateway_queue;
+
+  /// Epoch of the last ephemeris enqueued.
+  std::optional<time_point> last_epoch;
 
   /// Fixed TA-info override for transparent-architecture satellites, set via \c set_ta_info_override.
   std::optional<ta_info_t> ta_info_override;
