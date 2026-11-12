@@ -127,6 +127,9 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
     if (update.t_service) {
       cfg.ntn_cfg->t_service = update.t_service;
     }
+    if (update.remove_t_service) {
+      cfg.ntn_cfg->t_service.reset();
+    }
     if (update.polarization) {
       cfg.ntn_cfg->polarization = update.polarization;
     }
@@ -476,6 +479,9 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
     }
     if (cell_req.sat_switch_with_resync and cell_req.remove_sat_switch) {
       return fmt::format("cell={:#x} both sets and removes its satellite switch", cell_req.nr_cgi.nci);
+    }
+    if (cell_req.t_service and cell_req.remove_t_service) {
+      return fmt::format("cell={:#x} both sets and removes its t_service", cell_req.nr_cgi.nci);
     }
     if (cell_req.ncells) {
       if (cell_req.ncells->size() > MAX_NOF_NTN_NEIGHBORS) {

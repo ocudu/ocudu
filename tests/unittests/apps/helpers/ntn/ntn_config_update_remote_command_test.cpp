@@ -987,6 +987,44 @@ TEST_F(ntn_config_update_remote_command_test, absent_sat_switch_leaves_it_alone)
   EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync.has_value());
 }
 
+TEST_F(ntn_config_update_remote_command_test, null_t_service_removes_it)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell = make_cell();
+  cell["t_service"]   = nullptr;
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  EXPECT_TRUE(ntn_cfg_manager.last_request.cells[0].remove_t_service);
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].t_service.has_value());
+}
+
+TEST_F(ntn_config_update_remote_command_test, absent_t_service_leaves_it_alone)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(make_cell())));
+
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].remove_t_service);
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].t_service.has_value());
+}
+
+// A cell that sets t_service overrides a null one in common_ntn_config, as it does any other common field.
+TEST_F(ntn_config_update_remote_command_test, cell_t_service_overrides_a_null_common_t_service)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                   = make_cell();
+  cell["t_service"]                     = future_ms + 2000;
+  nlohmann::json req                    = make_request(cell);
+  req["common_ntn_config"]["t_service"] = nullptr;
+  ASSERT_NO_FATAL_FAILURE(expect_success(req));
+
+  EXPECT_FALSE(ntn_cfg_manager.last_request.cells[0].remove_t_service);
+  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].t_service.has_value());
+  EXPECT_EQ(to_ms(*ntn_cfg_manager.last_request.cells[0].t_service), future_ms + 2000);
+}
+
 TEST_F(ntn_config_update_remote_command_test, when_position_velocity_carries_an_unknown_field_then_error_is_returned)
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");

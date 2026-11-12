@@ -732,12 +732,19 @@ parse_cell_ntn_config(const nlohmann::json&                    json,
     cell_req.distance_threshold = result->get<unsigned>();
   }
 
-  auto t_service_result = parse_t_service(json);
-  if (!t_service_result) {
-    return make_unexpected(t_service_result.error());
-  }
-  if (t_service_result->has_value()) {
-    cell_req.t_service = *t_service_result;
+  if (json.contains("t_service") and json["t_service"].is_null()) {
+    // A null removes t_service, where an absent field leaves the one the cell already has.
+    cell_req.t_service.reset();
+    cell_req.remove_t_service = true;
+  } else {
+    auto t_service_result = parse_t_service(json);
+    if (!t_service_result) {
+      return make_unexpected(t_service_result.error());
+    }
+    if (t_service_result->has_value()) {
+      cell_req.t_service        = *t_service_result;
+      cell_req.remove_t_service = false;
+    }
   }
 
   auto pol_result = parse_polarization(json);

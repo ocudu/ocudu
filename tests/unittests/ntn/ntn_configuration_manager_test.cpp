@@ -708,3 +708,43 @@ TEST_F(ntn_configuration_manager_test, setting_and_removing_the_same_sat_switch_
   req.cells.back().remove_sat_switch                              = true;
   EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
 }
+
+// t_service outlives the updates that do not mention it, so clearing it takes an explicit request.
+TEST_F(ntn_configuration_manager_test, t_service_is_removed_on_request)
+{
+  create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
+
+  ntn_config_update_info set;
+  set.cells.push_back(make_cell_update());
+  set.cells.back().t_service = t0 + std::chrono::seconds(10);
+  ASSERT_TRUE(manager->handle_ntn_config_update(set).error.empty());
+  tick_sib19_at(t0 + std::chrono::milliseconds(10));
+  ASSERT_FALSE(sib19_handler->reqs.empty());
+  ASSERT_TRUE(sib19_handler->reqs.back().sib19.t_service.has_value());
+
+  ntn_config_update_info other;
+  other.cells.push_back(make_cell_update());
+  other.cells.back().distance_threshold = 5;
+  ASSERT_TRUE(manager->handle_ntn_config_update(other).error.empty());
+  tick_sib19_at(t0 + std::chrono::milliseconds(20));
+  ASSERT_TRUE(sib19_handler->reqs.back().sib19.t_service.has_value());
+
+  ntn_config_update_info remove;
+  remove.cells.push_back(make_cell_update());
+  remove.cells.back().remove_t_service = true;
+  ntn_config_update_result result      = manager->handle_ntn_config_update(remove);
+  EXPECT_TRUE(result.error.empty()) << result.error;
+  tick_sib19_at(t0 + std::chrono::milliseconds(30));
+  EXPECT_FALSE(sib19_handler->reqs.back().sib19.t_service.has_value());
+}
+
+TEST_F(ntn_configuration_manager_test, setting_and_removing_t_service_is_rejected)
+{
+  create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().t_service        = t0 + std::chrono::seconds(10);
+  req.cells.back().remove_t_service = true;
+  EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+}

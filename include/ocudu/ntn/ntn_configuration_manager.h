@@ -76,9 +76,10 @@ struct ntn_cell_config_update_info {
   // SIB19 value-tag-tracked fields (changes require SIB1 systemInfoValueTag increment).
   std::optional<geodetic_coordinates_t> reference_location;
   std::optional<unsigned>               distance_threshold;
-  std::optional<time_point>             t_service;
-  std::optional<ntn_polarization_t>     polarization;
-  std::optional<bool>                   ta_report;
+  /// Absent: t_service of the cell is left as it is.
+  std::optional<time_point>         t_service;
+  std::optional<ntn_polarization_t> polarization;
+  std::optional<bool>               ta_report;
   // SIB19 tracked neighbor-cell list.
   std::optional<std::vector<ntn_neighbor_cell_update_info>> ncells;
   // SIB19 exempt fields (changes do not trigger SIB1 systemInfoValueTag increment).
@@ -87,6 +88,8 @@ struct ntn_cell_config_update_info {
   std::optional<ntn_sat_switch_update_info> sat_switch_with_resync;
   /// Removes the sat-switch of the cell. Mutually exclusive with \c sat_switch_with_resync.
   bool remove_sat_switch = false;
+  /// Removes t_service of the cell. Mutually exclusive with \c t_service.
+  bool remove_t_service = false;
 };
 
 /// NTN config update. Rejected as a whole if any part fails validation.
