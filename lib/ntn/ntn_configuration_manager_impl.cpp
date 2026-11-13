@@ -144,13 +144,32 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
     }
   }
   if (update.ncells) {
+    // An update does not carry the static fields of a neighbour, so keep them from the neighbour with the same PCI and
+    // carrier, if exactly one matches. Resetting them would stop the neighbour being published.
+    const static_vector<ntn_neighbor_cell_config, MAX_NOF_NTN_NEIGHBORS> prev_ncells = cfg.ncells;
     cfg.ncells.clear();
     for (const auto& ncell : *update.ncells) {
       auto& nc_cfg = cfg.ncells.emplace_back();
       // A neighbour without its own satellite only exists in an NTN cell, see validate_config_update.
-      nc_cfg.satellite_index = ncell.satellite_idx ? *ncell.satellite_idx : cfg.ntn_cfg->satellite_index;
-      nc_cfg.carrier_freq    = ncell.carrier_freq;
-      nc_cfg.phys_cell_id    = ncell.phys_cell_id;
+      nc_cfg.satellite_index                = ncell.satellite_idx ? *ncell.satellite_idx : cfg.ntn_cfg->satellite_index;
+      nc_cfg.carrier_freq                   = ncell.carrier_freq;
+      nc_cfg.phys_cell_id                   = ncell.phys_cell_id;
+      const ntn_neighbor_cell_config* match = nullptr;
+      for (const auto& prev : prev_ncells) {
+        if (prev.phys_cell_id == ncell.phys_cell_id and prev.carrier_freq == ncell.carrier_freq) {
+          if (match != nullptr) {
+            match = nullptr;
+            break;
+          }
+          match = &prev;
+        }
+      }
+      if (match != nullptr) {
+        nc_cfg.nci                = match->nci;
+        nc_cfg.reference_location = match->reference_location;
+        nc_cfg.use_state_vector   = match->use_state_vector;
+        nc_cfg.has_feeder_link    = match->has_feeder_link;
+      }
       if (ncell.ntn_cfg) {
         nc_cfg.cell_specific_koffset    = ncell.ntn_cfg->cell_specific_koffset;
         nc_cfg.ntn_ul_sync_validity_dur = ncell.ntn_cfg->ntn_ul_sync_validity_dur;

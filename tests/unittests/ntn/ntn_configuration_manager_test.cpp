@@ -796,3 +796,56 @@ TEST_F(ntn_configuration_manager_test, ephemeris_older_than_the_age_limit_is_rej
     EXPECT_EQ(accepted.succeeded_satellites, std::vector<unsigned>{1});
   }
 }
+
+TEST_F(ntn_configuration_manager_test, ncells_update_keeps_the_statically_configured_neighbour_fields)
+{
+  OCUDU_TEST_REQUIREMENTS("CU-NTN-MOB-1");
+
+  // An update names a neighbour by its pci and carrier frequency only. The nci, reference location, state vector
+  // choice and feeder link flag come from the static configuration, so an update that leaves them out must keep them
+  // rather than reset them, or the neighbour silently stops being published.
+  ntn_configuration_manager_config cfg = make_meas_cell_config();
+  create_manager(cfg);
+  time_provider->mapping = make_mapping();
+
+  ntn_config_update_info update;
+  update.cells.push_back(make_cell_update());
+  ntn_neighbor_cell_update_info& ncell = update.cells.back().ncells.emplace().emplace_back();
+  ncell.satellite_idx                  = 0;
+  ASSERT_TRUE(manager->handle_ntn_config_update(update).error.empty());
+
+  tick(update_period_ms);
+
+  ASSERT_FALSE(meas_handler->reqs.empty());
+  ASSERT_EQ(meas_handler->reqs.back().ncells.size(), 1);
+  const ntn_neighbour_meas_info& info = meas_handler->reqs.back().ncells.front();
+  EXPECT_EQ(info.nci, *cfg.cells.front().ncells.front().nci);
+  EXPECT_TRUE(std::holds_alternative<ecef_coordinates_t>(info.ephemeris));
+  ASSERT_TRUE(info.ref_location.has_value());
+  EXPECT_DOUBLE_EQ(info.ref_location->latitude, 12.0);
+  EXPECT_DOUBLE_EQ(info.ref_location->longitude, 45.0);
+}
+
+TEST_F(ntn_configuration_manager_test, ncells_update_does_not_guess_between_two_indistinguishable_neighbours)
+{
+  OCUDU_TEST_REQUIREMENTS("CU-NTN-MOB-1");
+
+  // Two neighbours configured without a pci or a carrier frequency cannot be told apart by an update, so neither of
+  // them lends its nci to the entries that replace them.
+  ntn_configuration_manager_config cfg    = make_meas_cell_config();
+  ntn_neighbor_cell_config&        second = cfg.cells.front().ncells.emplace_back();
+  second.satellite_index                  = 0;
+  second.nci                              = nr_cell_identity::create(0x19b2).value();
+  create_manager(cfg);
+  time_provider->mapping = make_mapping();
+
+  ntn_config_update_info update;
+  update.cells.push_back(make_cell_update());
+  update.cells.back().ncells.emplace().emplace_back().satellite_idx = 0;
+  ASSERT_TRUE(manager->handle_ntn_config_update(update).error.empty());
+
+  tick(update_period_ms);
+
+  // A neighbour that kept no nci is left out of the request, and a request without neighbours is not published.
+  EXPECT_TRUE(meas_handler->reqs.empty());
+}
