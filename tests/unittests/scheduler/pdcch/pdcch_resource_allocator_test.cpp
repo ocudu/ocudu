@@ -531,6 +531,67 @@ TEST(pdcch_resource_allocator_test, sib1_dci_starts_on_the_first_symbol_of_the_s
   }
 }
 
+// Each SS/PBCH block has its own SearchSpace#0 monitoring slots, n0 = (O * 2^mu + floor(i * M)) mod N_slot (TS 38.213
+// clause 13). With M = 1, the occasions of SS/PBCH blocks 0 and 2 fall in different slots, and the SIB1 DCI of each
+// block can only be allocated in the slots of its own occasion.
+TEST(pdcch_resource_allocator_test, sib1_dci_is_allocated_in_the_monitoring_slots_of_its_ssb)
+{
+  // CORESET#0 index 0, SearchSpace#0 index 0 (O = 0, M = 1).
+  constexpr uint8_t          pdcch_config_sib1 = 0U;
+  cell_config_builder_params params =
+      cell_config_builder_profiles::create(duplex_mode::FDD, frequency_range::FR1, bs_channel_bandwidth::MHz20);
+  params.scs_common             = subcarrier_spacing::kHz30;
+  params.dl_carrier.arfcn_f_ref = 176300;
+  params.dl_carrier.band        = band_helper::get_band_from_dl_arfcn(params.dl_carrier.arfcn_f_ref);
+  params.cs0_index              = coreset0_index{static_cast<uint8_t>((pdcch_config_sib1 >> 4U) & 0b1111U)};
+  params.ss0_index              = pdcch_config_sib1 & 0b1111U;
+  sched_cell_configuration_request_message msg =
+      sched_config_helper::make_default_sched_cell_configuration_request(params);
+  // SS/PBCH blocks at positions 0 and 2 (most-significant-bit first), L_max = 8.
+  msg.ran.ssb_cfg.ssb_beams = ssb_beam_mapping(ssb_bitmap_t(0b10100000U, 8U));
+
+  test_helpers::test_sched_config_manager cfg_mng{config_helpers::make_default_scheduler_expert_config()};
+  const cell_configuration&               cfg = *cfg_mng.add_cell(msg);
+  cell_resource_allocator                 res_grid{cfg};
+  pdcch_resource_allocator_impl           pdcch_sch(cfg);
+
+  const search_space_configuration& ss0 = cfg.params.dl_cfg_common.init_dl_bwp.pdcch_common.search_spaces[0];
+  // Otherwise the test would pass for the wrong reason, with both occasions in the same slots.
+  ASSERT_NE(ss0.get_monitoring_slot_offset(0), ss0.get_monitoring_slot_offset(2))
+      << "the chosen SearchSpace#0 index puts SS/PBCH blocks 0 and 2 in the same slots";
+
+  slot_point sl_tx{to_numerology_value(subcarrier_spacing::kHz30), 0};
+  res_grid.slot_indication(sl_tx);
+  pdcch_sch.slot_indication(sl_tx);
+  // Look at every slot of one SearchSpace#0 period.
+  unsigned nof_ssb0_slots = 0;
+  unsigned nof_ssb2_slots = 0;
+  for (unsigned i = 0; i != ss0.get_monitoring_slot_periodicity(); ++i) {
+    const bool ssb0_active = pdcch_helper::is_pdcch_monitoring_active(sl_tx, ss0, 0);
+    const bool ssb2_active = pdcch_helper::is_pdcch_monitoring_active(sl_tx, ss0, 2);
+    ASSERT_FALSE(ssb0_active and ssb2_active)
+        << "the occasions of SS/PBCH blocks 0 and 2 overlap in slot " << sl_tx.count();
+    nof_ssb0_slots += ssb0_active ? 1 : 0;
+    nof_ssb2_slots += ssb2_active ? 1 : 0;
+
+    for (uint8_t ssb_idx : {0U, 2U}) {
+      const bool                  active = ssb_idx == 0 ? ssb0_active : ssb2_active;
+      const pdcch_dl_information* pdcch  = pdcch_sch.alloc_dl_pdcch_common(
+          res_grid[0], rnti_t::SI_RNTI, to_search_space_id(0), aggregation_level::n4, std::nullopt, ssb_idx);
+      ASSERT_EQ(pdcch != nullptr, active)
+          << "SIB1 DCI for SS/PBCH block " << unsigned(ssb_idx)
+          << (active ? " not allocated in its occasion at slot " : " allocated outside its occasion at slot ")
+          << sl_tx.count();
+    }
+
+    ++sl_tx;
+    res_grid.slot_indication(sl_tx);
+    pdcch_sch.slot_indication(sl_tx);
+  }
+  ASSERT_GT(nof_ssb0_slots, 0U);
+  ASSERT_GT(nof_ssb2_slots, 0U);
+}
+
 TEST_F(common_pdcch_allocator_tester, single_pdcch_rar_allocation)
 {
   rnti_t                ra_rnti = to_rnti(test_rng::uniform_int<unsigned>(1, 9));

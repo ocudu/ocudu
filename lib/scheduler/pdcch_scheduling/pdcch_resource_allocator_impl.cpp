@@ -200,7 +200,7 @@ pdcch_dl_information* pdcch_resource_allocator_impl::alloc_dl_pdcch_helper(cell_
                                                                            std::optional<beam_identifier>    beam,
                                                                            unsigned                          ssb_idx)
 {
-  if (not pdcch_helper::is_pdcch_monitoring_active(slot_alloc.slot, ss_cfg)) {
+  if (not pdcch_helper::is_pdcch_monitoring_active(slot_alloc.slot, ss_cfg, ssb_idx)) {
     // PDCCH monitoring is not active in this slot.
     ++slot_alloc.result_builder().failed_attempts().dl_pdcch;
     if (ss_cfg.is_common_search_space()) {

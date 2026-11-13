@@ -99,12 +99,15 @@ inline dci_ul_format get_ul_dci_format(const search_space_configuration& ss_cfg)
 ///
 /// \param sl Slot in which the SearchSpace is being monitored.
 /// \param ss_cfg SearchSpace configuration.
+/// \param ssb_idx SS/PBCH block index. SearchSpace#0 has one monitoring occasion per SS/PBCH block (TS 38.213,
+/// clause 13), and this selects it; ignored for any other SearchSpace.
 /// \return true if the SearchSpace is being monitored. False, otherwise.
-inline bool is_pdcch_monitoring_active(slot_point sl, const search_space_configuration& ss_cfg)
+inline bool is_pdcch_monitoring_active(slot_point sl, const search_space_configuration& ss_cfg, unsigned ssb_idx = 0)
 {
-  const unsigned slot_offset  = sl.count() % ss_cfg.get_monitoring_slot_periodicity();
-  const unsigned window_start = ss_cfg.get_monitoring_slot_offset();
-  const unsigned window_end   = (window_start + ss_cfg.get_duration()) % ss_cfg.get_monitoring_slot_periodicity();
+  const unsigned slot_offset = sl.count() % ss_cfg.get_monitoring_slot_periodicity();
+  const unsigned window_start =
+      ss_cfg.is_search_space0() ? ss_cfg.get_monitoring_slot_offset(ssb_idx) : ss_cfg.get_monitoring_slot_offset();
+  const unsigned window_end = (window_start + ss_cfg.get_duration()) % ss_cfg.get_monitoring_slot_periodicity();
 
   // Checks whether slot_offset falls [window_start, window_end), taking into account the wrap-around of "window_end".
   if (window_start < window_end) {
