@@ -8,10 +8,11 @@
 using namespace ocudu;
 using namespace ocucp;
 
-o_cu_cp_unit_impl::o_cu_cp_unit_impl(std::vector<std::unique_ptr<ocucp::n2_connection_client>> n2_clients_,
-                                     std::unique_ptr<e2_cu_metrics_connector_manager>          e2_metric_connector_,
-                                     std::unique_ptr<ocucp::o_cu_cp>                           cu_cp_) :
-  n2_clients(std::move(n2_clients_)), e2_metric_connector(std::move(e2_metric_connector_)), o_cu(std::move(cu_cp_))
+o_cu_cp_unit_impl::o_cu_cp_unit_impl(o_cu_cp_unit_impl_dependencies&& dependencies) :
+  n2_clients(std::move(dependencies.n2_clients)),
+  xnc_clients(std::move(dependencies.xnc_clients)),
+  e2_metric_connector(std::move(dependencies.e2_metric_connector)),
+  o_cu(std::move(dependencies.cu_cp))
 {
   ocudu_assert(o_cu, "Invalid O-CU-CP object");
 }

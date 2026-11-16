@@ -7,8 +7,6 @@
 #include "apps/helpers/config/config_yaml_schema.h"
 #include "apps/helpers/e2/e2_config_translators.h"
 #include "apps/helpers/metrics/metrics_helpers.h"
-#include "apps/helpers/network/dtls_config_translators.h"
-#include "apps/helpers/network/sctp_config_translators.h"
 #include "apps/services/app_execution_metrics/executor_metrics_manager.h"
 #include "apps/services/app_resource_usage/app_resource_usage.h"
 #include "apps/services/application_capabilities.h"
@@ -423,30 +421,6 @@ int main(int argc, char** argv)
                                           workers.get_trace_executor());
   }
 
-  // Create Xn-C GWs. (TODO cleanup port and PPID args with factory)
-  cu_cp_unit_config cp_unit_cfg = o_cu_cp_app_unit->get_o_cu_cp_unit_config().cucp_cfg;
-  std::vector<std::unique_ptr<ocucp::xnc_connection_gateway>> xnc_gws;
-  for (const auto& gw_cfg : cp_unit_cfg.xnap_config.gateways) {
-    sctp_network_gateway_config xnc_sctp_cfg = {};
-    xnc_sctp_cfg.if_name                     = "Xn-C";
-    xnc_sctp_cfg.non_blocking_mode           = true;
-    xnc_sctp_cfg.bind_addresses              = gw_cfg.bind_addrs;
-    fill_sctp_network_gateway_config_socket_params(xnc_sctp_cfg, gw_cfg.sctp);
-    if (gw_cfg.dtls.enabled) {
-      xnc_sctp_cfg.dtls_cfg.emplace();
-      fill_dtls_network_gateway_config_params(*xnc_sctp_cfg.dtls_cfg, gw_cfg.dtls);
-    }
-    xnc_sctp_cfg.bind_port = XNAP_PORT;
-    xnc_sctp_cfg.ppid      = XNAP_PPID;
-    xnc_sctp_gateway_config xnc_server_cfg({xnc_sctp_cfg,
-                                            *epoll_broker,
-                                            workers.get_cu_cp_executor_mapper().xnc_rx_executor(),
-                                            workers.get_cu_cp_executor_mapper().ctrl_executor(),
-                                            *cu_cp_dlt_pcaps.xnap});
-
-    xnc_gws.push_back(create_xnc_connection_gateway(xnc_server_cfg));
-  }
-
   std::unique_ptr<f1c_local_connector> f1c_gw =
       create_f1c_local_connector(f1c_local_connector_config{*cu_cp_dlt_pcaps.f1ap});
   std::unique_ptr<e1_local_connector> e1_gw =
@@ -504,10 +478,6 @@ int main(int argc, char** argv)
                                         *cu_up_dlt_pcaps.e2ap,
                                         E2_UP_PPID));
 
-  std::vector<ocucp::xnc_connection_gateway*> o_cucp_xnc_gws;
-  for (auto& gw : xnc_gws) {
-    o_cucp_xnc_gws.push_back(gw.get());
-  }
   // Create O-CU-CP dependencies.
   o_cu_cp_unit_dependencies o_cucp_deps{.executor_mapper        = workers.get_cu_cp_executor_mapper(),
                                         .timers                 = *cu_timers,
@@ -515,7 +485,7 @@ int main(int argc, char** argv)
                                         .broker                 = *epoll_broker,
                                         .e2_gw                  = e2_gw_cu_cp.get(),
                                         .remote_metrics_gateway = remote_server_gateway,
-                                        .xnc_gws                = std::move(o_cucp_xnc_gws)};
+                                        .xnap_pcap              = *cu_cp_dlt_pcaps.xnap};
 
   // Create O-CU-CP.
   auto            o_cucp_unit = o_cu_cp_app_unit->create_o_cu_cp(o_cucp_deps);
@@ -592,11 +562,6 @@ int main(int argc, char** argv)
 
   // Connect E1AP to O-CU-CP.
   e1_gw->attach_cu_cp(o_cucp_obj.get_cu_cp().get_e1_handler());
-
-  // Connect each Xn-C gateway to O-CU-CP and start listening for new Xn-C connection requests.
-  for (auto& gw : xnc_gws) {
-    gw->attach_cu_cp(o_cucp_obj.get_cu_cp().get_xnc_handler());
-  }
 
   // Start O-CU-CP.
   gnb_logger.info("Starting CU-CP...");

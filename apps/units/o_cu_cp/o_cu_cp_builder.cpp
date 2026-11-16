@@ -5,6 +5,8 @@
 
 #include "o_cu_cp_builder.h"
 #include "apps/helpers/metrics/metrics_helpers.h"
+#include "apps/helpers/network/dtls_config_translators.h"
+#include "apps/helpers/network/sctp_config_translators.h"
 #include "apps/services/metrics/metrics_channel.h"
 #include "apps/units/o_cu_cp/cu_cp/metrics/cu_cp_metrics.h"
 #include "apps/units/o_cu_cp/cu_cp/metrics/cu_cp_metrics_consumers.h"
@@ -22,6 +24,7 @@
 #include "ocudu/cu_cp/o_cu_cp_factory.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ran/i_rnti.h"
+#include "ocudu/xnap/gateways/xnc_network_gateway_factory.h"
 
 using namespace ocudu;
 
@@ -155,9 +158,37 @@ o_cu_cp_unit ocudu::build_o_cu_cp(const o_cu_cp_unit_config& unit_cfg, const o_c
     n2_gws.push_back(n2_client.get());
   }
 
+  // Create Xn-C GWs. (TODO cleanup port and PPID args with factory)
+  std::vector<std::unique_ptr<ocucp::xnc_connection_gateway>> xnc_clients;
+  for (const auto& gw_cfg : cucp_unit_cfg.xnap_config.gateways) {
+    sctp_network_gateway_config xnc_sctp_cfg = {};
+    xnc_sctp_cfg.if_name                     = "Xn-C";
+    xnc_sctp_cfg.non_blocking_mode           = true;
+    xnc_sctp_cfg.bind_addresses              = gw_cfg.bind_addrs;
+    fill_sctp_network_gateway_config_socket_params(xnc_sctp_cfg, gw_cfg.sctp);
+    if (gw_cfg.dtls.enabled) {
+      xnc_sctp_cfg.dtls_cfg.emplace();
+      fill_dtls_network_gateway_config_params(*xnc_sctp_cfg.dtls_cfg, gw_cfg.dtls);
+    }
+    xnc_sctp_cfg.bind_port = XNAP_PORT;
+    xnc_sctp_cfg.ppid      = XNAP_PPID;
+
+    xnc_clients.push_back(create_xnc_connection_gateway(
+        xnc_sctp_gateway_config{.sctp           = xnc_sctp_cfg,
+                                .broker         = dependencies.broker,
+                                .io_rx_executor = dependencies.executor_mapper.xnc_rx_executor(),
+                                .ctrl_exec      = dependencies.executor_mapper.ctrl_executor(),
+                                .pcap           = dependencies.xnap_pcap}));
+  }
+
+  std::vector<ocucp::xnc_connection_gateway*> xnc_gws;
+  for (auto& gw : xnc_clients) {
+    xnc_gws.push_back(gw.get());
+  }
+
   ocucp::cu_cp_dependencies cu_cp_deps{.n2_gws            = std::move(n2_gws),
                                        .ng_setup_notifier = nullptr,
-                                       .xnc_gws           = dependencies.xnc_gws,
+                                       .xnc_gws           = xnc_gws,
                                        .cu_cp_executor    = dependencies.executor_mapper.ctrl_executor(),
                                        .timers            = dependencies.timers,
                                        .metrics_notifier =
@@ -188,7 +219,15 @@ o_cu_cp_unit ocudu::build_o_cu_cp(const o_cu_cp_unit_config& unit_cfg, const o_c
                                                .cu_cp_deps         = std::move(cu_cp_deps)};
 
   ocucp.unit = std::make_unique<o_cu_cp_unit_impl>(
-      std::move(n2_clients), std::move(e2_metric_connectors), ocucp::create_o_cu_cp(o_cu_cp_cfg, ocu_dependencies));
+      o_cu_cp_unit_impl_dependencies{.n2_clients          = std::move(n2_clients),
+                                     .xnc_clients         = std::move(xnc_clients),
+                                     .e2_metric_connector = std::move(e2_metric_connectors),
+                                     .cu_cp               = ocucp::create_o_cu_cp(o_cu_cp_cfg, ocu_dependencies)});
+
+  // Connect each Xn-C gateway to O-CU-CP and start listening for new Xn-C connection requests.
+  for (auto& gw : xnc_gws) {
+    gw->attach_cu_cp(ocucp.unit->get_cu_cp().get_xnc_handler());
+  }
 
   // Add the commands;
   ocucp.commands.cmdline.commands.push_back(

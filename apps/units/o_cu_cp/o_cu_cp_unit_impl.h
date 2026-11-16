@@ -9,11 +9,19 @@
 #include "ocudu/cu_cp/o_cu_cp.h"
 #include "ocudu/e2/e2_cu_metrics_connector.h"
 #include "ocudu/ngap/gateways/n2_connection_client.h"
+#include "ocudu/xnap/gateways/xnc_connection_gateway.h"
 
 namespace ocudu {
 
 using e2_cu_metrics_connector_manager =
     e2_metric_connector_manager<e2_cu_metrics_connector, e2_cu_metrics_notifier, e2_cu_metrics_interface>;
+
+struct o_cu_cp_unit_impl_dependencies {
+  std::vector<std::unique_ptr<ocucp::n2_connection_client>>   n2_clients;
+  std::vector<std::unique_ptr<ocucp::xnc_connection_gateway>> xnc_clients;
+  std::unique_ptr<e2_cu_metrics_connector_manager>            e2_metric_connector;
+  std::unique_ptr<ocucp::o_cu_cp>                             cu_cp;
+};
 
 /// \brief O-RAN CU-CP unit implementation.
 ///
@@ -21,9 +29,7 @@ using e2_cu_metrics_connector_manager =
 class o_cu_cp_unit_impl : public ocucp::o_cu_cp
 {
 public:
-  o_cu_cp_unit_impl(std::vector<std::unique_ptr<ocucp::n2_connection_client>> n2_clients_,
-                    std::unique_ptr<e2_cu_metrics_connector_manager>          e2_metric_connector_,
-                    std::unique_ptr<ocucp::o_cu_cp>                           cu_cp_);
+  explicit o_cu_cp_unit_impl(o_cu_cp_unit_impl_dependencies&& dependencies);
 
   // See interface for documentation.
   ocucp::cu_cp& get_cu_cp() override;
@@ -32,9 +38,10 @@ public:
   ocucp::cu_cp_operation_controller& get_operation_controller() override;
 
 private:
-  std::vector<std::unique_ptr<ocucp::n2_connection_client>> n2_clients;
-  std::unique_ptr<e2_cu_metrics_connector_manager>          e2_metric_connector;
-  std::unique_ptr<ocucp::o_cu_cp>                           o_cu;
+  std::vector<std::unique_ptr<ocucp::n2_connection_client>>   n2_clients;
+  std::vector<std::unique_ptr<ocucp::xnc_connection_gateway>> xnc_clients;
+  std::unique_ptr<e2_cu_metrics_connector_manager>            e2_metric_connector;
+  std::unique_ptr<ocucp::o_cu_cp>                             o_cu;
 };
 
 } // namespace ocudu
