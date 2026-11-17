@@ -717,7 +717,7 @@ cuda_result ldpc_rate_matcher::rate_match(uint32_t*          d_matched,
     return status;
   }
 
-  rate_match_tx_kernel<<<blocks_for(g.E * nof_codeblocks), block_size, 0, native_stream>>>(
+  rate_match_tx_kernel<<<dim3(blocks_for(g.E), nof_codeblocks), block_size, 0, native_stream>>>(
       d_codewords,
       d_matched,
       g.N,
@@ -839,7 +839,7 @@ cuda_result ldpc_rate_dematcher::rate_dematch(float*             d_output,
     return status;
   }
 
-  rate_match_rx_kernel<<<blocks_for(g.E * nof_codeblocks), block_size, 0, native_stream>>>(
+  rate_match_rx_kernel<<<dim3(blocks_for(g.E), nof_codeblocks), block_size, 0, native_stream>>>(
       d_received,
       d_output,
       g.N,
@@ -890,7 +890,7 @@ cuda_result ldpc_rate_dematcher::rate_dematch(__half*            d_output,
     return status;
   }
 
-  rate_match_rx_half_kernel<<<blocks_for(g.E * nof_codeblocks), block_size, 0, native_stream>>>(
+  rate_match_rx_half_kernel<<<dim3(blocks_for(g.E), nof_codeblocks), block_size, 0, native_stream>>>(
       d_received,
       d_output,
       g.N,
@@ -980,7 +980,7 @@ cuda_result ldpc_rate_dematcher::deinterleave(float*             d_output,
         std::string("The number of ratios to deinterleave is not a multiple of the modulation order"));
   }
 
-  bit_deinterleave_llr_kernel<<<blocks_for(nof_bits * nof_codeblocks), block_size, 0, native_stream>>>(
+  bit_deinterleave_llr_kernel<<<dim3(blocks_for(nof_bits), nof_codeblocks), block_size, 0, native_stream>>>(
       d_input,
       d_output,
       static_cast<int>(nof_bits),

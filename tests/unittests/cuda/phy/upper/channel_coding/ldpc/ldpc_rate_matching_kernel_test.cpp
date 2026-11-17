@@ -271,6 +271,102 @@ TEST_F(ldpc_rate_matching_kernel_test, rate_matching_matches_the_software_matche
   }
 }
 
+TEST_F(ldpc_rate_matching_kernel_test, rate_matching_reaches_every_code_block_of_a_batch)
+{
+  // A transport block longer than 1 code block gives the matcher a batch, and the cases above all
+  // carry a batch of 1.
+  constexpr unsigned nof_codeblocks = 4;
+
+  for (const matcher_case& c : cases) {
+    unsigned Z  = static_cast<unsigned>(c.lifting_size);
+    unsigned Kb = (c.base_graph == ldpc_base_graph_type::BG1) ? 22 : 10;
+    unsigned K  = Kb * Z;
+
+    ocudu::ldpc_encoder::configuration enc_cfg;
+    enc_cfg.base_graph   = c.base_graph;
+    enc_cfg.lifting_size = c.lifting_size;
+
+    std::vector<std::vector<uint8_t>> codewords;
+    std::vector<std::vector<uint8_t>> expected;
+    codeblock_metadata                cfg;
+    unsigned                          E = 0;
+
+    // Each code block carries its own message, so a code block matched from the wrong source
+    // disagrees with the software matcher.
+    for (unsigned cb = 0; cb != nof_codeblocks; ++cb) {
+      dynamic_bit_buffer         message = make_bits(K, 0x5eed + cb);
+      const ldpc_encoder_buffer& encoded = encoder->encode(message, enc_cfg);
+
+      std::vector<uint8_t> full = full_codeword(message, encoded, Z);
+      cfg                       = make_metadata(c, static_cast<unsigned>(full.size()));
+      E                         = cfg.cb_specific.rm_length;
+
+      dynamic_bit_buffer matched(E);
+      reference_matcher->rate_match(matched, encoded, cfg);
+
+      std::vector<uint8_t> matched_bits(E);
+      for (unsigned i = 0; i != E; ++i) {
+        matched_bits[i] = matched.extract(i, 1);
+      }
+
+      codewords.push_back(std::move(full));
+      expected.push_back(std::move(matched_bits));
+    }
+
+    unsigned input_words = (static_cast<unsigned>(codewords.front().size()) + 31) / 32;
+    unsigned out_words   = (E + 31) / 32;
+
+    // The kernel reads code block \c cb at word offset cb * input_words and writes it at word
+    // offset cb * out_words.
+    std::vector<uint32_t> words(static_cast<size_t>(input_words) * nof_codeblocks, 0);
+    for (unsigned cb = 0; cb != nof_codeblocks; ++cb) {
+      std::vector<uint32_t> packed = pack(codewords[cb]);
+      for (unsigned w = 0; w != input_words; ++w) {
+        words[cb * input_words + w] = packed[w];
+      }
+    }
+
+    cuda::cuda_expected<cuda::device_vector<uint32_t>> d_in = cuda::device_vector<uint32_t>::create(words.size());
+    cuda::cuda_expected<cuda::device_vector<uint32_t>> d_out =
+        cuda::device_vector<uint32_t>::create(static_cast<size_t>(out_words) * nof_codeblocks);
+    cuda::cuda_expected<cuda::device_vector<uint32_t>> d_il =
+        cuda::device_vector<uint32_t>::create(static_cast<size_t>(out_words) * nof_codeblocks);
+    ASSERT_TRUE(d_in.has_value());
+    ASSERT_TRUE(d_out.has_value());
+    ASSERT_TRUE(d_il.has_value());
+    ASSERT_TRUE(cuda::copy_to_device(d_in.value(), span<const uint32_t>(words.data(), words.size())).has_value());
+
+    ASSERT_TRUE(gpu_matcher.configure(cfg).has_value()) << c.reaches;
+    ASSERT_TRUE(
+        gpu_matcher.rate_match(d_out.value().data(), d_in.value().data(), nof_codeblocks, 0, stream).has_value())
+        << c.reaches;
+
+    // The interleaver takes 1 code block, so each code block is interleaved where the matcher
+    // left it.
+    for (unsigned cb = 0; cb != nof_codeblocks; ++cb) {
+      ASSERT_TRUE(gpu_matcher
+                      .interleave(d_il.value().data() + static_cast<size_t>(cb) * out_words,
+                                  d_out.value().data() + static_cast<size_t>(cb) * out_words,
+                                  E,
+                                  static_cast<unsigned>(c.mod),
+                                  stream)
+                      .has_value())
+          << c.reaches << ", code block " << cb;
+    }
+    ASSERT_EQ(::cudaDeviceSynchronize(), cudaSuccess) << c.reaches;
+
+    std::vector<uint32_t> actual(static_cast<size_t>(out_words) * nof_codeblocks);
+    ASSERT_TRUE(cuda::copy_to_host(span<uint32_t>(actual.data(), actual.size()), d_il.value()).has_value());
+
+    for (unsigned cb = 0; cb != nof_codeblocks; ++cb) {
+      for (unsigned i = 0; i != E; ++i) {
+        ASSERT_EQ(word_bit(actual, cb * out_words * 32 + i), expected[cb][i])
+            << c.reaches << ", code block " << cb << ", bit " << i;
+      }
+    }
+  }
+}
+
 TEST_F(ldpc_rate_matching_kernel_test, dematching_puts_the_ratios_back_where_the_bits_came_from)
 {
   // Dematching is the inverse of matching, so feeding it a ratio per matched bit must put each
