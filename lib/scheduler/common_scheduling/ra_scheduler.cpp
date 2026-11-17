@@ -204,10 +204,11 @@ ra_scheduler::ra_scheduler(const cell_configuration& cellcfg_,
   // (iii) there are PRACHs occasions in every UL slot.
   // (iv) there are no suitable DL slots for scheduling the RARs (pending RARs will be in the vector until the RAR
   //      window expires).
-  // [Implementation-defined] Assume 80 slots RAR window + TDD 2D1S7D with 30kHz SCS slots and
-  // MAX_PRACH_OCCASIONS_PER_SLOT (the actual number would depend on the PRACH configuration index).
+  // [Implementation-defined] Assume 80 slots RAR window + TDD 2D1S7D with 30kHz SCS slots, and
+  // MAX_PRACH_OCCASIONS_PER_SLOT for each time-domain occasion of the PRACH configuration index.
   static constexpr size_t MAX_PENDING_RARS_SLOTS = 90U;
-  pending_rars.reserve(MAX_PRACH_OCCASIONS_PER_SLOT * MAX_PENDING_RARS_SLOTS);
+  pending_rars.reserve(ssb_ro_map.occasions().get_nof_td_occasions() * MAX_PRACH_OCCASIONS_PER_SLOT *
+                       MAX_PENDING_RARS_SLOTS);
   // MsgB window can be up to 320 slots (msgB-ResponseWindow-r16), so use the same bound.
   pending_msgbs.reserve(MAX_PRACH_OCCASIONS_PER_SLOT * MAX_PENDING_RARS_SLOTS);
 
@@ -359,16 +360,17 @@ void ra_scheduler::handle_rach_indication(const rach_indication_message& msg)
   metrics_hdlr.handle_rach_indication(msg);
 }
 
-std::optional<ssb_id_t>
-ra_scheduler::get_preamble_ssb_index(slot_point prach_slot_rx, unsigned fd_occasion_idx, unsigned preamble_id) const
+std::optional<ssb_id_t> ra_scheduler::get_preamble_ssb_index(slot_point prach_slot_rx,
+                                                             unsigned   td_occasion_idx,
+                                                             unsigned   fd_occasion_idx,
+                                                             unsigned   preamble_id) const
 {
-  // The lower layers do not report the time-domain occasion index, so only the first occasion of the PRACH slot is
-  // resolved. The configuration validator rejects time multiplexed occasions when more than one SSB beam is active.
   // PRACH occasions are located by the tables of TS 38.211 Section 6.3.3.2, keyed by frame, subframe and slot number
   // in the uplink frame the UE transmits in (TS 38.211 Section 4.3.1); the SS/PBCH-to-RO association period built on
   // them is anchored at frame 0 (TS 38.213 Section 8.1). prach_slot_rx is the slot the preamble was captured in, which
   // this scheduler runs k_mac ahead of, so undo k_mac before indexing the association table.
-  return ssb_ro_map.get_ssb_index(cell_cfg.dl_to_ue_ul_slot(prach_slot_rx), 0, fd_occasion_idx, preamble_id);
+  return ssb_ro_map.get_ssb_index(
+      cell_cfg.dl_to_ue_ul_slot(prach_slot_rx), td_occasion_idx, fd_occasion_idx, preamble_id);
 }
 
 void ra_scheduler::handle_msg1_occasion(const rach_indication_message::occasion&      occ,
@@ -377,12 +379,22 @@ void ra_scheduler::handle_msg1_occasion(const rach_indication_message::occasion&
 {
   const rnti_t ra_rnti = ra_helper::get_ra_rnti(occ.slot_index, occ.start_symbol, occ.frequency_index);
 
+  // The time-domain occasion is identified by its first symbol, as per TS 38.211 Section 5.3.2.
+  const std::optional<unsigned> td_occasion_idx = ssb_ro_map.occasions().get_td_occasion_index(occ.start_symbol);
+  if (not td_occasion_idx.has_value()) {
+    logger.info("pci={} ra-rnti={}: Discarding PRACH occasion. Cause: Symbol {} starts no PRACH occasion",
+                cell_cfg.params.pci,
+                ra_rnti,
+                occ.start_symbol);
+    return;
+  }
+
   // The RAR is a single PDSCH, so it can only be carried by the beam of one SS/PBCH block. The configuration validator
   // rejects the RACH configurations that would multiplex several of them into one occasion, so any preamble resolves
   // the SS/PBCH block of the whole occasion. Resolved before the RAR is registered, so that a pending RAR always
   // carries the beam it has to be transmitted on, even when every preamble is later dropped.
   const std::optional<ssb_id_t> ssb_index =
-      get_preamble_ssb_index(prach_slot_rx, occ.frequency_index, preambles.front().preamble_id);
+      get_preamble_ssb_index(prach_slot_rx, *td_occasion_idx, occ.frequency_index, preambles.front().preamble_id);
   if (not ssb_index.has_value()) {
     logger.info("pci={} ra-rnti={}: Discarding PRACH occasion. Cause: It is associated with no SS/PBCH block",
                 cell_cfg.params.pci,
@@ -616,8 +628,9 @@ void ra_scheduler::handle_msga_occasion(const rach_indication_message::occasion&
   for (const auto& preamble : preambles) {
     ocudu_sanity_check(ra_helper::is_msga_cb_preamble(rach_cfg, preamble.preamble_id),
                        "Handling preamble that is not for MsgA. Are preamble IDs sorted in the RACH indication?");
+    // MsgA preambles are resolved against the first time-domain occasion of the PRACH slot.
     const std::optional<ssb_id_t> ssb_index =
-        get_preamble_ssb_index(prach_slot_rx, occ.frequency_index, preamble.preamble_id);
+        get_preamble_ssb_index(prach_slot_rx, 0, occ.frequency_index, preamble.preamble_id);
     if (not ssb_index.has_value()) {
       logger.info("pci={} msgb-rnti={}: Discarding MsgA preamble. Cause: Its PRACH occasion is associated with no "
                   "SS/PBCH block",
@@ -952,7 +965,7 @@ bool ra_scheduler::handle_msga_crc(rnti_t ra_rnti, uint8_t rapid, bool success)
       // The association is immutable, so the SS/PBCH block resolved when the preamble was detected is recovered
       // here rather than carried on every pending preamble.
       const std::optional<ssb_id_t> ssb_index =
-          get_preamble_ssb_index(msgb.prach_slot_rx, msgb.frequency_index, p.info.preamble_id);
+          get_preamble_ssb_index(msgb.prach_slot_rx, 0, msgb.frequency_index, p.info.preamble_id);
       ocudu_sanity_check(ssb_index.has_value(), "MsgA preamble accepted in an occasion with no SS/PBCH block");
 
       ra_ue_context* ctx = success ? ra_ue_repo.add_msgb_pending(p.info, msgb.prach_slot_rx, *ssb_index)
@@ -1923,7 +1936,7 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
     // The association is immutable, so the SS/PBCH block resolved when the preambles were detected is recovered
     // here rather than carried on the pending MsgB. They all share one occasion, hence one SS/PBCH block.
     const std::optional<ssb_id_t> msgb_ssb_index =
-        get_preamble_ssb_index(msgb.prach_slot_rx, msgb.frequency_index, msgb.preambles.front().info.preamble_id);
+        get_preamble_ssb_index(msgb.prach_slot_rx, 0, msgb.frequency_index, msgb.preambles.front().info.preamble_id);
     ocudu_sanity_check(msgb_ssb_index.has_value(), "MsgA preamble accepted in an occasion with no SS/PBCH block");
     const beam_identifier msgb_beam = cell_cfg.params.ssb_cfg.ssb_beams.get_beam(msgb_ssb_index->value());
 

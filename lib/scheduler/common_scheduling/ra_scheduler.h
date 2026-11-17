@@ -138,10 +138,12 @@ private:
   void precompute_msg3_pdus();
 
   /// \brief SS/PBCH block index associated with a preamble detected in the PRACH occasion
-  /// \c (prach_slot_rx, fd_occasion_idx), as per TS 38.213, Section 8.1.
+  /// \c (prach_slot_rx, td_occasion_idx, fd_occasion_idx), as per TS 38.213, Section 8.1.
   /// \return Nullopt if the PRACH occasion is associated with no SS/PBCH block index.
-  std::optional<ssb_id_t>
-  get_preamble_ssb_index(slot_point prach_slot_rx, unsigned fd_occasion_idx, unsigned preamble_id) const;
+  std::optional<ssb_id_t> get_preamble_ssb_index(slot_point prach_slot_rx,
+                                                 unsigned   td_occasion_idx,
+                                                 unsigned   fd_occasion_idx,
+                                                 unsigned   preamble_id) const;
 
   /// Handle a PRACH occasion carrying Msg1 (4-step RACH) preambles.
   void handle_msg1_occasion(const rach_indication_message::occasion&      occ,

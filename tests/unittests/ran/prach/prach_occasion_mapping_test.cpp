@@ -18,6 +18,13 @@ constexpr uint8_t prach_cfg_idx_every_subframe = 27;
 /// frame.
 constexpr uint8_t prach_cfg_idx_six_occasions_in_subframe_9 = 79;
 
+/// PRACH configuration index of TS 38.211 Table 6.3.3.2-2 with format A1 in subframe 4 of every system frame: one PRACH
+/// slot holding six occasions of two symbols each, from symbol 0.
+constexpr uint8_t prach_cfg_idx_fdd_six_occasions_in_subframe_4 = 98;
+
+/// PRACH configuration index of TS 38.211 Table 6.3.3.2-3 with format 0 starting at symbol 7 of subframes 1 and 6.
+constexpr uint8_t prach_cfg_idx_tdd_long_from_symbol_7 = 16;
+
 rach_config_common make_rach_cfg(uint8_t prach_config_index)
 {
   rach_config_common cfg{};
@@ -122,6 +129,46 @@ TEST(prach_occasion_mapping_test, only_the_configured_slots_start_a_prach_burst)
   // The occasions of this configuration are placed in subframe 9 only.
   ASSERT_TRUE(mapping.is_valid_prach_slot(slot_point{0, 0, 9}));
   ASSERT_FALSE(mapping.is_valid_prach_slot(slot_point{0, 0, 8}));
+}
+
+TEST(prach_occasion_mapping_test, start_symbol_resolves_to_its_time_domain_occasion)
+{
+  const rach_config_common     rach_cfg = make_rach_cfg(prach_cfg_idx_fdd_six_occasions_in_subframe_4);
+  const ssb_configuration      ssb_cfg  = make_ssb_cfg(0b11000000, 8);
+  const prach_occasion_mapping mapping  = make_fdd_mapping(rach_cfg, ssb_cfg);
+
+  EXPECT_EQ(mapping.get_td_occasion_index(0), 0U);
+  EXPECT_EQ(mapping.get_td_occasion_index(4), 2U);
+  EXPECT_EQ(mapping.get_td_occasion_index(10), 5U);
+  // Symbol 3 lies inside an occasion without starting one, and symbol 12 lies after the last occasion.
+  EXPECT_EQ(mapping.get_td_occasion_index(3), std::nullopt);
+  EXPECT_EQ(mapping.get_td_occasion_index(12), std::nullopt);
+}
+
+TEST(prach_occasion_mapping_test, long_preamble_resolves_only_its_first_start_symbol)
+{
+  const rach_config_common     rach_cfg = make_rach_cfg(prach_cfg_idx_every_subframe);
+  const ssb_configuration      ssb_cfg  = make_ssb_cfg(0b10000000, 8);
+  const prach_occasion_mapping mapping  = make_fdd_mapping(rach_cfg, ssb_cfg);
+
+  EXPECT_EQ(mapping.get_td_occasion_index(0), 0U);
+  EXPECT_EQ(mapping.get_td_occasion_index(1), std::nullopt);
+}
+
+TEST(prach_occasion_mapping_test, long_preamble_start_symbol_is_in_the_reference_numerology)
+{
+  const rach_config_common rach_cfg = make_rach_cfg(prach_cfg_idx_tdd_long_from_symbol_7);
+  const ssb_configuration  ssb_cfg  = make_ssb_cfg(0b10000000, 8);
+
+  static const std::optional<tdd_ul_dl_config_common> tdd_cfg =
+      tdd_ul_dl_config_common{subcarrier_spacing::kHz30, tdd_ul_dl_pattern{20, 0, 0, 19, 0}, std::nullopt};
+  const prach_occasion_mapping mapping{prach_occasion_mapping_config{
+      nr_band::n41, subcarrier_spacing::kHz30, cyclic_prefix::NORMAL, rach_cfg, ssb_cfg, tdd_cfg}};
+
+  // Symbol 7 at 15kHz is symbol 0 of the second 30kHz slot of the subframe, but the start symbol is in the numerology
+  // of TS 38.211 Tables 6.3.3.2-2 to 6.3.3.2-4.
+  EXPECT_EQ(mapping.get_td_occasion_index(7), 0U);
+  EXPECT_EQ(mapping.get_td_occasion_index(0), std::nullopt);
 }
 
 } // namespace

@@ -50,6 +50,11 @@ public:
   /// burst and every occasion of that burst is valid, as per TS 38.213, Section 8.1.
   bool is_valid_prach_slot(slot_point sl) const;
 
+  /// \brief Returns the time-domain occasion that starts at \c start_symbol, if any.
+  ///
+  /// \c start_symbol is in the numerology of TS 38.211 Tables 6.3.3.2-2 to 6.3.3.2-4.
+  std::optional<unsigned> get_td_occasion_index(unsigned start_symbol) const;
+
   /// Number of time-domain PRACH occasions within a PRACH slot.
   unsigned get_nof_td_occasions() const { return nof_td_occasions; }
 
@@ -84,6 +89,8 @@ private:
   const unsigned first_td_occasion_start;
   // Duration of a single time-domain PRACH occasion in symbols. A long preamble spans more than one slot.
   const unsigned td_occasion_duration;
+  // Starting symbol of TS 38.211 Tables 6.3.3.2-2 to 6.3.3.2-4. A long preamble keeps the 15kHz reference numerology.
+  const unsigned table_start_symbol;
   // Number of slots spanned by a long preamble. Unity for short preamble formats.
   const unsigned nof_burst_slots;
 

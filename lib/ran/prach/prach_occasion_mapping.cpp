@@ -90,6 +90,7 @@ prach_helper::prach_occasion_mapping::prach_occasion_mapping(const prach_occasio
   nof_fd_occasions(std::max<unsigned>(1, config.rach_cfg.rach_cfg_generic.msg1_fdm)),
   first_td_occasion_start(get_prach_duration_info(get_prach_config(config), config.ul_scs).start_symbol_pusch_scs),
   td_occasion_duration(get_prach_duration_info(get_prach_config(config), config.ul_scs).nof_symbols / nof_td_occasions),
+  table_start_symbol(get_prach_config(config).starting_symbol),
   nof_burst_slots(td_mapping.has_long_preamble() ? td_mapping.prach_burst_length_slots() : 1),
   last_ssb_symbol(make_ssb_symbol_table(config))
 {
@@ -100,6 +101,19 @@ prach_helper::prach_occasion_mapping::prach_occasion_mapping(const prach_occasio
 unsigned prach_helper::prach_occasion_mapping::ssb_period_frames() const
 {
   return std::max<unsigned>(1, last_ssb_symbol.size() / nof_slots_per_frame);
+}
+
+std::optional<unsigned> prach_helper::prach_occasion_mapping::get_td_occasion_index(unsigned start_symbol) const
+{
+  // Occasion n starts at symbol l0 + n * N_dur, as per TS 38.211 Section 5.3.2.
+  if (start_symbol < table_start_symbol) {
+    return std::nullopt;
+  }
+  const unsigned offset = start_symbol - table_start_symbol;
+  if ((offset % td_occasion_duration != 0) || (offset / td_occasion_duration >= nof_td_occasions)) {
+    return std::nullopt;
+  }
+  return offset / td_occasion_duration;
 }
 
 ofdm_symbol_range prach_helper::prach_occasion_mapping::get_occasion_symbols(unsigned slot_offset,

@@ -2123,4 +2123,90 @@ TEST_F(ra_scheduler_ntn_kmac_multi_ssb_test, preamble_resolves_to_the_ssb_of_its
       << "Preamble resolved to the SS/PBCH block of the capture slot instead of that of its uplink occasion";
 }
 
+// -------- Time-domain PRACH occasion tests --------
+
+/// Test suite for a PRACH slot holding several time-domain occasions, each associated with one of two SS/PBCH blocks.
+class ra_scheduler_td_occasion_test : public ra_scheduler_setup, public ::testing::Test
+{
+public:
+  /// TS 38.211 Table 6.3.3.2-2, index 98: format A1, x = 1, y = 0, subframe 4, starting symbol 0, one PRACH slot per
+  /// subframe, six occasions per PRACH slot of two symbols each.
+  static constexpr uint8_t  PRACH_CFG_IDX      = 98;
+  static constexpr unsigned OCCASION_NOF_SYMBS = 2;
+  /// Fixed so the expected SS/PBCH block can be derived with the same preamble the RACH indication carries.
+  static constexpr unsigned PREAMBLE_ID = 0;
+  static constexpr unsigned FREQ_IDX    = 0;
+
+  ra_scheduler_td_occasion_test() : ra_scheduler_setup(make_req(), false, false) {}
+
+  static sched_cell_configuration_request_message make_req()
+  {
+    auto  req      = sched_config_helper::make_default_sched_cell_configuration_request(create(duplex_mode::FDD));
+    auto& rach_cfg = *req.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
+    rach_cfg.rach_cfg_generic.prach_config_index = PRACH_CFG_IDX;
+    // Short preamble formats use the L=139 sequence and an explicit Msg1 subcarrier spacing.
+    rach_cfg.msg1_scs                     = req.ran.ul_cfg_common.init_ul_bwp.generic_params.scs;
+    rach_cfg.is_prach_root_seq_index_l839 = false;
+    // With one SS/PBCH block per occasion, consecutive occasions of a PRACH slot map to alternate blocks.
+    rach_cfg.nof_ssb_per_ro = ssb_per_rach_occasions::one;
+    req.ran.ssb_cfg.ssb_beams.set_beam(1, to_beam_id(1));
+    return req;
+  }
+
+  /// Association the scheduler resolves preambles against, rebuilt here to derive the expected SS/PBCH block.
+  prach_helper::ssb_to_ro_mapping make_reference_mapping() const
+  {
+    const auto& ul_bwp = cell_cfg.params.ul_cfg_common.init_ul_bwp;
+    return prach_helper::ssb_to_ro_mapping{prach_helper::prach_occasion_mapping_config{cell_cfg.params.dl_carrier.band,
+                                                                                       ul_bwp.generic_params.scs,
+                                                                                       ul_bwp.generic_params.cp,
+                                                                                       *ul_bwp.rach_cfg_common,
+                                                                                       cell_cfg.params.ssb_cfg,
+                                                                                       cell_cfg.params.tdd_cfg}};
+  }
+
+  /// RACH indication with a single preamble detected in the occasion starting at \c start_symbol.
+  rach_indication_message make_rach_indication(unsigned start_symbol) const
+  {
+    rach_indication_message ind = test_helper::create_rach_indication(
+        cell_cfg, next_slot_rx(), {test_helper::create_preamble(PREAMBLE_ID, to_rnti(0x4601))});
+    ind.occasions[0].start_symbol = start_symbol;
+    return ind;
+  }
+};
+
+/// Verifies that a preamble resolves to the SS/PBCH block of the time-domain occasion it was detected in, as per
+/// TS 38.213 Section 8.1.
+TEST_F(ra_scheduler_td_occasion_test, preamble_resolves_to_the_ssb_of_its_time_domain_occasion)
+{
+  const prach_helper::ssb_to_ro_mapping ref_map = make_reference_mapping();
+  ASSERT_TRUE(run_slot_until(
+      [&ref_map, this]() { return ref_map.occasions().td_slot_mapping().has_prach_occasion(next_slot_rx()); }));
+  ASSERT_EQ(ref_map.get_ssb_index(next_slot_rx(), 0, FREQ_IDX, PREAMBLE_ID), ssb_id_t{0});
+  ASSERT_EQ(ref_map.get_ssb_index(next_slot_rx(), 1, FREQ_IDX, PREAMBLE_ID), ssb_id_t{1});
+
+  // Occasion 1 starts at l0 + N_dur, as per TS 38.211 Section 6.3.3.2.
+  handle_rach_indication(make_rach_indication(OCCASION_NOF_SYMBS));
+
+  ASSERT_EQ(ra_ue_repo.size(), 1U);
+  ASSERT_EQ(ra_ue_repo.begin()->ssb_index, ssb_id_t{1});
+}
+
+/// Verifies that an occasion whose start symbol starts no time-domain occasion of the PRACH slot is discarded.
+TEST_F(ra_scheduler_td_occasion_test, start_symbol_outside_any_occasion_is_discarded)
+{
+  const prach_helper::ssb_to_ro_mapping ref_map = make_reference_mapping();
+  ASSERT_TRUE(run_slot_until(
+      [&ref_map, this]() { return ref_map.occasions().td_slot_mapping().has_prach_occasion(next_slot_rx()); }));
+  ASSERT_EQ(ref_map.get_ssb_index(next_slot_rx(), 0, FREQ_IDX, PREAMBLE_ID), ssb_id_t{0});
+
+  handle_rach_indication(make_rach_indication(3));
+
+  ASSERT_TRUE(ra_ue_repo.empty());
+  // No RAR, not even a Backoff-only one, through the response window and the PRACH burst before it.
+  const unsigned nof_rar_window_slots =
+      cell_cfg.params.ul_cfg_common.init_ul_bwp.rach_cfg_common->rach_cfg_generic.ra_resp_window;
+  ASSERT_FALSE(grants_scheduled_in_next_slots(nof_rar_window_slots + 2));
+}
+
 } // namespace

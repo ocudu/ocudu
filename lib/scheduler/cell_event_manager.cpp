@@ -17,6 +17,7 @@
 #include "ue_context/ue_cell_repository.h"
 #include "ocudu/adt/mpmc_queue.h"
 #include "ocudu/adt/unique_function.h"
+#include "ocudu/ran/prach/prach_constants.h"
 #include "ocudu/support/math/math_utils.h"
 #include "ocudu/support/memory_pool/bounded_object_pool.h"
 
@@ -31,9 +32,9 @@ class ocudu::cell_event_dispatcher
   static constexpr size_t PAGING_POOL_SIZE = 128;
   // [Implementation defined] System information updates are rare, so only a few can be in flight at any moment.
   static constexpr size_t SI_POOL_SIZE = 4;
-  // [Implementation defined] Lower layers report at most one RACH indication per slot, so the pool only needs to
-  // cover the slots that can elapse before the events are dispatched.
-  static constexpr size_t RACH_POOL_SIZE = 8;
+  // [Implementation defined] Lower layers report at most one RACH indication per PRACH time-domain occasion, so the
+  // pool covers every occasion of the slots that can elapse before the events are dispatched.
+  static constexpr size_t RACH_POOL_SIZE = 8 * prach_constants::MAX_NOF_PRACH_TD_OCCASIONS;
   // [Implementation defined] Lower layers report one CRC indication per PUSCH PDU, so the pool has to cover a full
   // slot of PUSCH PDUs times the slots that can elapse before the events are dispatched.
   static constexpr size_t CRC_POOL_SIZE = MAX_PUSCH_PDUS_PER_SLOT * 4;
