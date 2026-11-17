@@ -179,7 +179,7 @@ void prach_detector_cuda_impl::pack_input(const prach_buffer&                  i
   packed_input.resize(static_cast<size_t>(config.nof_rx_ports) * nof_symbols * sequence_length);
   for (unsigned i_port = 0; i_port != config.nof_rx_ports; ++i_port) {
     for (unsigned i_symbol = 0; i_symbol != nof_symbols; ++i_symbol) {
-      span<const cbf16_t> symbol = input.get_symbol(i_port, 0, 0, i_symbol);
+      span<const cbf16_t> symbol = input.get_symbol(i_port, config.td_occasion, 0, i_symbol);
       // The packed input is held as the words the device reads, so the destination is viewed as the
       // samples it actually carries in order to copy through a checked, bounded operation.
       span<cbf16_t> packed_view(reinterpret_cast<cbf16_t*>(packed_input.data()), packed_input.size());

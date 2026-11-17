@@ -43,6 +43,8 @@ public:
     unsigned nof_rx_ports;
     /// Slot and numerology, for logging.
     slot_point slot;
+    /// Time-domain occasion to detect within the buffer. Possible values are {0, ..., 6}.
+    unsigned td_occasion = 0;
   };
 
   /// Default destructor.

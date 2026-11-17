@@ -6,6 +6,16 @@
 
 set_directory_properties(PROPERTIES LABELS "phy")
 
+add_executable(prach_detector_test prach_detector_test.cpp)
+target_link_libraries(prach_detector_test
+        ocudu_prach_detector
+        ocudu_phy_support
+        ocudu_dft
+        ocudulog
+        GTest::gtest
+        ocudu_gtest_main)
+gtest_discover_tests(prach_detector_test)
+
 if (ENABLE_CUDA)
     add_executable(prach_detector_cuda_test prach_detector_cuda_test.cpp)
     target_link_libraries(prach_detector_cuda_test

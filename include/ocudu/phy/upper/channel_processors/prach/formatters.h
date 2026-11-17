@@ -39,6 +39,7 @@ struct formatter<ocudu::prach_detector::configuration> {
     helper.format_if_verbose(ctx, "zcz={}", config.zero_correlation_zone);
     helper.format_if_verbose(ctx, "scs={}", to_string(config.ra_scs));
     helper.format_if_verbose(ctx, "nof_rx_ports={}", config.nof_rx_ports);
+    helper.format_if_verbose(ctx, "td_occasion={}", config.td_occasion);
 
     return ctx.out();
   }

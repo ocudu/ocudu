@@ -19,6 +19,7 @@
 #include "ocudu/ocuduvec/sc_prod.h"
 #include "ocudu/ocuduvec/zero.h"
 #include "ocudu/phy/upper/channel_processors/prach/prach_detector_phy_validator.h"
+#include "ocudu/ran/prach/prach_constants.h"
 #include "ocudu/ran/prach/prach_cyclic_shifts.h"
 #include "ocudu/ran/prach/prach_preamble_information.h"
 #include "ocudu/support/math/math_utils.h"
@@ -27,6 +28,12 @@ using namespace ocudu;
 
 error_type<std::string> prach_detector_validator_impl::is_valid(const prach_detector::configuration& config) const
 {
+  if (config.td_occasion >= prach_constants::MAX_NOF_PRACH_TD_OCCASIONS) {
+    return make_unexpected(fmt::format("Invalid time-domain occasion {}, it must be below {}.",
+                                       config.td_occasion,
+                                       prach_constants::MAX_NOF_PRACH_TD_OCCASIONS));
+  }
+
   return validate_prach_detector_phy(config.format, config.ra_scs, config.zero_correlation_zone, config.nof_rx_ports);
 }
 
@@ -160,7 +167,7 @@ prach_detection_result prach_detector_generic_impl::detect(const prach_buffer& i
   // Calculate number of symbols.
   unsigned nof_symbols = preamble_info.nof_symbols;
 
-  unsigned i_td_occasion = 0;
+  unsigned i_td_occasion = config.td_occasion;
   unsigned i_fd_occasion = 0;
 
   // Calculate RSSI.
