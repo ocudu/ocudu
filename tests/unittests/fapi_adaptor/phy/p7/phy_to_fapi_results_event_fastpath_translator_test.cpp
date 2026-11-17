@@ -163,6 +163,53 @@ TEST(prach_slot_index_ntn_test, reported_slot_index_is_rebased_to_the_ue_ul_occa
 
 namespace {
 
+/// Builds a format A1 PRACH result of the given time-domain occasion and first occasion symbol with one preamble.
+ul_prach_results make_occasion_results(unsigned td_occasion, unsigned start_symbol)
+{
+  ul_prach_results result{};
+  result.context.slot         = slot_point(subcarrier_spacing::kHz30, 0, 15);
+  result.context.start_symbol = start_symbol;
+  result.context.format       = prach_format_type::A1;
+  result.context.td_occasion  = td_occasion;
+  result.result.rssi_dB       = 0.F;
+
+  prach_detection_result::preamble_indication& preamble = result.result.preambles.emplace_back();
+  preamble.preamble_index                               = 0;
+  preamble.time_advance                                 = phy_time_unit::from_seconds(0.0);
+  preamble.preamble_power_dB                            = 0.F;
+
+  return result;
+}
+
+phy_to_fapi_results_event_fastpath_translator make_occasion_translator()
+{
+  return phy_to_fapi_results_event_fastpath_translator(
+      phy_to_fapi_results_event_fastpath_translator_config{.sector_id                     = 0,
+                                                           .dbfs_to_dbm_conversion_factor = 0.F,
+                                                           .db_to_dbfs_conversion_factor  = 0.F,
+                                                           .msg1_scs                      = subcarrier_spacing::kHz15},
+      phy_to_fapi_results_event_fastpath_translator_dependencies{.logger = ocudulog::fetch_basic_logger("FAPI")});
+}
+
+} // namespace
+
+/// The reported symbolIndex is the first symbol of the result's occasion (SCF-222 Section 3.4.11, TS 38.211
+/// Section 6.3.3.2).
+TEST(prach_symbol_index_test, reported_symbol_index_is_the_first_symbol_of_the_occasion)
+{
+  p7_indications_notifier_spy                   notifier;
+  phy_to_fapi_results_event_fastpath_translator translator = make_occasion_translator();
+  translator.set_p7_indications_notifier(notifier);
+
+  translator.on_new_prach_results(make_occasion_results(3, 2));
+
+  ASSERT_TRUE(notifier.last_rach_ind.has_value()) << "No RACH.indication was generated";
+  // Format A1 lasts 2 symbols, so occasion 3 starts 6 symbols after the first occasion, at symbol 8.
+  ASSERT_EQ(notifier.last_rach_ind->pdu.symbol_index, 8U);
+}
+
+namespace {
+
 /// Parameters of a positioning SRS result whose Angle of Arrival report is under test.
 struct srs_aoa_params {
   /// DoA components estimated by the PHY. Empty if no DoA was estimated.

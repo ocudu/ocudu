@@ -69,10 +69,11 @@ void phy_to_fapi_results_event_fastpath_translator::on_new_prach_results(const u
           result.result.preambles.begin(),
           result.result.preambles.end(),
           [](const prach_detection_result::preamble_indication& ind) { return ind.time_advance.to_seconds() < 0.0; })) {
-    logger.warning("Sector#{}: All detected PRACH preambles have a negative TA value in slot={}, no PRACH.ind message "
-                   "will be generated",
+    logger.warning("Sector#{}: All detected PRACH preambles have a negative TA value in slot={} td_occasion={}, no "
+                   "PRACH.ind message will be generated",
                    sector_id,
-                   slot);
+                   slot,
+                   result.context.td_occasion);
     return;
   }
 
@@ -81,10 +82,11 @@ void phy_to_fapi_results_event_fastpath_translator::on_new_prach_results(const u
 
   builder.set_slot(slot);
 
-  // NOTE: Currently not supporting PRACH multiplexed in frequency domain.
+  // The PDU reports the first symbol of the result's occasion, l0 + n * N_dur (TS 38.211 Section 5.3.2). PRACH
+  // multiplexed in frequency domain is not supported.
   static constexpr unsigned         fd_ra_index = 0U;
   fapi::rach_indication_pdu_builder builder_pdu = builder.set_pdu(
-      result.context.start_symbol,
+      result.context.start_symbol + result.context.td_occasion * get_preamble_duration(result.context.format),
       ra_helper::get_prach_occasion_slot_index(
           dl_to_ue_ul_slot(slot, ntn_k_mac_slots), result.context.format, msg1_scs),
       fd_ra_index,
@@ -94,10 +96,12 @@ void phy_to_fapi_results_event_fastpath_translator::on_new_prach_results(const u
   for (const auto& preamble : result.result.preambles) {
     // Ignore preambles with a negative TA value.
     if (preamble.time_advance.to_seconds() < 0.0) {
-      logger.warning("Sector#{}: Detected PRACH preamble in slot={} has a negative TA value of {}ns, skipping it",
-                     sector_id,
-                     slot,
-                     preamble.time_advance.to_seconds() * 1e9);
+      logger.warning(
+          "Sector#{}: Detected PRACH preamble in slot={} td_occasion={} has a negative TA value of {}ns, skipping it",
+          sector_id,
+          slot,
+          result.context.td_occasion,
+          preamble.time_advance.to_seconds() * 1e9);
       continue;
     }
 
