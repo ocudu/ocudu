@@ -82,4 +82,8 @@ protected:
   }
 };
 
+/// Fixture class for PDCP TX tests of SRBs
+class pdcp_tx_test_srb : public pdcp_tx_test
+{};
+
 } // namespace ocudu

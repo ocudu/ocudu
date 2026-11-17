@@ -1032,6 +1032,28 @@ TEST_P(pdcp_tx_test, tx_forwarding)
   EXPECT_EQ(test_spy.get_error_counter(), 0);
 }
 
+/// Test that an SRB keeps no SDU after its PDU is submitted to lower layers
+TEST_P(pdcp_tx_test_srb, when_srb_pdu_submitted_then_sdu_removed_from_window)
+{
+  init(GetParam(), pdcp_rb_type::srb, pdcp_rlc_mode::am, pdcp_discard_timer::infinity);
+
+  pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::off);
+
+  const uint32_t n_pdus = 5;
+  for (uint32_t i = 0; i < n_pdus; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_sdu(std::move(sdu));
+  }
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(n_pdus, test_frame.pdu_queue.size());
+  FLUSH_AND_ASSERT_EQ(0, pdcp_tx->nof_pdus_in_window());
+  FLUSH_AND_ASSERT_EQ(0, pdcp_tx->nof_sdus_in_window());
+  pdcp_tx_state exp_st{n_pdus, n_pdus, 0, n_pdus, n_pdus};
+  assert_pdcp_state_with_reordering(pdcp_tx->get_state(), exp_st);
+}
+
 ///////////////////////////////////////////////////////////////////
 // Finally, instantiate all testcases for each supported SN size //
 ///////////////////////////////////////////////////////////////////
@@ -1063,6 +1085,13 @@ INSTANTIATE_TEST_SUITE_P(
                        ::testing::Values(1, 2, 3),
                        ::testing::Values(cfg_rohc_disabled, cfg_rohc_uncompressed, cfg_rohc_compressed)),
     test_param_info_to_string);
+
+INSTANTIATE_TEST_SUITE_P(pdcp_tx_test_all_sn_sizes,
+                         pdcp_tx_test_srb,
+                         ::testing::Combine(::testing::Values(pdcp_sn_size::size12bits),
+                                            ::testing::Values(1),
+                                            ::testing::Values(cfg_rohc_disabled)),
+                         test_param_info_to_string);
 
 int main(int argc, char** argv)
 {

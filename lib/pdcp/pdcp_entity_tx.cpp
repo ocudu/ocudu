@@ -373,9 +373,9 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf, std::optional<uint32_t> forward
       }
     }
 
-    // For AM, we need also to copy the SDU buffer into the tx_window
+    // For AM DRBs, we need also to copy the SDU buffer into the tx_window
     // for a possible data recovery procedure.
-    if (is_am()) {
+    if (is_am() && !is_srb()) {
       expected<byte_buffer> sdu_copy = buf.deep_copy();
       if (not sdu_copy.has_value()) {
         logger.log_error("Unable to deep copy SDU");
@@ -506,6 +506,7 @@ void pdcp_entity_tx::apply_reordering(pdcp_tx_buffer_info buf_info)
       handle_transmit_notification(SN(count));
     }
   }
+  remove_submitted_srb_sdus();
 
   // Handle reordering timers
   if (crypto_reordering_timer.is_running() and st.tx_trans_crypto >= st.tx_reord_crypto) {
@@ -1583,12 +1584,30 @@ void pdcp_entity_tx::crypto_reordering_timeout()
     }
   }
 
+  remove_submitted_srb_sdus();
+
   // Update TX_CRYPTO_REORD to TX_NEXT if there are still PDUs that need to be processed.
   if (st.tx_trans_crypto < st.tx_next) {
     logger.log_debug("Updating tx_trans_crypto to tx_next. {}", st);
     st.tx_reord_crypto = st.tx_next;
     crypto_reordering_timer.run();
   }
+}
+
+void pdcp_entity_tx::remove_submitted_srb_sdus()
+{
+  // Only AM DRBs retransmit stored PDCP SDUs (TS 38.323 section 5.1.2 and 5.5). An SRB has no use for an SDU after its
+  // PDU is submitted to lower layers.
+  if (!is_srb()) {
+    return;
+  }
+  while (st.tx_next_ack < st.tx_trans_crypto) {
+    tx_window.remove_sdu(st.tx_next_ack);
+    st.tx_next_ack++;
+  }
+
+  // Update TX_TRANS if it falls out of the tx_window
+  st.tx_trans = std::max(st.tx_trans, st.tx_next_ack);
 }
 
 pdcp_entity_tx::early_drop_reason pdcp_entity_tx::check_early_drop(const byte_buffer& buf)

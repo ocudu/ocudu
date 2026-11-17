@@ -13,9 +13,9 @@
 using namespace ocudu;
 
 /// Test SRB reestablishment
-TEST_P(pdcp_tx_reestablish_test_srb, when_srb_reestablish_then_pdus_dropped)
+TEST_P(pdcp_tx_reestablish_test_srb, when_srb_reestablish_then_state_reset)
 {
-  init(GetParam(), pdcp_rb_type::srb);
+  init(GetParam(), pdcp_rb_type::srb, pdcp_rlc_mode::am, pdcp_discard_timer::infinity);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), 0);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
 
@@ -33,7 +33,6 @@ TEST_P(pdcp_tx_reestablish_test_srb, when_srb_reestablish_then_pdus_dropped)
   wait_pending_crypto();
   worker.run_pending_tasks();
 
-  FLUSH_AND_ASSERT_EQ(5, pdcp_tx->nof_pdus_in_window());
   pdcp_tx->reestablish({});
   FLUSH_AND_ASSERT_EQ(0, pdcp_tx->nof_pdus_in_window());
 

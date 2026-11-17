@@ -48,9 +48,9 @@ public:
 
   /// \brief Add SDU info to TX window
   ///
-  /// This method adds the SDU info to TX window. For AM, the SDU info shall also include a deep copy of the SDU buffer
-  /// for a possible data recovery procedure. Otherwise the SDU buffer may be empty. In any case, the SDU length must be
-  /// provided explicitly to track the total number of bytes in flight.
+  /// This method adds the SDU info to TX window. For AM DRBs, the SDU info shall also include a deep copy of the SDU
+  /// buffer for a possible data recovery procedure. Otherwise the SDU buffer may be empty. In any case, the SDU length
+  /// must be provided explicitly to track the total number of bytes in flight.
   ///
   /// \param sdu_info The SDU info that shall be stored in the TX window.
   /// \param sdu_length The length of the SDU (regardless of the presence of a SDU buffer copy in the SDU info).
@@ -76,9 +76,9 @@ private:
   pdcp_bearer_logger logger;
 
   /// \brief Tx window.
-  /// This container is used to store discard timers of transmitted SDUs and, only for AM, a copy of the SDU for data
-  /// recovery procedure. Upon expiry of a discard timer, the PDCP Tx entity instructs the lower layers to discard the
-  /// associated PDCP PDU. See section 5.2.1 and 7.3 of TS 38.323.
+  /// This container is used to store discard timers of transmitted SDUs and, only for AM DRBs, a copy of the SDU for
+  /// data recovery procedure. Upon expiry of a discard timer, the PDCP Tx entity instructs the lower layers to discard
+  /// the associated PDCP PDU. See section 5.2.1 and 7.3 of TS 38.323.
   sdu_window<pdcp_tx_window_element, pdcp_bearer_logger> tx_window;
 
   /// Creates the tx_window according to sn_size
