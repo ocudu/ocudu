@@ -39,7 +39,9 @@ public:
     source(std::move(source_)),
     timers(timers_),
     notifier(notifier_),
-    last_report_tick(timers.now())
+    last_report_tick(timers.now()),
+    // The sockets may already have traffic, which must not be reported as traffic of the first period.
+    previous(source())
   {
   }
 

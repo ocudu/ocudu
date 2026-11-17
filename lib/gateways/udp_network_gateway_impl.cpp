@@ -140,7 +140,8 @@ void udp_network_gateway_impl::handle_pdu_impl(span<udp_tx_pdu_t> pdus)
   const unsigned nof_sent  = std::max(ret, 0);
   uint64_t       nof_bytes = 0;
   for (unsigned i = 0; i != nof_sent; ++i) {
-    nof_bytes += pdus[i].pdu.length();
+    // Bytes the socket sent, which excludes the segments of a truncated PDU.
+    nof_bytes += tx_ctx.mmsg[i].msg_len;
   }
   counters.nof_tx_pdus.fetch_add(nof_sent, std::memory_order_relaxed);
   counters.nof_tx_bytes.fetch_add(nof_bytes, std::memory_order_relaxed);
