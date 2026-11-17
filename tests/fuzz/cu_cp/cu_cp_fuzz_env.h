@@ -29,6 +29,7 @@
 #include "ocudu/asn1/ngap/ngap.h"
 #include "ocudu/asn1/ngap/ngap_ies.h"
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
+#include "ocudu/asn1/rrc_nr/cell_group_config.h"
 #include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
 #include "ocudu/cu_cp/cu_cp.h"
 #include "ocudu/cu_cp/cu_cp_configuration_helpers.h"
@@ -134,13 +135,23 @@ private:
   pdu_queue                                 pending_auto_tx;
 };
 
-/// Build the UE Context Release Command answering a UE Context Release Request, as the AMF does in
-/// TS 38.413 section 8.3.2. Returns nothing for any other message.
-inline std::optional<ngap_message> make_release_command(const ngap_message& msg)
+/// Build the answer the AMF gives to a UE-associated request of the CU-CP. Returns nothing for any other message.
+///
+/// A UE Context Release Request is answered with a UE Context Release Command, as in TS 38.413 section 8.3.2. A
+/// Handover Required is answered with a Handover Command, as in TS 38.413 section 8.4.1, so that the UE is handed over
+/// to the cell of another gNB.
+inline std::optional<ngap_message> make_amf_answer(const ngap_message& msg)
 {
-  if (msg.pdu.type().value != asn1::ngap::ngap_pdu_c::types_opts::init_msg or
-      msg.pdu.init_msg().value.type().value !=
-          asn1::ngap::ngap_elem_procs_o::init_msg_c::types_opts::ue_context_release_request) {
+  if (msg.pdu.type().value != asn1::ngap::ngap_pdu_c::types_opts::init_msg) {
+    return std::nullopt;
+  }
+  using init_types = asn1::ngap::ngap_elem_procs_o::init_msg_c::types_opts;
+  if (msg.pdu.init_msg().value.type().value == init_types::ho_required) {
+    const auto& req = msg.pdu.init_msg().value.ho_required();
+    return generate_valid_handover_command(uint_to_amf_ue_id(req->amf_ue_ngap_id),
+                                           uint_to_ran_ue_id(req->ran_ue_ngap_id));
+  }
+  if (msg.pdu.init_msg().value.type().value != init_types::ue_context_release_request) {
     return std::nullopt;
   }
   const auto& req = msg.pdu.init_msg().value.ue_context_release_request();
@@ -179,13 +190,13 @@ public:
 /// K_gNB carried by the Initial Context Setup Request the harness injects.
 constexpr std::string_view k_gnb_hex = "fe0d9f168ecba3379d8d9a1830b8230a07f827ac3c35c8a2a8b2c80e1118dd66";
 
-/// Derive the RRC AS security configuration the CU-CP arrives at for this UE.
+/// Derive the security context the CU-CP arrives at for this UE.
 ///
 /// The CU-CP runs the same derivation over the K_gNB and the UE security capabilities of the
 /// Initial Context Setup Request, using the algorithm preferences configured below, so both sides
 /// end up with the same keys and algorithms. A mismatch is not silent: the CU-CP would reject the
 /// SecurityModeComplete on integrity failure and the UE bring-up would fail.
-inline security::sec_128_as_config make_rrc_128_as_config()
+inline security::security_context make_security_context()
 {
   security::security_context sec_ctxt = {};
   sec_ctxt.k                          = test_helpers::make_sec_key(std::string{k_gnb_hex});
@@ -201,8 +212,7 @@ inline security::sec_128_as_config make_rrc_128_as_config()
                               security::ciphering_algorithm::nea1,
                               security::ciphering_algorithm::nea3});
   sec_ctxt.generate_as_keys();
-
-  return sec_ctxt.get_128_as_config(security::sec_domain::rrc);
+  return sec_ctxt;
 }
 
 /// PDCP TX entity that packs RRC messages the way the UE does, so that the CU-CP's SRB RX entity
@@ -311,8 +321,8 @@ public:
   /// Pop the next PDU sent by the CU-CP to the DU. Returns false if empty.
   bool try_pop_dl_pdu(f1ap_message& msg) { return dl_pdus.try_pop(msg); }
 
-  /// Pop the next UE Context Modification Request or Release Command the DU has not answered yet. Returns false if
-  /// empty.
+  /// Pop the next UE Context Modification Request, Release Command or handover UE Context Setup Request the DU has not
+  /// answered yet. Returns false if empty.
   bool try_pop_request(f1ap_message& msg) { return requests.try_pop(msg); }
 
 private:
@@ -324,14 +334,30 @@ private:
     void on_new_message(const f1ap_message& msg) override
     {
       // The requests are also left in the DL queue, since they can carry an RRC message.
-      if (msg.pdu.type().value == asn1::f1ap::f1ap_pdu_c::types_opts::init_msg and
-          (msg.pdu.init_msg().value.type().value ==
-               asn1::f1ap::f1ap_elem_procs_o::init_msg_c::types_opts::ue_context_mod_request or
-           msg.pdu.init_msg().value.type().value ==
-               asn1::f1ap::f1ap_elem_procs_o::init_msg_c::types_opts::ue_context_release_cmd)) {
+      if (is_request(msg)) {
         parent.requests.push_blocking(msg);
       }
       parent.dl_pdus.push_blocking(msg);
+    }
+
+  private:
+    static bool is_request(const f1ap_message& msg)
+    {
+      if (msg.pdu.type().value != asn1::f1ap::f1ap_pdu_c::types_opts::init_msg) {
+        return false;
+      }
+      using init_types = asn1::f1ap::f1ap_elem_procs_o::init_msg_c::types_opts;
+      switch (msg.pdu.init_msg().value.type().value) {
+        case init_types::ue_context_mod_request:
+        case init_types::ue_context_release_cmd:
+          return true;
+        case init_types::ue_context_setup_request:
+          // A UE Context Setup Request names a DU UE only when it is for a UE the DU already serves. One that doesn't
+          // creates the target UE of a handover, which no UE steps through.
+          return not msg.pdu.init_msg().value.ue_context_setup_request()->gnb_du_ue_f1ap_id_present;
+        default:
+          return false;
+      }
     }
 
   private:
@@ -350,6 +376,159 @@ inline f1ap_message make_ue_context_modification_response(const f1ap_message& ms
   const auto& req = msg.pdu.init_msg().value.ue_context_mod_request();
   return test_helpers::generate_ue_context_modification_response(int_to_gnb_du_ue_f1ap_id(req->gnb_du_ue_f1ap_id),
                                                                  int_to_gnb_cu_ue_f1ap_id(req->gnb_cu_ue_f1ap_id));
+}
+
+// ---------------------------------------------------------------------------
+// Cells and measurement configuration
+// ---------------------------------------------------------------------------
+
+/// gNB of the CU-CP, which is also the gNB of the cells the mock DU serves.
+constexpr gnb_id_t fuzz_gnb_id = {411, 22};
+
+/// Cells the mock DU serves. UEs are created on the first one; the second one is the target of intra-CU handovers.
+inline std::vector<test_helpers::served_cell_item_info> make_du_cells()
+{
+  std::vector<test_helpers::served_cell_item_info> cells(2);
+  cells[0].nci = nr_cell_identity::create(fuzz_gnb_id, 0).value();
+  cells[0].pci = 0;
+  cells[1].nci = nr_cell_identity::create(fuzz_gnb_id, 1).value();
+  cells[1].pci = 2;
+  return cells;
+}
+
+/// PCI of a cell of another gNB, which the UE can report as a neighbour so that the CU-CP starts an inter-CU handover
+/// over NGAP.
+constexpr pci_t external_cell_pci = 3;
+
+/// Report configurations of the measurement configuration.
+inline const report_cfg_id_t periodic_report_cfg_id = uint_to_report_cfg_id(1);
+inline const report_cfg_id_t event_a3_report_cfg_id = uint_to_report_cfg_id(2);
+
+/// Measurement configuration that makes each DU cell a neighbour of the other and the external cell a neighbour of the
+/// first one, as cu_cp_test_environment does. A MeasurementReport naming a neighbour then triggers a handover to it.
+inline cell_meas_manager_config make_meas_config()
+{
+  const std::vector<test_helpers::served_cell_item_info> du_cells        = make_du_cells();
+  const gnb_id_t                                         external_gnb_id = {fuzz_gnb_id.id + 1, fuzz_gnb_id.bit_length};
+  const nr_cell_identity external_nci = nr_cell_identity::create(external_gnb_id, 0).value();
+
+  cell_meas_manager_config cfg;
+
+  // The DU cells are completed by the F1 Setup, which reports their PCI, band and SSB.
+  cell_meas_config cell_1;
+  cell_1.periodic_report_cfg_id             = periodic_report_cfg_id;
+  cell_1.serving_cell_cfg.gnb_id_bit_length = fuzz_gnb_id.bit_length;
+  cell_1.serving_cell_cfg.nci               = du_cells[0].nci;
+  cell_1.ncells.push_back({du_cells[1].nci, {event_a3_report_cfg_id}});
+  cell_1.ncells.push_back({external_nci, {event_a3_report_cfg_id}});
+  cfg.cells.emplace(du_cells[0].nci, cell_1);
+
+  cell_meas_config cell_2;
+  cell_2.periodic_report_cfg_id             = periodic_report_cfg_id;
+  cell_2.serving_cell_cfg.gnb_id_bit_length = fuzz_gnb_id.bit_length;
+  cell_2.serving_cell_cfg.nci               = du_cells[1].nci;
+  cell_2.ncells.push_back({du_cells[0].nci, {event_a3_report_cfg_id}});
+  cfg.cells.emplace(du_cells[1].nci, cell_2);
+
+  // No DU reports the external cell, so its configuration is complete from the start.
+  cell_meas_config external_cell;
+  external_cell.periodic_report_cfg_id             = periodic_report_cfg_id;
+  external_cell.serving_cell_cfg.gnb_id_bit_length = external_gnb_id.bit_length;
+  external_cell.serving_cell_cfg.nci               = external_nci;
+  external_cell.serving_cell_cfg.pci               = external_cell_pci;
+  external_cell.serving_cell_cfg.plmn              = plmn_identity::test_value();
+  external_cell.serving_cell_cfg.tac               = 7;
+  external_cell.serving_cell_cfg.ssb_arfcn         = 632628;
+  external_cell.serving_cell_cfg.band              = nr_band::n78;
+  external_cell.serving_cell_cfg.ssb_scs           = subcarrier_spacing::kHz15;
+  external_cell.serving_cell_cfg.ssb_mtc = rrc_ssb_mtc{{rrc_periodicity_and_offset::periodicity_t::sf20, 0}, 5};
+  external_cell.ncells.push_back({du_cells[0].nci, {event_a3_report_cfg_id}});
+  cfg.cells.emplace(external_nci, external_cell);
+
+  // A periodic report triggers a handover to a neighbour reported stronger than the serving cell.
+  rrc_periodical_report_cfg periodical = {};
+  periodical.rs_type                   = rrc_nr_rs_type::ssb;
+  periodical.report_interv             = 1024;
+  periodical.report_amount             = -1;
+  periodical.report_quant_cell.rsrp    = true;
+  periodical.report_quant_cell.rsrq    = true;
+  periodical.report_quant_cell.sinr    = true;
+  periodical.max_report_cells          = 4;
+  periodical.include_beam_meass        = true;
+  periodical.periodic_ho_rsrp_offset   = 2;
+  cfg.report_config_ids.emplace(periodic_report_cfg_id, rrc_report_cfg_nr{periodical});
+
+  // An A3 report triggers a handover to the best neighbour it names.
+  rrc_event_trigger_cfg event_trigger = {};
+  rrc_event_id&         event_a3      = event_trigger.event_id;
+  event_a3.id                         = rrc_event_id::event_id_t::a3;
+  event_a3.meas_trigger_quant_thres_or_offset.emplace();
+  event_a3.meas_trigger_quant_thres_or_offset->rsrp.emplace() = 6;
+  event_a3.hysteresis                                         = 0;
+  event_a3.time_to_trigger                                    = 100;
+  event_a3.use_allowed_cell_list                              = false;
+  event_trigger.rs_type                                       = rrc_nr_rs_type::ssb;
+  event_trigger.report_interv                                 = 1024;
+  event_trigger.report_amount                                 = -1;
+  event_trigger.report_quant_cell.rsrp                        = true;
+  event_trigger.report_quant_cell.rsrq                        = true;
+  event_trigger.report_quant_cell.sinr                        = true;
+  event_trigger.max_report_cells                              = 4;
+  event_trigger.include_beam_meass                            = true;
+  event_trigger.report_quant_rs_idxes.emplace();
+  event_trigger.report_quant_rs_idxes->rsrp = true;
+  event_trigger.report_quant_rs_idxes->rsrq = true;
+  event_trigger.report_quant_rs_idxes->sinr = true;
+  cfg.report_config_ids.emplace(event_a3_report_cfg_id, rrc_report_cfg_nr{event_trigger});
+
+  return cfg;
+}
+
+/// Target UE of a handover into a DU cell, created by the mock DU on the CU-CP's request.
+struct handover_target {
+  gnb_du_ue_f1ap_id_t du_ue_id;
+  gnb_cu_ue_f1ap_id_t cu_ue_id;
+  /// PCI and SSB ARFCN of the target cell, from which the UE derives the keys it uses there.
+  pci_t    pci;
+  unsigned ssb_arfcn;
+};
+
+/// Build the CellGroupConfig a DU reports for the target UE of a handover: the one of the test helpers, with the
+/// reconfigurationWithSync that moves the UE to the target cell (TS 38.331 section 5.3.5.5.2).
+inline byte_buffer make_handover_cell_group_config(rnti_t crnti)
+{
+  byte_buffer                    packed = test_helpers::create_cell_group_config();
+  asn1::rrc_nr::cell_group_cfg_s cell_group;
+  asn1::cbit_ref                 bref{packed};
+  if (asn1::unpack(cell_group, bref) != asn1::OCUDUASN_SUCCESS) {
+    return packed;
+  }
+  cell_group.sp_cell_cfg_present                    = true;
+  cell_group.sp_cell_cfg.recfg_with_sync_present    = true;
+  cell_group.sp_cell_cfg.recfg_with_sync.new_ue_id  = to_underlying(crnti);
+  cell_group.sp_cell_cfg.recfg_with_sync.t304.value = asn1::rrc_nr::recfg_with_sync_s::t304_opts::ms1000;
+
+  byte_buffer   out;
+  asn1::bit_ref out_bref{out};
+  if (asn1::pack(out_bref, cell_group) != asn1::OCUDUASN_SUCCESS) {
+    return packed;
+  }
+  return out;
+}
+
+/// Build the UE Context Setup Response a DU sends when it accepts the target UE of a handover, as in TS 38.473 section
+/// 8.3.1.2. Every DRB the request lists is set up.
+inline f1ap_message make_handover_ue_context_setup_response(const f1ap_message& msg, const handover_target& target)
+{
+  const auto&           req = msg.pdu.init_msg().value.ue_context_setup_request();
+  std::vector<drb_id_t> drbs;
+  for (const auto& item : req->drbs_to_be_setup_list) {
+    drbs.push_back(uint_to_drb_id(item.value().drbs_to_be_setup_item().drb_id));
+  }
+  // C-RNTI derived from the DU UE ID, so that no two UEs share one.
+  const rnti_t crnti = to_rnti(0x5000 + to_underlying(target.du_ue_id) % 0x1000);
+  return test_helpers::generate_ue_context_setup_response(
+      target.cu_ue_id, target.du_ue_id, crnti, make_handover_cell_group_config(crnti), drbs);
 }
 
 // ---------------------------------------------------------------------------
@@ -470,8 +649,11 @@ struct fuzz_state {
   /// DU UE F1AP IDs of the UEs whose UE Context Release the DU completed, until the UE that waits for it collects them.
   std::set<uint64_t> released_du_ue_ids;
 
-  /// RRC AS security configuration matching the one the CU-CP derives for every UE.
-  security::sec_128_as_config rrc_sec_cfg = make_rrc_128_as_config();
+  /// Handover target UEs the DU created, until the UE that moves to them collects them.
+  std::vector<handover_target> handover_targets;
+
+  /// Security context matching the one the CU-CP derives for every UE.
+  security::security_context sec_ctxt = make_security_context();
 
   fuzz_state()
   {
@@ -480,6 +662,12 @@ struct fuzz_state {
     // Keep the UE pool small: the harness holds at most one UE at a time, so a pool this size also
     // makes a UE that is not released show up immediately as a failure to create the next one.
     cfg.admission.max_nof_ues = 8;
+
+    cfg.node.gnb_id = fuzz_gnb_id;
+
+    // Configure measurements, so that the UE can report neighbours and be handed over to them.
+    cfg.mobility.meas_mgr_config                                        = make_meas_config();
+    cfg.mobility.mobility_mgr_config.trigger_handover_from_measurements = true;
 
     // Attach the stub AMF as the only NGAP peer.
     s_nssai_t               nssai{slice_service_type{1}, slice_differentiator{}};
@@ -526,8 +714,8 @@ struct fuzz_state {
       std::abort();
     }
 
-    // Run F1 Setup so that the DU's cell is served and UEs can be created on it.
-    du->push_ul_pdu(test_helpers::generate_f1_setup_request());
+    // Run F1 Setup so that the DU's cells are served and UEs can be created on them.
+    du->push_ul_pdu(test_helpers::generate_f1_setup_request(int_to_gnb_du_id(0x11), make_du_cells()));
     drain();
 
     f1ap_message f1ap_dummy;
@@ -588,10 +776,12 @@ private:
   /// Answer the CU-UP and DU requests the CU-CP sent, so that the procedures waiting on them run to their end. Returns
   /// whether anything was answered.
   ///
-  /// The UE Context Setup Request is left to the UE, which steps through it itself. Release Commands are answered here
-  /// rather than by the UE, because the CU-CP also releases UEs of its own accord, and late: on a message it rejects,
-  /// or once a procedure that blocks the release times out. A command left unanswered keeps the UE in the CU-CP, and
-  /// the leaked UEs fill the UE pool until every later input is rejected at admission.
+  /// The UE Context Setup Request of the Initial Context Setup is left to the UE, which steps through it itself. The
+  /// one creating the target UE of a handover is answered here, and the UE moves to the target once it is set up.
+  /// Release Commands are answered here rather than by the UE, because the CU-CP also releases UEs of its own accord,
+  /// and late: on a message it rejects, or once a procedure that blocks the release times out. A command left
+  /// unanswered keeps the UE in the CU-CP, and the leaked UEs fill the UE pool until every later input is rejected at
+  /// admission.
   bool answer_peers()
   {
     bool answered = false;
@@ -607,17 +797,43 @@ private:
     if (du != nullptr) {
       f1ap_message f1ap_pdu;
       while (du->try_pop_request(f1ap_pdu)) {
-        if (f1ap_pdu.pdu.init_msg().value.type().value ==
-            asn1::f1ap::f1ap_elem_procs_o::init_msg_c::types_opts::ue_context_mod_request) {
-          du->push_ul_pdu(make_ue_context_modification_response(f1ap_pdu));
-        } else {
-          released_du_ue_ids.insert(f1ap_pdu.pdu.init_msg().value.ue_context_release_cmd()->gnb_du_ue_f1ap_id);
-          du->push_ul_pdu(test_helpers::generate_ue_context_release_complete(f1ap_pdu));
+        using init_types = asn1::f1ap::f1ap_elem_procs_o::init_msg_c::types_opts;
+        switch (f1ap_pdu.pdu.init_msg().value.type().value) {
+          case init_types::ue_context_mod_request:
+            du->push_ul_pdu(make_ue_context_modification_response(f1ap_pdu));
+            break;
+          case init_types::ue_context_setup_request:
+            answer_handover_target(f1ap_pdu);
+            break;
+          default:
+            released_du_ue_ids.insert(f1ap_pdu.pdu.init_msg().value.ue_context_release_cmd()->gnb_du_ue_f1ap_id);
+            du->push_ul_pdu(test_helpers::generate_ue_context_release_complete(f1ap_pdu));
+            break;
         }
         answered = true;
       }
     }
     return answered;
+  }
+
+  /// Create the target UE of a handover in the target cell the request names.
+  void answer_handover_target(const f1ap_message& msg)
+  {
+    const auto&                                            req   = msg.pdu.init_msg().value.ue_context_setup_request();
+    const uint64_t                                         nci   = req->sp_cell_id.nr_cell_id.to_number();
+    const std::vector<test_helpers::served_cell_item_info> cells = make_du_cells();
+    const auto cell = std::find_if(cells.begin(), cells.end(), [nci](const auto& c) { return c.nci.value() == nci; });
+    if (cell == cells.end()) {
+      du->push_ul_pdu(test_helpers::generate_ue_context_setup_failure(int_to_gnb_cu_ue_f1ap_id(req->gnb_cu_ue_f1ap_id),
+                                                                      int_to_gnb_du_ue_f1ap_id(next_du_ue_id++)));
+      return;
+    }
+    const handover_target target{int_to_gnb_du_ue_f1ap_id(next_du_ue_id++),
+                                 int_to_gnb_cu_ue_f1ap_id(req->gnb_cu_ue_f1ap_id),
+                                 cell->pci,
+                                 cell->meas_timing_cfg.carrier_freq};
+    handover_targets.push_back(target);
+    du->push_ul_pdu(make_handover_ue_context_setup_response(msg, target));
   }
 };
 
@@ -648,7 +864,24 @@ public:
     if (not du_release_requested) {
       request_release(du_ue_id, cu_ue_id);
     }
+    // The CU-CP releases the source UE of a handover once the handover ends, which a handover that never completes can
+    // hold back past the input.
+    for (const auto& [source_du_ue_id, source_cu_ue_id] : source_ues) {
+      request_release(source_du_ue_id, source_cu_ue_id);
+    }
+    // The UE follows only the handovers of the RRC fuzzer. A target the UE didn't move to, such as the one of a
+    // HandoverRequest of the AMF, stays in the CU-CP until it is released.
+    for (const handover_target& target : state.handover_targets) {
+      request_release(target.du_ue_id, target.cu_ue_id);
+    }
     finish_release(du_ue_id, cu_ue_id);
+    for (const auto& [source_du_ue_id, source_cu_ue_id] : source_ues) {
+      finish_release(source_du_ue_id, source_cu_ue_id);
+    }
+    for (const handover_target& target : state.handover_targets) {
+      finish_release(target.du_ue_id, target.cu_ue_id);
+    }
+    state.handover_targets.clear();
     drain_dl_pdus();
     // A release the CU-CP completes after its UE stopped waiting for it leaves its ID behind.
     state.released_du_ue_ids.clear();
@@ -731,6 +964,8 @@ public:
     // Only the NGAP queue is drained here: the bring-up reads the CU-CP's F1AP answers out of the DU
     // queue, so that one is left alone until the input has been handled.
     drain_ngap_pdus();
+    // A MeasurementReport can start a handover, after which the UE sends from the target cell.
+    follow_handover();
   }
 
   static byte_buffer make_buffer(span<const uint8_t> bytes)
@@ -776,11 +1011,9 @@ public:
 
     // From here the CU-CP verifies the MAC-I of everything arriving on SRB1. SRB2 is set up by the
     // CU-CP once the UE is registered, and is keyed from the start.
-    srb1_pdcp->enable_security(state.rrc_sec_cfg);
+    srb1_pdcp->enable_security(sec_ctxt.get_128_as_config(security::sec_domain::rrc));
     if (srb2_pdcp == nullptr) {
-      srb2_pdcp = std::make_unique<du_srb_pdcp_tx>(
-          srb_id_t::srb2, to_underlying(du_ue_id), timer_factory{state.timers, *state.exec}, *state.exec);
-      srb2_pdcp->enable_security(state.rrc_sec_cfg);
+      srb2_pdcp = make_srb_pdcp(srb_id_t::srb2);
     }
     return smc_transaction_id;
   }
@@ -870,6 +1103,39 @@ public:
   }
 
 private:
+  /// Create the DU-side PDCP entity of an SRB, keyed with the current keys of the UE.
+  std::unique_ptr<du_srb_pdcp_tx> make_srb_pdcp(srb_id_t srb_id) const
+  {
+    auto pdcp = std::make_unique<du_srb_pdcp_tx>(
+        srb_id, to_underlying(du_ue_id), timer_factory{state.timers, *state.exec}, *state.exec);
+    pdcp->enable_security(sec_ctxt.get_128_as_config(security::sec_domain::rrc));
+    return pdcp;
+  }
+
+  /// Move the UE to the target UE of a handover the DU set up, as the UE does on the RRCReconfiguration with sync.
+  ///
+  /// The UE then sends on the target UE, with keys derived for the target cell (TS 33.501 section 6.9.2.3.1) and SRB
+  /// PDCP entities that start over, which is what the CU-CP expects from the RRCReconfigurationComplete on.
+  void follow_handover()
+  {
+    for (const handover_target& target : state.handover_targets) {
+      if (not cu_ue_id.has_value() or state.released_du_ue_ids.count(to_underlying(target.du_ue_id)) != 0) {
+        // The handover failed before the UE could move.
+        continue;
+      }
+      source_ues.emplace_back(du_ue_id, cu_ue_id);
+      du_ue_id             = target.du_ue_id;
+      cu_ue_id             = target.cu_ue_id;
+      du_release_requested = false;
+      sec_ctxt.horizontal_key_derivation(target.pci, target.ssb_arfcn);
+      srb1_pdcp = make_srb_pdcp(srb_id_t::srb1);
+      if (srb2_pdcp != nullptr) {
+        srb2_pdcp = make_srb_pdcp(srb_id_t::srb2);
+      }
+    }
+    state.handover_targets.clear();
+  }
+
   /// Whether the UE is still up and known to the AMF, so that an AMF message can address it.
   bool has_ngap_context() const { return cu_ue_id.has_value() and ran_ue_id.has_value(); }
 
@@ -1035,8 +1301,8 @@ private:
     drain_ngap_pdus();
   }
 
-  /// Drain the NGAP queue, picking up the UE's RAN-UE-NGAP-ID and answering the UE Context Release Requests on the
-  /// way.
+  /// Drain the NGAP queue, picking up the UE's RAN-UE-NGAP-ID and answering the UE Context Release Requests and the
+  /// Handover Required on the way.
   ///
   /// A UE the AMF knows about is released over NGAP first, whether the DU or the CU-CP started the release. The
   /// requests are answered from here rather than from the AMF stub's notifier, which runs on the CU-CP worker thread
@@ -1045,8 +1311,8 @@ private:
   {
     ngap_message ngap_pdu;
     while (state.amf.try_pop_rx_pdu(ngap_pdu)) {
-      if (std::optional<ngap_message> release_cmd = make_release_command(ngap_pdu); release_cmd.has_value()) {
-        state.amf.push_tx_pdu(release_cmd.value());
+      if (std::optional<ngap_message> answer = make_amf_answer(ngap_pdu); answer.has_value()) {
+        state.amf.push_tx_pdu(answer.value());
         state.drain();
         continue;
       }
@@ -1063,9 +1329,13 @@ private:
   fuzz_state&                        state;
   gnb_du_ue_f1ap_id_t                du_ue_id;
   std::optional<gnb_cu_ue_f1ap_id_t> cu_ue_id;
-  std::unique_ptr<du_srb_pdcp_tx>    srb1_pdcp;
-  std::unique_ptr<du_srb_pdcp_tx>    srb2_pdcp;
-  std::optional<ran_ue_id_t>         ran_ue_id;
+  /// UEs the UE left in handovers.
+  std::vector<std::pair<gnb_du_ue_f1ap_id_t, std::optional<gnb_cu_ue_f1ap_id_t>>> source_ues;
+  /// Security context of the UE, which every handover rekeys.
+  security::security_context      sec_ctxt = state.sec_ctxt;
+  std::unique_ptr<du_srb_pdcp_tx> srb1_pdcp;
+  std::unique_ptr<du_srb_pdcp_tx> srb2_pdcp;
+  std::optional<ran_ue_id_t>      ran_ue_id;
   /// RRC transaction ID of the RRCReconfiguration the PDU session setup is waiting on, once it was sent.
   std::optional<uint8_t> reconfig_transaction_id;
   /// Whether the canned SecurityModeComplete and UE capabilities of the bring-up were accepted.

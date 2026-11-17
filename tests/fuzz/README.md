@@ -477,6 +477,23 @@ DRB. The input then answers that `RRCReconfiguration`, which the CU-CP sends wit
 `RRCReconfigurationComplete` completes the setup, and the release of the UE afterwards also tears down its bearers. The
 startup check covers this state too.
 
+#### Reaching mobility
+
+The CU-CP is configured with measurements, as in a deployment with neighbours: the stub DU serves two cells, PCI 0 where
+UEs are created and PCI 2, and a cell of another gNB, PCI 3, is configured as a neighbour of the first. The
+`RRCReconfiguration` of a PDU session carries the measurement configuration, with a periodic report and an A3 event, so
+a `MeasurementReport` naming a neighbour then triggers a handover:
+
+- To the other cell of the DU, an intra-CU handover. The stub DU accepts the target UE, and from then on the harness
+  sends as the UE does after the `RRCReconfiguration` with sync: on the target UE, with keys derived for the target cell
+  and SRB PDCP entities that start over. A matching `RRCReconfigurationComplete` completes the handover, and a UE can be
+  handed over any number of times within an input.
+- To the cell of the other gNB, an inter-CU handover. The stub AMF answers the `HandoverRequired` with a
+  `HandoverCommand`, and the CU-CP sends the UE the `RRCReconfiguration` it carries.
+
+A handover the input never completes ends on the CU-CP's timers, and the harness releases the UEs it left in handovers
+when the input ends. The seeds hold `MeasurementReport`s for each kind of handover; see `tests/fuzz/rrc/seeds.py`.
+
 #### Choosing between the two RRC targets
 
 |                                  | `rrc_ue_fuzzer` | `rrc_cu_cp_fuzzer`                         |

@@ -152,6 +152,22 @@ UE_CAPABILITY_INFORMATION = (
 RRC_RECONFIGURATION_COMPLETE_3 = "0e00"
 RRC_RECONFIGURATION_COMPLETE_0 = "0800"
 
+# MeasurementReports for the measurement configuration of tests/fuzz/cu_cp/cu_cp_fuzz_env.h, which
+# the CU-CP numbers measId 1 for the periodic report and measId 2 and 3 for the A3 event on the
+# serving and on the external cell frequency. Each reports the serving cell at RSRP 50 and the
+# neighbour at RSRP 70, both in the serving MO and in the neighbour list.
+#
+# A3 report from PCI 0 naming PCI 2, the other cell of the DU: an intra-CU handover.
+MEAS_REPORT_A3_TO_PCI_2 = "00410204005192012918100948c0"
+# A3 report from PCI 2 naming PCI 0: the handover back.
+MEAS_REPORT_A3_TO_PCI_0 = "00410204025192002918100148c0"
+# A3 report naming PCI 3, the cell of another gNB: an inter-CU handover over NGAP.
+MEAS_REPORT_A3_TO_PCI_3 = "0042020400519201a918100d48c0"
+# Periodic report naming PCI 2 above the handover offset.
+MEAS_REPORT_PERIODIC_TO_PCI_2 = "00400204005192012918100948c0"
+# A3 report for measId 7, which the CU-CP never configured.
+MEAS_REPORT_UNKNOWN_MEAS_ID = "00460204005192012918100948c0"
+
 RRC_CU_CP_SEEDS = {
     # RRCSetupRequest on UL-CCCH: the pre-authentication entry point.
     "ccch_setup_request": steps(CU_CP_AWAITING_SETUP_COMPLETE, (UL_CCCH, "1dec89d05766")),
@@ -183,7 +199,8 @@ RRC_CU_CP_SEEDS = {
     # ULInformationTransfer with a complete message body, against a connected UE.
     "dcch_ul_information_transfer": steps(CU_CP_CONNECTED, (UL_DCCH_SRB1, RRC_UL_INFORMATION_TRANSFER)),
 
-    # MeasurementReport with a complete message body, on SRB1 after security activation.
+    # MeasurementReport naming PCI 2 after security activation, which hands over a UE that has no
+    # PDU session yet.
     "dcch_measurement_report": steps(CU_CP_SECURED, (UL_DCCH_SRB1, RRC_MEASUREMENT_REPORT)),
 
     # RRCReconfigurationComplete answering the RRCReconfiguration that adds the DRB of a PDU session,
@@ -228,6 +245,59 @@ RRC_CU_CP_SEEDS = {
         (DL_NAS_TRANSPORT, ""),
         (UE_CONTEXT_MODIFICATION, ""),
         (AMF_UE_CONTEXT_RELEASE, ""),
+    ),
+
+    # A MeasurementReport naming the other cell of the DU, and the RRCReconfigurationComplete the UE
+    # sends from that cell. The CU-CP opens the RRCReconfiguration of the handover with the transaction
+    # ID after the one of the PDU session.
+    "handover_intra_cu": steps(
+        CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+        (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_2),
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_0),
+    ),
+
+    # A handover to the other cell of the DU and back, with the keys derived for each cell in turn.
+    "handover_back_and_forth": steps(
+        CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+        (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_2),
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_0),
+        (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_0),
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_0),
+    ),
+
+    # A handover triggered by a periodic report rather than an event.
+    "handover_periodic_report": steps(
+        CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+        (UL_DCCH_SRB1, MEAS_REPORT_PERIODIC_TO_PCI_2),
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_0),
+    ),
+
+    # A handover the UE never completes, so that the target UE and then the source UE are released on
+    # their timers.
+    "handover_timeout": steps(
+        CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+        (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_2),
+        (ADVANCE_TIME, "ff"),
+        (ADVANCE_TIME, "ff"),
+    ),
+
+    # A MeasurementReport naming the cell of another gNB, which the CU-CP hands the UE over to through
+    # the AMF.
+    "handover_ng": steps(
+        CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+        (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_3),
+    ),
+
+    # A MeasurementReport for a measId the CU-CP never configured.
+    "meas_report_unknown_meas_id": steps(
+        CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+        (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+        (UL_DCCH_SRB1, MEAS_REPORT_UNKNOWN_MEAS_ID),
     ),
 
     # A radio link failure reported by the DU while a PDU session setup waits for the UE. The CU-CP

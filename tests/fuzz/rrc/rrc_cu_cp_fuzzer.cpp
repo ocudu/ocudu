@@ -22,7 +22,8 @@
 /// A UE is created and released for every input, so a crash reproduces from its input file alone.
 /// The UE can be driven up to and including AS security activation: the DU side runs PDCP TX
 /// entities keyed with the same AS keys the CU-CP derives, so a mutated payload carries a MAC-I the
-/// CU-CP accepts instead of being dropped on integrity failure.
+/// CU-CP accepts instead of being dropped on integrity failure. The CU-CP is configured with
+/// neighbour cells, so a MeasurementReport can hand the UE over, and the UE follows it to the target.
 ///
 /// See tests/fuzz/README.md for the input layout, build instructions and run commands.
 
