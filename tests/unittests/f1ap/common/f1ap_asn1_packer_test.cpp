@@ -77,4 +77,23 @@ TEST_F(f1ap_asn1_packer_test, when_packing_unsuccessful_then_message_not_forward
   ASSERT_EQ(gw->last_pdu.length(), valid_pdu_size);
 }
 
+/// Test packing of the UE context responses that carry DRBs
+TEST_F(f1ap_asn1_packer_test, when_ue_context_response_has_drbs_then_packing_successful)
+{
+  const gnb_cu_ue_f1ap_id_t cu_ue_id = int_to_gnb_cu_ue_f1ap_id(0);
+  const gnb_du_ue_f1ap_id_t du_ue_id = int_to_gnb_du_ue_f1ap_id(0);
+  const rnti_t              crnti    = to_rnti(0x4601);
+
+  const std::vector<f1ap_message> msgs = {
+      test_helpers::generate_ue_context_setup_response(
+          cu_ue_id, du_ue_id, crnti, test_helpers::create_cell_group_config(), {drb_id_t::drb1}),
+      test_helpers::generate_ue_context_modification_response(
+          du_ue_id, cu_ue_id, crnti, {drb_id_t::drb1}, {drb_id_t::drb2})};
+  for (const f1ap_message& msg : msgs) {
+    gw->last_pdu.clear();
+    packer->handle_message(msg);
+    ASSERT_FALSE(gw->last_pdu.empty()) << "Failed to pack " << msg.pdu.successful_outcome().value.type().to_string();
+  }
+}
+
 // TODO: test unsuccessful unpacking

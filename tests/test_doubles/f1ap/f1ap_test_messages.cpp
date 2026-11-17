@@ -464,6 +464,19 @@ f1ap_message ocudu::test_helpers::generate_ue_context_setup_request(gnb_cu_ue_f1
   return msg;
 }
 
+static asn1::f1ap::dl_up_tnl_info_to_be_setup_list_l generate_dl_up_tnl_info_to_be_setup_list_l()
+{
+  asn1::f1ap::dl_up_tnl_info_to_be_setup_list_l list;
+
+  list.resize(1);
+  auto& gtp_tun = list[0].dl_up_tnl_info.set_gtp_tunnel();
+  auto  addr    = transport_layer_address::create_from_string("127.0.0.1");
+  tla_to_asn1_bitstring(gtp_tun.transport_layer_address, addr);
+  gtp_tun.gtp_teid.from_number(1);
+
+  return list;
+}
+
 f1ap_message ocudu::test_helpers::generate_ue_context_setup_response(gnb_cu_ue_f1ap_id_t          cu_ue_id,
                                                                      gnb_du_ue_f1ap_id_t          du_ue_id,
                                                                      std::optional<rnti_t>        crnti,
@@ -491,6 +504,8 @@ f1ap_message ocudu::test_helpers::generate_ue_context_setup_response(gnb_cu_ue_f
     ue_context_setup_resp->drbs_setup_list.push_back({});
     ue_context_setup_resp->drbs_setup_list.back().load_info_obj(ASN1_F1AP_ID_DRBS_SETUP_ITEM);
     ue_context_setup_resp->drbs_setup_list.back().value().drbs_setup_item().drb_id = to_underlying(drb);
+    ue_context_setup_resp->drbs_setup_list.back().value().drbs_setup_item().dl_up_tnl_info_to_be_setup_list =
+        generate_dl_up_tnl_info_to_be_setup_list_l();
   }
 
   return ue_context_setup_response;
@@ -716,6 +731,8 @@ ocudu::test_helpers::generate_ue_context_modification_response(gnb_du_ue_f1ap_id
     ue_context_mod_resp->drbs_setup_mod_list.push_back({});
     ue_context_mod_resp->drbs_setup_mod_list.back().load_info_obj(ASN1_F1AP_ID_DRBS_SETUP_MOD_ITEM);
     ue_context_mod_resp->drbs_setup_mod_list.back().value().drbs_setup_mod_item().drb_id = to_underlying(drb);
+    ue_context_mod_resp->drbs_setup_mod_list.back().value().drbs_setup_mod_item().dl_up_tnl_info_to_be_setup_list =
+        generate_dl_up_tnl_info_to_be_setup_list_l();
   }
 
   ue_context_mod_resp->drbs_modified_list_present = !drbs_modified_list.empty();
@@ -723,6 +740,8 @@ ocudu::test_helpers::generate_ue_context_modification_response(gnb_du_ue_f1ap_id
     ue_context_mod_resp->drbs_modified_list.push_back({});
     ue_context_mod_resp->drbs_modified_list.back().load_info_obj(ASN1_F1AP_ID_DRBS_MODIFIED_ITEM);
     ue_context_mod_resp->drbs_modified_list.back().value().drbs_modified_item().drb_id = to_underlying(drb);
+    ue_context_mod_resp->drbs_modified_list.back().value().drbs_modified_item().dl_up_tnl_info_to_be_setup_list =
+        generate_dl_up_tnl_info_to_be_setup_list_l();
   }
 
   if (!cell_group_config.empty()) {
