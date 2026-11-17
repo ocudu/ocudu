@@ -21,6 +21,11 @@ namespace ocudu {
 struct prach_buffer_context {
   /// Port identifier within the sector.
   static_vector<uint8_t, MAX_PORTS> ports;
+  /// \brief Time-domain occasion within the PRACH slot.
+  ///
+  /// Corresponds to parameter \f$n_\textup{t}^\textup{RA}\f$ as per TS38.211 Section 5.3.2. Possible values are from
+  /// zero to \c nof_td_occasions minus one. Only meaningful in detection results; set to zero for long preambles.
+  uint8_t td_occasion;
   /// Slot context within the system frame.
   slot_point slot;
   /// \brief Uplink resource grid size in PRBs.

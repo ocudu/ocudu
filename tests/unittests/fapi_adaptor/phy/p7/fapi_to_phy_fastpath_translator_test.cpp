@@ -75,8 +75,13 @@ class uplink_pdu_validator_dummy : public uplink_pdu_validator
 public:
   error_type<std::string> is_valid(const prach_detector::configuration& config) const override
   {
+    validated_prach_td_occasions.push_back(config.td_occasion);
     return default_success_t();
   }
+
+  /// Time-domain occasions of the PRACH detector configurations validated so far.
+  mutable std::vector<unsigned> validated_prach_td_occasions;
+
   error_type<std::string> is_valid(const pucch_processor::format0_configuration& config) const override
   {
     return default_success_t();
@@ -177,6 +182,9 @@ public:
   {
     is_uplink_requested = true;
   }
+
+  /// Returns true if PRACH capture has been requested, otherwise false.
+  bool has_prach_been_requested() const { return is_prach_requested; }
 
   /// Returns true if uplink has been requested, otherwise false.
   bool has_uplink_been_requested() const { return is_uplink_requested; }
@@ -479,6 +487,102 @@ TEST_F(fapi_to_phy_translator_fixture, empty_ul_tti_generates_request_when_allow
   translator_allow.send_ul_tti_request(msg);
 
   ASSERT_TRUE(ul_request_processor.has_uplink_been_requested());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, prach_pdu_is_validated_at_its_last_time_domain_occasion)
+{
+  fapi::ul_tti_request msg;
+  msg.slot                      = slot;
+  fapi::ul_prach_pdu& prach_pdu = msg.prach_pdus.emplace_back();
+  prach_pdu                     = unittest::build_valid_ul_prach_pdu();
+  prach_pdu.index_fd_ra         = 0;
+  prach_pdu.prach_format        = prach_format_type::A1;
+  prach_pdu.prach_start_symbol  = 0;
+  prach_pdu.num_prach_ocas      = 3;
+
+  translator.handle_new_slot(slot);
+  translator.send_ul_tti_request(msg);
+
+  ASSERT_EQ(ul_pdu_validator.validated_prach_td_occasions, (std::vector<unsigned>{2}));
+  ASSERT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
+  ASSERT_TRUE(ul_request_processor.has_prach_been_requested());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, prach_pdu_without_time_domain_occasions_is_dropped)
+{
+  fapi::ul_tti_request msg;
+  msg.slot                      = slot;
+  fapi::ul_prach_pdu& prach_pdu = msg.prach_pdus.emplace_back();
+  prach_pdu                     = unittest::build_valid_ul_prach_pdu();
+  prach_pdu.index_fd_ra         = 0;
+  prach_pdu.num_prach_ocas      = 0;
+
+  translator.handle_new_slot(slot);
+  translator.send_ul_tti_request(msg);
+
+  ASSERT_TRUE(ul_pdu_validator.validated_prach_td_occasions.empty());
+  ASSERT_TRUE(error_notifier_spy.has_on_error_indication_been_called());
+  ASSERT_FALSE(ul_request_processor.has_prach_been_requested());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, long_preamble_prach_pdu_with_several_occasions_is_dropped)
+{
+  // Long preambles have a single time-domain occasion per PRACH slot.
+  fapi::ul_tti_request msg;
+  msg.slot                      = slot;
+  fapi::ul_prach_pdu& prach_pdu = msg.prach_pdus.emplace_back();
+  prach_pdu                     = unittest::build_valid_ul_prach_pdu();
+  prach_pdu.index_fd_ra         = 0;
+  prach_pdu.prach_format        = prach_format_type::zero;
+  prach_pdu.prach_start_symbol  = 0;
+  prach_pdu.num_prach_ocas      = 2;
+
+  translator.handle_new_slot(slot);
+  translator.send_ul_tti_request(msg);
+
+  ASSERT_TRUE(ul_pdu_validator.validated_prach_td_occasions.empty());
+  ASSERT_TRUE(error_notifier_spy.has_on_error_indication_been_called());
+  ASSERT_FALSE(ul_request_processor.has_prach_been_requested());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, prach_pdu_with_occasions_beyond_the_slot_is_dropped)
+{
+  // Six format A1 occasions from symbol 4 would end at symbol 16.
+  fapi::ul_tti_request msg;
+  msg.slot                      = slot;
+  fapi::ul_prach_pdu& prach_pdu = msg.prach_pdus.emplace_back();
+  prach_pdu                     = unittest::build_valid_ul_prach_pdu();
+  prach_pdu.index_fd_ra         = 0;
+  prach_pdu.prach_format        = prach_format_type::A1;
+  prach_pdu.prach_start_symbol  = 4;
+  prach_pdu.num_prach_ocas      = 6;
+
+  translator.handle_new_slot(slot);
+  translator.send_ul_tti_request(msg);
+
+  ASSERT_TRUE(ul_pdu_validator.validated_prach_td_occasions.empty());
+  ASSERT_TRUE(error_notifier_spy.has_on_error_indication_been_called());
+  ASSERT_FALSE(ul_request_processor.has_prach_been_requested());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, prach_pdu_with_occasions_ending_at_the_slot_end_is_accepted)
+{
+  // Six format A1 occasions from symbol 2 end at the last symbol of the slot.
+  fapi::ul_tti_request msg;
+  msg.slot                      = slot;
+  fapi::ul_prach_pdu& prach_pdu = msg.prach_pdus.emplace_back();
+  prach_pdu                     = unittest::build_valid_ul_prach_pdu();
+  prach_pdu.index_fd_ra         = 0;
+  prach_pdu.prach_format        = prach_format_type::A1;
+  prach_pdu.prach_start_symbol  = 2;
+  prach_pdu.num_prach_ocas      = 6;
+
+  translator.handle_new_slot(slot);
+  translator.send_ul_tti_request(msg);
+
+  ASSERT_EQ(ul_pdu_validator.validated_prach_td_occasions, (std::vector<unsigned>{5}));
+  ASSERT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
+  ASSERT_TRUE(ul_request_processor.has_prach_been_requested());
 }
 
 // ---- NTN k_mac uplink slot tests -----------------------------------------------------

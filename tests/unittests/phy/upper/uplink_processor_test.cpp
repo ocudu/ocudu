@@ -348,14 +348,24 @@ protected:
   phy_tap_spy*             tap_spy;
 };
 
+/// Returns a long preamble PRACH context with its only time-domain occasion.
+prach_buffer_context make_long_prach_context()
+{
+  prach_buffer_context context = {};
+  context.format               = prach_format_type::zero;
+  context.nof_td_occasions     = 1;
+  context.ports.push_back(0);
+  return context;
+}
+
 TEST_F(UplinkProcessorFixture, concurrent_prach_stop_workflow)
 {
   ul_processor->get_pdu_slot_repository(slot);
 
-  auto prach_buffer_pool = create_spy_prach_buffer_pool();
+  auto prach_buffer_pool = create_spy_prach_buffer_pool(true, 1, 1);
 
   // Request PRACH processing.
-  ul_processor->get_slot_processor(slot).process_prach(prach_buffer_pool->get(), {});
+  ul_processor->get_slot_processor(slot).process_prach(prach_buffer_pool->get(), make_long_prach_context());
 
   // Create asynchronous task - it will block until all tasks are completed.
   std::atomic<bool> stop_thread_started = false;
@@ -384,6 +394,39 @@ TEST_F(UplinkProcessorFixture, concurrent_prach_stop_workflow)
   ASSERT_EQ(tap_spy->get_handle_quiet_grid_count(), 0);
 }
 
+TEST_F(UplinkProcessorFixture, prach_detection_runs_once_per_time_domain_occasion)
+{
+  ul_processor->get_pdu_slot_repository(slot);
+
+  auto prach_buffer_pool = create_spy_prach_buffer_pool(false, 1, 3);
+
+  prach_buffer_context context = {};
+  context.format               = prach_format_type::A1;
+  context.nof_td_occasions     = 3;
+  context.ports.push_back(0);
+
+  ul_processor->get_slot_processor(slot).process_prach(prach_buffer_pool->get(), context);
+
+  // Each occasion is detected in its own task, so the occasions can be detected in parallel.
+  ASSERT_TRUE(prach_executor.try_run_next());
+  ASSERT_EQ(prach_spy->get_td_occasions(), (std::vector<unsigned>{0}));
+  ASSERT_TRUE(prach_executor.try_run_next());
+  ASSERT_EQ(prach_spy->get_td_occasions(), (std::vector<unsigned>{0, 1}));
+  ASSERT_TRUE(prach_executor.try_run_next());
+  ASSERT_EQ(prach_spy->get_td_occasions(), (std::vector<unsigned>{0, 1, 2}));
+  ASSERT_FALSE(prach_executor.has_pending_tasks());
+
+  // Each result is notified with the occasion it was detected in, and carries that occasion's detection.
+  std::vector<unsigned> notified_td_occasions;
+  for (const ul_prach_results& result : results_notifier.get_prach_results()) {
+    notified_td_occasions.push_back(result.context.td_occasion);
+    ASSERT_EQ(result.result.preambles.size(), 1U);
+    EXPECT_EQ(result.result.preambles.front().preamble_index,
+              prach_detector_spy::preamble_index_offset + result.context.td_occasion);
+  }
+  ASSERT_EQ(notified_td_occasions, (std::vector<unsigned>{0, 1, 2}));
+}
+
 TEST_F(UplinkProcessorFixture, prach_fail_defer_workflow)
 {
   ul_processor->get_pdu_slot_repository(slot);
@@ -391,10 +434,10 @@ TEST_F(UplinkProcessorFixture, prach_fail_defer_workflow)
   // Stop PRACH executor.
   prach_executor.stop();
 
-  auto prach_buffer_pool = create_spy_prach_buffer_pool();
+  auto prach_buffer_pool = create_spy_prach_buffer_pool(true, 1, 1);
 
   // Request PRACH processing.
-  ul_processor->get_slot_processor(slot).process_prach(prach_buffer_pool->get(), {});
+  ul_processor->get_slot_processor(slot).process_prach(prach_buffer_pool->get(), make_long_prach_context());
 
   // Request processor to stop. There is no pending task, so it should not block.
   ul_processor->stop();
@@ -415,10 +458,10 @@ TEST_F(UplinkProcessorFixture, prach_request_after_stop)
   // Request processor to stop. There is no pending task, so it should not block.
   ul_processor->stop();
 
-  auto prach_buffer_pool = create_spy_prach_buffer_pool();
+  auto prach_buffer_pool = create_spy_prach_buffer_pool(true, 1, 1);
 
   // Request PRACH processing.
-  ul_processor->get_slot_processor(slot).process_prach(prach_buffer_pool->get(), {});
+  ul_processor->get_slot_processor(slot).process_prach(prach_buffer_pool->get(), make_long_prach_context());
 
   // The UL processor must not create an asynchronous task.
   ASSERT_FALSE(prach_executor.run_pending_tasks());

@@ -12,6 +12,7 @@
 #include "ocudu/phy/upper/upper_phy_rx_results_notifier.h"
 #include "ocudu/ran/sch/sch_segmentation.h"
 #include "ocudu/support/rtsan.h"
+#include <algorithm>
 
 using namespace ocudu;
 
@@ -55,6 +56,7 @@ static prach_detector::configuration get_prach_dectector_config_from_prach_conte
   config.ra_scs                = to_ra_subcarrier_spacing(context.pusch_scs, context.format);
   config.nof_rx_ports          = context.ports.size();
   config.slot                  = context.slot;
+  config.td_occasion           = context.td_occasion;
 
   return config;
 }
@@ -255,6 +257,13 @@ void uplink_processor_impl::process_symbol_pdus(unsigned end_symbol_index)
 
 void uplink_processor_impl::process_prach(shared_prach_buffer buffer, const prach_buffer_context& context_)
 {
+  // The FAPI adaptor drops PRACH PDUs without occasions, and the buffer holds every configured occasion.
+  ocudu_assert(context_.nof_td_occasions != 0, "The PRACH context must have at least one time-domain occasion.");
+  ocudu_assert(context_.nof_td_occasions <= buffer->get_max_nof_td_occasions(),
+               "The PRACH context time-domain occasions (i.e., {}) exceed the buffer capacity (i.e., {}).",
+               context_.nof_td_occasions,
+               buffer->get_max_nof_td_occasions());
+
   // Skip any processing if stop was requested.
   auto stop_token = stop_control.get_token();
   if (stop_token.is_stop_requested()) {
@@ -266,25 +275,34 @@ void uplink_processor_impl::process_prach(shared_prach_buffer buffer, const prac
     ul_tap->handle_prach_window(*buffer, context_);
   }
 
-  bool success =
-      task_executors.prach_executor.execute([this,
-                                             buffer_ = std::move(buffer),
-                                             context_,
-                                             stop_token_ = std::move(stop_token)]() noexcept OCUDU_RTSAN_NONBLOCKING {
-        trace_point tp = l1_ul_tracer.now();
+  // The time-domain occasions are independent, so each one is detected in its own task.
+  for (unsigned td_occasion = 0; td_occasion != context_.nof_td_occasions; ++td_occasion) {
+    prach_buffer_context occasion_context = context_;
+    occasion_context.td_occasion          = td_occasion;
 
-        ul_prach_results ul_results;
-        ul_results.context = context_;
-        ul_results.result  = prach->detect(*buffer_, get_prach_dectector_config_from_prach_context(context_));
+    bool success = task_executors.prach_executor.execute(
+        [this,
+         buffer_ = buffer.clone(),
+         occasion_context,
+         stop_token_ = stop_control.get_token()]() noexcept OCUDU_RTSAN_NONBLOCKING {
+          trace_point tp = l1_ul_tracer.now();
 
-        // Notify the PRACH results.
-        notifier.on_new_prach_results(ul_results);
+          ul_prach_results ul_results;
+          ul_results.context = occasion_context;
+          ul_results.result  = prach->detect(*buffer_, get_prach_dectector_config_from_prach_context(occasion_context));
 
-        l1_ul_tracer << trace_event("process_prach", tp);
-      });
+          // Notify the PRACH results.
+          notifier.on_new_prach_results(ul_results);
 
-  if (!success) {
-    logger.warning(current_slot.sfn(), current_slot.slot_index(), "Failed to execute PRACH. Ignoring detection.");
+          l1_ul_tracer << trace_event("process_prach", tp);
+        });
+
+    if (!success) {
+      logger.warning(current_slot.sfn(),
+                     current_slot.slot_index(),
+                     "Failed to execute PRACH of time-domain occasion {}. Ignoring detection.",
+                     td_occasion);
+    }
   }
 }
 

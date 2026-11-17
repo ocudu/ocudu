@@ -26,6 +26,8 @@
 #include "ocudu/phy/upper/uplink_pdu_slot_repository.h"
 #include "ocudu/phy/upper/uplink_pdu_validator.h"
 #include "ocudu/phy/upper/uplink_request_processor.h"
+#include "ocudu/ran/cyclic_prefix.h"
+#include "ocudu/ran/prach/prach_format_type.h"
 
 using namespace ocudu;
 using namespace fapi_adaptor;
@@ -350,8 +352,9 @@ static error_type<std::string> is_pucch_pdu_valid(const uplink_pdu_validator&   
                     ul_pdu.config);
 }
 
-/// Returns a PRACH detector slot configuration using the given PRACH buffer context.
-static prach_detector::configuration get_prach_dectector_config_from(const prach_buffer_context& context)
+/// Returns a PRACH detector configuration for the given time-domain occasion of the PRACH buffer context.
+static prach_detector::configuration get_prach_dectector_config_from(const prach_buffer_context& context,
+                                                                     unsigned                    td_occasion)
 {
   prach_detector::configuration config;
   config.root_sequence_index   = context.root_sequence_index;
@@ -367,8 +370,38 @@ static prach_detector::configuration get_prach_dectector_config_from(const prach
     config.ra_scs = prach_subcarrier_spacing::kHz5;
   }
   config.nof_rx_ports = context.ports.size();
+  config.td_occasion  = td_occasion;
 
   return config;
+}
+
+/// Validates the time-domain occasions of the given PRACH buffer context.
+static error_type<std::string> is_prach_context_valid(const uplink_pdu_validator& ul_pdu_validator,
+                                                      const prach_buffer_context& context)
+{
+  if (context.nof_td_occasions == 0) {
+    return make_unexpected("The PRACH PDU has no time-domain occasion.");
+  }
+
+  // Long preambles have a single occasion per PRACH slot (TS 38.211 Section 5.3.2).
+  if (is_long_preamble(context.format) && (context.nof_td_occasions != 1)) {
+    return make_unexpected(fmt::format("Long preamble PRACH PDUs have a single time-domain occasion (i.e., {}).",
+                                       context.nof_td_occasions));
+  }
+
+  // The short preamble occasions must fit in the slot (TS 38.211 Section 5.3.2).
+  if (is_short_preamble(context.format) &&
+      (context.start_symbol + context.nof_td_occasions * get_preamble_duration(context.format) > MAX_NSYMB_PER_SLOT)) {
+    return make_unexpected(fmt::format("The PRACH PDU time-domain occasions exceed the slot, start_symbol={} "
+                                       "nof_td_occasions={} format={}.",
+                                       context.start_symbol,
+                                       context.nof_td_occasions,
+                                       to_string(context.format)));
+  }
+
+  // The occasions differ only in td_occasion, which the validator bounds from above, so validating the last occasion
+  // covers all of them.
+  return ul_pdu_validator.is_valid(get_prach_dectector_config_from(context, context.nof_td_occasions - 1));
 }
 
 /// \brief Translates, validates and returns the FAPI PDUs to PHY PDUs.
@@ -387,14 +420,12 @@ static expected<uplink_pdus> translate_ul_tti_pdus_to_phy_pdus(const fapi::ul_tt
   for (const auto& prach_pdu : msg.prach_pdus) {
     prach_buffer_context& context = pdus.prach.emplace_back();
     convert_prach_fapi_to_phy(context, prach_pdu, prach_cfg, carrier_cfg, ports, msg.slot, sector_id);
-    if (error_type<std::string> phy_prach_validation =
-            ul_pdu_validator.is_valid(get_prach_dectector_config_from(context));
+    if (error_type<std::string> phy_prach_validation = is_prach_context_valid(ul_pdu_validator, context);
         !phy_prach_validation.has_value()) {
-      logger.warning(
-          "Sector#{}: Skipping UL_TTI.request in slot: PRACH PDU flagged as invalid by the Upper PHY with the "
-          "following error\n    {}",
-          sector_id,
-          phy_prach_validation.error());
+      logger.warning("Sector#{}: Skipping UL_TTI.request in slot: PRACH PDU flagged as invalid with the following "
+                     "error\n    {}",
+                     sector_id,
+                     phy_prach_validation.error());
 
       return make_unexpected(default_error_t{});
     }
