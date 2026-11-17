@@ -248,11 +248,17 @@ get_ru_ofh_validation_dependencies(const fapi::cell_configuration& config)
   ru_ofh_cell_validation_config& out_cell = out_cfg.front();
 
   // Validates the sampling rate is compatible with the PRACH sequence.
-  out_cell.scs             = config.scs_common;
-  out_cell.tx_ant_topology = get_tx_antenna_topology(config.carrier_cfg.num_tx_ant);
-  out_cell.nof_prach_ports = split6_du_low::PRACH_NOF_PORTS;
-  out_cell.nof_antennas_dl = config.carrier_cfg.num_tx_ant;
-  out_cell.nof_antennas_ul = config.carrier_cfg.num_rx_ant;
+  out_cell.scs                    = config.scs_common;
+  out_cell.tx_ant_topology        = get_tx_antenna_topology(config.carrier_cfg.num_tx_ant);
+  out_cell.nof_prach_ports        = split6_du_low::PRACH_NOF_PORTS;
+  out_cell.nof_antennas_dl        = config.carrier_cfg.num_tx_ant;
+  out_cell.nof_antennas_ul        = config.carrier_cfg.num_rx_ant;
+  out_cell.nof_ssb_beams          = config.ssb_cfg.ssb_beams.nof_transmitted();
+  out_cell.nof_prach_td_occasions = prach_configuration_get(split6_du_low::freq_range,
+                                                            config.duplex,
+                                                            config.prach_cfg.rach_cfg_generic.prach_config_index)
+                                        .nof_occasions_within_slot;
+  out_cell.nof_ssb_per_ro = config.prach_cfg.nof_ssb_per_ro;
 
   return out_cfg;
 }

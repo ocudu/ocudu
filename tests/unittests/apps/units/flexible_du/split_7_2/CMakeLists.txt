@@ -13,3 +13,13 @@ target_link_libraries(ru_ofh_config_cli11_schema_test
         ocudu_gtest_main
         gtest)
 add_test(ru_ofh_config_cli11_schema_test ru_ofh_config_cli11_schema_test)
+
+add_executable(ru_ofh_config_validator_test ru_ofh_config_validator_test.cpp)
+target_include_directories(ru_ofh_config_validator_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(ru_ofh_config_validator_test
+        ocudu_split_7_2_app_unit_helpers
+        ocudu_app_services
+        ocudu_yaml_util
+        ocudu_gtest_main
+        gtest)
+add_test(ru_ofh_config_validator_test ru_ofh_config_validator_test)

@@ -73,29 +73,30 @@ static void fill_ru_ofh_base_cell_section(YAML::Node node, const ru_ofh_unit_bas
   if (config.ru_operating_bw.has_value()) {
     node["ru_bandwidth_MHz"] = bs_channel_bandwidth_to_MHz(*config.ru_operating_bw);
   }
-  node["t1a_max_cp_dl"]              = config.T1a_max_cp_dl.count();
-  node["t1a_min_cp_dl"]              = config.T1a_min_cp_dl.count();
-  node["t1a_max_cp_ul"]              = config.T1a_max_cp_ul.count();
-  node["t1a_min_cp_ul"]              = config.T1a_min_cp_ul.count();
-  node["t1a_max_up"]                 = config.T1a_max_up.count();
-  node["t1a_min_up"]                 = config.T1a_min_up.count();
-  node["ta4_max"]                    = config.Ta4_max.count();
-  node["ta4_min"]                    = config.Ta4_min.count();
-  node["is_prach_cp_enabled"]        = config.is_prach_control_plane_enabled;
-  node["ignore_prach_start_symbol"]  = config.ignore_prach_start_symbol;
-  node["ignore_ecpri_seq_id"]        = config.ignore_ecpri_seq_id_field;
-  node["ignore_ecpri_payload_size"]  = config.ignore_ecpri_payload_size_field;
-  node["log_lates_as_warnings"]      = config.enable_log_warnings_for_lates;
-  node["warn_unreceived_ru_frames"]  = to_string(config.log_unreceived_ru_frames);
-  node["compr_method_ul"]            = config.compression_method_ul;
-  node["compr_bitwidth_ul"]          = config.compression_bitwidth_ul;
-  node["compr_method_dl"]            = config.compression_method_dl;
-  node["compr_bitwidth_dl"]          = config.compression_bitwidth_dl;
-  node["compr_method_prach"]         = config.compression_method_prach;
-  node["compr_bitwidth_prach"]       = config.compression_bitwidth_prach;
-  node["enable_ul_static_compr_hdr"] = config.is_uplink_static_comp_hdr_enabled;
-  node["enable_dl_static_compr_hdr"] = config.is_downlink_static_comp_hdr_enabled;
-  node["cplane_prach_fft_len"]       = translate_c_plane_prach_fft_len(config.c_plane_prach_fft_len);
+  node["t1a_max_cp_dl"]               = config.T1a_max_cp_dl.count();
+  node["t1a_min_cp_dl"]               = config.T1a_min_cp_dl.count();
+  node["t1a_max_cp_ul"]               = config.T1a_max_cp_ul.count();
+  node["t1a_min_cp_ul"]               = config.T1a_min_cp_ul.count();
+  node["t1a_max_up"]                  = config.T1a_max_up.count();
+  node["t1a_min_up"]                  = config.T1a_min_up.count();
+  node["ta4_max"]                     = config.Ta4_max.count();
+  node["ta4_min"]                     = config.Ta4_min.count();
+  node["is_prach_cp_enabled"]         = config.is_prach_control_plane_enabled;
+  node["prach_multiple_td_occasions"] = config.is_prach_multiple_td_occasions_enabled;
+  node["ignore_prach_start_symbol"]   = config.ignore_prach_start_symbol;
+  node["ignore_ecpri_seq_id"]         = config.ignore_ecpri_seq_id_field;
+  node["ignore_ecpri_payload_size"]   = config.ignore_ecpri_payload_size_field;
+  node["log_lates_as_warnings"]       = config.enable_log_warnings_for_lates;
+  node["warn_unreceived_ru_frames"]   = to_string(config.log_unreceived_ru_frames);
+  node["compr_method_ul"]             = config.compression_method_ul;
+  node["compr_bitwidth_ul"]           = config.compression_bitwidth_ul;
+  node["compr_method_dl"]             = config.compression_method_dl;
+  node["compr_bitwidth_dl"]           = config.compression_bitwidth_dl;
+  node["compr_method_prach"]          = config.compression_method_prach;
+  node["compr_bitwidth_prach"]        = config.compression_bitwidth_prach;
+  node["enable_ul_static_compr_hdr"]  = config.is_uplink_static_comp_hdr_enabled;
+  node["enable_dl_static_compr_hdr"]  = config.is_downlink_static_comp_hdr_enabled;
+  node["cplane_prach_fft_len"]        = translate_c_plane_prach_fft_len(config.c_plane_prach_fft_len);
   if (config.fs_offset_dl.has_value()) {
     node["fs_offset_dl"] = *config.fs_offset_dl;
   }

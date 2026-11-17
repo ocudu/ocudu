@@ -112,20 +112,21 @@ static void generate_config(ru_ofh_configuration&                            out
                                                                                symbol_duration);
     sector_cfg.rx_window_timing_params =
         rx_timing_window_params_us_to_symbols(ofh_cell_cfg.cell.Ta4_max, ofh_cell_cfg.cell.Ta4_min, symbol_duration);
-    sector_cfg.is_prach_control_plane_enabled  = ofh_cell_cfg.cell.is_prach_control_plane_enabled;
-    sector_cfg.ignore_prach_start_symbol       = ofh_cell_cfg.cell.ignore_prach_start_symbol;
-    sector_cfg.ignore_ecpri_payload_size_field = ofh_cell_cfg.cell.ignore_ecpri_payload_size_field;
-    sector_cfg.ignore_ecpri_seq_id_field       = ofh_cell_cfg.cell.ignore_ecpri_seq_id_field;
-    sector_cfg.enable_log_warnings_for_lates   = ofh_cell_cfg.cell.enable_log_warnings_for_lates;
-    sector_cfg.log_unreceived_ru_frames        = ofh_cell_cfg.cell.log_unreceived_ru_frames;
-    sector_cfg.ul_compression_params           = {ofh::to_compression_type(ofh_cell_cfg.cell.compression_method_ul),
-                                                  ofh_cell_cfg.cell.compression_bitwidth_ul};
-    sector_cfg.dl_compression_params           = {ofh::to_compression_type(ofh_cell_cfg.cell.compression_method_dl),
-                                                  ofh_cell_cfg.cell.compression_bitwidth_dl};
-    sector_cfg.prach_compression_params        = {ofh::to_compression_type(ofh_cell_cfg.cell.compression_method_prach),
-                                                  ofh_cell_cfg.cell.compression_bitwidth_prach};
-    sector_cfg.dl_fs_offset                    = ofh_cell_cfg.cell.fs_offset_dl;
-    sector_cfg.ul_fs_offset                    = ofh_cell_cfg.cell.fs_offset_ul;
+    sector_cfg.is_prach_control_plane_enabled         = ofh_cell_cfg.cell.is_prach_control_plane_enabled;
+    sector_cfg.is_prach_multiple_td_occasions_enabled = ofh_cell_cfg.cell.is_prach_multiple_td_occasions_enabled;
+    sector_cfg.ignore_prach_start_symbol              = ofh_cell_cfg.cell.ignore_prach_start_symbol;
+    sector_cfg.ignore_ecpri_payload_size_field        = ofh_cell_cfg.cell.ignore_ecpri_payload_size_field;
+    sector_cfg.ignore_ecpri_seq_id_field              = ofh_cell_cfg.cell.ignore_ecpri_seq_id_field;
+    sector_cfg.enable_log_warnings_for_lates          = ofh_cell_cfg.cell.enable_log_warnings_for_lates;
+    sector_cfg.log_unreceived_ru_frames               = ofh_cell_cfg.cell.log_unreceived_ru_frames;
+    sector_cfg.ul_compression_params    = {ofh::to_compression_type(ofh_cell_cfg.cell.compression_method_ul),
+                                           ofh_cell_cfg.cell.compression_bitwidth_ul};
+    sector_cfg.dl_compression_params    = {ofh::to_compression_type(ofh_cell_cfg.cell.compression_method_dl),
+                                           ofh_cell_cfg.cell.compression_bitwidth_dl};
+    sector_cfg.prach_compression_params = {ofh::to_compression_type(ofh_cell_cfg.cell.compression_method_prach),
+                                           ofh_cell_cfg.cell.compression_bitwidth_prach};
+    sector_cfg.dl_fs_offset             = ofh_cell_cfg.cell.fs_offset_dl;
+    sector_cfg.ul_fs_offset             = ofh_cell_cfg.cell.fs_offset_ul;
 
     if (ofh_cell_cfg.vlan_tag_cp.has_value()) {
       sector_cfg.vlan_cfg_cp =

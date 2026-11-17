@@ -8,6 +8,7 @@
 #include "apps/services/worker_manager/os_sched_affinity_manager.h"
 #include "ru_ofh_config.h"
 #include "ocudu/ran/antenna_topology.h"
+#include "ocudu/ran/prach/ssb_per_rach_occasions.h"
 #include "ocudu/ran/subcarrier_spacing.h"
 
 namespace ocudu {
@@ -24,6 +25,12 @@ struct ru_ofh_cell_validation_config {
   unsigned nof_antennas_ul;
   /// PRACH number of ports.
   unsigned nof_prach_ports;
+  /// Number of transmitted SS/PBCH blocks.
+  unsigned nof_ssb_beams = 1;
+  /// Number of PRACH time-domain occasions within a PRACH slot.
+  unsigned nof_prach_td_occasions = 1;
+  /// Number of SS/PBCH blocks per PRACH occasion.
+  ssb_per_rach_occasions nof_ssb_per_ro = ssb_per_rach_occasions::one;
 };
 
 /// Validates the given Open Fronthaul Radio Unit configuration. Returns true on success, false otherwise.

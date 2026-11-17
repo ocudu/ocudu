@@ -53,11 +53,17 @@ static std::vector<ru_ofh_cell_validation_config> get_ru_ofh_validation_dependen
     const du_high_unit_base_cell_config& in_cell  = config.cells_cfg[i].cell;
 
     // The DU high validation, which runs first, guarantees the topology is set.
-    out_cell.scs             = in_cell.common_scs;
-    out_cell.tx_ant_topology = *in_cell.tx_ant_topology;
-    out_cell.nof_prach_ports = in_cell.prach_cfg.ports.size();
-    out_cell.nof_antennas_dl = in_cell.nof_antennas_dl;
-    out_cell.nof_antennas_ul = in_cell.nof_antennas_ul;
+    out_cell.scs                    = in_cell.common_scs;
+    out_cell.tx_ant_topology        = *in_cell.tx_ant_topology;
+    out_cell.nof_prach_ports        = in_cell.prach_cfg.ports.size();
+    out_cell.nof_antennas_dl        = in_cell.nof_antennas_dl;
+    out_cell.nof_antennas_ul        = in_cell.nof_antennas_ul;
+    out_cell.nof_ssb_beams          = in_cell.ssb_cfg.beams.size();
+    out_cell.nof_prach_td_occasions = prach_configuration_get(band_helper::get_freq_range(in_cell.band.value()),
+                                                              band_helper::get_duplex_mode(in_cell.band.value()),
+                                                              in_cell.prach_cfg.prach_config_index.value())
+                                          .nof_occasions_within_slot;
+    out_cell.nof_ssb_per_ro = in_cell.prach_cfg.nof_ssb_per_ro;
   }
 
   return out_cfg;
