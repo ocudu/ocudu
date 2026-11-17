@@ -9,6 +9,7 @@
 #include "ocudu/gateways/udp_network_gateway.h"
 #include "ocudu/support/executors/task_executor.h"
 #include "ocudu/support/io/unique_fd.h"
+#include <atomic>
 #include <netdb.h>
 #include <sys/socket.h>
 
@@ -72,11 +73,12 @@ private:
   void handle_io_error(io_broker::error_code code);
 
   // udp_network_gateway_controller interface
-  bool                    create_and_bind() override;
-  void                    receive() override;
-  int                     get_socket_fd() override;
-  std::optional<uint16_t> get_bind_port() const override;
-  bool                    get_bind_address(std::string& ip_address) const override;
+  bool                        create_and_bind() override;
+  void                        receive() override;
+  int                         get_socket_fd() override;
+  std::optional<uint16_t>     get_bind_port() const override;
+  bool                        get_bind_address(std::string& ip_address) const override;
+  udp_network_gateway_metrics get_metrics() const override;
 
   // socket helpers
   bool set_non_blocking();
@@ -106,6 +108,16 @@ private:
 
   // Helper boolean to avoid spamming the logs in case of buffer pool depletion
   bool warn_low_buffer_pool = true;
+
+  /// Traffic counters, written from the IO executors and read from any execution context.
+  struct {
+    std::atomic<uint64_t> nof_tx_pdus{0};
+    std::atomic<uint64_t> nof_tx_bytes{0};
+    std::atomic<uint64_t> nof_tx_dropped_pdus{0};
+    std::atomic<uint64_t> nof_rx_pdus{0};
+    std::atomic<uint64_t> nof_rx_bytes{0};
+    std::atomic<uint64_t> nof_rx_dropped_pdus{0};
+  } counters;
 };
 
 } // namespace ocudu

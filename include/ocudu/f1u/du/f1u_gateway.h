@@ -8,6 +8,7 @@
 #include "ocudu/f1u/du/f1u_bearer.h"
 #include "ocudu/f1u/du/f1u_config.h"
 #include "ocudu/f1u/du/f1u_tx_pdu_notifier.h"
+#include "ocudu/gateways/udp_network_gateway_metrics.h"
 #include "ocudu/gtpu/gtpu_teid_pool.h"
 #include "ocudu/ran/gnb_du_id.h"
 #include "ocudu/ran/qos/five_qi.h"
@@ -15,6 +16,7 @@
 #include "ocudu/ran/s_nssai.h"
 #include "ocudu/ran/up_transport_layer_info.h"
 #include "ocudu/support/timers.h"
+#include <vector>
 
 namespace ocudu::odu {
 /// This class provides a notifier for the RX bearer
@@ -77,6 +79,11 @@ public:
   f1u_du_udp_gateway& operator=(f1u_du_udp_gateway&&)      = default;
 
   virtual std::optional<uint16_t> get_bind_port() const = 0;
+
+  /// \brief Get the traffic counters of the F1-U UDP sockets, one entry per socket.
+  ///
+  /// Thread-safe: it may be called from any execution context while the gateway runs.
+  virtual std::vector<udp_socket_metrics> get_socket_metrics() const = 0;
 };
 
 } // namespace ocudu::odu

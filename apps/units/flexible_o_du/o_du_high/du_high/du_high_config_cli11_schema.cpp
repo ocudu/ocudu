@@ -3014,6 +3014,11 @@ static void configure_cli11_metrics_layers_args(CLI::App& app, du_high_unit_metr
   add_option(
       app, "--enable_du_proc", metrics_params.enable_du_proc, "Enable DU management and control procedure metrics")
       ->capture_default_str();
+  add_option(app,
+             "--enable_udp_f1u",
+             metrics_params.enable_udp_f1u,
+             "Enable UDP traffic metrics of the F1-U sockets (DU side, split F1-U only)")
+      ->capture_default_str();
 }
 
 static void configure_cli11_metrics_args(CLI::App& app, du_high_unit_metrics_config& metrics_params)

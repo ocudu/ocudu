@@ -1549,9 +1549,14 @@ struct du_high_unit_metrics_layer_config {
   bool enable_mac          = false;
   /// Enable DU management and control procedure metrics.
   bool enable_du_proc = false;
+  /// Enable the UDP traffic metrics of the F1-U sockets (DU side). Only applies to a split F1-U.
+  bool enable_udp_f1u = false;
 
   /// Returns true if one or more layers are enabled, otherwise false.
-  bool are_metrics_enabled() const { return enable_scheduler || enable_rlc || enable_mac || enable_du_proc; }
+  bool are_metrics_enabled() const
+  {
+    return enable_scheduler || enable_rlc || enable_mac || enable_du_proc || enable_udp_f1u;
+  }
 };
 
 /// Metrics report configuration.

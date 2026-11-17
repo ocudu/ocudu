@@ -311,6 +311,8 @@ private:
   std::string ip_addr = "127.0.0.2";
 
   void stop() override {}
+
+  std::optional<udp_socket_metrics> get_metrics() const override { return std::nullopt; }
 };
 
 class dummy_ngu_session_manager final : public ocuup::ngu_session_manager

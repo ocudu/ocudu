@@ -12,6 +12,7 @@
 #include "apps/helpers/metrics/metrics_helpers.h"
 #include "apps/helpers/network/dtls_config_translators.h"
 #include "apps/helpers/network/sctp_config_translators.h"
+#include "apps/helpers/network/udp_gateway_metrics.h"
 #include "apps/services/app_execution_metrics/executor_metrics_manager.h"
 #include "apps/services/app_resource_usage/app_resource_usage.h"
 #include "apps/services/application_capabilities.h"
@@ -440,6 +441,18 @@ int main(int argc, char** argv)
                                             .pcap      = *cu_up_dlt_pcaps.f1u,
                                             .peer_port = cu_cfg.f1u_cfg.peer_port},
       ocudu::f1u_cu_up_split_gateway_dependencies{});
+
+  if (const cu_up_unit_metrics_config& cu_up_metrics_cfg =
+          o_cu_up_app_unit->get_o_cu_up_unit_config().cu_up_cfg.metrics;
+      cu_up_metrics_cfg.layers_cfg.enable_udp_f1u) {
+    app_helpers::add_udp_gateway_metrics(
+        metrics_configs,
+        "F1-U",
+        [&f1u_conn = *cu_f1u_conn]() { return f1u_conn.get_socket_metrics(); },
+        app_timers,
+        cu_up_metrics_cfg.common_metrics_cfg,
+        remote_server_gateway);
+  }
 
   // Create E1AP local connector
   std::unique_ptr<e1_local_connector> e1_gw =

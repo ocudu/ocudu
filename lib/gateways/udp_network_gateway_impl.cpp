@@ -8,6 +8,7 @@
 #include "ocudu/instrumentation/traces/tracy_profiler.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/support/io/sockets.h"
+#include <algorithm>
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <sys/socket.h>
@@ -66,6 +67,7 @@ bool udp_network_gateway_impl::subscribe_to(io_broker& broker)
 void udp_network_gateway_impl::handle_pdu(byte_buffer pdu, const sockaddr_storage& dest_addr)
 {
   if (not batched_queue.try_push(udp_tx_pdu_t{std::move(pdu), dest_addr})) {
+    counters.nof_tx_dropped_pdus.fetch_add(1, std::memory_order_relaxed);
     if (!config.warn_on_drop) {
       logger.log_info("Dropped PDU, queue is full.");
     } else {
@@ -79,6 +81,7 @@ void udp_network_gateway_impl::handle_pdu_impl(span<udp_tx_pdu_t> pdus)
   OCUDU_ZONE_SCOPED_NC("udp_network_gateway_impl::handle_pdu_impl", tracy::Color::DarkSlateBlue);
   if (not sock_fd.is_open()) {
     logger.log_error("Socket not initialized");
+    counters.nof_tx_dropped_pdus.fetch_add(pdus.size(), std::memory_order_relaxed);
     return;
   }
 
@@ -131,6 +134,17 @@ void udp_network_gateway_impl::handle_pdu_impl(span<udp_tx_pdu_t> pdus)
   if (ret < 0) {
     logger.log_error("Could not send {} packets to socket. ret={} error={}", msg_index, ret, ::strerror(errno));
   }
+
+  // sendmmsg() returns the number of messages sent, which are the first ones of the batch. The remaining ones were
+  // either not accepted by the socket or not handed to it at all, e.g. because they exceed the maximum length.
+  const unsigned nof_sent  = std::max(ret, 0);
+  uint64_t       nof_bytes = 0;
+  for (unsigned i = 0; i != nof_sent; ++i) {
+    nof_bytes += pdus[i].pdu.length();
+  }
+  counters.nof_tx_pdus.fetch_add(nof_sent, std::memory_order_relaxed);
+  counters.nof_tx_bytes.fetch_add(nof_bytes, std::memory_order_relaxed);
+  counters.nof_tx_dropped_pdus.fetch_add(pdus.size() - nof_sent, std::memory_order_relaxed);
 }
 
 void udp_network_gateway_impl::handle_io_error(io_broker::error_code code)
@@ -268,6 +282,7 @@ void udp_network_gateway_impl::receive()
   float pool_occupancy =
       (1 - (float)get_byte_buffer_segment_pool_current_size_approx() / get_byte_buffer_segment_pool_capacity());
   if (pool_occupancy >= config.pool_occupancy_threshold) {
+    counters.nof_rx_dropped_pdus.fetch_add(rx_msgs, std::memory_order_relaxed);
     if (warn_low_buffer_pool) {
       logger.log_warning("Buffer pool at {:.1f}% occupancy. Dropping {} packets", pool_occupancy * 100, rx_msgs);
       warn_low_buffer_pool = false;
@@ -277,6 +292,8 @@ void udp_network_gateway_impl::receive()
     return;
   }
 
+  unsigned nof_rx_pdus  = 0;
+  uint64_t nof_rx_bytes = 0;
   for (int i = 0; i < rx_msgs; ++i) {
     span<uint8_t> payload(rx_context.rx_mem[i].data(), rx_context.rx_msghdr[i].msg_len);
 
@@ -285,12 +302,27 @@ void udp_network_gateway_impl::receive()
       logger.log_debug("Received {} bytes on UDP socket. Pool occupancy {:.2f}%",
                        rx_context.rx_msghdr[i].msg_len,
                        pool_occupancy * 100);
+      ++nof_rx_pdus;
+      nof_rx_bytes += payload.size();
       data_notifier.on_new_pdu(std::move(pdu), *(sockaddr_storage*)rx_context.rx_msghdr[i].msg_hdr.msg_name);
     } else {
       logger.log_error("Could not allocate byte buffer. Received {} bytes on UDP socket",
                        rx_context.rx_msghdr[i].msg_len);
     }
   }
+  counters.nof_rx_pdus.fetch_add(nof_rx_pdus, std::memory_order_relaxed);
+  counters.nof_rx_bytes.fetch_add(nof_rx_bytes, std::memory_order_relaxed);
+  counters.nof_rx_dropped_pdus.fetch_add(rx_msgs - nof_rx_pdus, std::memory_order_relaxed);
+}
+
+udp_network_gateway_metrics udp_network_gateway_impl::get_metrics() const
+{
+  return {counters.nof_tx_pdus.load(std::memory_order_relaxed),
+          counters.nof_tx_bytes.load(std::memory_order_relaxed),
+          counters.nof_tx_dropped_pdus.load(std::memory_order_relaxed),
+          counters.nof_rx_pdus.load(std::memory_order_relaxed),
+          counters.nof_rx_bytes.load(std::memory_order_relaxed),
+          counters.nof_rx_dropped_pdus.load(std::memory_order_relaxed)};
 }
 
 int udp_network_gateway_impl::get_socket_fd()

@@ -9,8 +9,9 @@ set(SOURCES sctp_cli11_schema.cpp
  	sctp_config_yaml_writer.cpp
 	udp_cli11_schema.cpp
 	udp_config_yaml_writer.cpp
+	udp_gateway_metrics.cpp
 )
 
 add_library(ocudu_network_app_helpers STATIC ${SOURCES})
 target_include_directories(ocudu_network_app_helpers PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(ocudu_network_app_helpers PRIVATE ocudu::yaml-cpp)
+target_link_libraries(ocudu_network_app_helpers PRIVATE ocudu_metrics_app_helpers ocudu::yaml-cpp)

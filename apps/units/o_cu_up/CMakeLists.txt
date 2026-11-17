@@ -14,4 +14,4 @@ set(SOURCES
 
 add_library(ocudu_o_cu_up_app_unit STATIC ${SOURCES})
 target_include_directories(ocudu_o_cu_up_app_unit PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(ocudu_o_cu_up_app_unit ocudu_cu_up_app_unit ocudu_o_cu_up_app_unit_e2 ocudu_o_cu_up)
+target_link_libraries(ocudu_o_cu_up_app_unit ocudu_cu_up_app_unit ocudu_o_cu_up_app_unit_e2 ocudu_o_cu_up ocudu_network_app_helpers)

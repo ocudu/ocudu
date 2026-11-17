@@ -5,6 +5,7 @@
 
 #include "o_cu_up_builder.h"
 #include "apps/helpers/metrics/metrics_helpers.h"
+#include "apps/helpers/network/udp_gateway_metrics.h"
 #include "apps/services/metrics/metrics_channel.h"
 #include "apps/services/worker_manager/worker_manager.h"
 #include "cu_up/cu_up_unit_config_translators.h"
@@ -14,6 +15,7 @@
 #include "cu_up/metrics/cu_up_pdcp_metrics_producer.h"
 #include "e2/o_cu_up_e2_config_translators.h"
 #include "o_cu_up_unit_config.h"
+#include "ocudu/cu_up/cu_up.h"
 #include "ocudu/cu_up/o_cu_up_factory.h"
 
 using namespace ocudu;
@@ -222,6 +224,16 @@ o_cu_up_unit ocudu::build_o_cu_up(const o_cu_up_unit_config& unit_cfg, const o_c
 
   ocu_unit.unit = std::make_unique<o_cu_up_unit_impl>(std::move(e2_metric_connectors),
                                                       ocuup::create_o_cu_up(config, std::move(ocu_up_dependencies)));
+
+  if (unit_cfg.cu_up_cfg.metrics.layers_cfg.enable_udp_n3) {
+    app_helpers::add_udp_gateway_metrics(
+        ocu_unit.metrics,
+        "N3",
+        [&cu_up = ocu_unit.unit->get_cu_up()]() { return cu_up.get_ngu_socket_metrics(); },
+        dependencies.timers,
+        unit_cfg.cu_up_cfg.metrics.common_metrics_cfg,
+        dependencies.remote_metrics_gateway);
+  }
 
   return ocu_unit;
 }

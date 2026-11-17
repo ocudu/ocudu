@@ -8,11 +8,13 @@
 #include "ocudu/f1u/cu_up/f1u_bearer.h"
 #include "ocudu/f1u/cu_up/f1u_config.h"
 #include "ocudu/f1u/cu_up/f1u_tx_pdu_notifier.h"
+#include "ocudu/gateways/udp_network_gateway_metrics.h"
 #include "ocudu/ran/qos/five_qi.h"
 #include "ocudu/ran/rb_id.h"
 #include "ocudu/ran/s_nssai.h"
 #include "ocudu/ran/up_transport_layer_info.h"
 #include "ocudu/support/executors/task_executor.h"
+#include <vector>
 
 namespace ocudu {
 
@@ -75,6 +77,11 @@ public:
   f1u_cu_up_udp_gateway& operator=(f1u_cu_up_udp_gateway&&)      = default;
 
   virtual std::optional<uint16_t> get_bind_port() const = 0;
+
+  /// \brief Get the traffic counters of the F1-U UDP sockets, one entry per socket.
+  ///
+  /// Thread-safe: it may be called from any execution context while the gateway runs.
+  virtual std::vector<udp_socket_metrics> get_socket_metrics() const = 0;
 };
 
 } // namespace ocudu

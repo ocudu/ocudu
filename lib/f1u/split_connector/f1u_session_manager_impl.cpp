@@ -42,3 +42,17 @@ gtpu_tnl_pdu_session& f1u_session_manager_impl::get_next_f1u_gateway(s_nssai_t s
   logger.debug("Found F1-U default gateway for DRB. {}, {}", s_nssai, five_qi);
   return *f1u_sessions.default_gw_sessions[index];
 }
+
+std::vector<udp_socket_metrics> ocudu::get_udp_socket_metrics(const f1u_session_maps& sessions)
+{
+  std::vector<udp_socket_metrics> metrics = get_udp_socket_metrics(sessions.default_gw_sessions);
+  for (const auto& [s_nssai, s_nssai_sessions] : sessions.session_maps) {
+    for (const auto& [five_qi, five_qi_sessions] : s_nssai_sessions) {
+      std::vector<udp_socket_metrics> five_qi_metrics = get_udp_socket_metrics(five_qi_sessions);
+      metrics.insert(metrics.end(),
+                     std::make_move_iterator(five_qi_metrics.begin()),
+                     std::make_move_iterator(five_qi_metrics.end()));
+    }
+  }
+  return metrics;
+}

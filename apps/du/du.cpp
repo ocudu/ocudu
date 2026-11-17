@@ -10,6 +10,7 @@
 #include "apps/helpers/e2/e2_config_translators.h"
 #include "apps/helpers/f1/f1_gateway_helpers.h"
 #include "apps/helpers/metrics/metrics_helpers.h"
+#include "apps/helpers/network/udp_gateway_metrics.h"
 #include "apps/services/app_execution_metrics/executor_metrics_manager.h"
 #include "apps/services/app_resource_usage/app_resource_usage.h"
 #include "apps/services/application_capabilities.h"
@@ -380,6 +381,18 @@ int main(int argc, char** argv)
                                          .pcap      = *du_pcaps.f1u,
                                          .peer_port = du_cfg.f1u_cfg.f1u_sockets.peer_port},
       ocudu::f1u_du_split_gateway_dependencies{});
+
+  if (const du_high_unit_metrics_config& du_metrics_cfg =
+          o_du_app_unit->get_o_du_high_unit_config().du_high_cfg.config.metrics;
+      du_metrics_cfg.layers_cfg.enable_udp_f1u) {
+    app_helpers::add_udp_gateway_metrics(
+        app_metrics,
+        "F1-U",
+        [&f1u_conn = *du_f1u_conn]() { return f1u_conn.get_socket_metrics(); },
+        app_timers,
+        du_metrics_cfg.common_metrics_cfg,
+        remote_server_gateway);
+  }
 
   // Instantiate E2AP client gateway.
   std::unique_ptr<e2_connection_client> e2_gw = create_e2_gateway_client(

@@ -5,8 +5,12 @@
 
 #pragma once
 
+#include "ocudu/adt/span.h"
 #include "ocudu/gateways/udp_network_gateway.h"
 #include "ocudu/support/executors/task_executor.h"
+#include <memory>
+#include <optional>
+#include <vector>
 
 namespace ocudu {
 
@@ -37,7 +41,18 @@ public:
 
   /// \brief Stop the GTP-U gateway session, so that no more packets are enqueued for transmission.
   virtual void stop() = 0;
+
+  /// \brief Get the traffic counters of the UDP socket of the session.
+  ///
+  /// Thread-safe: it may be called from any execution context while the session transmits and receives.
+  /// \return The counters of the socket, or std::nullopt if the session has no UDP socket, e.g. a local connection.
+  virtual std::optional<udp_socket_metrics> get_metrics() const = 0;
 };
+
+/// \brief Collects the traffic counters of the UDP sockets of the given sessions.
+///
+/// Sessions without a UDP socket are skipped.
+std::vector<udp_socket_metrics> get_udp_socket_metrics(span<const std::unique_ptr<gtpu_tnl_pdu_session>> sessions);
 
 /// \brief This class is called by the CU-UP to instantiate new GTP-U TNL PDU sessions.
 class gtpu_gateway

@@ -21,6 +21,9 @@ struct f1u_session_maps {
   f1u_s_nssai_session_map session_maps;
 };
 
+/// Collects the traffic counters of the UDP sockets of all the given F1-U sessions, one entry per socket.
+std::vector<udp_socket_metrics> get_udp_socket_metrics(const f1u_session_maps& sessions);
+
 class f1u_session_manager
 {
 public:

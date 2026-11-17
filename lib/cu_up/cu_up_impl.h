@@ -26,6 +26,12 @@ public:
   // See interface for documentation.
   void stop() override;
 
+  // See interface for documentation.
+  std::vector<udp_socket_metrics> get_ngu_socket_metrics() const override
+  {
+    return get_udp_socket_metrics(ngu_sessions);
+  }
+
   /// Gets the NG-U bind port (helper function for testing).
   std::optional<uint16_t> get_ngu_bind_port() const // TODO include index?
   {

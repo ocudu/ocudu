@@ -119,6 +119,8 @@ public:
     return f1u_sessions.default_gw_sessions[0]->get_bind_port();
   }
 
+  std::vector<udp_socket_metrics> get_socket_metrics() const override { return get_udp_socket_metrics(f1u_sessions); }
+
   std::unique_ptr<f1u_cu_up_gateway_bearer> create_cu_bearer(uint32_t                              ue_index,
                                                              s_nssai_t                             s_nssai,
                                                              drb_id_t                              drb_id,
