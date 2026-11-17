@@ -195,3 +195,19 @@ TEST(scheduler_cell_config_validator_test, cell_whose_cg_grant_in_the_rrm_does_n
   ASSERT_FALSE(result.has_value());
   ASSERT_NE(result.error().find("Configured Grant"), std::string::npos) << result.error();
 }
+
+TEST(scheduler_cell_config_validator_test, two_step_rach_with_time_multiplexed_prach_occasions_is_invalid)
+{
+  sched_cell_configuration_request_message msg = sched_config_helper::make_default_sched_cell_configuration_request();
+  auto&                                    rach_cfg = *msg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
+  // TS 38.211 Table 6.3.3.2-2, index 98: format A1 with six time-domain occasions per PRACH slot.
+  rach_cfg.rach_cfg_generic.prach_config_index = 98;
+  rach_cfg.two_step_rach_cfg.emplace();
+
+  const auto result = config_validators::validate_sched_cell_configuration_request_message(
+      msg, config_helpers::make_default_scheduler_expert_config());
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("2-step RACH is not supported with time multiplexed PRACH occasions"),
+            std::string::npos)
+      << result.error();
+}

@@ -368,20 +368,12 @@ static check_outcome check_ssb_configuration(const du_cell_config& cell_cfg)
   }
 
   if (ssb_cfg.ssb_beams.nof_transmitted() > 1) {
-    // The SS/PBCH block associated with a detected preamble is derived from the position of its PRACH occasion in the
-    // occasion ordering of TS 38.213, Section 8.1, which requires the occasion to be identified unambiguously. The
-    // lower layers report neither the frequency-domain occasion index nor the time-domain one.
     const rach_config_common& rach_cfg = *cell_cfg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
-    const prach_configuration prach_cfg =
-        prach_configuration_get(band_helper::get_freq_range(cell_cfg.ran.dl_carrier.band),
-                                band_helper::get_duplex_mode(cell_cfg.ran.dl_carrier.band),
-                                rach_cfg.rach_cfg_generic.prach_config_index);
+    // The SS/PBCH block associated with a detected preamble is derived from the position of its PRACH occasion in the
+    // occasion ordering of TS 38.213, Section 8.1. The lower layers do not report the frequency-domain occasion index.
     CHECK_EQ(rach_cfg.rach_cfg_generic.msg1_fdm,
              1,
              "Frequency multiplexed PRACH occasions are not supported with multiple SSB candidates.");
-    CHECK_EQ_OR_BELOW(prach_cfg.nof_occasions_within_slot,
-                      1,
-                      "Time multiplexed PRACH occasions are not supported with multiple SSB candidates.");
     CHECK_EQ(fmt::underlying(rach_cfg.nof_ssb_per_ro),
              fmt::underlying(ssb_per_rach_occasions::one),
              "Only one SSB per RACH occasion is supported with multiple SSB candidates.");
@@ -760,6 +752,12 @@ static check_outcome check_prach_config(const du_cell_config& cell_cfg, const sc
   CHECK_NEQ(fmt::underlying(prach_cfg.format),
             fmt::underlying(ocudu::prach_format_type::invalid),
             "The PRACH format is invalid");
+
+  // MsgA PUSCH occasions are selected from the preamble index alone, which cannot tell the occasions of a slot apart.
+  if (rach_cfg.two_step_rach_cfg.has_value()) {
+    CHECK_EQ_OR_BELOW(
+        prach_cfg.nof_occasions_within_slot, 1, "2-step RACH is not supported with time multiplexed PRACH occasions.");
+  }
 
   // Derive PRACH duration information.
   // The parameter \c is_last_prach_occasion is arbitrarily set to false, as it doesn't affect the PRACH number of PRBs.
