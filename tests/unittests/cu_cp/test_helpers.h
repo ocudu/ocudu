@@ -32,6 +32,16 @@ byte_buffer generate_container_with_cell_group_config();
 /// \brief Generate RRC Container with RRC Setup Complete message.
 byte_buffer generate_rrc_setup_complete();
 
+// Generate the SRB1 PDCP PDUs that a test UE sends during the attach.
+byte_buffer generate_authentication_response_pdu();
+byte_buffer generate_nas_security_mode_complete_pdu();
+byte_buffer generate_rrc_security_mode_complete_pdu();
+byte_buffer generate_registration_complete_pdu();
+byte_buffer generate_pdu_session_establishment_request_pdu();
+
+// Generate the NAS PDU of the Configuration Update Command that the AMF sends after the registration.
+byte_buffer generate_configuration_update_command_nas_pdu();
+
 // Generate an UL-DCCH PDU on SRB1, with the PDCP header and the MAC-I of the attached test UE.
 byte_buffer generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_dcch_msg_s& msg, uint8_t count);
 

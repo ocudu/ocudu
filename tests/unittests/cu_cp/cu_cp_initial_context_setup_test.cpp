@@ -106,7 +106,7 @@ public:
   {
     // Inject Security Mode Complete
     f1ap_message ul_rrc_msg_transfer = test_helpers::generate_ul_rrc_message_transfer(
-        du_ue_id, ue_ctx->cu_ue_id.value(), srb_id_t::srb1, make_byte_buffer("00032a00fd5ec7ff").value());
+        du_ue_id, ue_ctx->cu_ue_id.value(), srb_id_t::srb1, generate_rrc_security_mode_complete_pdu());
     get_du(du_idx).push_ul_pdu(ul_rrc_msg_transfer);
 
     // Wait for UE Capability Enquiry
@@ -177,7 +177,7 @@ public:
   {
     // Inject Security Mode Complete
     f1ap_message ul_rrc_msg_transfer = test_helpers::generate_ul_rrc_message_transfer(
-        du_ue_id, ue_ctx->cu_ue_id.value(), srb_id_t::srb1, make_byte_buffer("00032a00fd5ec7ff").value());
+        du_ue_id, ue_ctx->cu_ue_id.value(), srb_id_t::srb1, generate_rrc_security_mode_complete_pdu());
     get_du(du_idx).push_ul_pdu(ul_rrc_msg_transfer);
 
     // Wait for DL RRC Message Transfer (containing NAS Registration Accept)

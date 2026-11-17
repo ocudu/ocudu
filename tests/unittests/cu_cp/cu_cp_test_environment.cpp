@@ -746,10 +746,7 @@ bool cu_cp_test_environment::authenticate_ue(unsigned du_idx, gnb_du_ue_f1ap_id_
 
   // Inject UL RRC msg transfer (authentication response).
   f1ap_message ul_rrc_msg_transfer = test_helpers::generate_ul_rrc_message_transfer(
-      du_ue_id,
-      ue_ctx.cu_ue_id.value(),
-      srb_id_t::srb1,
-      make_byte_buffer("00013a0abf002b96882dac46355c4f34464ddaf7b43fde37ae8000000000").value());
+      du_ue_id, ue_ctx.cu_ue_id.value(), srb_id_t::srb1, generate_authentication_response_pdu());
   get_du(du_idx).push_ul_pdu(ul_rrc_msg_transfer);
 
   // Wait for UL NAS Message (containing authentication response).
@@ -771,12 +768,7 @@ bool cu_cp_test_environment::authenticate_ue(unsigned du_idx, gnb_du_ue_f1ap_id_
 
   // Inject UL RRC msg transfer (ue security mode complete).
   ul_rrc_msg_transfer = test_helpers::generate_ul_rrc_message_transfer(
-      du_ue_id,
-      ue_ctx.cu_ue_id.value(),
-      srb_id_t::srb1,
-      make_byte_buffer("00023a1cbf0243241cb5003f002f3b80048290a1b283800000f8b880103f0020bc800680807888787f800008192a3b4"
-                       "c080080170170700c0080a980808000000000")
-          .value());
+      du_ue_id, ue_ctx.cu_ue_id.value(), srb_id_t::srb1, generate_nas_security_mode_complete_pdu());
   get_du(du_idx).push_ul_pdu(ul_rrc_msg_transfer);
 
   // Wait for UL NAS Message (containing ue security mode complete).
@@ -826,7 +818,7 @@ bool cu_cp_test_environment::setup_ue_security_and_ue_capabilities(
 
   // Inject RRC Security Mode Complete.
   f1ap_message ul_rrc_msg_transfer = test_helpers::generate_ul_rrc_message_transfer(
-      du_ue_id, ue_ctx.cu_ue_id.value(), srb_id_t::srb1, make_byte_buffer("00032a00fd5ec7ff").value());
+      du_ue_id, ue_ctx.cu_ue_id.value(), srb_id_t::srb1, generate_rrc_security_mode_complete_pdu());
   get_du(du_idx).push_ul_pdu(ul_rrc_msg_transfer);
 
   // Wait for UE Capability Enquiry.
@@ -903,10 +895,7 @@ bool cu_cp_test_environment::finish_ue_registration(unsigned du_idx, unsigned cu
 
   // Inject Registration Complete and wait UL NAS message.
   get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
-      du_ue_id,
-      ue_ctx.cu_ue_id.value(),
-      srb_id_t::srb1,
-      make_byte_buffer("00053a053f015362c51680bf00218086b09a5b").value()));
+      du_ue_id, ue_ctx.cu_ue_id.value(), srb_id_t::srb1, generate_registration_complete_pdu()));
   bool result = this->wait_for_ngap_tx_pdu(ngap_pdu);
   report_fatal_error_if_not(result, "Failed to receive Registration Complete");
 
@@ -926,20 +915,13 @@ bool cu_cp_test_environment::request_pdu_session_resource_setup(unsigned        
 
   // Inject PDU Session Establishment Request and wait UL NAS message.
   get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
-      du_ue_id,
-      ue_ctx.cu_ue_id.value(),
-      srb_id_t::srb1,
-      make_byte_buffer("00063a253f011ffa9203013f0033808018970080e0ffffc9d8bd8013404010880080000840830000000041830000000"
-                       "00000800001800005000006000006800008800900c092838339b939b0b83700e03a21bb")
-          .value()));
+      du_ue_id, ue_ctx.cu_ue_id.value(), srb_id_t::srb1, generate_pdu_session_establishment_request_pdu()));
   bool result = this->wait_for_ngap_tx_pdu(ngap_pdu);
   report_fatal_error_if_not(result, "Failed to receive Registration Complete");
 
   // Inject Configuration Update Command.
   ngap_message dl_nas_transport_msg = generate_downlink_nas_transport_message(
-      ue_ctx.amf_ue_id.value(),
-      ue_ctx.ran_ue_id.value(),
-      make_byte_buffer("7e0205545bfc027e0054430f90004f00700065006e00350047005346004732800131235200490100").value());
+      ue_ctx.amf_ue_id.value(), ue_ctx.ran_ue_id.value(), generate_configuration_update_command_nas_pdu());
   get_amf().push_tx_pdu(dl_nas_transport_msg);
   result = this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu);
   report_fatal_error_if_not(result, "Failed to receive NAS Configuration Update Command");

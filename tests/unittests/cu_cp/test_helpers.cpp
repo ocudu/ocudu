@@ -36,6 +36,52 @@ byte_buffer ocudu::ocucp::generate_rrc_setup_complete()
   return octet_str.to_byte_buffer();
 }
 
+byte_buffer ocudu::ocucp::generate_authentication_response_pdu()
+{
+  asn1::unbounded_octstring<true> octet_str;
+  octet_str.from_string("00013a0abf002b96882dac46355c4f34464ddaf7b43fde37ae8000000000");
+  return octet_str.to_byte_buffer();
+}
+
+byte_buffer ocudu::ocucp::generate_nas_security_mode_complete_pdu()
+{
+  asn1::unbounded_octstring<true> octet_str;
+  octet_str.from_string(
+      "00023a1cbf0243241cb5003f002f3b80048290a1b283800000f8b880103f0020bc800680807888787f800008192a3b4"
+      "c080080170170700c0080a980808000000000");
+  return octet_str.to_byte_buffer();
+}
+
+byte_buffer ocudu::ocucp::generate_rrc_security_mode_complete_pdu()
+{
+  asn1::unbounded_octstring<true> octet_str;
+  octet_str.from_string("00032a00fd5ec7ff");
+  return octet_str.to_byte_buffer();
+}
+
+byte_buffer ocudu::ocucp::generate_registration_complete_pdu()
+{
+  asn1::unbounded_octstring<true> octet_str;
+  octet_str.from_string("00053a053f015362c51680bf00218086b09a5b");
+  return octet_str.to_byte_buffer();
+}
+
+byte_buffer ocudu::ocucp::generate_pdu_session_establishment_request_pdu()
+{
+  asn1::unbounded_octstring<true> octet_str;
+  octet_str.from_string(
+      "00063a253f011ffa9203013f0033808018970080e0ffffc9d8bd8013404010880080000840830000000041830000000"
+      "00000800001800005000006000006800008800900c092838339b939b0b83700e03a21bb");
+  return octet_str.to_byte_buffer();
+}
+
+byte_buffer ocudu::ocucp::generate_configuration_update_command_nas_pdu()
+{
+  asn1::unbounded_octstring<true> octet_str;
+  octet_str.from_string("7e0205545bfc027e0054430f90004f00700065006e00350047005346004732800131235200490100");
+  return octet_str.to_byte_buffer();
+}
+
 byte_buffer ocudu::ocucp::generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_dcch_msg_s& msg, uint8_t count)
 {
   return generate_protected_ul_dcch_pdu(

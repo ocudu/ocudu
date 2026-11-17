@@ -11,6 +11,7 @@
 #include "tests/test_doubles/ngap/ngap_test_message_validators.h"
 #include "tests/test_doubles/rrc/rrc_test_message_validators.h"
 #include "tests/test_doubles/rrc/rrc_test_messages.h"
+#include "tests/unittests/cu_cp/test_helpers.h"
 #include "tests/unittests/ngap/ngap_test_messages.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
@@ -84,10 +85,7 @@ public:
 
     // Inject UL RRC msg transfer (authentication response).
     get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
-        du_ue_id,
-        cu_ue_id,
-        srb_id_t::srb1,
-        make_byte_buffer("00013a0abf002b96882dac46355c4f34464ddaf7b43fde37ae8000000000").value()));
+        du_ue_id, cu_ue_id, srb_id_t::srb1, generate_authentication_response_pdu()));
 
     // Wait for UL NAS Message (containing authentication response).
     result = this->wait_for_ngap_tx_pdu(ngap_pdu);
@@ -107,13 +105,7 @@ public:
 
     // Inject UL RRC msg transfer (ue security mode complete).
     get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
-        du_ue_id,
-        cu_ue_id,
-        srb_id_t::srb1,
-        make_byte_buffer(
-            "00023a1cbf0243241cb5003f002f3b80048290a1b283800000f8b880103f0020bc800680807888787f800008192a3b4"
-            "c080080170170700c0080a980808000000000")
-            .value()));
+        du_ue_id, cu_ue_id, srb_id_t::srb1, generate_nas_security_mode_complete_pdu()));
 
     // Wait for UL NAS Message (containing ue security mode complete).
     result = this->wait_for_ngap_tx_pdu(ngap_pdu);
@@ -141,7 +133,7 @@ public:
 
     // Inject RRC Security Mode Complete.
     get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
-        du_ue_id, cu_ue_id, srb_id_t::srb1, make_byte_buffer("00032a00fd5ec7ff").value()));
+        du_ue_id, cu_ue_id, srb_id_t::srb1, generate_rrc_security_mode_complete_pdu()));
 
     // Wait for UE Capability Enquiry.
     result = this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu);
@@ -186,27 +178,19 @@ public:
 
     // Inject Registration Complete and wait UL NAS message.
     get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
-        du_ue_id, cu_ue_id, srb_id_t::srb1, make_byte_buffer("00053a053f015362c51680bf00218086b09a5b").value()));
+        du_ue_id, cu_ue_id, srb_id_t::srb1, generate_registration_complete_pdu()));
     result = this->wait_for_ngap_tx_pdu(ngap_pdu);
     report_fatal_error_if_not(result, "Failed to receive Registration Complete");
 
     // Inject PDU Session Establishment Request and wait UL NAS message.
     get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
-        du_ue_id,
-        cu_ue_id,
-        srb_id_t::srb1,
-        make_byte_buffer(
-            "00063a253f011ffa9203013f0033808018970080e0ffffc9d8bd8013404010880080000840830000000041830000000"
-            "00000800001800005000006000006800008800900c092838339b939b0b83700e03a21bb")
-            .value()));
+        du_ue_id, cu_ue_id, srb_id_t::srb1, generate_pdu_session_establishment_request_pdu()));
     result = this->wait_for_ngap_tx_pdu(ngap_pdu);
     report_fatal_error_if_not(result, "Failed to receive Registration Complete");
 
     // Inject Configuration Update Command.
-    get_amf().push_tx_pdu(generate_downlink_nas_transport_message(
-        amf_ue_id,
-        ran_ue_id,
-        make_byte_buffer("7e0205545bfc027e0054430f90004f00700065006e00350047005346004732800131235200490100").value()));
+    get_amf().push_tx_pdu(
+        generate_downlink_nas_transport_message(amf_ue_id, ran_ue_id, generate_configuration_update_command_nas_pdu()));
     result = this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu);
     report_fatal_error_if_not(result, "Failed to receive NAS Configuration Update Command");
     report_fatal_error_if_not(test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu),
