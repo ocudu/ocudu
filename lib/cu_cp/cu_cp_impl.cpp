@@ -929,17 +929,17 @@ void cu_cp_impl::handle_handover_reconfiguration_sent(const cu_cp_intra_cu_hando
 
   cu_cp_ue* ue = ue_mng.find_du_ue(request.target_ue_index);
 
-  ue->get_task_sched().schedule_async_task(launch_async<intra_cu_handover_target_routine>(
-      request,
-      cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
-      du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
-      *this,
-      get_cu_cp_ue_removal_handler(),
-      *this,
-      get_cu_cp_location_manager_handler(),
-      ue_mng,
-      mobility_mng,
-      logger));
+  ue->get_task_sched().schedule_async_task(
+      launch_async<intra_cu_handover_target_routine>(request,
+                                                     cu_up_db,
+                                                     du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
+                                                     *this,
+                                                     get_cu_cp_ue_removal_handler(),
+                                                     *this,
+                                                     get_cu_cp_location_manager_handler(),
+                                                     ue_mng,
+                                                     mobility_mng,
+                                                     logger));
 }
 
 void cu_cp_impl::handle_cho_reconfiguration_sent(const cu_cp_cho_target_request& request)
@@ -977,10 +977,6 @@ async_task<bool> cu_cp_impl::handle_handover_ue_context_push(cu_cp_ue_index_t so
       logger.warning("ue={}: could not find target UE", target_ue_index);
       return false;
     }
-    if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
-      logger.warning("ue={}: could not find CU-UP of the target UE", target_ue_index);
-      return false;
-    }
 
     auto* ngap = ngap_db.find_ngap(ue->get_ue_context().amf_index);
     if (ngap == nullptr) {
@@ -994,8 +990,14 @@ async_task<bool> cu_cp_impl::handle_handover_ue_context_push(cu_cp_ue_index_t so
     if (!ngap->update_ue_index(target_ue_index, source_ue_index, ue->get_ngap_cu_cp_ue_notifier())) {
       return false;
     }
-    // Transfer E1AP UE Context to new UE and remove old context.
-    cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->update_ue_index(target_ue_index, source_ue_index);
+    // Transfer the CU-UP and the E1AP UE context of the source UE, and remove the old context. A UE without PDU
+    // sessions has no E1AP UE context. Its target UE gets no CU-UP, so that its next PDU session setup selects one.
+    if (source_ue->get_up_resource_manager().get_nof_pdu_sessions() != 0) {
+      ue->set_cu_up_index(source_ue->get_cu_up_index());
+      cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->update_ue_index(target_ue_index, source_ue_index);
+    } else {
+      ue->set_cu_up_index(cu_cp_cu_up_index_t::invalid);
+    }
 
     // Transfer NRPPA UE Context (if any) to new UE and remove old context.
     nrppa_entity->get_nrppa_ue_context_removal_handler().update_ue_index(

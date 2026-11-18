@@ -15,12 +15,14 @@
 
 namespace ocudu::ocucp {
 
+class cu_up_processor_repository;
+
 /// \brief Handles the handover of a UE between two different cells managed by the same CU.
 class intra_cu_handover_target_routine
 {
 public:
   intra_cu_handover_target_routine(const cu_cp_intra_cu_handover_target_request& request_,
-                                   e1ap_bearer_context_manager&                  e1ap_bearer_ctxt_mng_,
+                                   cu_up_processor_repository&                   cu_up_db_,
                                    f1ap_ue_context_manager&                      target_du_f1ap_ue_ctxt_mng_,
                                    cu_cp_ue_context_release_handler&             ue_context_release_handler_,
                                    cu_cp_ue_removal_handler&                     ue_removal_handler_,
@@ -53,7 +55,7 @@ private:
   // Pointer to UE in the target DU.
   cu_cp_ue* target_ue = nullptr;
 
-  e1ap_bearer_context_manager&           e1ap_bearer_ctxt_mng;
+  cu_up_processor_repository&            cu_up_db;
   f1ap_ue_context_manager&               target_du_f1ap_ue_ctxt_mng;
   cu_cp_ue_context_release_handler&      ue_context_release_handler;
   cu_cp_ue_removal_handler&              ue_removal_handler;

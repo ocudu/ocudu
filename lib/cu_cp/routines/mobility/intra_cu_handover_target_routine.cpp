@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "intra_cu_handover_target_routine.h"
+#include "../../cu_up_processor/cu_up_processor_repository.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/ran/cu_cp_types.h"
 
@@ -13,7 +14,7 @@ using namespace asn1::rrc_nr;
 
 intra_cu_handover_target_routine::intra_cu_handover_target_routine(
     const cu_cp_intra_cu_handover_target_request& request_,
-    e1ap_bearer_context_manager&                  e1ap_bearer_ctxt_mng_,
+    cu_up_processor_repository&                   cu_up_db_,
     f1ap_ue_context_manager&                      target_du_f1ap_ue_ctxt_mng_,
     cu_cp_ue_context_release_handler&             ue_context_release_handler_,
     cu_cp_ue_removal_handler&                     ue_removal_handler_,
@@ -23,7 +24,7 @@ intra_cu_handover_target_routine::intra_cu_handover_target_routine(
     mobility_manager&                             mobility_mng_,
     ocudulog::basic_logger&                       logger_) :
   request(request_),
-  e1ap_bearer_ctxt_mng(e1ap_bearer_ctxt_mng_),
+  cu_up_db(cu_up_db_),
   target_du_f1ap_ue_ctxt_mng(target_du_f1ap_ue_ctxt_mng_),
   ue_context_release_handler(ue_context_release_handler_),
   ue_removal_handler(ue_removal_handler_),
@@ -89,8 +90,9 @@ void intra_cu_handover_target_routine::operator()(coro_context<async_task<void>>
     }
   }
 
-  // Inform CU-UP about new DL tunnels.
-  {
+  // Inform CU-UP about new DL tunnels. The context push gave the target UE a CU-UP only if it transferred an E1AP UE
+  // context, which a UE without PDU sessions doesn't have.
+  if (target_ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid) {
     // Get security context of target UE.
     if (!target_ue->get_security_manager().is_security_context_initialized()) {
       logger.warning(
@@ -109,9 +111,10 @@ void intra_cu_handover_target_routine::operator()(coro_context<async_task<void>>
     bearer_context_modification_request.ue_index = request.target_ue_index;
 
     // Call E1AP procedure and wait for BearerContextModificationResponse.
-    CORO_AWAIT_VALUE(
-        bearer_context_modification_response,
-        e1ap_bearer_ctxt_mng.handle_bearer_context_modification_request(bearer_context_modification_request));
+    CORO_AWAIT_VALUE(bearer_context_modification_response,
+                     cu_up_db.find_cu_up_processor(target_ue->get_cu_up_index())
+                         ->get_e1ap_bearer_context_manager()
+                         .handle_bearer_context_modification_request(bearer_context_modification_request));
 
     // Handle Bearer Context Modification Response.
     if (!bearer_context_modification_response.success) {

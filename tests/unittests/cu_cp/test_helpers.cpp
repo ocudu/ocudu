@@ -38,15 +38,24 @@ byte_buffer ocudu::ocucp::generate_rrc_setup_complete()
 
 byte_buffer ocudu::ocucp::generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_dcch_msg_s& msg, uint8_t count)
 {
+  return generate_protected_ul_dcch_pdu(
+      msg,
+      count,
+      security::sec_128_key{
+          0xf3, 0xd5, 0x99, 0x4a, 0x3b, 0x29, 0x06, 0xfb, 0x27, 0x00, 0x4a, 0x44, 0x90, 0x6c, 0x6b, 0xd1});
+}
+
+byte_buffer ocudu::ocucp::generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_dcch_msg_s& msg,
+                                                         uint8_t                            count,
+                                                         const security::sec_128_key&       k_128_int)
+{
   byte_buffer pdu_with_count = byte_buffer::create({0x00, count}).value();
   if (!pdu_with_count.append(test_helpers::pack_ul_dcch_msg(msg))) {
     return {};
   }
 
-  security::sec_mac mac_exp   = {};
-  auto              k_128_int = std::array<uint8_t, 16>{
-      0xf3, 0xd5, 0x99, 0x4a, 0x3b, 0x29, 0x06, 0xfb, 0x27, 0x00, 0x4a, 0x44, 0x90, 0x6c, 0x6b, 0xd1};
-  byte_buffer_view buf = pdu_with_count;
+  security::sec_mac mac_exp = {};
+  byte_buffer_view  buf     = pdu_with_count;
 
   security::security_nia2(
       mac_exp, k_128_int, count, srb_id_to_uint(srb_id_t::srb1) - 1, security::security_direction::uplink, buf);

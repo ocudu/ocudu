@@ -35,6 +35,11 @@ byte_buffer generate_rrc_setup_complete();
 // Generate an UL-DCCH PDU on SRB1, with the PDCP header and the MAC-I of the attached test UE.
 byte_buffer generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_dcch_msg_s& msg, uint8_t count);
 
+// Generate an UL-DCCH PDU on SRB1, with the PDCP header and the MAC-I computed with the given integrity key.
+byte_buffer generate_protected_ul_dcch_pdu(const asn1::rrc_nr::ul_dcch_msg_s& msg,
+                                           uint8_t                            count,
+                                           const security::sec_128_key&       k_128_int);
+
 // Generate RRC Reconfiguration Complete PDU.
 byte_buffer generate_rrc_reconfiguration_complete_pdu(unsigned transaction_id, uint8_t count);
 

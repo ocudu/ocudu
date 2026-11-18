@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "cu_cp_test_environment.h"
+#include "test_helpers.h"
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/e1ap/e1ap_cu_cp_test_messages.h"
 #include "tests/test_doubles/e1ap/e1ap_test_message_validators.h"
@@ -26,6 +27,7 @@
 #include "ocudu/f1ap/f1ap_message.h"
 #include "ocudu/f1ap/f1ap_ue_id_types.h"
 #include "ocudu/ngap/ngap_message.h"
+#include "ocudu/security/security.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -35,7 +37,8 @@ class cu_cp_inter_du_handover_test : public cu_cp_test_environment, public ::tes
 {
 public:
   explicit cu_cp_inter_du_handover_test(
-      const std::optional<location_report_request>& location_reporting_request = std::nullopt) :
+      const std::optional<location_report_request>& location_reporting_request = std::nullopt,
+      bool                                          setup_pdu_session          = true) :
     cu_cp_test_environment(cu_cp_test_env_params{})
   {
     OCUDU_TEST_REQUIREMENTS("MVP-FUNC-MOB-1-c");
@@ -62,6 +65,16 @@ public:
     EXPECT_TRUE(this->run_e1_setup(cu_up_idx));
 
     // Connect UE 0x4601.
+    if (not setup_pdu_session) {
+      // Register the UE without setting up a PDU session, so that it has no CU-UP.
+      EXPECT_TRUE(connect_new_ue(source_du_idx, du_ue_id, crnti));
+      EXPECT_TRUE(authenticate_ue(source_du_idx, du_ue_id, amf_ue_id));
+      EXPECT_TRUE(setup_ue_security_and_ue_capabilities(source_du_idx, du_ue_id));
+      EXPECT_TRUE(finish_ue_registration(source_du_idx, cu_up_idx, du_ue_id));
+      ue_ctx = this->find_ue_context(source_du_idx, du_ue_id);
+      EXPECT_NE(ue_ctx, nullptr);
+      return;
+    }
     EXPECT_TRUE(
         cu_cp_test_environment::attach_ue(source_du_idx,
                                           cu_up_idx,
@@ -285,6 +298,48 @@ public:
                               "Failed to receive Bearer Context Modification Request");
     report_fatal_error_if_not(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu),
                               "Invalid Bearer Context Modification Request");
+    return true;
+  }
+
+  [[nodiscard]] bool send_rrc_reconfiguration_complete_and_await_ue_context_modification_request()
+  {
+    report_fatal_error_if_not(not this->get_du(target_du_idx).try_pop_dl_pdu(target_f1ap_pdu),
+                              "there are still F1AP DL messages to pop from target DU");
+
+    // Answer the transaction of the RRC Reconfiguration of the handover, which the source DU received last.
+    asn1::rrc_nr::dl_dcch_msg_s rrc_reconfig;
+    byte_buffer    dl_dcch = test_helpers::extract_dl_dcch_msg(test_helpers::get_rrc_container(source_f1ap_pdu));
+    asn1::cbit_ref bref(dl_dcch);
+    report_fatal_error_if_not(asn1::unpack(rrc_reconfig, bref) == asn1::OCUDUASN_SUCCESS,
+                              "Invalid RRC Reconfiguration");
+    const unsigned transaction_id = rrc_reconfig.msg.c1().rrc_recfg().rrc_transaction_id;
+
+    // The UE protects the message with the integrity key it derives from the K_gNB of the Initial Context Setup
+    // Request for the target cell (TS 33.501 section 6.9.2.3.1).
+    security::security_context sec_ctxt;
+    const byte_buffer          k_gnb =
+        make_byte_buffer("fe0d9f168ecba3379d8d9a1830b8230a07f827ac3c35c8a2a8b2c80e1118dd66").value();
+    std::copy(k_gnb.begin(), k_gnb.end(), sec_ctxt.k.begin());
+    sec_ctxt.sel_algos = {true, security::integrity_algorithm::nia2, security::ciphering_algorithm::nea0};
+    sec_ctxt.horizontal_key_derivation(target_cell_info.pci, target_cell_info.meas_timing_cfg.carrier_freq);
+    const security::sec_128_key target_k_int = sec_ctxt.get_128_as_config(security::sec_domain::rrc).k_128_int.value();
+    get_du(target_du_idx)
+        .push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+            ue_ctx->du_ue_id.value(),
+            target_cu_ue_id,
+            srb_id_t::srb1,
+            generate_protected_ul_dcch_pdu(
+                test_helpers::create_rrc_reconfiguration_complete(transaction_id), 0, target_k_int)));
+    report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(target_du_idx, target_f1ap_pdu),
+                              "Failed to receive UE Context Modification Request");
+    report_fatal_error_if_not(test_helpers::is_valid_ue_context_modification_request(target_f1ap_pdu),
+                              "Invalid UE Context Modification Request");
+    // The request tells the target DU that the UE completed the handover.
+    const auto& ue_ctxt_mod_req = target_f1ap_pdu.pdu.init_msg().value.ue_context_mod_request();
+    report_fatal_error_if_not(ue_ctxt_mod_req->rrc_recfg_complete_ind_present and
+                                  ue_ctxt_mod_req->rrc_recfg_complete_ind.value ==
+                                      asn1::f1ap::rrc_recfg_complete_ind_opts::true_value,
+                              "UE Context Modification Request without RRC Reconfiguration Complete Indicator");
     return true;
   }
 
@@ -747,6 +802,40 @@ TEST_F(cu_cp_inter_du_handover_test, when_target_cell_is_deactivated_then_ho_is_
   report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
   ASSERT_EQ(report.mobility.nof_handover_executions_requested, 1U);
   ASSERT_EQ(report.mobility.nof_successful_handover_executions, 1U);
+}
+
+/// Fixture that registers the UE without a PDU session, so that the UE has no CU-UP.
+class cu_cp_inter_du_handover_without_pdu_session_test : public cu_cp_inter_du_handover_test
+{
+public:
+  cu_cp_inter_du_handover_without_pdu_session_test() : cu_cp_inter_du_handover_test(std::nullopt, false) {}
+};
+
+TEST_F(cu_cp_inter_du_handover_without_pdu_session_test, when_ho_succeeds_then_source_ue_is_removed)
+{
+  // Trigger the handover and await F1AP UE Context Setup Request. The handover is triggered manually, as the PDCP SN
+  // of the prepared Measurement Report assumes the messages of a PDU session setup before it.
+  ASSERT_TRUE(trigger_handover_manually_and_await_ue_context_setup_request());
+
+  // Inject UE Context Setup Response and await UE Context Modification Request.
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_ue_context_modification_request());
+
+  // Inject UE Context Modification Response.
+  ASSERT_TRUE(send_ue_context_modification_response(source_du_idx));
+
+  // Inject RRC Reconfiguration Complete and await UE Context Modification Request. There is no CU-UP to inform.
+  ASSERT_TRUE(send_rrc_reconfiguration_complete_and_await_ue_context_modification_request());
+  ASSERT_FALSE(this->get_cu_up(cu_up_idx).try_pop_rx_pdu(e1ap_pdu));
+
+  // Inject UE Context Modification Response and await UE Context Release Command.
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_ue_context_release_command());
+
+  // Inject F1AP UE Context Release Complete.
+  ASSERT_TRUE(send_f1ap_ue_context_release_complete(source_du_idx));
+
+  auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.mobility.nof_successful_handover_executions, 1U);
+  ASSERT_EQ(report.ues.size(), 1) << "UE should be removed";
 }
 
 /// Fixture that attaches the UE with cell-change location reporting configured via Initial Context Setup.

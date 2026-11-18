@@ -92,21 +92,24 @@ void conditional_handover_target_routine::operator()(coro_context<async_task<voi
     CORO_EARLY_RETURN();
   }
 
-  // Activate target user plane with updated UP security keys.
-  bearer_ctx_mod_request = request.bearer_context_mod_request;
-  if (!fill_bearer_context_security_info(bearer_ctx_mod_request,
-                                         target_ue->get_security_manager().get_up_as_config())) {
-    CORO_EARLY_RETURN();
-  }
-  bearer_ctx_mod_request.ue_index = request.target_ue_index;
+  // Activate target user plane with updated UP security keys. The context push gave the target UE a CU-UP only if it
+  // transferred an E1AP UE context, which a UE without PDU sessions doesn't have.
+  if (target_ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid) {
+    bearer_ctx_mod_request = request.bearer_context_mod_request;
+    if (!fill_bearer_context_security_info(bearer_ctx_mod_request,
+                                           target_ue->get_security_manager().get_up_as_config())) {
+      CORO_EARLY_RETURN();
+    }
+    bearer_ctx_mod_request.ue_index = request.target_ue_index;
 
-  CORO_AWAIT_VALUE(bearer_ctx_mod_response,
-                   cu_up_db.find_cu_up_processor(target_ue->get_cu_up_index())
-                       ->get_e1ap_bearer_context_manager()
-                       .handle_bearer_context_modification_request(bearer_ctx_mod_request));
-  if (!bearer_ctx_mod_response.success) {
-    logger.warning("target_ue={}: CU-UP bearer context modification failed", request.target_ue_index);
-    CORO_EARLY_RETURN();
+    CORO_AWAIT_VALUE(bearer_ctx_mod_response,
+                     cu_up_db.find_cu_up_processor(target_ue->get_cu_up_index())
+                         ->get_e1ap_bearer_context_manager()
+                         .handle_bearer_context_modification_request(bearer_ctx_mod_request));
+    if (!bearer_ctx_mod_response.success) {
+      logger.warning("target_ue={}: CU-UP bearer context modification failed", request.target_ue_index);
+      CORO_EARLY_RETURN();
+    }
   }
 
   // Notify target DU that RRC reconfiguration is complete (flushes F1-U UL buffers).
