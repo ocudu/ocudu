@@ -115,7 +115,7 @@ public:
 
   std::optional<test_recv_data> receive()
   {
-    static constexpr uint32_t network_gateway_sctp_max_len = 9100;
+    static constexpr uint32_t network_gateway_sctp_max_len = 65535;
 
     test_recv_data data;
 

@@ -38,7 +38,8 @@ public:
   ~sctp_network_gateway_common_impl();
 
 protected:
-  static constexpr uint32_t network_gateway_sctp_max_len = 9100;
+  /// Maximum length of a PDU over SCTP, which splits a PDU longer than the path MTU into chunks.
+  static constexpr uint32_t network_gateway_sctp_max_len = 65535;
 
   // Close socket and unsubscribe it from the io_broker.
   bool close_socket();

@@ -10,6 +10,7 @@
 #include "ocudu/support/executors/unique_thread.h"
 #include <gtest/gtest.h>
 #include <netinet/in.h>
+#include <numeric>
 #include <sys/socket.h>
 
 using namespace ocudu;
@@ -370,6 +371,57 @@ TEST_F(sctp_network_client_test, when_server_sends_data_then_client_receives_it)
   trigger_broker();
 
   std::vector<uint8_t> sent_data = {0x1, 0x2, 0x3};
+  ASSERT_TRUE(server.send_data(sent_data,
+                               client_cfg.sctp.ppid,
+                               (const struct sockaddr&)server_recv->msg_src_addr,
+                               server_recv->msg_src_addrlen));
+
+  // Client receives data.
+  ASSERT_TRUE(recv_notifier_factory.last_sdu.empty());
+  trigger_broker();
+  ASSERT_EQ(recv_notifier_factory.last_sdu, sent_data);
+}
+
+TEST_F(sctp_network_client_test, when_client_sends_a_pdu_of_20000_bytes_then_server_receives_it)
+{
+  client_cfg.sctp.connect_addresses = {server.address};
+  client_cfg.sctp.connect_port      = server.bind_port;
+  client_cfg.sctp.dest_name         = "server";
+  client                            = create_sctp_network_client(client_cfg);
+  ASSERT_TRUE(connect_to_server());
+  // About the length of an E2 Setup Request with the E2SM-CCC RAN Function Definition of one cell.
+  std::vector<uint8_t> sent_data(20000);
+  std::iota(sent_data.begin(), sent_data.end(), uint8_t{0});
+  ASSERT_TRUE(send_data(sent_data));
+
+  // Server receives SCTP COMM UP
+  auto server_recv = server.receive();
+  ASSERT_EQ(server_recv.value().sctp_assoc_change().sac_state, SCTP_COMM_UP);
+
+  // Server receives data.
+  server_recv = server.receive();
+  ASSERT_TRUE(server_recv.has_value());
+  ASSERT_TRUE(server_recv.value().has_data());
+  ASSERT_EQ(server_recv.value().data, sent_data);
+}
+
+TEST_F(sctp_network_client_test, when_server_sends_a_pdu_of_20000_bytes_then_client_receives_it)
+{
+  client_cfg.sctp.connect_addresses = {server.address};
+  client_cfg.sctp.connect_port      = server.bind_port;
+  client_cfg.sctp.dest_name         = "server";
+  client                            = create_sctp_network_client(client_cfg);
+  ASSERT_TRUE(connect_to_server());
+
+  // Server receives SCTP COMM UP
+  auto server_recv = server.receive();
+  ASSERT_EQ(server_recv.value().sctp_assoc_change().sac_state, SCTP_COMM_UP);
+
+  // Client receives SCTP_COMM_UP
+  trigger_broker();
+
+  std::vector<uint8_t> sent_data(20000);
+  std::iota(sent_data.begin(), sent_data.end(), uint8_t{0});
   ASSERT_TRUE(server.send_data(sent_data,
                                client_cfg.sctp.ppid,
                                (const struct sockaddr&)server_recv->msg_src_addr,

@@ -40,11 +40,10 @@ public:
       // It has already been released.
       return false;
     }
-    if (sdu.length() > network_gateway_sctp_max_len) {
-      logger.error("{}: PDU of {} bytes exceeds maximum length of {} bytes",
-                   if_name,
-                   sdu.length(),
-                   network_gateway_sctp_max_len);
+    // A PDU that DTLS cannot write would close the association, so it is refused here.
+    const uint32_t max_len = ssl_enabled ? dtls_ssl::dtls_max_len : network_gateway_sctp_max_len;
+    if (sdu.length() > max_len) {
+      logger.error("{}: PDU of {} bytes exceeds maximum length of {} bytes", if_name, sdu.length(), max_len);
       return false;
     }
     logger.debug("{} assoc={}: Sending PDU of {} bytes", if_name, assoc_id, sdu.length());

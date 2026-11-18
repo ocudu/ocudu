@@ -41,6 +41,9 @@ struct dtls_ssl_dependencies {
 class dtls_ssl
 {
 public:
+  /// Maximum length of a PDU over DTLS, which the buffers of the DTLS session bound.
+  static constexpr uint32_t dtls_max_len = 9100;
+
   virtual bool                                       init(int socket)                    = 0;
   virtual bool                                       shutdown()                          = 0;
   virtual bool                                       is_init_finished()                  = 0;
@@ -78,7 +81,6 @@ private:
 
   dtls_context&                        ssl_ctx;
   sctp_network_gateway_dtls_interface& gw;
-  static constexpr uint32_t            dtls_max_len = 9100;
 
   /// Receive, write and shutdown can use the SSL* from separate threads.
   /// This mutex is used to protect them.
