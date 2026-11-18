@@ -266,11 +266,12 @@ void ngap_impl::start_release_request_timer(ngap_ue_context& ue_ctxt)
 
 void ngap_impl::handle_release_request_answered(ngap_ue_context& ue_ctxt, const char* msg_name)
 {
-  if (not ue_ctxt.release_requested) {
+  if (not ue_ctxt.release_requested or not ue_ctxt.release_request_due_to_user_inactivity) {
     return;
   }
-  // The AMF keeps the UE instead of releasing it if it is aware of pending MT traffic or signalling (TS 23.502 section
-  // 4.2.6). The UE can request its release again later.
+  // For user inactivity, the AMF keeps the UE instead of releasing it if it is aware of pending MT traffic or
+  // signalling (TS 23.502 section 4.2.6). The UE can request its release again later. For other causes, the AMF
+  // releases the UE, and a DL message can only have crossed the request.
   ue_ctxt.logger.log_info("Cancelling UEContextReleaseRequest. Cause: The AMF answered with {}", msg_name);
   ue_ctxt.release_requested = false;
   ue_ctxt.release_request_timer.stop();
@@ -1880,6 +1881,11 @@ async_task<bool> ngap_impl::handle_ue_context_release_request(const cu_cp_ue_con
   }
 
   if (ue_ctxt.release_requested or ue_ctxt.release_scheduled) {
+    // The caller relies on the pending request. It keeps its timeout across crossing DL messages unless all requests
+    // are for user inactivity.
+    ue_ctxt.release_request_due_to_user_inactivity =
+        ue_ctxt.release_request_due_to_user_inactivity and
+        msg.cause == ngap_cause_t{ngap_cause_radio_network_t::user_inactivity};
     ue_ctxt.logger.log_debug("Ignoring UeContextReleaseRequest. Cause: Release {} already pending",
                              ue_ctxt.release_scheduled ? "command" : "request");
     return launch_async([](coro_context<async_task<bool>>& ctx) {
@@ -1902,6 +1908,8 @@ async_task<bool> ngap_impl::handle_ue_context_release_request(const cu_cp_ue_con
   // Forward message to AMF.
   // Mark UE so retx of request are avoided.
   ue_ctxt.release_requested = true;
+  ue_ctxt.release_request_due_to_user_inactivity =
+      msg.cause == ngap_cause_t{ngap_cause_radio_network_t::user_inactivity};
 
   // Schedule transmission of UE Context Release Request.
   return launch_async([this, msg, ngap_msg](coro_context<async_task<bool>>& ctx) {
@@ -1919,6 +1927,8 @@ async_task<bool> ngap_impl::handle_ue_context_release_request(const cu_cp_ue_con
                      msg.ue_index,
                      ngap_msg.pdu.init_msg().value.ue_context_release_request()->ran_ue_ngap_id,
                      ngap_msg.pdu.init_msg().value.ue_context_release_request()->amf_ue_ngap_id);
+        // Allow a later request to be sent.
+        ue_ctxt_list[msg.ue_index].release_requested = false;
         CORO_EARLY_RETURN(false);
       }
       start_release_request_timer(ue_ctxt_list[msg.ue_index]);
@@ -2270,6 +2280,16 @@ void ngap_impl::on_release_request_timer_expired(ran_ue_id_t ran_ue_id)
     return;
   }
 
+  // Without a release, the UE would hold its resources until the AMF connection is lost.
+  ue_ctxt.logger.log_warning("No UEContextReleaseCommand received after {}ms. Releasing UE locally",
+                             ue_ctxt.release_request_timer.duration().count());
+  ue_ctxt.release_requested = false;
+  ue_ctxt.release_scheduled = true;
+  schedule_local_release(ue_ctxt);
+}
+
+void ngap_impl::schedule_local_release(ngap_ue_context& ue_ctxt)
+{
   auto* ue = ue_ctxt.get_cu_cp_ue();
   ocudu_assert(ue != nullptr,
                "ue={} ran_ue={} amf_ue={}: UE for UE context doesn't exist",
@@ -2277,18 +2297,28 @@ void ngap_impl::on_release_request_timer_expired(ran_ue_id_t ran_ue_id)
                fmt::underlying(ue_ctxt.ue_ids.ran_ue_id),
                ue_ctxt.ue_ids.amf_ue_id);
 
-  // Without a release, the UE would hold its resources until the AMF connection is lost.
-  ue_ctxt.logger.log_warning("No UEContextReleaseCommand received after {}ms. Releasing UE locally",
-                             ue_ctxt.release_request_timer.duration().count());
-  ue_ctxt.release_requested = false;
-  ue_ctxt.release_scheduled = true;
-  if (not ue->schedule_async_task(
-          launch_async([this, ue_index = ue_ctxt.ue_ids.ue_index](coro_context<async_task<void>>& ctx) {
-            CORO_BEGIN(ctx);
-            CORO_AWAIT(cu_cp_notifier.on_new_ue_context_release_command(
-                {ue_index, ngap_cause_radio_network_t::release_due_to_ngran_generated_reason, true}));
-            CORO_RETURN();
-          }))) {
+  const ran_ue_id_t      ran_ue_id = ue_ctxt.ue_ids.ran_ue_id;
+  const cu_cp_ue_index_t ue_index  = ue_ctxt.ue_ids.ue_index;
+  if (not ue->schedule_async_task(launch_async([this, ran_ue_id, ue_index](coro_context<async_task<void>>& ctx) {
+        CORO_BEGIN(ctx);
+        {
+          ngap_ue_context* current_ue_ctxt = ue_ctxt_list.find(ran_ue_id);
+          if (current_ue_ctxt == nullptr) {
+            logger.debug("ran_ue={}: Dropping local release. UE context not found", fmt::underlying(ran_ue_id));
+            CORO_EARLY_RETURN();
+          }
+          // A reestablishment or handover queued before this task can have moved the UE context to a new UE index. The
+          // release then runs in the task scheduler of the new UE, so that it doesn't interleave with its procedures.
+          if (current_ue_ctxt->ue_ids.ue_index != ue_index) {
+            current_ue_ctxt->logger.log_debug("Moving local release from ue={} to the new UE index", ue_index);
+            schedule_local_release(*current_ue_ctxt);
+            CORO_EARLY_RETURN();
+          }
+        }
+        CORO_AWAIT(cu_cp_notifier.on_new_ue_context_release_command(
+            {ue_index, ngap_cause_radio_network_t::release_due_to_ngran_generated_reason, true}));
+        CORO_RETURN();
+      }))) {
     // Keep waiting for the AMF, and retry the local release when the timer expires again.
     ue_ctxt.logger.log_warning("Cannot schedule the local release. Retrying in {}ms",
                                ue_ctxt.release_request_timer.duration().count());

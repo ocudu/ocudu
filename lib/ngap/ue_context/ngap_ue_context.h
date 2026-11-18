@@ -40,6 +40,8 @@ struct ngap_ue_context {
   unique_timer request_pdu_session_timer;
   /// Releases the UE locally if the AMF doesn't answer the UE CONTEXT RELEASE REQUEST (implementation-defined).
   unique_timer release_request_timer;
+  /// Whether the pending UE CONTEXT RELEASE REQUEST has the cause user inactivity, for which the AMF can keep the UE.
+  bool release_request_due_to_user_inactivity = false;
 
   bool                                                       release_requested                     = false;
   bool                                                       release_scheduled                     = false;

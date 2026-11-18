@@ -284,6 +284,10 @@ private:
   /// \brief Callback for the Release Request Timer expiration. Releases the UE without the AMF.
   void on_release_request_timer_expired(ran_ue_id_t ran_ue_id);
 
+  /// \brief Schedules the local release of the UE in the task scheduler of the UE. If the UE context moved to a new UE
+  /// index before the release runs, the release is scheduled again in the task scheduler of the new UE.
+  void schedule_local_release(ngap_ue_context& ue_ctxt);
+
   /// \brief Validates consistent UE id pair. It checks if an existing context already exists
   /// for the received AMF-UE-NGAP-ID and checks if it matches the received RAN-UE-NGAP-ID.
   /// \param[in] ran_ue_ngap_id The received RAN-UE-NGAP-ID.
