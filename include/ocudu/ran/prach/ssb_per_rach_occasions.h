@@ -19,6 +19,30 @@ inline float ssb_per_rach_occ_to_float(ssb_per_rach_occasions value)
   return static_cast<float>(1U << (static_cast<unsigned>(value))) / 8.0f;
 }
 
+/// Returns the number of SSBs per RACH occasion as written in TS 38.331, e.g. "1/8" or "2".
+inline const char* to_string(ssb_per_rach_occasions value)
+{
+  switch (value) {
+    case ssb_per_rach_occasions::one_eighth:
+      return "1/8";
+    case ssb_per_rach_occasions::one_forth:
+      return "1/4";
+    case ssb_per_rach_occasions::one_half:
+      return "1/2";
+    case ssb_per_rach_occasions::one:
+      return "1";
+    case ssb_per_rach_occasions::two:
+      return "2";
+    case ssb_per_rach_occasions::four:
+      return "4";
+    case ssb_per_rach_occasions::eight:
+      return "8";
+    case ssb_per_rach_occasions::sixteen:
+      return "16";
+  }
+  return "invalid";
+}
+
 /// Number of SS/PBCH block indexes associated with one PRACH occasion, rounded up to unity.
 inline unsigned get_nof_ssb_per_ro(ssb_per_rach_occasions value)
 {

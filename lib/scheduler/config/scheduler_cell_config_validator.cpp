@@ -17,6 +17,7 @@
 #include "ocudu/ran/prach/prach_configuration.h"
 #include "ocudu/ran/prach/prach_helper.h"
 #include "ocudu/ran/prach/prach_time_mapping.h"
+#include "ocudu/ran/prach/ssb_to_ro_mapping.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
 #include "ocudu/scheduler/config/csi_helper.h"
 #include "ocudu/scheduler/config/ran_cell_config_helper.h"
@@ -89,6 +90,15 @@ static error_type<std::string> validate_rach_cfg_common(const sched_cell_configu
   // MsgA preambles resolve their SS/PBCH block from the first time-domain occasion of the PRACH slot.
   VERIFY(not rach_cfg_cmn.two_step_rach_cfg.has_value() or prach_cfg.nof_occasions_within_slot <= 1,
          "2-step RACH is not supported with time multiplexed PRACH occasions");
+
+  // An association period has to hold a complete mapping cycle of the active SS/PBCH blocks (TS 38.213 Section 8.1).
+  HANDLE_CODE(prach_helper::ssb_to_ro_association_is_valid(
+      prach_helper::prach_occasion_mapping_config{msg.ran.dl_carrier.band,
+                                                  msg.ran.ul_cfg_common.init_ul_bwp.generic_params.scs,
+                                                  msg.ran.ul_cfg_common.init_ul_bwp.generic_params.cp,
+                                                  rach_cfg_cmn,
+                                                  msg.ran.ssb_cfg,
+                                                  msg.ran.tdd_cfg}));
 
   // Check PRACH root sequence index.
   code = prach_helper::prach_root_sequence_index_is_valid(rach_cfg_cmn.prach_root_seq_index, prach_cfg.format);

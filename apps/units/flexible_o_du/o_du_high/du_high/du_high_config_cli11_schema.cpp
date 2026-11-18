@@ -1867,10 +1867,16 @@ static void configure_cli11_prach_args(CLI::App& app, du_high_unit_rach_config& 
       [&prach_params](const std::string& value) {
         if (value == "1") {
           prach_params.nof_ssb_per_ro = ssb_per_rach_occasions::one;
+        } else if (value == "1/2") {
+          prach_params.nof_ssb_per_ro = ssb_per_rach_occasions::one_half;
+        } else if (value == "1/4") {
+          prach_params.nof_ssb_per_ro = ssb_per_rach_occasions::one_forth;
+        } else if (value == "1/8") {
+          prach_params.nof_ssb_per_ro = ssb_per_rach_occasions::one_eighth;
         }
       },
       "Number of SSBs per RACH occasion")
-      ->enum_values({"1"});
+      ->enum_values({"1/8", "1/4", "1/2", "1"});
   add_option(app,
              "--nof_cb_preambles_per_ssb",
              prach_params.nof_cb_preambles_per_ssb,

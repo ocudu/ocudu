@@ -104,6 +104,27 @@ TEST(ssb_to_ro_mapping_test, one_ssb_per_occasion_cycles_over_the_active_ssbs)
   ASSERT_EQ(ssb_of(mapping, 7, 3), 6U);
 }
 
+TEST(ssb_to_ro_mapping_test, single_ssb_maps_no_occasion_after_the_last_complete_cycle)
+{
+  // Index 98 of TS 38.211 Table 6.3.3.2-2 has six format A1 occasions in subframe 4 of every system frame. With 1/8 SSB
+  // per occasion, the only SS/PBCH block needs eight occasions, so the association period spans two system frames and
+  // the last four occasions of the second one map to no SS/PBCH block (TS 38.213 Section 8.1).
+  const rach_config_common rach_cfg = make_rach_cfg(ssb_per_rach_occasions::one_eighth, 1, 98);
+  const ssb_configuration  ssb_cfg  = make_ssb_cfg(0b00100000, 8);
+  const ssb_to_ro_mapping  mapping  = make_fdd_mapping(rach_cfg, ssb_cfg);
+
+  ASSERT_EQ(mapping.association_period_frames(), 2);
+  for (unsigned td = 0; td != 6; ++td) {
+    EXPECT_EQ(mapping.get_ssb_index(slot_point{0, 0, 4}, td, 0, 0), ssb_id_t(2)) << "sfn=0 td=" << td;
+  }
+  for (unsigned td = 0; td != 2; ++td) {
+    EXPECT_EQ(mapping.get_ssb_index(slot_point{0, 1, 4}, td, 0, 0), ssb_id_t(2)) << "sfn=1 td=" << td;
+  }
+  for (unsigned td = 2; td != 6; ++td) {
+    EXPECT_FALSE(mapping.get_ssb_index(slot_point{0, 1, 4}, td, 0, 0).has_value()) << "sfn=1 td=" << td;
+  }
+}
+
 TEST(ssb_to_ro_mapping_test, half_ssb_per_occasion_maps_one_ssb_to_two_occasions)
 {
   const rach_config_common rach_cfg = make_rach_cfg(ssb_per_rach_occasions::one_half);

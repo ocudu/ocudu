@@ -211,3 +211,29 @@ TEST(scheduler_cell_config_validator_test, two_step_rach_with_time_multiplexed_p
             std::string::npos)
       << result.error();
 }
+
+TEST(scheduler_cell_config_validator_test, fractional_ssb_per_rach_occasion_that_fits_an_association_period_is_valid)
+{
+  sched_cell_configuration_request_message msg = sched_config_helper::make_default_sched_cell_configuration_request();
+  // One PRACH occasion per system frame, so the eight occasions of the only SS/PBCH block fit in eight frames.
+  msg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->nof_ssb_per_ro = ssb_per_rach_occasions::one_eighth;
+
+  const auto result = config_validators::validate_sched_cell_configuration_request_message(
+      msg, config_helpers::make_default_scheduler_expert_config());
+  ASSERT_TRUE(result.has_value()) << result.error();
+}
+
+TEST(scheduler_cell_config_validator_test, fractional_ssb_per_rach_occasion_beyond_the_association_period_is_invalid)
+{
+  sched_cell_configuration_request_message msg = sched_config_helper::make_default_sched_cell_configuration_request();
+  auto&                                    rach_cfg = *msg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
+  // TS 38.211 Table 6.3.3.2-2, index 0: one PRACH occasion every 16 system frames, the longest association period
+  // (TS 38.213 Table 8.1-1), whereas the only SS/PBCH block needs eight.
+  rach_cfg.rach_cfg_generic.prach_config_index = 0;
+  rach_cfg.nof_ssb_per_ro                      = ssb_per_rach_occasions::one_eighth;
+
+  const auto result = config_validators::validate_sched_cell_configuration_request_message(
+      msg, config_helpers::make_default_scheduler_expert_config());
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("cannot map the 1 active SS/PBCH blocks"), std::string::npos) << result.error();
+}

@@ -164,4 +164,14 @@ TEST(du_multiple_ssb_beams_config_test, roundtrip)
   assert_roundtrip(YAML::Dump(node), &load_and_emit, "du multiple SSB beams");
 }
 
+/// A fractional number of SSBs per RACH occasion is dumped in the notation the parser accepts.
+TEST(du_fractional_ssb_per_ro_config_test, roundtrip)
+{
+  YAML::Node cfg = YAML::Load(read_file(CONFIGS + "/du_rf_b200_tdd_n78_20mhz.yml"));
+
+  cfg["cell_cfg"]["prach"]["nof_ssb_per_ro"] = "1/8";
+
+  assert_roundtrip(YAML::Dump(cfg), &load_and_emit, "du fractional SSB per RACH occasion");
+}
+
 } // namespace
