@@ -8,5 +8,7 @@ add_subdirectory(p7)
 set_directory_properties(PROPERTIES LABELS "fapi")
 
 add_executable(fapi_power_unit_test fapi_power_unit_test.cpp)
-target_link_libraries(fapi_power_unit_test GTest::gtest GTest::gtest_main)
+target_link_libraries(fapi_power_unit_test PRIVATE
+        gtest
+        gtest_main)
 gtest_discover_tests(fapi_power_unit_test)
