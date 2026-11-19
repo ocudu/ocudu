@@ -437,6 +437,23 @@ static void manage_hal_optional(CLI::App& app, du_low_unit_config& parsed_cfg)
 }
 #endif
 
+static void configure_cli11_cuda_args(CLI::App& app, du_low_unit_cuda_config& cuda_params)
+{
+  auto prach_acceleration_mode_check = [](const std::string& value) -> std::string {
+    if ((value == "auto") || (value == "enabled") || (value == "disabled")) {
+      return {};
+    }
+    return "Invalid PRACH acceleration mode. Accepted values [auto,enabled,disabled]";
+  };
+
+  add_option(app,
+             "--prach_acceleration_mode",
+             cuda_params.prach_acceleration_mode,
+             "PRACH detection acceleration mode: auto, enabled or disabled")
+      ->capture_default_str()
+      ->check(prach_acceleration_mode_check);
+}
+
 static void configure_cli11_metrics_args(CLI::App& app, du_low_unit_metrics_config& metrics_params)
 {
   CLI::App* layers_subcmd = add_subcommand(app, "layers", "Layer basis metrics configuration")->configurable();
@@ -481,6 +498,10 @@ void ocudu::configure_cli11_with_du_low_config_schema(CLI::App& app, du_low_unit
   // Expert execution section.
   CLI::App* expert_subcmd = add_subcommand(app, "expert_execution", "Expert execution configuration")->configurable();
   configure_cli11_expert_execution_args(*expert_subcmd, parsed_cfg.expert_execution_cfg);
+
+  // CUDA section.
+  CLI::App* cuda_subcmd = add_subcommand(app, "cuda", "CUDA configuration")->configurable();
+  configure_cli11_cuda_args(*cuda_subcmd, parsed_cfg.cuda_cfg);
 
 #ifdef DPDK_FOUND
   // HAL section.

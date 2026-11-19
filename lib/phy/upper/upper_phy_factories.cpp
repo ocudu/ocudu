@@ -668,6 +668,19 @@ create_ul_processor_factory(const upper_phy_factory_configuration& config,
       create_prach_detector_factory_sw(dft_factory, prach_gen_factory, prach_detector_factory_cfg);
   report_fatal_error_if_not(prach_factory, "Invalid PRACH detector factory.");
 
+  // The accelerated factory decorates the software one, and each detector it creates owns its device
+  // resources. Wrapping before the pool therefore gives one stream and one set of device buffers per
+  // pooled detector.
+  if (config.prach_acceleration_mode != "disabled") {
+    std::shared_ptr<prach_detector_factory> accelerated_prach_factory =
+        create_prach_detector_factory_cuda(prach_factory, prach_gen_factory);
+    report_fatal_error_if_not(accelerated_prach_factory || (config.prach_acceleration_mode != "enabled"),
+                              "PRACH detection acceleration is not available.");
+    if (accelerated_prach_factory) {
+      prach_factory = std::move(accelerated_prach_factory);
+    }
+  }
+
   // Create PRACH detector pool factory if more than one thread is used.
   if (dependencies.executors.prach_executor.max_concurrency > 1) {
     prach_factory = create_prach_detector_pool_factory(std::move(prach_factory),

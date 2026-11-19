@@ -140,6 +140,11 @@ static void fill_du_low_hal_section(YAML::Node node, const du_low_unit_hal_confi
   }
 }
 
+static void fill_du_low_cuda_section(YAML::Node node, const du_low_unit_cuda_config& config)
+{
+  node["prach_acceleration_mode"] = config.prach_acceleration_mode;
+}
+
 static void fill_du_low_metrics_section(YAML::Node node, const du_low_unit_metrics_config& config)
 {
   app_helpers::fill_metrics_appconfig_in_yaml_schema(node, config.common_metrics_cfg);
@@ -167,6 +172,7 @@ void ocudu::fill_du_low_config_in_yaml_schema(YAML::Node& node, const du_low_uni
   if (config.hal_config) {
     fill_du_low_hal_section(node["hal"], config.hal_config.value());
   }
+  fill_du_low_cuda_section(node["cuda"], config.cuda_cfg);
   fill_du_low_power_calibration_section(node["power_calibration"],
                                         config.power_calibration.dbfs_to_dbm_conversion_factor,
                                         config.power_calibration.db_to_dbfs_conversion_factor);

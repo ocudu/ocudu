@@ -291,6 +291,17 @@ struct du_low_unit_hal_config {
   std::optional<bbdev_appconfig> bbdev_hwacc;
 };
 
+/// CUDA configuration of the DU low.
+struct du_low_unit_cuda_config {
+  /// \brief PRACH detection acceleration mode.
+  ///
+  /// Use one of these options:
+  /// - \c auto: offload the detection to an NVIDIA GPU when the build and the host provide one, or
+  /// - \c enabled: offload the detection and refuse to start when no GPU is available, or
+  /// - \c disabled: detect on the CPU side.
+  std::string prach_acceleration_mode = "auto";
+};
+
 /// Metrics configuration of the DU low.
 struct du_low_unit_metrics_config {
   app_helpers::metrics_config common_metrics_cfg;
@@ -320,6 +331,8 @@ struct du_low_unit_config {
   du_low_unit_expert_execution_config expert_execution_cfg;
   /// HAL configuration.
   std::optional<du_low_unit_hal_config> hal_config;
+  /// CUDA configuration.
+  du_low_unit_cuda_config cuda_cfg;
   /// Metrics configuration.
   du_low_unit_metrics_config metrics_cfg;
   /// Power calibration factors.

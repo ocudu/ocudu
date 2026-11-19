@@ -327,6 +327,13 @@ struct upper_phy_factory_configuration {
   ///
   /// Scales the default PRACH detection threshold for the current configuration by the given value.
   float prach_th_correction_factor;
+  /// \brief PRACH detection acceleration mode.
+  ///
+  /// Use one of these options:
+  /// - \c auto: offload the detection to an NVIDIA GPU when the build and the host provide one, or
+  /// - \c enabled: offload the detection and refuse to start when no GPU is available, or
+  /// - \c disabled: detect on the CPU side.
+  std::string prach_acceleration_mode = "auto";
   /// \brief PUSCH channel estimator frequency-domain smoothing strategy.
   ///
   /// Use one of these options:
