@@ -74,6 +74,7 @@ protected:
     req.ran.init_bwp.cg_cfg = cg_builder_params{.periodicity         = cg_configuration::periodicity_t::sl40,
                                                 .type                = cg_builder_params::cg_type::type2,
                                                 .max_nof_cell_cg_rbs = GetParam().max_nof_cell_cg_rbs};
+    req.rrm.cg              = config_helpers::make_default_cell_cg_config(req.ran);
     return req;
   }
 
@@ -83,7 +84,7 @@ protected:
   {
     ue_cell_config ue_cell_cfg           = config_helpers::make_default_ue_cell_config(cell_cfg.params);
     ue_cell_cfg.serv_cell_cfg.cell_index = cell_index;
-    ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_cell_cfg.rrm.cg.reset();
     return ue_cell_cfg;
   }
 
@@ -131,8 +132,7 @@ protected:
     unsigned nof_allocated = 0;
     for (unsigned i = 0; i != MAX_NOF_DU_UES; ++i) {
       ue_cell_config ue_cell_cfg = make_ue_cell_cfg(cell_index);
-      if (not cg_res_mng.build_ue_cg_config(ue_cell_cfg) or
-          not ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value()) {
+      if (not cg_res_mng.build_ue_cg_config(ue_cell_cfg) or not ue_cell_cfg.rrm.cg.has_value()) {
         break;
       }
       ++nof_allocated;
@@ -165,8 +165,8 @@ TEST_P(configured_grant_type2_rrm_test, admitted_ues_get_a_type2_cg_config)
   ASSERT_TRUE(ue.has_value()) << "CG allocation failed for a single UE";
 
   ASSERT_TRUE(ue->serv_cell_cfg.ul_config.has_value());
-  ASSERT_TRUE(ue->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
-  const auto& cg_cfg = ue->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.value();
+  ASSERT_TRUE(ue->rrm.cg.has_value());
+  const cg_configuration cg_cfg = config_helpers::make_default_cell_cg_config(cell_cfg.params);
   EXPECT_EQ(cg_cfg.periodicity, cg_configuration::periodicity_t::sl40);
   // Type 2 CG: the grant is given by DCI at activation, not by RRC.
   EXPECT_FALSE(cg_cfg.rrc_configured_ul_grant_cfg.has_value());
@@ -181,8 +181,7 @@ TEST_P(configured_grant_type2_rrm_test, ue_is_refused_once_the_cell_is_full)
   ue_cell_config extra_ue = make_ue_cell_cfg();
 
   EXPECT_FALSE(cg_res_mng.build_ue_cg_config(extra_ue)) << "UE admitted beyond the cell CG capacity";
-  EXPECT_FALSE(extra_ue.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value())
-      << "a refused UE must be left without a CG configuration";
+  EXPECT_FALSE(extra_ue.rrm.cg.has_value()) << "a refused UE must be left without a CG configuration";
 }
 
 /// Allocating twice for the same UE must consume one slot, not two. An overcount would silently cost the cell one UE
@@ -191,10 +190,10 @@ TEST_P(configured_grant_type2_rrm_test, allocating_twice_for_the_same_ue_consume
 {
   ue_cell_config ue_cell_cfg = make_ue_cell_cfg();
   ASSERT_TRUE(cg_res_mng.build_ue_cg_config(ue_cell_cfg));
-  const cg_configuration cg_cfg_after_first_alloc = ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.value();
+  const ue_cg_rrm_config cg_after_first_alloc = ue_cell_cfg.rrm.cg.value();
 
   EXPECT_TRUE(cg_res_mng.build_ue_cg_config(ue_cell_cfg)) << "re-allocating for an already configured UE must succeed";
-  EXPECT_EQ(ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.value(), cg_cfg_after_first_alloc)
+  EXPECT_TRUE(ue_cell_cfg.rrm.cg.value() == cg_after_first_alloc)
       << "the CG configuration of the UE must be left untouched";
 
   // The cell must have room for its remaining capacity, i.e. the second call consumed nothing.
@@ -234,7 +233,7 @@ TEST_P(configured_grant_type2_rrm_test, unregistered_cell_is_skipped)
   ue_cell_config ue_cell_cfg = make_ue_cell_cfg(to_du_cell_index(1));
 
   EXPECT_TRUE(cg_res_mng.build_ue_cg_config(ue_cell_cfg));
-  EXPECT_FALSE(ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+  EXPECT_FALSE(ue_cell_cfg.rrm.cg.has_value());
 }
 
 /// Deallocating a UE of a cell the resource manager does not know about must leave the registered cells untouched.
@@ -246,8 +245,7 @@ TEST_P(configured_grant_type2_rrm_test, dealloc_on_an_unregistered_cell_is_a_no_
   // A UE that does hold a CG config, so that the deallocation is not short-circuited by the missing config, but whose
   // cell was never registered.
   ue_cell_config ue_on_other_cell = make_ue_cell_cfg(to_du_cell_index(1));
-  ue_on_other_cell.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.emplace(
-      config_helpers::make_default_cell_cg_config(cell_cfg.params));
+  ue_on_other_cell.rrm.cg.emplace();
   cg_res_mng.reset_ue_cg_config(ue_on_other_cell);
 
   EXPECT_FALSE(add_ue(to_du_ue_index(nof_allocated)).has_value())
@@ -267,7 +265,7 @@ TEST_P(configured_grant_type2_rrm_test, removed_cell_is_skipped_and_re_adding_it
   // The cell is no longer registered, so the allocation is skipped: it reports success without setting a CG config.
   ue_cell_config ue_on_removed_cell = make_ue_cell_cfg();
   EXPECT_TRUE(cg_res_mng.build_ue_cg_config(ue_on_removed_cell));
-  EXPECT_FALSE(ue_on_removed_cell.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+  EXPECT_FALSE(ue_on_removed_cell.rrm.cg.has_value());
 
   // The UEs of the previous incarnation of the cell no longer count against it.
   cg_res_mng.add_cell(to_du_cell_index(0), cell_cfg.params);
@@ -328,10 +326,10 @@ TEST(configured_grant_type2_rrm_capacity_test, cell_without_usable_cg_offset_adm
   res_mng.add_cell(to_du_cell_index(0), du_cfg.ran);
 
   ue_cell_config ue_cell_cfg = config_helpers::make_default_ue_cell_config(du_cfg.ran);
-  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+  ue_cell_cfg.rrm.cg.reset();
 
   EXPECT_FALSE(res_mng.build_ue_cg_config(ue_cell_cfg)) << "a UE was admitted to a cell with no usable CG slot offset";
-  EXPECT_FALSE(ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+  EXPECT_FALSE(ue_cell_cfg.rrm.cg.has_value());
 }
 
 } // namespace

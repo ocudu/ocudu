@@ -80,7 +80,7 @@ protected:
     ue_req.ue_index = ue_idx;
     ue_req.crnti    = crnti;
     ASSERT_TRUE(ue_req.cfg.cells.has_value() and not ue_req.cfg.cells->empty());
-    ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_req.cfg.cells->front().ded->rrm.cg.reset();
     add_ue(ue_req, /*wait_notification=*/true);
   }
 
@@ -95,7 +95,7 @@ protected:
   {
     auto ue_req = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
     ASSERT_TRUE(ue_req.cfg.cells.has_value() and not ue_req.cfg.cells->empty());
-    ASSERT_TRUE(ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+    ASSERT_TRUE(ue_req.cfg.cells->front().ded->rrm.cg.has_value());
 
     sched_ue_reconfiguration_message reconf;
     reconf.ue_index = ue_idx;
@@ -176,25 +176,6 @@ protected:
     if (activation != nullptr) {
       *activation = *act;
     }
-  }
-
-  /// \brief Reconfigures the test UE with a modified Type 2 CG configuration, and confirms the new configuration.
-  ///
-  /// A new number of CG HARQ processes is enough to make the new CG configuration differ from the installed one.
-  void reconf_type2_cg(unsigned new_nof_harq_procs)
-  {
-    auto ue_req = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
-    ASSERT_TRUE(ue_req.cfg.cells.has_value() and not ue_req.cfg.cells->empty());
-    ASSERT_TRUE(ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
-    ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg->nof_harq_processes = new_nof_harq_procs;
-
-    sched_ue_reconfiguration_message reconf;
-    reconf.ue_index = to_du_ue_index(0);
-    reconf.crnti    = ue_crnti;
-    reconf.cfg      = ue_req.cfg;
-    reconf.cs_rnti  = cs_rnti;
-    sched->handle_ue_reconfiguration_request(reconf);
-    sched->handle_ue_config_applied(to_du_ue_index(0));
   }
 
   /// \brief Sends the CG activation confirmation, which stops the activation from being retried.
@@ -780,24 +761,6 @@ TEST_F(configured_grant_type2_scheduler_test, removing_a_ue_still_pending_activa
   EXPECT_NE(run_until_next_cg_pusch(), nullptr) << "the newly activated UE was given no CG PUSCH occasion";
 }
 
-TEST_F(configured_grant_type2_scheduler_test, reconfiguration_of_an_activated_ue_requires_a_new_activation)
-{
-  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-3");
-
-  // A CG reconfiguration tears the CG down, so the UE needs a new activation DCI, and the wheel entries of the first
-  // activation must be gone. Otherwise the UE sits at two offsets and transmits twice per period.
-  ASSERT_NO_FATAL_FAILURE(activate_ue());
-  confirm_cg_activation();
-  ASSERT_NE(run_until_next_cg_pusch(), nullptr) << "Pre-condition: the UE must have CG occasions before the reconfig";
-
-  ASSERT_NO_FATAL_FAILURE(reconf_type2_cg(/*new_nof_harq_procs=*/8));
-
-  ASSERT_TRUE(run_until_cg_activation(cg_params.period_slots + safety_margin).has_value())
-      << "the reconfigured UE was never activated again";
-  confirm_cg_activation();
-  ASSERT_NO_FATAL_FAILURE(check_cg_puschs_are_periodic());
-}
-
 TEST_F(configured_grant_type2_scheduler_test, reconfiguration_that_leaves_the_cg_unchanged_does_not_disturb_it)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-3");
@@ -901,7 +864,7 @@ protected:
     ue_req.crnti              = ue_crnti;
     ue_req.starts_in_fallback = true;
     ASSERT_EQ(sched_config_helper::to_ue_creation_mode(ue_req), ue_creation_mode::high_layers);
-    ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_req.cfg.cells->front().ded->rrm.cg.reset();
 
     sched->handle_ue_creation_request(ue_req);
     notif.last_ue_index_cfg.reset();

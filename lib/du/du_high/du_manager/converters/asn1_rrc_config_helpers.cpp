@@ -2879,13 +2879,33 @@ static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out, cons
   }
 }
 
-static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&  out,
-                                            const bwp_uplink_dedicated&  src,
-                                            const bwp_uplink_dedicated&  dest,
-                                            const cell_pucch_rrm_config& cell_pucch,
-                                            const cell_pusch_rrm_config& cell_pusch,
-                                            const ue_rrm_config*         src_rrm,
-                                            const ue_rrm_config&         dest_rrm)
+/// Makes the ConfiguredGrantConfig of a UE: the values of the cell, and for a Type 1 CG the grant of the UE.
+static std::optional<cg_configuration> make_ue_cg_config(const std::optional<cg_configuration>& cell_cg,
+                                                         const std::optional<ue_cg_rrm_config>& ue_cg)
+{
+  if (not cell_cg.has_value() or not ue_cg.has_value()) {
+    return std::nullopt;
+  }
+
+  cg_configuration cfg = cell_cg.value();
+  if (cfg.rrc_configured_ul_grant_cfg.has_value()) {
+    auto& grant              = cfg.rrc_configured_ul_grant_cfg.value();
+    grant.time_domain_offset = ue_cg->cg_offset;
+    auto& freq_alloc         = std::get<ra_frequency_type1_configuration>(grant.freq_domain_res);
+    freq_alloc.start_vrb     = ue_cg->vrbs.start();
+    freq_alloc.length_vrb    = ue_cg->vrbs.length();
+  }
+  return cfg;
+}
+
+static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&            out,
+                                            const bwp_uplink_dedicated&            src,
+                                            const bwp_uplink_dedicated&            dest,
+                                            const cell_pucch_rrm_config&           cell_pucch,
+                                            const cell_pusch_rrm_config&           cell_pusch,
+                                            const std::optional<cg_configuration>& cell_cg,
+                                            const ue_rrm_config*                   src_rrm,
+                                            const ue_rrm_config&                   dest_rrm)
 {
   calculate_pucch_config_diff(out, cell_pucch, src_rrm, dest_rrm);
 
@@ -2914,11 +2934,13 @@ static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&  out,
     out.srs_cfg.set_release();
   }
 
-  if ((dest.cg_cfg.has_value() && not src.cg_cfg.has_value()) ||
-      (dest.cg_cfg.has_value() && src.cg_cfg.has_value() && dest.cg_cfg != src.cg_cfg)) {
+  const std::optional<cg_configuration> src_cg =
+      src_rrm != nullptr ? make_ue_cg_config(cell_cg, src_rrm->cg) : std::nullopt;
+  const std::optional<cg_configuration> dest_cg = make_ue_cg_config(cell_cg, dest_rrm.cg);
+  if (dest_cg.has_value() and (not src_cg.has_value() or dest_cg != src_cg)) {
     out.cfg_grant_cfg_present = true;
-    make_asn1_rrc_cfg_grant_cfg(out.cfg_grant_cfg.set_setup(), dest.cg_cfg.value());
-  } else if (src.cg_cfg.has_value() && not dest.cg_cfg.has_value()) {
+    make_asn1_rrc_cfg_grant_cfg(out.cfg_grant_cfg.set_setup(), dest_cg.value());
+  } else if (src_cg.has_value() and not dest_cg.has_value()) {
     out.cfg_grant_cfg_present = true;
     out.cfg_grant_cfg.set_release();
   }
@@ -2979,8 +3001,14 @@ static bool calculate_uplink_config_diff(asn1::rrc_nr::ul_cfg_s& out,
                                          const ue_rrm_config*    src_rrm,
                                          const ue_rrm_config&    dest_rrm)
 {
-  out.init_ul_bwp_present = calculate_bwp_ul_dedicated_diff(
-      out.init_ul_bwp, src.init_ul_bwp, dest.init_ul_bwp, cell_rrm.pucch, cell_rrm.pusch, src_rrm, dest_rrm);
+  out.init_ul_bwp_present = calculate_bwp_ul_dedicated_diff(out.init_ul_bwp,
+                                                            src.init_ul_bwp,
+                                                            dest.init_ul_bwp,
+                                                            cell_rrm.pucch,
+                                                            cell_rrm.pusch,
+                                                            cell_rrm.cg,
+                                                            src_rrm,
+                                                            dest_rrm);
 
   // PUSCH-ServingCellConfig.
   if (pusch_serving_cell_cfg_changed(src_rrm, dest_rrm)) {

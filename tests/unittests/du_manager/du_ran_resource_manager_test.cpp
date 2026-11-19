@@ -1203,14 +1203,14 @@ TEST(du_ran_resource_manager_cg_cs_rnti_test, cs_rnti_is_requested_as_long_as_th
     auto resp = ue_res.update(to_du_cell_index(0), make_drb_setup_req(ue_idx, drb_id_t::drb1));
     ASSERT_FALSE(resp.failed());
     ASSERT_TRUE(resp.failed_drbs.empty());
-    ASSERT_TRUE(ue_res->cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+    ASSERT_TRUE(ue_res->cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value());
     EXPECT_TRUE(resp.cs_rnti_requested);
 
     // Second DRB: the UE keeps its CG, so the CS-RNTI is still requested.
     resp = ue_res.update(to_du_cell_index(0), make_drb_setup_req(ue_idx, drb_id_t::drb2));
     ASSERT_FALSE(resp.failed());
     ASSERT_TRUE(resp.failed_drbs.empty());
-    ASSERT_TRUE(ue_res->cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+    ASSERT_TRUE(ue_res->cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value());
     EXPECT_TRUE(resp.cs_rnti_requested) << "the CS-RNTI would be released while the UE keeps its CG";
 
     // All DRBs removed: the CG is released, and so is the CS-RNTI.
@@ -1219,8 +1219,7 @@ TEST(du_ran_resource_manager_cg_cs_rnti_test, cs_rnti_is_requested_as_long_as_th
     rem_req.drbs_to_rem = {drb_id_t::drb1, drb_id_t::drb2};
     resp                = ue_res.update(to_du_cell_index(0), rem_req);
     ASSERT_FALSE(resp.failed());
-    ASSERT_FALSE(
-        ue_res->cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+    ASSERT_FALSE(ue_res->cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value());
     EXPECT_FALSE(resp.cs_rnti_requested);
   }
 }

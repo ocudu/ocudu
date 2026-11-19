@@ -171,6 +171,10 @@ static ue_bwp_config make_ue_bwp_config(const ue_bwp_config& bwp_cfg, const ue_r
   cfg.ul.pucch.sr_offset              = rrm_cfg.pucch.sr_offset;
   cfg.ul.pucch.rep_f1_3_4_enabled     = rrm_cfg.pucch.rep_f1_3_4_enabled;
   cfg.ul.pucch.rep_f0_2_enabled       = rrm_cfg.pucch.rep_f0_2_enabled;
+  cfg.ul.cg.reset();
+  if (rrm_cfg.cg.has_value()) {
+    cfg.ul.cg.emplace(ue_cg_config{.cg_offset = rrm_cfg.cg->cg_offset, .vrbs = rrm_cfg.cg->vrbs});
+  }
   cfg.ul.csi.periodic_report.reset();
   if (rrm_cfg.csi.periodic_report.has_value()) {
     cfg.ul.csi.periodic_report.emplace(ue_periodic_csi_config{.pucch_res_id = rrm_cfg.csi.periodic_report->res_id,

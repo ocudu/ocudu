@@ -10,6 +10,7 @@
 #include "ocudu/ran/pdsch/pdsch_mcs.h"
 #include "ocudu/ran/pusch/pusch_mcs.h"
 #include "ocudu/ran/pusch/tx_scheme_configuration.h"
+#include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
 #include "ocudu/scheduler/rrm/cell_pucch_resources.h"
 #include <optional>
@@ -114,16 +115,29 @@ struct ue_pusch_rrm_config {
   }
 };
 
+/// Configured grant resources that the RRM allocates to a UE.
+struct ue_cg_rrm_config {
+  /// Slot offset of the grant within the period of the configured grant. It is not used by the Type 2 configured grant.
+  unsigned cg_offset = 0;
+  /// VRBs of the grant. They are not used by the Type 2 configured grant.
+  vrb_interval vrbs;
+
+  bool operator==(const ue_cg_rrm_config& other) const { return cg_offset == other.cg_offset and vrbs == other.vrbs; }
+};
+
 /// Resources that the RRM allocates to a UE in a cell.
 struct ue_rrm_config {
   ue_pucch_rrm_config pucch;
   ue_csi_rrm_config   csi;
   ue_pdsch_rrm_config pdsch;
   ue_pusch_rrm_config pusch;
+  /// Configured grant of the UE. Absent if the UE has none.
+  std::optional<ue_cg_rrm_config> cg;
 
   bool operator==(const ue_rrm_config& other) const
   {
-    return pucch == other.pucch and csi == other.csi and pdsch == other.pdsch and pusch == other.pusch;
+    return pucch == other.pucch and csi == other.csi and pdsch == other.pdsch and pusch == other.pusch and
+           cg == other.cg;
   }
 };
 

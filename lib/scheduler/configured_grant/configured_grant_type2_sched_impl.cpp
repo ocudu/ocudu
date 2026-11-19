@@ -96,8 +96,7 @@ configured_grant_type2_sched_impl::configured_grant_type2_sched_impl(const cell_
 
 bool configured_grant_type2_sched_impl::has_cg_grant_cfg(const ue_cell_configuration& ue_cfg) const
 {
-  const auto* ul_ded = ue_cfg.init_bwp().ul.ded();
-  return ul_ded != nullptr and ul_ded->cg_cfg.has_value();
+  return ue_cfg.has_cg();
 }
 
 std::vector<configured_grant_type2_sched_impl::ue_pending_activation>::iterator
@@ -190,11 +189,7 @@ void configured_grant_type2_sched_impl::add_reconf_ue(const ue_cell_configuratio
     return;
   }
 
-  const auto* new_ul_ded = new_ue_cfg.init_bwp().ul.ded();
-  const auto* old_ul_ded = old_ue_cfg->init_bwp().ul.ded();
-
-  if (new_ul_ded != nullptr and old_ul_ded != nullptr and new_ul_ded->cg_cfg.has_value() and
-      old_ul_ded->cg_cfg.has_value() and new_ul_ded->cg_cfg.value() == old_ul_ded->cg_cfg.value()) {
+  if (new_ue_cfg.has_cg() and old_ue_cfg->has_cg() and new_ue_cfg.ue_cg() == old_ue_cfg->ue_cg()) {
     // CG configuration unchanged, so there is nothing to do.
     // NOTE: the DCI 0_1 PUSCH TDRA list can change in this reconfiguration, as the dedicated list replaces the common
     // one once the UE capabilities enable PUSCH repetitions. The index keeps selecting the same row, as the dedicated
@@ -243,7 +238,7 @@ void configured_grant_type2_sched_impl::start_ue_cg_activation(du_ue_index_t ue_
     return;
   }
 
-  if (u->get_pcell().cfg().init_bwp().ul.cg_cfg() == nullptr) {
+  if (not u->get_pcell().cfg().has_cg()) {
     // CG not configured.
     return;
   }
@@ -417,8 +412,7 @@ configured_grant_type2_sched_impl::activate_ue(cell_resource_allocator& cell_all
   std::optional<cg_type2_resource> candidate_resource;
   std::optional<unsigned>          candidate_cg_offset;
 
-  const auto cg_period_slots =
-      static_cast<unsigned>(u.get_pcell().cfg().init_bwp().ul.ded()->cg_cfg.value().periodicity);
+  const auto cg_period_slots = static_cast<unsigned>(u.get_pcell().cfg().cg_cfg().periodicity);
 
   // The CG offset below is a phase within the UE CG period, but cg_type2_resource_manager tracks resource occupancy
   // in a wheel sized by the cell CG period. If the two differed, a UE whose period is shorter would recur on offsets

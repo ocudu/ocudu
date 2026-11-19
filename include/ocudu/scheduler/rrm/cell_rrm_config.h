@@ -7,6 +7,7 @@
 
 #include "ocudu/adt/span.h"
 #include "ocudu/adt/static_vector.h"
+#include "ocudu/ran/configured_grant/cg_configuration.h"
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/dmrs/dmrs.h"
 #include "ocudu/ran/dmrs/dmrs_uplink_config.h"
@@ -87,6 +88,8 @@ struct cell_rrm_config {
   cell_pdsch_rrm_config pdsch;
   cell_csi_rrm_config   csi;
   cell_pusch_rrm_config pusch;
+  /// Configured grant of the cell. Absent if the cell has none.
+  std::optional<cg_configuration> cg;
 };
 
 /// \brief Makes the PDSCH time domain allocation list of the UEs with repetitions: the common list plus one entry for

@@ -5,7 +5,9 @@
 
 #pragma once
 
+#include "ocudu/ran/dmrs/dmrs_uplink_config.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
+#include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/bwp_configuration.h"
 #include "ocudu/scheduler/config/pucch_resource_builder_params.h"
 #include "ocudu/scheduler/config/serving_cell_config.h"

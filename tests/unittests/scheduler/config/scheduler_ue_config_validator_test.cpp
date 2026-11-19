@@ -5,6 +5,7 @@
 
 #include "lib/scheduler/config/du_cell_group_config_pool.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
+#include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include "ocudu/scheduler/config/scheduler_ue_config_validator.h"
 #include <gtest/gtest.h>
@@ -31,7 +32,10 @@ protected:
     du_cell_group_config_pool                cfg_pool;
     sched_cell_configuration_request_message cell_req =
         sched_config_helper::make_default_sched_cell_configuration_request();
-    cell_req.ran.init_bwp.cg_cfg                                                    = cg_builder_params{.type = type};
+    cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = type};
+    cell_req.rrm.cg              = config_helpers::make_default_cell_cg_config(cell_req.ran);
+    // The transform precoder of the CG is the same for all the UEs of the cell.
+    cell_req.rrm.cg->trans_precoder                                                 = cg_tp;
     cell_req.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->msg3_transform_precoder = msg3_tp;
     cell_req.rrm.pusch.transform_precoding_enabled                                  = ded_tp;
 
@@ -40,9 +44,6 @@ protected:
         sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
 
     ocudu_assert(ue_req.cfg.cells->front().ded.has_value(), "Dedicated configuration is required for this test");
-    auto& ul_cfg                              = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config.value();
-    ul_cfg.init_ul_bwp.cg_cfg->trans_precoder = cg_tp;
-
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
   }
 
@@ -113,6 +114,9 @@ protected:
     sched_cell_configuration_request_message cell_req =
         sched_config_helper::make_default_sched_cell_configuration_request();
     cell_req.ran.init_bwp.cg_cfg              = cg_builder_params{.type = type};
+    cell_req.rrm.cg                           = config_helpers::make_default_cell_cg_config(cell_req.ran);
+    cell_req.rrm.cg->cg_dmrs_cfg.type         = cg_dmrs.type;
+    cell_req.rrm.cg->cg_dmrs_cfg.max_length   = cg_dmrs.max_length;
     cell_req.rrm.pusch.dmrs_type_a.type       = ded_dmrs.type;
     cell_req.rrm.pusch.dmrs_type_a.max_length = ded_dmrs.max_length;
 
@@ -121,9 +125,6 @@ protected:
         sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
 
     ocudu_assert(ue_req.cfg.cells->front().ded.has_value(), "Dedicated configuration is required for this test");
-    auto& ul_cfg                                      = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config.value();
-    ul_cfg.init_ul_bwp.cg_cfg->cg_dmrs_cfg.type       = cg_dmrs.type;
-    ul_cfg.init_ul_bwp.cg_cfg->cg_dmrs_cfg.max_length = cg_dmrs.max_length;
 
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
   }
@@ -236,13 +237,12 @@ protected:
   error_type<std::string> validate(search_space_configuration::ue_specific_dci_format uss_fmt)
   {
     cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = cg_builder_params::cg_type::type2};
+    cell_req.rrm.cg              = config_helpers::make_default_cell_cg_config(cell_req.ran);
     cell_req.ran.init_bwp.pdcch_cfg->search_spaces[0].set_non_ss0_monitored_dci_formats(uss_fmt);
 
     const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
     sched_ue_creation_request_message ue_req =
         sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
-    // A Type 2 CG carries no RRC-configured grant.
-    ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg->rrc_configured_ul_grant_cfg.reset();
 
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
   }
@@ -279,6 +279,7 @@ protected:
   error_type<std::string> validate(uint8_t nof_repetitions, bool prepend_row = false)
   {
     cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = cg_builder_params::cg_type::type2};
+    cell_req.rrm.cg              = config_helpers::make_default_cell_cg_config(cell_req.ran);
 
     // The activation resolves against the dedicated list whenever one is configured, so the rows of the list of the
     // cell are the only candidates that the scheduler would have.
@@ -302,8 +303,6 @@ protected:
     sched_ue_creation_request_message ue_req =
         sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
     auto& ded = ue_req.cfg.cells->front().ded;
-    // A Type 2 CG carries no RRC-configured grant.
-    ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg->rrc_configured_ul_grant_cfg.reset();
     // The UE has PUSCH repetitions, so it uses the list of the cell.
     ded->rrm.pusch.max_nof_repetitions = 2;
 

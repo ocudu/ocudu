@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include "ocudu/ran/configured_grant/cg_configuration.h"
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/pdcch/downlink_preemption.h"
 #include "ocudu/ran/pucch/pucch_configuration.h"
@@ -72,13 +71,12 @@ struct bwp_downlink_dedicated {
 /// Used to configure the dedicated UE-specific parameters of an UL BWP.
 /// \remark See TS 38.331, BWP-UplinkDedicated.
 struct bwp_uplink_dedicated {
-  std::optional<pusch_config>     pusch_cfg;
-  std::optional<cg_configuration> cg_cfg;
-  std::optional<srs_config>       srs_cfg;
+  std::optional<pusch_config> pusch_cfg;
+  std::optional<srs_config>   srs_cfg;
 
   bool operator==(const bwp_uplink_dedicated& other) const
   {
-    return pusch_cfg == other.pusch_cfg and srs_cfg == other.srs_cfg and cg_cfg == other.cg_cfg;
+    return pusch_cfg == other.pusch_cfg and srs_cfg == other.srs_cfg;
   }
 };
 

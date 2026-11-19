@@ -98,8 +98,7 @@ bool configured_grant_type1_rrm::build_ue_cg_config(ue_cell_config& ue_cell_cfg)
   // grid, and allocating a second one would overwrite the offset and VRBs recorded in the UE config, leaving the RBs
   // of the first allocation marked in cg_alloc_grid for good, as reset_ue_cg_config() can only release what the UE
   // config still points at.
-  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or
-      ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value() or ue_cell_cfg.init_bwp().ul.cg.has_value()) {
+  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or ue_cell_cfg.rrm.cg.has_value()) {
     return true;
   }
 
@@ -119,32 +118,14 @@ bool configured_grant_type1_rrm::build_ue_cg_config(ue_cell_config& ue_cell_cfg)
 
   // After this point, the allocation cannot fail.
 
-  // Update the BWP configuration for this UE with the allocated offset and RBs.
-  ue_cell_cfg.init_bwp().ul.cg.emplace();
-  ue_cell_cfg.init_bwp().ul.cg.value().cg_offset = offset_val;
-
-  const unsigned bwp_crb_start              = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.start();
-  ue_cell_cfg.init_bwp().ul.cg.value().vrbs = rb_helper::crb_to_vrb_ul_non_interleaved(
-      crb_interval{cg_rbs.start() + bwp_crb_start, cg_rbs.stop() + bwp_crb_start}, bwp_crb_start);
+  // Set the allocated offset and RBs in the configured grant of the UE.
+  const unsigned bwp_crb_start = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.start();
+  ue_cell_cfg.rrm.cg.emplace(ue_cg_rrm_config{
+      .cg_offset = offset_val,
+      .vrbs      = rb_helper::crb_to_vrb_ul_non_interleaved(
+          crb_interval{cg_rbs.start() + bwp_crb_start, cg_rbs.stop() + bwp_crb_start}, bwp_crb_start)});
   // NOTE: CS-RNTI is allocated by the MAC layer's RNTI manager during UE reconfiguration and stored back via
   // set_cs_rnti().
-
-  // Build the full CG configuration from the cell-level defaults. This populates all fields of cg_configuration,
-  // including rrc_configured_ul_grant_cfg, from the cg_builder_params stored in the cell config.
-  cg_configuration ue_cg_cfg = cell.default_cg_config;
-
-  ocudu_assert(ue_cg_cfg.rrc_configured_ul_grant_cfg.has_value(),
-               "rrc_configured_ul_grant must be set for a Type 1 CG");
-
-  // Set the per-UE parameters.
-  ue_cg_cfg.rrc_configured_ul_grant_cfg.value().time_domain_offset = offset_val;
-  ue_cg_cfg.rrc_configured_ul_grant_cfg.value().freq_domain_res =
-      ra_frequency_type1_configuration{cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length(),
-                                       ue_cell_cfg.init_bwp().ul.cg.value().vrbs.start(),
-                                       ue_cell_cfg.init_bwp().ul.cg.value().vrbs.length()};
-
-  // > Common parameters: fill serving_cell_cfg with the full CG configuration.
-  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.emplace(ue_cg_cfg);
 
   // Register the used resources in the grid and counters.
   cell.nof_rbs_allocated[offset_val] += cg_rbs.length();
@@ -159,9 +140,7 @@ void configured_grant_type1_rrm::reset_ue_cg_config(ue_cell_config& ue_cell_cfg)
   if (not cells.contains(ue_cell_cfg.serv_cell_cfg.cell_index)) {
     return;
   }
-  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or
-      not ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value() or
-      not ue_cell_cfg.init_bwp().ul.cg.has_value()) {
+  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or not ue_cell_cfg.rrm.cg.has_value()) {
     return;
   }
 
@@ -169,7 +148,7 @@ void configured_grant_type1_rrm::reset_ue_cg_config(ue_cell_config& ue_cell_cfg)
   const auto& cell_cfg = cell.cell_cfg;
 
   // Recover the allocated CRBs from the UE BWP config.
-  const auto&        ue_cg         = ue_cell_cfg.init_bwp().ul.cg;
+  const auto&        ue_cg         = ue_cell_cfg.rrm.cg;
   const unsigned     bwp_crb_start = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.start();
   const crb_interval cg_crbs       = rb_helper::vrb_to_crb_ul_non_interleaved(ue_cg.value().vrbs, bwp_crb_start);
   // Convert to BWP-relative indices used by the allocation grid.
@@ -187,6 +166,5 @@ void configured_grant_type1_rrm::reset_ue_cg_config(ue_cell_config& ue_cell_cfg)
   --cell.nof_ues_allocated[offset];
 
   // Reset the CG configuration.
-  ue_cell_cfg.init_bwp().ul.cg.reset();
-  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+  ue_cell_cfg.rrm.cg.reset();
 }

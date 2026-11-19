@@ -53,8 +53,7 @@ bool configured_grant_type2_rrm::build_ue_cg_config(ue_cell_config& ue_cell_cfg)
   // cell, and counting it twice would leave nof_ues above the number of UEs actually using the cell, with that
   // capacity never recovered. Unlike an underflow, an overcount violates no local invariant, so nothing downstream
   // can detect it.
-  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or
-      ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value()) {
+  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or ue_cell_cfg.rrm.cg.has_value()) {
     return true;
   }
 
@@ -64,18 +63,12 @@ bool configured_grant_type2_rrm::build_ue_cg_config(ue_cell_config& ue_cell_cfg)
     return false;
   }
 
-  // Build the full CG configuration from the cell-level defaults. This populates all of cg_configuration, but excludes
-  // rrc_configured_ul_grant_cfg, which should not be set for CG type 2.
-  cg_configuration ue_cg_cfg = cell.default_cg_config;
-
+  // The UE of a Type 2 CG has no resources of its own. The cell parameters are the same for all the UEs.
+  ocudu_assert(not cell.default_cg_config.rrc_configured_ul_grant_cfg.has_value(),
+               "rrc_configured_ul_grant must not be set for a Type 2 CG");
   // NOTE: CS-RNTI is allocated by the MAC layer's RNTI manager during UE reconfiguration and stored back via
   // set_cs_rnti().
-
-  ocudu_assert(not ue_cg_cfg.rrc_configured_ul_grant_cfg.has_value(),
-               "rrc_configured_ul_grant must not be set for a Type 2 CG");
-
-  // > Common parameters: fill serving_cell_cfg with the full CG configuration.
-  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.emplace(ue_cg_cfg);
+  ue_cell_cfg.rrm.cg.emplace();
 
   ++cell.nof_ues;
 
@@ -87,8 +80,7 @@ void configured_grant_type2_rrm::reset_ue_cg_config(ue_cell_config& ue_cell_cfg)
   if (not cells.contains(ue_cell_cfg.serv_cell_cfg.cell_index)) {
     return;
   }
-  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or
-      not ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value()) {
+  if (not ue_cell_cfg.serv_cell_cfg.ul_config.has_value() or not ue_cell_cfg.rrm.cg.has_value()) {
     return;
   }
 
@@ -99,5 +91,5 @@ void configured_grant_type2_rrm::reset_ue_cg_config(ue_cell_config& ue_cell_cfg)
   --cell.nof_ues;
 
   // Reset the CG configuration.
-  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+  ue_cell_cfg.rrm.cg.reset();
 }

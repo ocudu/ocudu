@@ -16,6 +16,7 @@
 #include "ocudu/ran/resource_allocation/resource_allocation_frequency.h"
 #include "ocudu/scheduler/config/cg_builder_params.h"
 #include "ocudu/scheduler/config/pucch_resource_builder_params.h"
+#include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/resource_grid_util.h"
 #include <chrono>
 #include <gtest/gtest.h>
@@ -138,6 +139,7 @@ protected:
           .nof_harq_processes  = cg_params.nof_harq_procs,
           .max_nof_cell_cg_rbs = cg_params.max_nof_cell_cg_rbs,
       };
+      cell_req.rrm.cg = config_helpers::make_default_cell_cg_config(cell_req.ran);
     }
     if (cg_params.pucch_rep_enabled) {
       // SINR thresholds that no SINR estimate reaches, so that n4 repetitions are always recommended.
@@ -177,25 +179,22 @@ protected:
     ASSERT_TRUE(ue_req.cfg.cells.has_value() and not ue_req.cfg.cells->empty());
     auto& ue_cell = *ue_req.cfg.cells->front().ded;
     ASSERT_TRUE(ue_cell.serv_cell_cfg.ul_config.has_value());
-    ASSERT_TRUE(ue_cell.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+    ASSERT_TRUE(ue_cell.rrm.cg.has_value());
     if (cg_params.pucch_rep_enabled) {
       // Same as the UE reporting full support for dynamic PUCCH repetition in its capabilities.
       ue_cell.rrm.pucch.rep_f1_3_4_enabled = true;
       ue_cell.rrm.pucch.rep_f0_2_enabled   = true;
     }
-    ue_cell.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg->rrc_configured_ul_grant_cfg->time_domain_offset =
-        cg_slot_offset.value_or(default_cg_offset_);
+    ue_cell.rrm.cg->cg_offset = cg_slot_offset.value_or(default_cg_offset_);
     if (cg_start_vrb.has_value()) {
-      auto& freq = std::get<ra_frequency_type1_configuration>(
-          ue_cell.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg->rrc_configured_ul_grant_cfg->freq_domain_res);
-      freq.start_vrb = cg_start_vrb.value();
+      ue_cell.rrm.cg->vrbs = vrb_interval::start_and_len(cg_start_vrb.value(), ue_cell.rrm.cg->vrbs.length());
     }
 
     // Step 1: Create the UE without CG — add_reconf_ue() is the sole CG entry point, so CG setup
     // is deferred to the reconfiguration below. Wait for the creation event to be processed before
     // issuing the reconfiguration, since handle_ue_reconfiguration_request requires the UE to exist.
     auto ue_req_no_cg = ue_req;
-    ue_req_no_cg.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_req_no_cg.cfg.cells->front().ded->rrm.cg.reset();
     add_ue(ue_req_no_cg, /*wait_notification=*/true);
 
     // Step 2: Reconfigure to install the CG config, which triggers add_reconf_ue() in the scheduler.
@@ -233,17 +232,12 @@ protected:
   /// \brief Sends a UE reconfiguration with modified CG parameters.
   ///
   /// The CG period is deliberately not reconfigurable here: every UE of a cell uses the cell's CG period.
-  void reconf_cg(std::optional<unsigned> new_offset = std::nullopt, std::optional<unsigned> new_mcs = std::nullopt)
+  void reconf_cg(std::optional<unsigned> new_offset = std::nullopt)
   {
     auto ue_req     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
     ue_req.ue_index = to_du_ue_index(0);
     ue_req.crnti    = ue_crnti;
-    auto& cg_cfg    = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.value();
-
-    if (new_mcs.has_value()) {
-      cg_cfg.rrc_configured_ul_grant_cfg->mcs = new_mcs.value();
-    }
-    cg_cfg.rrc_configured_ul_grant_cfg->time_domain_offset = new_offset.value_or(default_cg_offset_);
+    ue_req.cfg.cells->front().ded->rrm.cg->cg_offset = new_offset.value_or(default_cg_offset_);
 
     sched_ue_reconfiguration_message reconf;
     reconf.ue_index = to_du_ue_index(0);
@@ -256,13 +250,13 @@ protected:
     sched->handle_ue_config_applied(to_du_ue_index(0));
   }
 
-  /// Sends a UE reconfiguration that removes the CG configuration (cg_cfg reset to nullopt).
+  /// Sends a UE reconfiguration that removes the CG configuration (CG reset to nullopt).
   void remove_cg_via_reconfig() const
   {
     auto ue_req     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
     ue_req.ue_index = to_du_ue_index(0);
     ue_req.crnti    = ue_crnti;
-    ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_req.cfg.cells->front().ded->rrm.cg.reset();
 
     sched_ue_reconfiguration_message reconf;
     reconf.ue_index = to_du_ue_index(0);

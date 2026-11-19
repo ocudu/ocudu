@@ -21,22 +21,12 @@ using namespace config_validators;
 static validator_result
 validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& rrm, const cell_configuration& cell_cfg)
 {
-  const uplink_config& ul_cfg         = serv_cell_cfg.ul_config.value();
-  const auto&          bwp_ul_ded_cfg = ul_cfg.init_ul_bwp;
-  VERIFY(bwp_ul_ded_cfg.cg_cfg.has_value(), "Configured Grant configuration not set");
-  const auto& cg_cfg = bwp_ul_ded_cfg.cg_cfg.value();
+  VERIFY(rrm.cg.has_value(), "Configured Grant configuration not set");
 
   VERIFY(cell_cfg.params.init_bwp.cg_cfg.has_value(),
          "UE is configured with a Configured Grant, but the cell has no Configured Grant configured");
   const auto& cell_cg_cfg = cell_cfg.params.init_bwp.cg_cfg.value();
-
-  // Every UE of a cell must use the cell's CG period: the CG scheduler's slot wheel is sized to that period and derives
-  // every UE's grant positions from it alone. The per-UE periodicity exists because it has to be signalled to the UE
-  // over RRC, not because it may differ from the cell's.
-  VERIFY(cg_cfg.periodicity == cell_cg_cfg.periodicity,
-         "Configured Grant period of the UE ({} slots) differs from the period of the cell ({} slots)",
-         static_cast<unsigned>(cg_cfg.periodicity),
-         static_cast<unsigned>(cell_cg_cfg.periodicity));
+  const auto& cg_cfg      = cell_cfg.bwp_res[to_bwp_id(0)].ul().cg.value();
 
   // NOTE: the actual HARQ timeout (in slots) is the configured_grant_timer multiplied by the CG period in slot.
   VERIFY(cg_configuration::configured_grant_timer <= cg_cfg.nof_harq_processes,
@@ -166,9 +156,9 @@ validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& r
       cg_ul_grant.time_domain_allocation,
       pusch_td_list.size());
 
-  VERIFY(cg_ul_grant.time_domain_offset < static_cast<uint16_t>(cg_cfg.periodicity),
+  VERIFY(rrm.cg->cg_offset < static_cast<uint16_t>(cg_cfg.periodicity),
          "Configured Grant Type 1 time domain offset ({}) exceeds CG periodicity ({} slots)",
-         cg_ul_grant.time_domain_offset,
+         rrm.cg->cg_offset,
          fmt::underlying(cg_cfg.periodicity));
 
   return {};
@@ -225,7 +215,7 @@ static validator_result validate_ue_cells(span<const sched_ue_cell_config> cells
                                       cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
                                       cell_cfg.params.init_bwp.csi.has_value()));
 
-      if (serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value()) {
+      if (cell.ded->rrm.cg.has_value()) {
         HANDLE_ERROR(validate_cg_cfg(serv_cell_cfg, cell.ded->rrm, cell_cfg));
       }
     }

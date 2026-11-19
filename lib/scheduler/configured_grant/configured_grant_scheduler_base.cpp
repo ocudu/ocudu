@@ -206,7 +206,7 @@ bool configured_grant_scheduler_base::allocate_cg_opportunity(cell_slot_resource
   const ue_cell_configuration& ue_cfg = ue_cc->cfg();
 
   const slot_point pusch_slot = slot_alloc.slot;
-  const auto&      cg_cfg     = ue_cfg.init_bwp().ul.ded()->cg_cfg.value();
+  const auto&      cg_cfg     = ue_cfg.cg_cfg();
 
   // The CG grant parameters were established when the UE was added to the wheel: from the RRC-configured grant for CG
   // Type 1, and from the activation DCI for CG Type 2.

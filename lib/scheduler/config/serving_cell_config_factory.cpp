@@ -142,56 +142,6 @@ static srs_config make_default_srs_config(const ran_cell_config& cell_cfg, const
   return cfg;
 }
 
-static cg_configuration make_default_cg_config(const cg_builder_params& cg_params)
-{
-  cg_configuration cfg{};
-
-  cfg.periodicity        = cg_params.periodicity;
-  cfg.nof_harq_processes = static_cast<uint8_t>(cg_params.nof_harq_processes);
-  cfg.mcs_table          = pusch_mcs_table::qam64;
-
-  // TODO: add other DMRS options.
-  cfg.cg_dmrs_cfg = dmrs_uplink_config{};
-  cfg.cg_dmrs_cfg.trans_precoder_disabled.emplace();
-  cfg.trans_precoder.emplace(false);
-
-  // > UCI on PUSCH config.
-  auto& uci_cfg            = cfg.uci_on_pusch_cfg;
-  uci_cfg.scaling          = alpha_scaling_opt::f1;
-  uci_cfg.beta_offsets_cfg = make_default_uci_on_pusch_beta_offsets();
-
-  // > RRC-configured uplink grant Type 2 CG: skip rrc_configured_ul_grant.
-  if (cg_params.is_type2()) {
-    return cfg;
-  }
-
-  // > RRC-configured uplink grant (Type 1 CG).
-  cg_configuration::rrc_configured_ul_grant grant{};
-  // [Implementation-defined] A CG PUSCH has a single layer on DM-RS port 0 and leaves all the CDM groups without data.
-  constexpr bool trans_precoding = false;
-  dmrs_port_mask cg_dmrs_ports(DMRS_MAX_NPORTS);
-  cg_dmrs_ports.set(0);
-  const std::optional<unsigned> antenna_port = find_pusch_antenna_port_mapping_row_index(
-      trans_precoding,
-      cfg.cg_dmrs_cfg.type,
-      cfg.cg_dmrs_cfg.max_length,
-      {get_max_nof_cdm_groups_without_data(cfg.cg_dmrs_cfg.type), cg_dmrs_ports, 1});
-  ocudu_assert(antenna_port.has_value(), "No antenna ports row for the DM-RS of the CG PUSCH");
-  grant.antenna_port             = *antenna_port;
-  grant.dmrs_seq_initialization  = 0;
-  grant.precoding_and_nof_layers = 0;
-  // The values below will be overwritten when at the moment we create the UE specific config.
-  grant.time_domain_offset     = 0;
-  grant.time_domain_allocation = 0;
-  grant.mcs                    = static_cast<uint8_t>(cg_params.mcs);
-  // This is only a default value, which is overwritten by the scheduler when the actual configuration is generated.
-  constexpr unsigned default_nof_rbs = 10U;
-  grant.freq_domain_res              = ra_frequency_type1_configuration{0, 10, default_nof_rbs};
-  cfg.rrc_configured_ul_grant_cfg.emplace(grant);
-
-  return cfg;
-}
-
 static uplink_config make_default_ue_uplink_config(const ran_cell_config& cell_cfg, const ue_bwp_config& ue_bwp_cfg)
 {
   // > UL Config.
@@ -202,16 +152,6 @@ static uplink_config make_default_ue_uplink_config(const ran_cell_config& cell_c
 
   // > SRS config.
   ul_config.init_ul_bwp.srs_cfg.emplace(make_default_srs_config(cell_cfg, ue_bwp_cfg));
-
-  // > CG-PUSCH config.
-  if (cell_cfg.init_bwp.cg_cfg.has_value()) {
-    auto cg_cfg = make_default_cg_config(*cell_cfg.init_bwp.cg_cfg);
-    if (cg_cfg.rrc_configured_ul_grant_cfg.has_value()) {
-      std::get<ra_frequency_type1_configuration>(cg_cfg.rrc_configured_ul_grant_cfg->freq_domain_res).N_bwp_size =
-          cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length();
-    }
-    ul_config.init_ul_bwp.cg_cfg.emplace(cg_cfg);
-  }
 
   return ul_config;
 }
@@ -266,6 +206,15 @@ static ue_rrm_config make_default_ue_rrm_cfg(const ran_cell_config& cell_cfg)
               .tx_cfg = tx_scheme_codebook{.max_rank = 1, .codebook_subset = tx_scheme_codebook_subset::non_coherent},
           },
   };
+  if (cell_cfg.init_bwp.cg_cfg.has_value()) {
+    cfg.cg.emplace();
+    if (not cell_cfg.init_bwp.cg_cfg->is_type2()) {
+      // Default grant of a Type 1 CG. The CG RRM replaces it when it allocates the grant of the UE.
+      constexpr unsigned default_start_vrb = 10U;
+      constexpr unsigned default_nof_rbs   = 10U;
+      cfg.cg->vrbs                         = vrb_interval::start_and_len(default_start_vrb, default_nof_rbs);
+    }
+  }
   if (cell_cfg.init_bwp.csi.has_value() and cell_cfg.init_bwp.csi->csi_report_slot_offset.has_value()) {
     cfg.csi.periodic_report.emplace(ue_periodic_csi_rrm_config{
         .res_id = pucch_csi_resource_id(0), .offset = *cell_cfg.init_bwp.csi->csi_report_slot_offset});

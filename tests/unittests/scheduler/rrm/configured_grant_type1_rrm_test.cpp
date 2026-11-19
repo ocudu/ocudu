@@ -92,7 +92,7 @@ struct ue_cg_alloc_params {
 // Extracts the CG allocation identifier (offset, VRBs) from a UE's cell config.
 ue_cg_alloc_params get_cg_alloc(const ue_cell_config& ue_cell_cfg)
 {
-  const auto& ue_cg = ue_cell_cfg.bwps[0].ul.cg;
+  const auto& ue_cg = ue_cell_cfg.rrm.cg;
   ocudu_assert(ue_cg.has_value(), "Configured Grant config not set");
   return {ue_cg.value().cg_offset, ue_cg.value().vrbs};
 }
@@ -120,7 +120,7 @@ protected:
     ue_cell_config ue_cell_cfg = config_helpers::make_default_ue_cell_config(cell_cfg_list.front().ran);
 
     // Reset CG config so build_ue_cg_config fills it fresh.
-    ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_cell_cfg.rrm.cg.reset();
 
     if (not cg_res_mng.build_ue_cg_config(ue_cell_cfg)) {
       return std::nullopt;
@@ -214,31 +214,21 @@ TEST_P(configured_grant_type1_rrm_test, single_ue_cg_config_is_fully_populated)
   auto ue = add_ue(to_du_ue_index(0));
   ASSERT_TRUE(ue.has_value()) << "CG allocation failed for a single UE";
 
-  // Verify the serving cell CG config is set.
-  ASSERT_TRUE(ue->serv_cell_cfg.ul_config.has_value());
-  ASSERT_TRUE(ue->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value());
+  // Verify the CG of the UE is set.
+  ASSERT_TRUE(ue->rrm.cg.has_value());
+  const auto& ue_cg = ue->rrm.cg.value();
 
-  const auto& cg_cfg = ue->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.value();
+  // Verify cg_builder_params are reflected in the CG configuration of the cell.
+  const cg_configuration cell_cg = config_helpers::make_default_cell_cg_config(cell_cfg_list.front().ran);
+  EXPECT_EQ(cell_cg.periodicity, cg_params.periodicity);
+  EXPECT_EQ(cell_cg.nof_harq_processes, cg_params.nof_harq_processes);
+  ASSERT_TRUE(cell_cg.rrc_configured_ul_grant_cfg.has_value());
+  EXPECT_EQ(cell_cg.rrc_configured_ul_grant_cfg->mcs, cg_params.mcs);
 
-  // Verify cg_builder_params are reflected in the CG configuration.
-  EXPECT_EQ(cg_cfg.periodicity, cg_params.periodicity);
-  EXPECT_EQ(cg_cfg.nof_harq_processes, cg_params.nof_harq_processes);
-  // Verify rrc_configured_ul_grant is populated.
-  ASSERT_TRUE(cg_cfg.rrc_configured_ul_grant_cfg.has_value());
-  const auto& grant = cg_cfg.rrc_configured_ul_grant_cfg.value();
-  EXPECT_EQ(grant.mcs, cg_params.mcs);
   // The number of VRBs is derived by the resource manager from grant_size_or_bitrate and MCS; verify it is set.
-  const auto& freq_res = std::get<ra_frequency_type1_configuration>(grant.freq_domain_res);
-  EXPECT_GT(freq_res.length_vrb, 0U);
-  EXPECT_LE(freq_res.length_vrb, cg_params.max_nof_cell_cg_rbs);
-
-  // Verify the BWP-level CG config is set and consistent with the RRC configured UL grant.
-  ASSERT_FALSE(ue->bwps.empty());
-  const auto& bwp_cg = ue->bwps[0].ul.cg;
-  ASSERT_TRUE(bwp_cg.has_value());
-  EXPECT_EQ(bwp_cg.value().vrbs.start(), freq_res.start_vrb);
-  EXPECT_EQ(bwp_cg.value().vrbs.length(), freq_res.length_vrb);
-  EXPECT_EQ(bwp_cg.value().cg_offset, grant.time_domain_offset);
+  EXPECT_GT(ue_cg.vrbs.length(), 0U);
+  EXPECT_LE(ue_cg.vrbs.length(), cg_params.max_nof_cell_cg_rbs);
+  EXPECT_LT(ue_cg.cg_offset, static_cast<unsigned>(cg_params.periodicity));
 }
 
 /// Test: CG offset does not fall on a PRACH slot.
@@ -438,7 +428,7 @@ TEST(configured_grant_type1_rrm_tdd_test, allocation_is_refused_when_no_offset_s
   res_mng.add_cell(to_du_cell_index(0), du_cfg.ran);
 
   ue_cell_config ue_cell_cfg = config_helpers::make_default_ue_cell_config(du_cfg.ran);
-  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+  ue_cell_cfg.rrm.cg.reset();
 
   EXPECT_FALSE(res_mng.build_ue_cg_config(ue_cell_cfg))
       << "a CG offset was allocated even though every one of its occurrences cannot be an UL slot";
@@ -460,11 +450,12 @@ TEST(configured_grant_rrm_no_ul_config_test, ue_without_ul_config_is_skipped)
 
     ue_cell_config ue_cell_cfg = config_helpers::make_default_ue_cell_config(du_cfg.ran);
     ue_cell_cfg.serv_cell_cfg.ul_config.reset();
+    ue_cell_cfg.rrm.cg.reset();
 
     EXPECT_TRUE(res_mng->build_ue_cg_config(ue_cell_cfg))
         << "a UE without an uplink config must not fail CG allocation, it simply gets no CG";
     EXPECT_FALSE(ue_cell_cfg.serv_cell_cfg.ul_config.has_value()) << "the uplink config must be left untouched";
-    EXPECT_FALSE(ue_cell_cfg.bwps[0].ul.cg.has_value()) << "no CG resources must have been recorded for the UE";
+    EXPECT_FALSE(ue_cell_cfg.rrm.cg.has_value()) << "no CG resources must have been recorded for the UE";
 
     // The sibling call must be a no-op on the same config, rather than undoing an allocation never made.
     res_mng->reset_ue_cg_config(ue_cell_cfg);

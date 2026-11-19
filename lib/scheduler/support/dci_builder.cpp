@@ -526,8 +526,8 @@ void ocudu::build_dci_f0_1_cg_activation(dci_ul_info&                 dci,
   // assumes CP-OFDM, and build_cg_pusch_cfg_params() sizes the grant on the same assumption, so the antenna-port row
   // has to be picked from the same table. validate_cg_cfg() rejects a CG combined with transform precoding.
   static constexpr bool         use_transform_precoder = false;
-  const std::optional<unsigned> antenna_ports_row      = find_pusch_antenna_ports_row_index(
-      dmrs, ue_cell_cfg.init_bwp().ul.ded()->cg_cfg.value().cg_dmrs_cfg, use_transform_precoder);
+  const std::optional<unsigned> antenna_ports_row =
+      find_pusch_antenna_ports_row_index(dmrs, ue_cell_cfg.cg_cfg().cg_dmrs_cfg, use_transform_precoder);
   ocudu_assert(antenna_ports_row.has_value(),
                "DCI f0_1 cannot signal DM-RS ports {:#x} with {} CDM group(s) without data",
                dmrs.dmrs_ports.to_uint64(),

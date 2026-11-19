@@ -20,6 +20,7 @@
 #include "ocudu/ran/harq_id.h"
 #include "ocudu/ran/prach/prach_time_mapping.h"
 #include "ocudu/scheduler/config/cg_builder_params.h"
+#include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include <algorithm>
 #include <functional>
 #include <gtest/gtest.h>
@@ -725,18 +726,19 @@ protected:
     cell_req.ran.ntn_params.emplace();
     cell_req.ran.ntn_params->ntn_cfg.cell_specific_koffset = std::chrono::milliseconds{koffset_ms};
     cell_req.ran.init_bwp.cg_cfg                           = cg_builder_params{.periodicity = cg_period};
+    cell_req.rrm.cg                                        = config_helpers::make_default_cell_cg_config(cell_req.ran);
     add_cell(cell_req);
 
     auto ue_req     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
     ue_req.ue_index = ue_index;
     ue_req.crnti    = rnti;
-    auto& cg_cfg    = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg;
-    ocudu_assert(cg_cfg.has_value(), "The UE was not given the CG of the cell");
-    cg_cfg->rrc_configured_ul_grant_cfg->time_domain_offset = cg_offset;
+    auto& ue_cg     = ue_req.cfg.cells->front().ded->rrm.cg;
+    ocudu_assert(ue_cg.has_value(), "The UE was not given the CG of the cell");
+    ue_cg->cg_offset = cg_offset;
 
     // An RRC Reconfiguration adds the CG.
     auto ue_req_no_cg = ue_req;
-    ue_req_no_cg.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_req_no_cg.cfg.cells->front().ded->rrm.cg.reset();
     add_ue(ue_req_no_cg, /*wait_notification=*/true);
 
     // Left unconfirmed, so the UE stays in fallback.

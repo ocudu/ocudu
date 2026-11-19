@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "ocudu/ran/configured_grant/cg_configuration.h"
 #include "ocudu/ran/csi_report/csi_report_configuration.h"
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/csi_rs/csi_report_config.h"
@@ -137,8 +138,13 @@ struct cell_pucch_res_config {
 struct cell_ul_bwp_res_config {
   cell_pucch_res_config pucch;
   cell_pusch_res_config pusch;
+  /// Configured grant of the cell. Absent if the cell has none.
+  std::optional<cg_configuration> cg;
 
-  bool operator==(const cell_ul_bwp_res_config& other) const { return pucch == other.pucch and pusch == other.pusch; }
+  bool operator==(const cell_ul_bwp_res_config& other) const
+  {
+    return pucch == other.pucch and pusch == other.pusch and cg == other.cg;
+  }
 };
 
 /// \brief List of all configured RAN resources associated with a given cell and BWP.

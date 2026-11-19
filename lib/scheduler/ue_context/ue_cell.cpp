@@ -83,9 +83,7 @@ void ue_cell::handle_reconfiguration_request(const ue_cell_configuration& ue_cel
   const ue_downlink_bwp_config* ue_dl = ue_cell_cfg.init_bwp().dl.ue_cfg();
   const ue_uplink_bwp_config*   ue_ul = ue_cell_cfg.init_bwp().ul.ue_cfg();
   if (ue_dl != nullptr and ue_ul != nullptr) {
-    const auto*    ul_ded = ue_cell_cfg.init_bwp().ul.ded();
-    const unsigned nof_cg_reserved_harq =
-        (ul_ded != nullptr and ul_ded->cg_cfg.has_value()) ? ul_ded->cg_cfg->nof_harq_processes : 0U;
+    const unsigned nof_cg_reserved_harq = ue_cell_cfg.has_cg() ? ue_cell_cfg.cg_cfg().nof_harq_processes : 0U;
     harqs.reconfigure(ue_dl->pdsch.nof_harqs,
                       ue_ul->pusch.nof_harqs,
                       ue_dl->pdsch.harq_feedback_disabled,

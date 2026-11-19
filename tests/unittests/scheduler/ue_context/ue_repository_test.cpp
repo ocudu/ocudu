@@ -17,6 +17,7 @@
 #include "ocudu/ran/csi_report/csi_report_on_pucch_helpers.h"
 #include "ocudu/ran/csi_report/csi_report_on_pusch_helpers.h"
 #include "ocudu/scheduler/config/cg_builder_params.h"
+#include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
 #include <gtest/gtest.h>
@@ -35,6 +36,9 @@ protected:
     sched_cfg([this, &cg_cfg]() {
       auto req                = sched_config_helper::make_default_sched_cell_configuration_request(builder_params);
       req.ran.init_bwp.cg_cfg = cg_cfg;
+      if (cg_cfg.has_value()) {
+        req.rrm.cg = config_helpers::make_default_cell_cg_config(req.ran);
+      }
       return req;
     }()),
     cell_cfg(*cfg_mng.add_cell(sched_cfg)),
@@ -239,9 +243,8 @@ TEST_P(ue_cell_crc_dtx_test, crc_ko_on_cg_pusch_is_dtx_only_when_the_sinr_is_low
   // The SINR values of the test cases are chosen around the default threshold.
   ASSERT_EQ(cell_cfg.expert_cfg.ue.cg_pusch_sinr_threshold_dB, -8.0F);
 
-  ue_cell&    ue_cc  = ue_db[to_du_ue_index(0)].get_pcell();
-  const auto* ul_ded = ue_cc.cfg().init_bwp().ul.ded();
-  ASSERT_TRUE(ul_ded != nullptr and ul_ded->cg_cfg.has_value()) << "the UE has no CG configured";
+  ue_cell& ue_cc = ue_db[to_du_ue_index(0)].get_pcell();
+  ASSERT_TRUE(ue_cc.cfg().has_cg()) << "the UE has no CG configured";
   // The CG HARQ processes are only reserved by a reconfiguration, as a UE gets its CG together with its first DRB.
   ue_cc.handle_reconfiguration_request(ue_cc.cfg());
 

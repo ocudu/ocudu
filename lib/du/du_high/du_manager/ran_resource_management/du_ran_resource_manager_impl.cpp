@@ -59,12 +59,13 @@ void du_ue_ran_resource_updater_impl::clear_cs_rnti()
 // Helper that removes the SRS and CG configurations from the default serving cell configuration. The SRS resource
 // manager allocates the SRS configuration, and the CG resource manager allocates the CG configuration once the UE has
 // DRBs.
-static void reset_serv_cell_cfg(serving_cell_config& serv_cell_cfg)
+static void reset_ue_cell_cfg(ue_cell_config& ue_cell_cfg)
 {
-  ocudu_assert(serv_cell_cfg.ul_config.has_value(), "UL configuration in Serving cell config not configured");
+  ocudu_assert(ue_cell_cfg.serv_cell_cfg.ul_config.has_value(),
+               "UL configuration in Serving cell config not configured");
 
-  serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.reset();
-  serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.reset();
+  ue_cell_cfg.rrm.cg.reset();
 }
 
 du_ran_resource_manager_impl::du_ran_resource_manager_impl(span<const du_cell_config>                cell_cfg_list_,
@@ -419,10 +420,8 @@ du_ran_resource_manager_impl::update_context(du_ue_index_t                      
 
   // > Allocate or deallocate Configured Grant resources based on DRB presence.
   if (ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX)) {
-    const bool has_drbs = not ue_mcg.drbs.empty();
-    const bool cg_was_active =
-        ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.has_value() and
-        ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value();
+    const bool has_drbs      = not ue_mcg.drbs.empty();
+    const bool cg_was_active = ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value();
     if (has_drbs and not cg_was_active) {
       // NOTE: cg_res_mng.build_ue_cg_config returns true if allocation is successful or if the Configured grant
       // resource allocation was not requested (i.e., not set in by the user).
@@ -444,8 +443,7 @@ du_ran_resource_manager_impl::update_context(du_ue_index_t                      
       }
       // After this point, allocation succeeded (either CG resources were allocated or allocation was skipped due to CG
       // config not requested).
-      else if (ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.has_value() and
-               ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value()) {
+      else if (ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value()) {
         // CG was actually allocated; if CG was not requested, the DU res. manager does not enter this else-if block.
         resp.cs_rnti_requested = true;
       }
@@ -516,7 +514,7 @@ error_type<std::string> du_ran_resource_manager_impl::allocate_cell_resources(du
     }
     ue_res.cell_group.pcg_cfg.pdsch_harq_codebook = pdsch_harq_ack_codebook::dynamic;
 
-    reset_serv_cell_cfg(ue_res.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg);
+    reset_ue_cell_cfg(ue_res.cell_group.cells.at(SERVING_PCELL_IDX));
 
     // On failure, the UE keeps no dedicated configuration. It uses only the common configuration of the cell.
     if (not srs_res_mng->alloc_resources(ue_res.cell_group.cells.at(SERVING_PCELL_IDX))) {

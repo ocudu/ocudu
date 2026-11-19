@@ -94,10 +94,8 @@ add_csi_to_uci_on_pusch(uci_info::csi_info& uci_csi, const ue_cell_configuration
     uci_csi.csi_part1_nof_bits = get_csi_report_pucch_size(uci_csi.csi_rep_cfg).part1_size.value();
     // NOTE: with PUCCH-configured CSI report, CSI patrt 2 is not supported.
 
-    ocudu_assert(not configured_grant or ue_cell_cfg.init_bwp().ul.ded()->cg_cfg.has_value(),
-                 "Missing configuration for Configured Grant");
-    const auto& uci_cfg = configured_grant ? ue_cell_cfg.init_bwp().ul.ded()->cg_cfg.value().uci_on_pusch_cfg
-                                           : ue_cell_cfg.pusch_uci_cfg();
+    ocudu_assert(not configured_grant or ue_cell_cfg.has_cg(), "Missing configuration for Configured Grant");
+    const auto& uci_cfg = configured_grant ? ue_cell_cfg.cg_cfg().uci_on_pusch_cfg : ue_cell_cfg.pusch_uci_cfg();
 
     // We assume the configuration contains the values for beta_offsets.
     const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg.beta_offsets_cfg.value());

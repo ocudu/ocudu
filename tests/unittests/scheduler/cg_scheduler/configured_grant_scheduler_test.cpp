@@ -187,7 +187,7 @@ TEST_P(cg_duplex_test, ue_with_no_cg_config_produces_no_cg_grants)
   auto ue_req     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
   ue_req.ue_index = to_du_ue_index(0);
   ue_req.crnti    = ue_crnti;
-  ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+  ue_req.cfg.cells->front().ded->rrm.cg.reset();
   add_ue(ue_req);
 
   // Run for 2 periods and verify no PUSCH with cs_rnti = 0xe0ef appears.
@@ -377,30 +377,6 @@ TEST_P(cg_duplex_test, cg_pusch_tbs_is_consistent_with_grant_params)
 }
 
 /// Test: a reconfiguration that changes the CG MCS is reflected in the next grant, including a recomputed TBS.
-TEST_P(cg_duplex_test, cg_reconfig_mcs_change_updates_tbs)
-{
-  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-3");
-
-  auto_crc = true;
-  add_cg_ue();
-
-  const ul_sched_info* g1 = run_until_next_cg_pusch();
-  ASSERT_NE(g1, nullptr) << "No CG PUSCH found before MCS reconfig";
-  ASSERT_EQ(g1->pusch_cfg.mcs_index.value(), cg_params.mcs);
-  const units::bytes tbs_before_mcs_changed = g1->pusch_cfg.tb_size_bytes;
-
-  // Reconfigure: raise the MCS (5 -> 20), which increases the TBS for the same VRB/symbol allocation.
-  constexpr unsigned new_mcs = 20;
-  reconf_cg(std::nullopt, new_mcs);
-
-  const ul_sched_info* g2 = run_until_next_cg_pusch();
-  ASSERT_NE(g2, nullptr) << "No CG PUSCH found after MCS reconfig";
-  EXPECT_EQ(g2->pusch_cfg.mcs_index.value(), new_mcs);
-  EXPECT_GT(g2->pusch_cfg.tb_size_bytes.value(), tbs_before_mcs_changed.value())
-      << "Cached TBS should be recomputed after the MCS reconfiguration";
-  EXPECT_TRUE(test_helper::is_valid_ul_sched_info(*g2)) << "CG PUSCH TBS/code-rate inconsistent after MCS reconfig";
-}
-
 /// Test: after CG is removed via reconfiguration, a subsequent reconfiguration that re-installs the CG config
 /// makes CG grants resume. Also exercises the CG scheduler add/rem/add bookkeeping (slot wheel and TBS table).
 TEST_P(cg_duplex_test, cg_readd_after_removal_via_reconfig_resumes_grants)
@@ -934,7 +910,7 @@ TEST_F(cg_disabled_cell_test, cell_without_cg_config_runs_and_produces_no_cg_gra
   auto ue_req     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
   ue_req.ue_index = to_du_ue_index(0);
   ue_req.crnti    = ue_crnti;
-  ASSERT_FALSE(ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value())
+  ASSERT_FALSE(ue_req.cfg.cells->front().ded->rrm.cg.has_value())
       << "Pre-condition: UE config should have no CG when the cell has no CG";
   add_ue(ue_req, /*wait_notification=*/true);
 
@@ -978,7 +954,7 @@ protected:
     ue_req.starts_in_fallback = true;
     ASSERT_EQ(sched_config_helper::to_ue_creation_mode(ue_req), ue_creation_mode::high_layers);
     // Create the UE without CG: the CG config is installed via reconfiguration (see add_cg_ue()).
-    ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.reset();
+    ue_req.cfg.cells->front().ded->rrm.cg.reset();
 
     sched->handle_ue_creation_request(ue_req);
     notif.last_ue_index_cfg.reset();
@@ -994,9 +970,7 @@ protected:
     auto ue_req     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
     ue_req.ue_index = ue_idx;
     ue_req.crnti    = ue_crnti;
-    ue_req.cfg.cells->front()
-        .ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg->rrc_configured_ul_grant_cfg->time_domain_offset =
-        default_cg_offset_;
+    ue_req.cfg.cells->front().ded->rrm.cg->cg_offset = default_cg_offset_;
 
     sched_ue_reconfiguration_message reconf;
     reconf.ue_index = ue_idx;

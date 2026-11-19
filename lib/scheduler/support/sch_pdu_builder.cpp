@@ -620,9 +620,8 @@ void ocudu::build_pusch_cs_rnti(pusch_information&           pusch,
                                 harq_id_t                    harq_id)
 {
   const cell_configuration& cell_cfg = ue_cell_cfg.cell_cfg_common;
-  ocudu_assert(bwp_info.ul.ded() != nullptr and bwp_info.ul.ded()->cg_cfg.has_value(),
-               "Configured Grant configuration doesn't exist");
-  const cg_configuration& cg_cfg = bwp_info.ul.ded()->cg_cfg.value();
+  ocudu_assert(ue_cell_cfg.has_cg(), "Configured Grant configuration doesn't exist");
+  const cg_configuration& cg_cfg = ue_cell_cfg.cg_cfg();
 
   pusch.intra_slot_freq_hopping = false;
   pusch.is_cg                   = true;

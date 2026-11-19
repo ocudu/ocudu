@@ -10,13 +10,6 @@
 
 using namespace ocudu;
 
-static vrb_interval compute_cg_vrbs(const cg_configuration::rrc_configured_ul_grant& ul_grant)
-{
-  // Compute VRBs: CG PUSCH uses non-interleaved VRB-to-PRB mapping, so VRBs = PRBs.
-  const auto& cg_freq_alloc = std::get<ra_frequency_type1_configuration>(ul_grant.freq_domain_res);
-  return vrb_interval::start_and_len(cg_freq_alloc.start_vrb, cg_freq_alloc.length_vrb);
-}
-
 configured_grant_type1_sched_impl::configured_grant_type1_sched_impl(const cell_configuration& cell_cfg_,
                                                                      const cg_builder_params&  cell_cg_cfg,
                                                                      uci_allocator&            uci_alloc_,
@@ -27,8 +20,7 @@ configured_grant_type1_sched_impl::configured_grant_type1_sched_impl(const cell_
 
 bool configured_grant_type1_sched_impl::has_cg_grant_cfg(const ue_cell_configuration& ue_cfg) const
 {
-  const auto* ul_ded = ue_cfg.init_bwp().ul.ded();
-  return ul_ded != nullptr and ul_ded->cg_cfg.has_value() and ul_ded->cg_cfg->rrc_configured_ul_grant_cfg.has_value();
+  return ue_cfg.has_cg() and ue_cfg.cg_cfg().rrc_configured_ul_grant_cfg.has_value();
 }
 
 void configured_grant_type1_sched_impl::add_ue_to_wheel(const ue_cell_configuration& ue_cfg)
@@ -49,14 +41,14 @@ void configured_grant_type1_sched_impl::add_ue_to_wheel(const ue_cell_configurat
     return;
   }
 
-  const cg_configuration& cg_cfg   = ue_cfg.init_bwp().ul.ded()->cg_cfg.value();
-  const auto&             ul_grant = cg_cfg.rrc_configured_ul_grant_cfg.value();
+  const auto& ul_grant = ue_cfg.cg_cfg().rrc_configured_ul_grant_cfg.value();
+  const auto& ue_cg    = ue_cfg.ue_cg();
 
   // Fill the slot wheel at every slot where a CG PUSCH opportunity occurs.
   // The wheel is indexed by DL slot, the CG period/offset by UE UL slot against timeReferenceSFN (TS 38.321,
   // Section 5.8.2).
   const unsigned wheel_offset =
-      cell_cfg.ue_ul_to_dl_slot_offset(ul_grant.time_domain_offset, static_cast<unsigned>(cg_periodicity));
+      cell_cfg.ue_ul_to_dl_slot_offset(ue_cg.cg_offset, static_cast<unsigned>(cg_periodicity));
   const auto wheel_res = periodic_pusch_slot_wheel.add_ue(ue_cfg.crnti, wheel_offset);
   if (wheel_res.nof_dup != 0) {
     logger.error("rnti={}: CG grant already present in slot wheel at {} offsets", ue_cfg.crnti, wheel_res.nof_dup);
@@ -73,7 +65,7 @@ void configured_grant_type1_sched_impl::add_ue_to_wheel(const ue_cell_configurat
   updated_ues.push_back(ue_cfg.crnti);
 
   const pusch_config_params pusch_params = build_cg_pusch_cfg_params(ue_cfg, ul_grant.time_domain_allocation);
-  const auto                cg_vrbs      = compute_cg_vrbs(ul_grant);
+  const vrb_interval        cg_vrbs      = ue_cg.vrbs;
   // In CG type1, res ID is not applicable.
   constexpr unsigned non_applicable_res_id = 0U;
   // Save the PUSCH parameters that will be used for the periodic allocations.
@@ -83,7 +75,7 @@ void configured_grant_type1_sched_impl::add_ue_to_wheel(const ue_cell_configurat
       cg_vrbs,
       ul_grant.mcs,
       ul_grant.time_domain_allocation,
-      ul_grant.time_domain_offset,
+      ue_cg.cg_offset,
       non_applicable_res_id);
 }
 
@@ -92,14 +84,13 @@ void configured_grant_type1_sched_impl::rem_ue(const ue_cell_configuration& ue_c
   if (not has_cg_grant_cfg(ue_cfg)) {
     return;
   }
-  const cg_configuration& cg_cfg   = ue_cfg.init_bwp().ul.ded()->cg_cfg.value();
-  const auto&             ul_grant = cg_cfg.rrc_configured_ul_grant_cfg.value();
+  const auto& ue_cg = ue_cfg.ue_cg();
 
   // Remove the UE from the periodic wheel and the updated-UE list, even though the UE is gone from the repository: this
   // is to avoid to keep allocating CG PUSCH for a released RNTI (stale entries).
   // The registration was shifted by k_mac in add_ue().
   const unsigned wheel_offset =
-      cell_cfg.ue_ul_to_dl_slot_offset(ul_grant.time_domain_offset, static_cast<unsigned>(cg_periodicity));
+      cell_cfg.ue_ul_to_dl_slot_offset(ue_cg.cg_offset, static_cast<unsigned>(cg_periodicity));
   const unsigned nof_missing = periodic_pusch_slot_wheel.rem_ue(ue_cfg.crnti, wheel_offset);
   if (nof_missing != 0) {
     logger.error(
@@ -129,11 +120,7 @@ void configured_grant_type1_sched_impl::add_reconf_ue(const ue_cell_configuratio
     return;
   }
 
-  const auto* new_ul_ded = new_ue_cfg.init_bwp().ul.ded();
-  const auto* old_ul_ded = old_ue_cfg->init_bwp().ul.ded();
-
-  if (new_ul_ded != nullptr and old_ul_ded != nullptr and new_ul_ded->cg_cfg.has_value() and
-      old_ul_ded->cg_cfg.has_value() and new_ul_ded->cg_cfg.value() == old_ul_ded->cg_cfg.value()) {
+  if (new_ue_cfg.has_cg() and old_ue_cfg->has_cg() and new_ue_cfg.ue_cg() == old_ue_cfg->ue_cg()) {
     // CG configuration unchanged — nothing to do.
     return;
   }
