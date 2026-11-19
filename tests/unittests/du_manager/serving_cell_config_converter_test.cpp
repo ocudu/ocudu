@@ -321,9 +321,12 @@ TEST(serving_cell_config_converter_test, test_ue_pusch_td_alloc_list_dci_0_1_r16
 {
   auto                       src_cfg = make_initial_du_ue_resource_config();
   odu::du_ue_resource_config dest_cfg{src_cfg};
-  cell_rrm_config            cell_rrm = default_cell_rrm();
-  cell_rrm.pusch.rep_td_alloc_list    = {{.k2 = 4, .map_type = sch_mapping_type::typeA, .symbols = {0, 14}},
-                                         {.k2 = 4, .map_type = sch_mapping_type::typeA, .symbols = {0, 14}}};
+  // The cell enables the PUSCH repetitions, thus its builder generates the repetition list.
+  odu::du_cell_config cell                    = default_cell_cfg();
+  cell.ran.init_bwp.pusch.max_nof_repetitions = 4;
+  const cell_rrm_config cell_rrm              = make_cell_rrm_config(cell.ran);
+  const auto&           cell_list             = cell_rrm.pusch.rep_td_alloc_list;
+  ASSERT_FALSE(cell_list.empty());
   dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.pusch.max_nof_repetitions = 4;
 
   asn1::rrc_nr::cell_group_cfg_s rrc_cell_grp_cfg;
@@ -339,16 +342,16 @@ TEST(serving_cell_config_converter_test, test_ue_pusch_td_alloc_list_dci_0_1_r16
   // availableSlotCounting-r17 is Cond PUSCH-RepTypeAIndicated: mandatory here since Type A is always indicated.
   ASSERT_TRUE(rrc_pusch_cfg.available_slot_count_r17_present);
   const auto& rrc_list = rrc_pusch_cfg.pusch_time_domain_alloc_list_dci_0_1_r16->setup();
-  ASSERT_EQ(rrc_list.size(), 2);
-  ASSERT_TRUE(rrc_list[0].k2_r16_present);
-  ASSERT_EQ(rrc_list[0].k2_r16, 4);
-  ASSERT_EQ(rrc_list[0].pusch_alloc_list_r16.size(), 1);
-  // numberOfRepetitions-r16 is mandatory present in the DCI 0_1 list; a single transmission is encoded as n1.
-  ASSERT_TRUE(rrc_list[0].pusch_alloc_list_r16[0].nof_repeats_r16_present);
-  ASSERT_EQ(rrc_list[0].pusch_alloc_list_r16[0].nof_repeats_r16.to_number(), 1);
-  ASSERT_EQ(rrc_list[1].pusch_alloc_list_r16.size(), 1);
-  ASSERT_TRUE(rrc_list[1].pusch_alloc_list_r16[0].nof_repeats_r16_present);
-  ASSERT_EQ(rrc_list[1].pusch_alloc_list_r16[0].nof_repeats_r16.to_number(), 4);
+  ASSERT_EQ(rrc_list.size(), cell_list.size());
+  for (unsigned i = 0, e = rrc_list.size(); i != e; ++i) {
+    ASSERT_TRUE(rrc_list[i].k2_r16_present);
+    ASSERT_EQ(rrc_list[i].k2_r16, cell_list[i].k2);
+    ASSERT_EQ(rrc_list[i].pusch_alloc_list_r16.size(), 1);
+    // numberOfRepetitions-r16 is mandatory present in the DCI 0_1 list; a single transmission is encoded as n1.
+    ASSERT_TRUE(rrc_list[i].pusch_alloc_list_r16[0].nof_repeats_r16_present);
+    // Only the last entry carries the repetitions of the UE.
+    ASSERT_EQ(rrc_list[i].pusch_alloc_list_r16[0].nof_repeats_r16.to_number(), i + 1 == e ? 4 : 1);
+  }
 
   // The generated cell group config must be packable.
   byte_buffer   packed;
@@ -620,6 +623,31 @@ TEST(serving_cell_config_converter_test, test_initial_pusch_cfg_conversion)
     ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.pusch_cfg.setup().uci_on_pusch_present);
     ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.pusch_cfg.setup().uci_on_pusch.is_setup());
     ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.pusch_cfg.setup().transform_precoder_present);
+
+    const cell_pusch_rrm_config& cell_pusch = default_cell_rrm().pusch;
+    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.pusch_cfg.setup().transform_precoder,
+              cell_pusch.transform_precoding_enabled ? asn1::rrc_nr::pusch_cfg_s::transform_precoder_opts::enabled
+                                                     : asn1::rrc_nr::pusch_cfg_s::transform_precoder_opts::disabled);
+    const auto& rrc_beta = rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.pusch_cfg.setup().uci_on_pusch.setup().beta_offsets;
+    ASSERT_EQ(rrc_beta.type(), asn1::rrc_nr::uci_on_pusch_s::beta_offsets_c_::types_opts::semi_static);
+    const auto& beta          = cell_pusch.uci_beta_offsets;
+    const auto  value_or_zero = [](const beta_offsets::uint_opt& opt) -> unsigned {
+      return opt.has_value() ? opt.value() : 0;
+    };
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_ack_idx1_present, beta.beta_offset_ack_idx_1.has_value());
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_ack_idx1, value_or_zero(beta.beta_offset_ack_idx_1));
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_ack_idx2_present, beta.beta_offset_ack_idx_2.has_value());
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_ack_idx2, value_or_zero(beta.beta_offset_ack_idx_2));
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_ack_idx3_present, beta.beta_offset_ack_idx_3.has_value());
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_ack_idx3, value_or_zero(beta.beta_offset_ack_idx_3));
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part1_idx1_present, beta.beta_offset_csi_p1_idx_1.has_value());
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part1_idx1, value_or_zero(beta.beta_offset_csi_p1_idx_1));
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part1_idx2_present, beta.beta_offset_csi_p1_idx_2.has_value());
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part1_idx2, value_or_zero(beta.beta_offset_csi_p1_idx_2));
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part2_idx1_present, beta.beta_offset_csi_p2_idx_1.has_value());
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part2_idx1, value_or_zero(beta.beta_offset_csi_p2_idx_1));
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part2_idx2_present, beta.beta_offset_csi_p2_idx_2.has_value());
+    ASSERT_EQ(rrc_beta.semi_static().beta_offset_csi_part2_idx2, value_or_zero(beta.beta_offset_csi_p2_idx_2));
 
     ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.pusch_cfg.setup().pusch_pwr_ctrl_present);
     ASSERT_EQ(

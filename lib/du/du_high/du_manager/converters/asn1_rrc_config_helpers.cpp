@@ -2508,6 +2508,63 @@ static void calculate_srs_config_diff(asn1::rrc_nr::srs_cfg_s& out, const srs_co
   }
 }
 
+/// Converts the CG periodicity from slots to the ASN.1 symbol×slot enum for 14-symbol slots.
+// TODO: Add support for 12-symbol slots.
+static asn1::rrc_nr::cfg_grant_cfg_s::periodicity_e_ make_asn1_rrc_cg_periodicity(cg_periodicity periodicity)
+{
+  using namespace asn1::rrc_nr;
+  switch (periodicity) {
+    case cg_periodicity::sl1:
+      return cfg_grant_cfg_s::periodicity_e_::sym1x14;
+    case cg_periodicity::sl2:
+      return cfg_grant_cfg_s::periodicity_e_::sym2x14;
+    case cg_periodicity::sl4:
+      return cfg_grant_cfg_s::periodicity_e_::sym4x14;
+    case cg_periodicity::sl5:
+      return cfg_grant_cfg_s::periodicity_e_::sym5x14;
+    case cg_periodicity::sl8:
+      return cfg_grant_cfg_s::periodicity_e_::sym8x14;
+    case cg_periodicity::sl10:
+      return cfg_grant_cfg_s::periodicity_e_::sym10x14;
+    case cg_periodicity::sl16:
+      return cfg_grant_cfg_s::periodicity_e_::sym16x14;
+    case cg_periodicity::sl20:
+      return cfg_grant_cfg_s::periodicity_e_::sym20x14;
+    case cg_periodicity::sl32:
+      return cfg_grant_cfg_s::periodicity_e_::sym32x14;
+    case cg_periodicity::sl40:
+      return cfg_grant_cfg_s::periodicity_e_::sym40x14;
+    case cg_periodicity::sl64:
+      return cfg_grant_cfg_s::periodicity_e_::sym64x14;
+    case cg_periodicity::sl80:
+      return cfg_grant_cfg_s::periodicity_e_::sym80x14;
+    case cg_periodicity::sl128:
+      return cfg_grant_cfg_s::periodicity_e_::sym128x14;
+    case cg_periodicity::sl160:
+      return cfg_grant_cfg_s::periodicity_e_::sym160x14;
+    case cg_periodicity::sl256:
+      return cfg_grant_cfg_s::periodicity_e_::sym256x14;
+    case cg_periodicity::sl320:
+      return cfg_grant_cfg_s::periodicity_e_::sym320x14;
+    case cg_periodicity::sl512:
+      return cfg_grant_cfg_s::periodicity_e_::sym512x14;
+    case cg_periodicity::sl640:
+      return cfg_grant_cfg_s::periodicity_e_::sym640x14;
+    case cg_periodicity::sl1024:
+      return cfg_grant_cfg_s::periodicity_e_::sym1024x14;
+    case cg_periodicity::sl1280:
+      return cfg_grant_cfg_s::periodicity_e_::sym1280x14;
+    case cg_periodicity::sl2560:
+      return cfg_grant_cfg_s::periodicity_e_::sym2560x14;
+    case cg_periodicity::sl5120:
+      return cfg_grant_cfg_s::periodicity_e_::sym5120x14;
+    default:
+      break;
+  }
+  ocudu_assertion_failure("Invalid CG periodicity={}", fmt::underlying(periodicity));
+  return cfg_grant_cfg_s::periodicity_e_::sym1x14;
+}
+
 static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out,
                                         const cell_cg_rrm_config&      cfg,
                                         const ue_cg_rrm_config&        ue_cg)
@@ -2531,78 +2588,7 @@ static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out,
   out.nrof_harq_processes = cfg.nof_harq_processes;
   out.rep_k               = cfg_grant_cfg_s::rep_k_e_::n1;
 
-  // Periodicity (mapping from slot count to ASN.1 symbol×slot enum for 14-symbol slots).
-  // TODO: Add support for 12-symbol slots.
-  switch (cfg.periodicity) {
-    case cg_periodicity::sl1:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym1x14;
-      break;
-    case cg_periodicity::sl2:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym2x14;
-      break;
-    case cg_periodicity::sl4:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym4x14;
-      break;
-    case cg_periodicity::sl5:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym5x14;
-      break;
-    case cg_periodicity::sl8:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym8x14;
-      break;
-    case cg_periodicity::sl10:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym10x14;
-      break;
-    case cg_periodicity::sl16:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym16x14;
-      break;
-    case cg_periodicity::sl20:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym20x14;
-      break;
-    case cg_periodicity::sl32:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym32x14;
-      break;
-    case cg_periodicity::sl40:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym40x14;
-      break;
-    case cg_periodicity::sl64:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym64x14;
-      break;
-    case cg_periodicity::sl80:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym80x14;
-      break;
-    case cg_periodicity::sl128:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym128x14;
-      break;
-    case cg_periodicity::sl160:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym160x14;
-      break;
-    case cg_periodicity::sl256:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym256x14;
-      break;
-    case cg_periodicity::sl320:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym320x14;
-      break;
-    case cg_periodicity::sl512:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym512x14;
-      break;
-    case cg_periodicity::sl640:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym640x14;
-      break;
-    case cg_periodicity::sl1024:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym1024x14;
-      break;
-    case cg_periodicity::sl1280:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym1280x14;
-      break;
-    case cg_periodicity::sl2560:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym2560x14;
-      break;
-    case cg_periodicity::sl5120:
-      out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym5120x14;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid CG periodicity={}", fmt::underlying(cfg.periodicity));
-  }
+  out.periodicity = make_asn1_rrc_cg_periodicity(cfg.periodicity);
 
   out.cfg_grant_timer_present = true;
   out.cfg_grant_timer         = CG_TIMER;

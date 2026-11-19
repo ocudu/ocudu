@@ -1594,6 +1594,8 @@ protected:
   {
     auto msg = sched_config_helper::make_default_sched_cell_configuration_request(builder_params);
     msg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->msg3_transform_precoder = enable_pusch_transform_precoding;
+    // The UEs with dedicated configuration use the transform precoding of the cell.
+    msg.rrm.pusch.transform_precoding_enabled = enable_pusch_transform_precoding;
     setup_sched(config_helpers::make_default_scheduler_expert_config(), msg);
     slot_generate_srb_traffic =
         slot_point{to_numerology_value(bench->cell_cfg.params.dl_cfg_common.init_dl_bwp.generic_params.scs),
