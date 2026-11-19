@@ -20,8 +20,7 @@ static unsigned compute_max_nof_cg_ues(const ran_cell_config& cell_cfg)
 }
 
 configured_grant_type2_rrm::cell_context::cell_context(const ran_cell_config& cell_cfg_) :
-  default_cg_config(config_helpers::make_default_cell_cg_config(cell_cfg_)),
-  max_nof_ues(compute_max_nof_cg_ues(cell_cfg_))
+  cell_cg(config_helpers::make_cell_cg_rrm_config(cell_cfg_)), max_nof_ues(compute_max_nof_cg_ues(cell_cfg_))
 {
 }
 
@@ -64,7 +63,7 @@ bool configured_grant_type2_rrm::build_ue_cg_config(ue_cell_config& ue_cell_cfg)
   }
 
   // The UE of a Type 2 CG has no resources of its own. The cell parameters are the same for all the UEs.
-  ocudu_assert(not cell.default_cg_config.type1.has_value(), "The grant must not be set for a Type 2 CG");
+  ocudu_assert(not cell.cell_cg.type1.has_value(), "The grant must not be set for a Type 2 CG");
   // NOTE: CS-RNTI is allocated by the MAC layer's RNTI manager during UE reconfiguration and stored back via
   // set_cs_rnti().
   ue_cell_cfg.rrm.cg.emplace();

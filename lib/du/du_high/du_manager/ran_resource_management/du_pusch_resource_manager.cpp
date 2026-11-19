@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "du_pusch_resource_manager.h"
+#include "du_harq_selection.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/ran/band_helper.h"
 #include "ocudu/ran/cyclic_prefix.h"
@@ -148,46 +149,22 @@ unsigned du_pusch_resource_manager::select_max_rank(du_cell_index_t             
 unsigned du_pusch_resource_manager::select_max_nof_harqs(du_cell_index_t                             cell_idx,
                                                          const std::optional<ue_capability_summary>& ue_caps) const
 {
-  unsigned cell_max = cell_cfg_list[cell_idx].ran.init_bwp.pusch.max_harq_procs;
-
-  if (test_cfg.test_ue.has_value() and test_cfg.test_ue->rnti != rnti_t::INVALID_RNTI) {
-    return cell_max;
-  }
-
-  nr_band band = cell_cfg_list[cell_idx].ran.ul_carrier.band;
-
-  if (not ue_caps.has_value()) {
-    return std::min(cell_max, ue_capability_summary::default_max_harq_process_num);
-  }
-
-  if (not band_helper::is_ntn_band(band) || ue_caps->bands.count(band) == 0 || not ue_caps->ntn_supported) {
-    return std::min(cell_max, ue_capability_summary::default_max_harq_process_num);
-  }
-
-  return std::min(cell_max, (unsigned)ue_caps->bands.at(band).max_ul_harq_process_num);
+  const bool    is_test_ue = test_cfg.test_ue.has_value() and test_cfg.test_ue->rnti != rnti_t::INVALID_RNTI;
+  const nr_band band       = cell_cfg_list[cell_idx].ran.ul_carrier.band;
+  return odu::select_max_nof_harqs(cell_cfg_list[cell_idx].ran.init_bwp.pusch.max_harq_procs,
+                                   is_test_ue,
+                                   get_ue_reported_max_nof_harqs(ue_caps, band, harq_direction::ul));
 }
 
 harq_process_num_field_size
 du_pusch_resource_manager::select_dci_harq_field_size(du_cell_index_t                             cell_idx,
                                                       const std::optional<ue_capability_summary>& ue_caps) const
 {
-  auto default_size = log2_ceil(ue_capability_summary::default_max_harq_process_num);
-
-  if (test_cfg.test_ue.has_value() and test_cfg.test_ue->rnti != rnti_t::INVALID_RNTI) {
-    return to_harq_process_num_field_size(default_size);
-  }
-
-  unsigned cell_max  = cell_cfg_list[cell_idx].ran.init_bwp.pusch.max_harq_procs;
-  auto     cell_size = log2_ceil(cell_max);
-  nr_band  band      = cell_cfg_list[cell_idx].ran.ul_carrier.band;
-
-  if (not band_helper::is_ntn_band(band) || not ue_caps.has_value() || ue_caps->bands.count(band) == 0 ||
-      not ue_caps->ntn_supported) {
-    return to_harq_process_num_field_size(default_size);
-  }
-
-  auto band_size = log2_ceil((unsigned)ue_caps->bands.at(band).max_ul_harq_process_num);
-  return to_harq_process_num_field_size(std::max(std::min(cell_size, band_size), default_size));
+  const bool    is_test_ue = test_cfg.test_ue.has_value() and test_cfg.test_ue->rnti != rnti_t::INVALID_RNTI;
+  const nr_band band       = cell_cfg_list[cell_idx].ran.ul_carrier.band;
+  return odu::select_dci_harq_field_size(cell_cfg_list[cell_idx].ran.init_bwp.pusch.max_harq_procs,
+                                         is_test_ue,
+                                         get_ue_reported_max_nof_harqs(ue_caps, band, harq_direction::ul));
 }
 
 harq_ul_mode_mask du_pusch_resource_manager::select_harq_mode(du_cell_index_t                             cell_idx,

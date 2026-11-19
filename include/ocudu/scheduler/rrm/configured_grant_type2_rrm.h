@@ -31,8 +31,8 @@ private:
   struct cell_context {
     explicit cell_context(const ran_cell_config& cell_cfg_);
 
-    // Contains the default (per-cell) parameters for the Configured Grant configuration.
-    const cell_cg_rrm_config default_cg_config;
+    // Contains the cell parameters of the Configured Grant configuration.
+    const cell_cg_rrm_config cell_cg;
     // Maximum number of UEs that the cell can serve with a Type-2 CG. It is the size of the resource pool held by the
     // scheduler's cg_type2_resource_manager, i.e. one resource per (usable slot offset, CRB block) pair.
     const unsigned max_nof_ues;

@@ -33,8 +33,8 @@ private:
     std::optional<unsigned> find_optimal_cg_offset() const;
 
     const ran_cell_config cell_cfg;
-    // Contains the default (per-cell) parameters for the Configured Grant configuration.
-    const cell_cg_rrm_config default_cg_config;
+    // Contains the cell parameters of the Configured Grant configuration.
+    const cell_cg_rrm_config cell_cg;
     const unsigned           nof_rbs_per_ue;
     // Slot offsets, within the CG period, that CG resources can be placed at: full-UL slots (in TDD) that carry no
     // PRACH occasion on any of their occurrences. The offsets outside this list are never allocated, so the two

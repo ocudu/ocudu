@@ -31,7 +31,7 @@ protected:
     sched_cell_configuration_request_message cell_req =
         sched_config_helper::make_default_sched_cell_configuration_request();
     cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = type};
-    cell_req.rrm.cg              = config_helpers::make_default_cell_cg_config(cell_req.ran);
+    cell_req.rrm.cg              = config_helpers::make_cell_cg_rrm_config(cell_req.ran);
     cell_req.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->msg3_transform_precoder = msg3_tp;
     cell_req.rrm.pusch.transform_precoding_enabled                                  = ded_tp;
 
@@ -133,7 +133,7 @@ protected:
   error_type<std::string> validate(search_space_configuration::ue_specific_dci_format uss_fmt)
   {
     cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = cg_builder_params::cg_type::type2};
-    cell_req.rrm.cg              = config_helpers::make_default_cell_cg_config(cell_req.ran);
+    cell_req.rrm.cg              = config_helpers::make_cell_cg_rrm_config(cell_req.ran);
     cell_req.ran.init_bwp.pdcch_cfg->search_spaces[0].set_non_ss0_monitored_dci_formats(uss_fmt);
 
     const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
@@ -175,7 +175,7 @@ protected:
   error_type<std::string> validate(uint8_t nof_repetitions, bool prepend_row = false)
   {
     cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = cg_builder_params::cg_type::type2};
-    cell_req.rrm.cg              = config_helpers::make_default_cell_cg_config(cell_req.ran);
+    cell_req.rrm.cg              = config_helpers::make_cell_cg_rrm_config(cell_req.ran);
 
     // The activation resolves against the dedicated list whenever one is configured, so the rows of the list of the
     // cell are the only candidates that the scheduler would have.

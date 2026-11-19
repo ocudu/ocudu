@@ -179,6 +179,6 @@ cell_rrm_config ocudu::make_cell_rrm_config(const ran_cell_config& cell_cfg)
                          .csi   = make_cell_csi_rrm_config(cell_cfg),
                          .pusch = make_cell_pusch_rrm_config(cell_cfg),
                          .cg    = cell_cfg.init_bwp.cg_cfg.has_value()
-                                      ? std::make_optional(config_helpers::make_default_cell_cg_config(cell_cfg))
+                                      ? std::make_optional(config_helpers::make_cell_cg_rrm_config(cell_cfg))
                                       : std::nullopt};
 }

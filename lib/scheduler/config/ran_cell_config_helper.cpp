@@ -525,7 +525,7 @@ std::optional<unsigned> config_helpers::find_cg_pusch_td_res_idx(const ran_cell_
   return std::nullopt;
 }
 
-cell_cg_rrm_config config_helpers::make_default_cell_cg_config(const ran_cell_config& cell_cfg)
+cell_cg_rrm_config config_helpers::make_cell_cg_rrm_config(const ran_cell_config& cell_cfg)
 {
   ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
   const cg_builder_params& cg_params = cell_cfg.init_bwp.cg_cfg.value();
@@ -637,8 +637,8 @@ std::vector<crb_interval> config_helpers::compute_cg_type2_freq_resources(const 
   const unsigned nof_non_pucch_crbs = high_edge_first_crb - low_edge_last_crb - 1;
 
   // Calculate the RBs per CG resource and the number of CG resources that fit in the CG band.
-  const cell_cg_rrm_config default_cg_config = config_helpers::make_default_cell_cg_config(cell_cfg);
-  const unsigned           nof_cg_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg, default_cg_config);
+  const cell_cg_rrm_config cell_cg           = config_helpers::make_cell_cg_rrm_config(cell_cfg);
+  const unsigned           nof_cg_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg, cell_cg);
   ocudu_assert(nof_cg_rbs_per_ue > 0, "The number of PRBs required per CG UE must be positive");
   if (nof_cg_rbs_per_ue == 0) {
     return {};

@@ -32,7 +32,7 @@ protected:
     // overlap between two of them. Widen the CG band so that several resources fit side by side.
     req.ran.init_bwp.cg_cfg = cg_builder_params{
         .periodicity = cg_periodicity::sl40, .type = cg_builder_params::cg_type::type2, .max_nof_cell_cg_rbs = 40};
-    req.rrm.cg = config_helpers::make_default_cell_cg_config(req.ran);
+    req.rrm.cg = config_helpers::make_cell_cg_rrm_config(req.ran);
     return req;
   }
 

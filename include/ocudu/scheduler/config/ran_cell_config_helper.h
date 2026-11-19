@@ -76,9 +76,9 @@ bool is_cg_pusch_td_res_usable(const pusch_time_domain_resource_allocation& td, 
 /// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
 std::optional<unsigned> find_cg_pusch_td_res_idx(const ran_cell_config& cell_cfg);
 
-/// \brief Builds the cell-default Configured Grant configuration from the cell-level CG parameters.
+/// \brief Builds the cell values of the Configured Grant configuration from the cell-level CG parameters.
 /// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
-cell_cg_rrm_config make_default_cell_cg_config(const ran_cell_config& cell_cfg);
+cell_cg_rrm_config make_cell_cg_rrm_config(const ran_cell_config& cell_cfg);
 
 /// \brief Computes the number of PRBs required per UE by a Configured Grant, derived from the CG grant size or
 /// bitrate and the configured MCS.

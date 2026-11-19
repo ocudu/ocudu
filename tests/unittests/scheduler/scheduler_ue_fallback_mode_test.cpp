@@ -726,7 +726,7 @@ protected:
     cell_req.ran.ntn_params.emplace();
     cell_req.ran.ntn_params->ntn_cfg.cell_specific_koffset = std::chrono::milliseconds{koffset_ms};
     cell_req.ran.init_bwp.cg_cfg                           = cg_builder_params{.periodicity = cg_period};
-    cell_req.rrm.cg                                        = config_helpers::make_default_cell_cg_config(cell_req.ran);
+    cell_req.rrm.cg                                        = config_helpers::make_cell_cg_rrm_config(cell_req.ran);
     add_cell(cell_req);
 
     auto ue_req     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);

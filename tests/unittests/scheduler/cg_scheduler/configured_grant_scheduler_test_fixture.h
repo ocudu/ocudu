@@ -139,7 +139,7 @@ protected:
           .nof_harq_processes  = cg_params.nof_harq_procs,
           .max_nof_cell_cg_rbs = cg_params.max_nof_cell_cg_rbs,
       };
-      cell_req.rrm.cg = config_helpers::make_default_cell_cg_config(cell_req.ran);
+      cell_req.rrm.cg = config_helpers::make_cell_cg_rrm_config(cell_req.ran);
     }
     if (cg_params.pucch_rep_enabled) {
       // SINR thresholds that no SINR estimate reaches, so that n4 repetitions are always recommended.

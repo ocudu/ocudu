@@ -219,7 +219,7 @@ TEST_P(configured_grant_type1_rrm_test, single_ue_cg_config_is_fully_populated)
   const auto& ue_cg = ue->rrm.cg.value();
 
   // Verify cg_builder_params are reflected in the CG configuration of the cell.
-  const cell_cg_rrm_config cell_cg = config_helpers::make_default_cell_cg_config(cell_cfg_list.front().ran);
+  const cell_cg_rrm_config cell_cg = config_helpers::make_cell_cg_rrm_config(cell_cfg_list.front().ran);
   EXPECT_EQ(cell_cg.periodicity, cg_params.periodicity);
   EXPECT_EQ(cell_cg.nof_harq_processes, cg_params.nof_harq_processes);
   ASSERT_TRUE(cell_cg.type1.has_value());

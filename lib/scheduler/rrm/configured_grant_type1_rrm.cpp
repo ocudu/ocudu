@@ -32,8 +32,8 @@ static std::vector<crb_bitmap> build_alloc_grid(const ran_cell_config& cell_cfg)
 
 configured_grant_type1_rrm::cell_context::cell_context(const ran_cell_config& cell_cfg_) :
   cell_cfg(cell_cfg_),
-  default_cg_config(config_helpers::make_default_cell_cg_config(cell_cfg_)),
-  nof_rbs_per_ue(config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg_, default_cg_config)),
+  cell_cg(config_helpers::make_cell_cg_rrm_config(cell_cfg_)),
+  nof_rbs_per_ue(config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg_, cell_cg)),
   usable_cg_offsets(config_helpers::compute_cg_usable_slot_offsets(cell_cfg_)),
   cg_alloc_grid(build_alloc_grid(cell_cfg_)),
   nof_rbs_allocated(cg_alloc_grid.size(), 0U),
