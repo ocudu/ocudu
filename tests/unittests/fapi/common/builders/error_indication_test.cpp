@@ -4,46 +4,74 @@
 
 #include "ocudu/fapi/common/error_indication_builder.h"
 #include <gtest/gtest.h>
-#include <random>
 
 using namespace ocudu;
 using namespace fapi;
 
-TEST(error_indication_builder, valid_basic_parameters_passes)
+/// Slot in which the PHY reports the error.
+static constexpr slot_point test_slot(subcarrier_spacing::kHz30, 198, 15);
+/// Slot that the PHY expected to receive.
+static constexpr slot_point test_expected_slot(subcarrier_spacing::kHz30, 178, 9);
+
+TEST(error_indication_builder_test, generic_error_carries_the_given_parameters)
 {
-  auto            scs        = subcarrier_spacing::kHz240;
-  unsigned        sfn        = 100;
-  unsigned        slot_index = 128;
-  auto            slot       = slot_point(scs, sfn, slot_index);
-  message_type_id msg_id     = static_cast<message_type_id>(4);
-  error_code_id   error_id   = static_cast<error_code_id>(6);
+  error_indication msg =
+      build_error_indication(test_slot, message_type_id::dl_tti_request, error_code_id::msg_invalid_state);
 
-  const auto& msg = build_error_indication(slot, msg_id, error_id);
-
-  ASSERT_EQ(slot, msg.slot);
-  ASSERT_EQ(msg_id, msg.message_id);
-  ASSERT_EQ(error_id, msg.error_code);
+  EXPECT_EQ(test_slot, msg.slot);
+  EXPECT_EQ(message_type_id::dl_tti_request, msg.message_id);
+  EXPECT_EQ(error_code_id::msg_invalid_state, msg.error_code);
+  EXPECT_FALSE(msg.expected_slot.has_value());
 }
 
-TEST(out_of_sync_error_indication_builder, valid_basic_parameters_passes)
+TEST(error_indication_builder_test, out_of_sync_error_carries_the_expected_slot)
 {
-  std::uniform_int_distribution<unsigned> sfn_dist(0, 1023);
-  std::uniform_int_distribution<unsigned> slot_dist(0, 159);
-  std::uniform_int_distribution<unsigned> msg_dist(0, 7);
+  error_indication msg =
+      build_out_of_sync_error_indication(test_slot, message_type_id::dl_tti_request, test_expected_slot);
 
-  auto            scs                 = subcarrier_spacing::kHz240;
-  unsigned        sfn                 = 198;
-  unsigned        slot_index          = 21;
-  auto            slot                = slot_point(scs, sfn, slot_index);
-  message_type_id msg_id              = static_cast<message_type_id>(3);
-  unsigned        expected_sfn        = 178;
-  unsigned        expected_slot_index = 19;
-  auto            expected_slot       = slot_point(scs, expected_sfn, expected_slot_index);
+  EXPECT_EQ(test_slot, msg.slot);
+  EXPECT_EQ(message_type_id::dl_tti_request, msg.message_id);
+  EXPECT_EQ(error_code_id::out_of_sync, msg.error_code);
+  EXPECT_EQ(test_expected_slot, msg.expected_slot);
+}
 
-  const auto& msg = build_out_of_sync_error_indication(slot, msg_id, expected_slot);
+TEST(error_indication_builder_test, invalid_sfn_error_carries_the_expected_slot)
+{
+  error_indication msg =
+      build_invalid_sfn_error_indication(test_slot, message_type_id::tx_data_request, test_expected_slot);
 
-  ASSERT_EQ(slot, msg.slot);
-  ASSERT_EQ(msg_id, msg.message_id);
-  ASSERT_EQ(error_code_id::out_of_sync, msg.error_code);
-  ASSERT_EQ(expected_slot, msg.expected_slot);
+  EXPECT_EQ(test_slot, msg.slot);
+  EXPECT_EQ(message_type_id::tx_data_request, msg.message_id);
+  EXPECT_EQ(error_code_id::msg_invalid_sfn, msg.error_code);
+  EXPECT_EQ(test_expected_slot, msg.expected_slot);
+}
+
+TEST(error_indication_builder_test, slot_error_carries_the_given_message_id)
+{
+  error_indication msg = build_msg_error_indication(test_slot, message_type_id::ul_tti_request);
+
+  EXPECT_EQ(test_slot, msg.slot);
+  EXPECT_EQ(message_type_id::ul_tti_request, msg.message_id);
+  EXPECT_EQ(error_code_id::msg_slot_err, msg.error_code);
+  EXPECT_FALSE(msg.expected_slot.has_value());
+}
+
+TEST(error_indication_builder_test, tx_error_refers_to_the_tx_data_request)
+{
+  error_indication msg = build_msg_tx_error_indication(test_slot);
+
+  EXPECT_EQ(test_slot, msg.slot);
+  EXPECT_EQ(message_type_id::tx_data_request, msg.message_id);
+  EXPECT_EQ(error_code_id::msg_tx_err, msg.error_code);
+  EXPECT_FALSE(msg.expected_slot.has_value());
+}
+
+TEST(error_indication_builder_test, ul_dci_error_refers_to_the_ul_dci_request)
+{
+  error_indication msg = build_msg_ul_dci_error_indication(test_slot);
+
+  EXPECT_EQ(test_slot, msg.slot);
+  EXPECT_EQ(message_type_id::ul_dci_request, msg.message_id);
+  EXPECT_EQ(error_code_id::msg_ul_dci_err, msg.error_code);
+  EXPECT_FALSE(msg.expected_slot.has_value());
 }

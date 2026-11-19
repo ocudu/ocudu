@@ -8,44 +8,49 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(fapi_power_unit_test, fapi_power_unit_operations_passes)
+/// Power value in normalized dB used by the tests.
+static constexpr float test_power_dB = 12.5F;
+/// Conversion factor from dBFS to dBm used by the tests.
+static constexpr float test_dbfs_to_dbm = 5.5F;
+/// Conversion factor from dB to dBFS used by the tests.
+static constexpr float test_db_to_dbfs = -3.25F;
+
+/// Returns a FAPI power unit with the given value and the test conversion factors.
+static fapi_power_unit make_power(float value_dB)
 {
-  float value_one = 12.345;
-  float value_two = -1.234;
-
-  float dbfs_to_dbm_conversion_factor = 5.6;
-  float db_to_dbfs_conversion_factor  = 3.4;
-
-  fapi_power_unit power_unit_one(value_one, dbfs_to_dbm_conversion_factor, db_to_dbfs_conversion_factor);
-  fapi_power_unit power_unit_two(value_two, dbfs_to_dbm_conversion_factor, db_to_dbfs_conversion_factor);
-
-  ASSERT_EQ(value_one, power_unit_one.to_normalized_dB());
-  ASSERT_EQ((power_unit_one + power_unit_two).value(), value_one + value_two);
-  ASSERT_EQ((power_unit_one - power_unit_two).value(), value_one - value_two);
-  ASSERT_EQ((power_unit_one * 2).value(), value_one * 2);
-  ASSERT_EQ((power_unit_one / 2).value(), value_one / 2);
+  return fapi_power_unit(value_dB, test_dbfs_to_dbm, test_db_to_dbfs);
 }
 
-TEST(fapi_power_unit_test, conversion_from_dB_to_dBFS_passes)
+TEST(fapi_power_unit_test, normalized_dB_returns_the_stored_value)
 {
-  float value_one                     = 12.345;
-  float dbfs_to_dbm_conversion_factor = 5.6;
-  float db_to_dbfs_conversion_factor  = 3.4;
-  float expected_dBFS                 = value_one + db_to_dbfs_conversion_factor;
+  fapi_power_unit power = make_power(test_power_dB);
 
-  fapi_power_unit power_unit_one(value_one, dbfs_to_dbm_conversion_factor, db_to_dbfs_conversion_factor);
-
-  EXPECT_EQ(power_unit_one.to_dBFS(), expected_dBFS);
+  EXPECT_FLOAT_EQ(test_power_dB, power.to_normalized_dB());
+  EXPECT_FLOAT_EQ(test_power_dB, power.value());
 }
 
-TEST(fapi_power_unit_test, conversion_from_dB_to_dBm_passes)
+TEST(fapi_power_unit_test, dBFS_adds_the_dB_to_dBFS_conversion_factor)
 {
-  float value_one                     = 12.345;
-  float dbfs_to_dbm_conversion_factor = 5.6;
-  float db_to_dbfs_conversion_factor  = 3.4;
-  float expected_dBm                  = (value_one + db_to_dbfs_conversion_factor) + dbfs_to_dbm_conversion_factor;
+  fapi_power_unit power = make_power(test_power_dB);
 
-  fapi_power_unit power_unit_one(value_one, dbfs_to_dbm_conversion_factor, db_to_dbfs_conversion_factor);
+  EXPECT_FLOAT_EQ(test_power_dB + test_db_to_dbfs, power.to_dBFS());
+}
 
-  EXPECT_EQ(power_unit_one.to_dBm(), expected_dBm);
+TEST(fapi_power_unit_test, dBm_adds_both_conversion_factors)
+{
+  fapi_power_unit power = make_power(test_power_dB);
+
+  EXPECT_FLOAT_EQ(test_power_dB + test_db_to_dbfs + test_dbfs_to_dbm, power.to_dBm());
+}
+
+TEST(fapi_power_unit_test, arithmetic_operators_apply_to_the_normalized_value)
+{
+  static constexpr float other_power_dB = -1.75F;
+  fapi_power_unit        power          = make_power(test_power_dB);
+  fapi_power_unit        other          = make_power(other_power_dB);
+
+  EXPECT_FLOAT_EQ(test_power_dB + other_power_dB, (power + other).value());
+  EXPECT_FLOAT_EQ(test_power_dB - other_power_dB, (power - other).value());
+  EXPECT_FLOAT_EQ(test_power_dB * 2, (power * 2).value());
+  EXPECT_FLOAT_EQ(test_power_dB / 2, (power / 2).value());
 }
