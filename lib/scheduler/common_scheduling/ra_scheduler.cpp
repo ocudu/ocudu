@@ -920,11 +920,6 @@ const ue_cell_configuration* ra_scheduler::find_uci_on_msg3_ue_cfg(rnti_t crnti)
   if (not ue_cfg.has_dedicated_cfg()) {
     return nullptr;
   }
-  const auto& beta_offsets_cfg = ue_cfg.pusch_uci_cfg().beta_offsets_cfg;
-  if (not beta_offsets_cfg.has_value() or
-      not std::holds_alternative<uci_on_pusch::beta_offsets_semi_static>(beta_offsets_cfg.value())) {
-    return nullptr;
-  }
   return &ue_cfg;
 }
 

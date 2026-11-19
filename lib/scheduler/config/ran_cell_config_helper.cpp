@@ -620,7 +620,8 @@ unsigned config_helpers::compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_
   const dmrs_information    dmrs                   = make_dmrs_info_dedicated(pusch_td_cfg,
                                                          cell_cfg.pci,
                                                          cell_cfg.dmrs_typeA_pos,
-                                                         cg_cfg.cg_dmrs_cfg,
+                                                         cg_cfg.cg_dmrs_cfg.additional_positions,
+                                                         cg_cfg.cg_dmrs_cfg.max_length,
                                                          use_transform_precoder,
                                                          get_su_pusch_dmrs_ports(nof_layers));
   const unsigned            nof_dmrs_prb           = calculate_nof_dmrs_per_rb(dmrs);

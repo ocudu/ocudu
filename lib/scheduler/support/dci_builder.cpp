@@ -454,10 +454,8 @@ void ocudu::build_dci_f0_1_c_rnti(dci_ul_info&                  dci,
   f0_1.tpc_command             = tpc_command;
   f0_1.dmrs_seq_initialization = 0;
 
-  const std::optional<unsigned> antenna_ports_row =
-      find_pusch_antenna_ports_row_index(dmrs,
-                                         ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
-                                         ue_cell_cfg.use_pusch_transform_precoding_dci_0_1());
+  const std::optional<unsigned> antenna_ports_row = find_pusch_antenna_ports_row_index(
+      dmrs, ue_cell_cfg.pusch_dmrs_max_len(), ue_cell_cfg.use_pusch_transform_precoding_dci_0_1());
   ocudu_assert(antenna_ports_row.has_value(),
                "DCI f0_1 cannot signal DM-RS ports {:#x} with {} CDM group(s) without data",
                dmrs.dmrs_ports.to_uint64(),
@@ -527,7 +525,7 @@ void ocudu::build_dci_f0_1_cg_activation(dci_ul_info&                 dci,
   // has to be picked from the same table. validate_cg_cfg() rejects a CG combined with transform precoding.
   static constexpr bool         use_transform_precoder = false;
   const std::optional<unsigned> antenna_ports_row =
-      find_pusch_antenna_ports_row_index(dmrs, ue_cell_cfg.cg_cfg().cg_dmrs_cfg, use_transform_precoder);
+      find_pusch_antenna_ports_row_index(dmrs, ue_cell_cfg.cg_cfg().cg_dmrs_cfg.max_length, use_transform_precoder);
   ocudu_assert(antenna_ports_row.has_value(),
                "DCI f0_1 cannot signal DM-RS ports {:#x} with {} CDM group(s) without data",
                dmrs.dmrs_ports.to_uint64(),

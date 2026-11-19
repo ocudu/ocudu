@@ -53,9 +53,8 @@ validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& r
   if (type2) {
     // The size of the Antenna ports field of the activation DCI follows the DM-RS configuration of the dedicated
     // pusch-Config, while its row is taken from the table of the CG DM-RS configuration. Both tables must be the same.
-    const dmrs_uplink_config& ded_dmrs_cfg = cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a;
-    VERIFY(ded_dmrs_cfg.type == cg_cfg.cg_dmrs_cfg.type and ded_dmrs_cfg.max_length == cg_cfg.cg_dmrs_cfg.max_length,
-           "Configured Grant Type 2 requires the same DM-RS type and maximum length for the CG and the dynamic PUSCH");
+    VERIFY(cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_max_len == cg_cfg.cg_dmrs_cfg.max_length,
+           "Configured Grant Type 2 requires the same DM-RS maximum length for the CG and the dynamic PUSCH");
 
     // The DCI format 0_1 size, including the Antenna ports field, follows the dedicated pusch-Config transformPrecoder
     // (or msg3-transformPrecoder when not set), while build_dci_f0_1_cg_activation() picks the antenna-port row from
@@ -211,8 +210,7 @@ static validator_result validate_ue_cells(span<const sched_ue_cell_config> cells
       }
 
       HANDLE_ERROR(validate_pusch_cfg(serv_cell_cfg.ul_config.value(),
-                                      cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.uci,
-                                      cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
+                                      cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.uci_beta_offsets,
                                       cell_cfg.params.init_bwp.csi.has_value()));
 
       if (cell.ded->rrm.cg.has_value()) {

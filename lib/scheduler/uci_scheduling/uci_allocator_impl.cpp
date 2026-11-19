@@ -33,11 +33,8 @@ uci_allocator_impl::~uci_allocator_impl() = default;
 
 ////////////    Static functions    ////////////
 
-static void update_uci_on_pusch_harq_offsets(uci_info::harq_info& uci_harq, const uci_on_pusch& uci_cfg)
+static void update_uci_on_pusch_harq_offsets(uci_info::harq_info& uci_harq, const beta_offsets& beta_offsets)
 {
-  // We assume the configuration contains the values for beta_offsets.
-  const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg.beta_offsets_cfg.value());
-
   // The values of \c beta_offsets are set according to Section 9.3, TS 38.213.
   const uint16_t harq_ack_nof_bits = uci_harq.harq_ack_nof_bits;
   if (harq_ack_nof_bits <= 2) {
@@ -62,10 +59,7 @@ add_csi_to_uci_on_pusch(uci_info::csi_info& uci_csi, const ue_cell_configuration
     uci_csi.csi_part1_nof_bits = csi_size.part1_size.value();
 
     ocudu_assert(not configured_grant, "Aperiodic CSI not supported with Configured Grant");
-    const auto& uci_cfg = ue_cell_cfg.pusch_uci_cfg();
-
-    // We assume the configuration contains the values for beta_offsets.
-    const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg.beta_offsets_cfg.value());
+    const auto& beta_offsets = ue_cell_cfg.pusch_uci_beta_offsets();
 
     // The values of \c beta_offsets are set according to Section 9.3, TS 38.213.
     if (uci_csi.csi_part1_nof_bits <= MAX_NOF_CSI_BITS_BETA_OFFSET_IDX_1) {
@@ -95,10 +89,10 @@ add_csi_to_uci_on_pusch(uci_info::csi_info& uci_csi, const ue_cell_configuration
     // NOTE: with PUCCH-configured CSI report, CSI patrt 2 is not supported.
 
     ocudu_assert(not configured_grant or ue_cell_cfg.has_cg(), "Missing configuration for Configured Grant");
-    const auto& uci_cfg = configured_grant ? ue_cell_cfg.cg_cfg().uci_on_pusch_cfg : ue_cell_cfg.pusch_uci_cfg();
-
-    // We assume the configuration contains the values for beta_offsets.
-    const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg.beta_offsets_cfg.value());
+    // We assume the configuration of the CG contains the values for beta_offsets.
+    const auto& beta_offsets = configured_grant ? std::get<uci_on_pusch::beta_offsets_semi_static>(
+                                                      ue_cell_cfg.cg_cfg().uci_on_pusch_cfg.beta_offsets_cfg.value())
+                                                : ue_cell_cfg.pusch_uci_beta_offsets();
 
     // The values of \c beta_offsets are set according to Section 9.3, TS 38.213.
     if (uci_csi.csi_part1_nof_bits <= MAX_NOF_CSI_BITS_BETA_OFFSET_IDX_1) {
@@ -316,7 +310,7 @@ bool uci_allocator_impl::alloc_csi_opportunity(cell_slot_resource_allocator& slo
     // If there is UCI grant allocated, allocate it.
     ocudu_assert(not existing_pusch->uci.has_value(), "UCI on PUSCH grant for CSI cannot be already allocated");
     existing_pusch->uci.emplace();
-    existing_pusch->uci.value().alpha = ue_cell_cfg.pusch_uci_cfg().scaling;
+    existing_pusch->uci.value().alpha = ue_cell_configuration::pusch_uci_alpha_scaling;
 
     // The UCI scheduler should always start before the Configured Grant scheduler; therefore, when this function is
     // called, there should never be a Configured Grant PUSCH present.
@@ -349,7 +343,7 @@ void uci_allocator_impl::multiplex_uci_on_pusch(ul_sched_info&                pu
   uci_info& uci = pusch_grant.uci.emplace();
   // NOTE: As per TS 38.214, Section 6.1 (Second paragraph in Rel. 15.14.0), with Configured Grant, "scaling of
   // UCI-OnPUSCH" is provided by PUSCH-Config.
-  uci.alpha = ue_cell_cfg.pusch_uci_cfg().scaling;
+  uci.alpha = ue_cell_configuration::pusch_uci_alpha_scaling;
 
   if (pucch_uci.csi_part1_nof_bits != 0 or include_aperiodic_csi) {
     // The number of bits is computed based on the CSI report configuration.
@@ -359,7 +353,7 @@ void uci_allocator_impl::multiplex_uci_on_pusch(ul_sched_info&                pu
   if (pucch_uci.harq_ack_nof_bits != 0) {
     uci.harq.emplace(uci_info::harq_info());
     uci.harq->harq_ack_nof_bits = pucch_uci.harq_ack_nof_bits;
-    update_uci_on_pusch_harq_offsets(*uci.harq, ue_cell_cfg.pusch_uci_cfg());
+    update_uci_on_pusch_harq_offsets(*uci.harq, ue_cell_cfg.pusch_uci_beta_offsets());
   }
 }
 

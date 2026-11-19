@@ -182,10 +182,6 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
                                                : (opt_rach_cfg.has_value() and opt_rach_cfg->msg3_transform_precoder);
   if (ue_pusch != nullptr) {
     dci_sz_cfg.pusch_tx_scheme = ue_pusch->tx_cfg;
-    dci_sz_cfg.dynamic_beta_offsets =
-        cell_pusch.uci.beta_offsets_cfg.has_value() and
-        std::holds_alternative<uci_on_pusch::beta_offsets_dynamic>(cell_pusch.uci.beta_offsets_cfg.value());
-    dci_sz_cfg.ptrs_uplink_configured = cell_pusch.dmrs_type_a.ptrs.has_value();
     switch (ue_pusch->res_alloc) {
       case resource_allocation::resource_allocation_type_0: {
         dci_sz_cfg.pusch_res_allocation_type = resource_allocation::resource_allocation_type_0;
@@ -204,8 +200,8 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
         break;
       }
     }
-    dci_sz_cfg.pusch_dmrs_A_type                 = cell_pusch.dmrs_type_a.type;
-    dci_sz_cfg.pusch_dmrs_A_max_len              = cell_pusch.dmrs_type_a.max_length;
+    dci_sz_cfg.pusch_dmrs_A_type                 = dmrs_config_type::type1;
+    dci_sz_cfg.pusch_dmrs_A_max_len              = dmrs_max_length::len1;
     dci_sz_cfg.ul_harq_process_number_field_size = static_cast<unsigned>(ue_pusch->dci_harq_field_size);
   }
   if (init_bwp.ul.ded() != nullptr) {

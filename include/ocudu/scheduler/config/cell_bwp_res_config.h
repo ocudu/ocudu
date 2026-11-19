@@ -10,7 +10,6 @@
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/csi_rs/csi_report_config.h"
 #include "ocudu/ran/dmrs/dmrs.h"
-#include "ocudu/ran/dmrs/dmrs_uplink_config.h"
 #include "ocudu/ran/pucch/pucch_configuration.h"
 #include "ocudu/ran/pucch/pucch_constants.h"
 #include "ocudu/ran/pusch/pusch_time_domain_resource.h"
@@ -83,17 +82,20 @@ struct cell_pusch_res_config {
   x_overhead x_ov_head = x_overhead::not_set;
   /// Whether the UEs use transform precoding for the PUSCH scheduled with their dedicated configuration.
   bool transform_precoding_enabled = false;
-  /// DMRS configuration of the PUSCH of mapping type A.
-  dmrs_uplink_config dmrs_type_a;
-  /// Configuration of the UCI multiplexed on the PUSCH.
-  uci_on_pusch uci;
+  /// Additional DMRS positions of the PUSCH of mapping type A.
+  dmrs_additional_positions dmrs_add_pos = dmrs_additional_positions::pos2;
+  /// Maximum number of front-loaded DMRS symbols of the PUSCH of mapping type A.
+  dmrs_max_length dmrs_max_len = dmrs_max_length::len1;
+  /// Beta offsets of the UCI multiplexed on the PUSCH.
+  beta_offsets uci_beta_offsets;
   /// DCI format 0_1 time domain allocation list of the UEs with PUSCH repetitions. Empty if the cell has none.
   std::vector<pusch_time_domain_resource_allocation> rep_td_alloc_list;
 
   bool operator==(const cell_pusch_res_config& other) const
   {
     return x_ov_head == other.x_ov_head and transform_precoding_enabled == other.transform_precoding_enabled and
-           dmrs_type_a == other.dmrs_type_a and uci == other.uci and rep_td_alloc_list == other.rep_td_alloc_list;
+           dmrs_add_pos == other.dmrs_add_pos and dmrs_max_len == other.dmrs_max_len and
+           uci_beta_offsets == other.uci_beta_offsets and rep_td_alloc_list == other.rep_td_alloc_list;
   }
 };
 

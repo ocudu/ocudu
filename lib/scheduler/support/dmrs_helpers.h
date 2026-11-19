@@ -224,31 +224,29 @@ inline dmrs_port_mask get_su_pusch_dmrs_ports(unsigned nof_layers)
 
 /// \brief Finds the value of the Antenna ports field of DCI format 0_1 that signals the DM-RS of a PUSCH.
 /// \return The row of TS 38.212 Tables 7.3.1.1.2-6 to 7.3.1.1.2-23, or \c std::nullopt if no row matches the DM-RS.
-inline std::optional<unsigned> find_pusch_antenna_ports_row_index(const dmrs_information&   dmrs,
-                                                                  const dmrs_uplink_config& dmrs_ul_cfg_ded,
-                                                                  bool                      use_transform_precoder)
+inline std::optional<unsigned> find_pusch_antenna_ports_row_index(const dmrs_information& dmrs,
+                                                                  dmrs_max_length         dmrs_max_len,
+                                                                  bool                    use_transform_precoder)
 {
   // Double-symbol DM-RS is not supported, hence the DM-RS always uses a single front-load symbol.
-  return find_pusch_antenna_port_mapping_row_index(use_transform_precoder,
-                                                   dmrs.config_type,
-                                                   dmrs_ul_cfg_ded.max_length,
-                                                   {dmrs.num_dmrs_cdm_grps_no_data, dmrs.dmrs_ports, 1});
+  return find_pusch_antenna_port_mapping_row_index(
+      use_transform_precoder, dmrs.config_type, dmrs_max_len, {dmrs.num_dmrs_cdm_grps_no_data, dmrs.dmrs_ports, 1});
 }
 
 /// \brief Sets the DM-RS ports of a PUSCH scheduled by DCI format 0_1 or of a configured grant PUSCH.
 ///
 /// \param dmrs                        DM-RS information of the PUSCH, whose DM-RS ports are set.
-/// \param dmrs_ul_cfg_ded             DM-RS configuration of the PUSCH.
+/// \param dmrs_max_len                Maximum number of front-loaded DM-RS symbols of the PUSCH.
 /// \param use_transform_precoder      Set to \c true if the PUSCH uses transform precoding.
 /// \param dmrs_ports                  DM-RS ports of the transmission, one per layer.
 /// \param nof_cdm_groups_without_data Number of DM-RS CDM groups without data. If not set, all the CDM groups of the
 ///                                    DM-RS type are without data.
 /// \remark An assertion is triggered if DCI format 0_1 cannot signal the DM-RS ports and CDM groups.
-inline void set_pusch_dmrs_ports(dmrs_information&         dmrs,
-                                 const dmrs_uplink_config& dmrs_ul_cfg_ded,
-                                 bool                      use_transform_precoder,
-                                 const dmrs_port_mask&     dmrs_ports,
-                                 std::optional<unsigned>   nof_cdm_groups_without_data = std::nullopt)
+inline void set_pusch_dmrs_ports(dmrs_information&       dmrs,
+                                 dmrs_max_length         dmrs_max_len,
+                                 bool                    use_transform_precoder,
+                                 const dmrs_port_mask&   dmrs_ports,
+                                 std::optional<unsigned> nof_cdm_groups_without_data = std::nullopt)
 {
   ocudu_assert(dmrs_ports.any(), "A PUSCH requires at least one DM-RS port");
 
@@ -257,7 +255,7 @@ inline void set_pusch_dmrs_ports(dmrs_information&         dmrs,
       nof_cdm_groups_without_data.value_or(get_max_nof_cdm_groups_without_data(dmrs.config_type));
   dmrs.dmrs_ports = dmrs_ports;
 
-  ocudu_assert(find_pusch_antenna_ports_row_index(dmrs, dmrs_ul_cfg_ded, use_transform_precoder).has_value(),
+  ocudu_assert(find_pusch_antenna_ports_row_index(dmrs, dmrs_max_len, use_transform_precoder).has_value(),
                "DCI f0_1 cannot signal DM-RS ports {:#x} with {} CDM group(s) without data",
                dmrs.dmrs_ports.to_uint64(),
                dmrs.num_dmrs_cdm_grps_no_data);
@@ -300,7 +298,8 @@ inline dmrs_information make_dmrs_info_common(const pusch_time_domain_resource_a
 /// \param pusch_td_cfg                PUSCH time domain resource allocation.
 /// \param pci                         Physical cell identifier, which is the DM-RS scrambling identifier.
 /// \param dmrs_typeA_pos              Position of the first DM-RS symbol for PUSCH mapping type A.
-/// \param dmrs_ul_cfg                 DM-RS configuration of the PUSCH.
+/// \param dmrs_add_pos                Additional DM-RS positions of the PUSCH.
+/// \param dmrs_max_len                Maximum number of front-loaded DM-RS symbols of the PUSCH.
 /// \param use_transform_precoder      Set to \c true if the PUSCH uses transform precoding.
 /// \param dmrs_ports                  DM-RS ports of the transmission, one per layer.
 /// \param nof_cdm_groups_without_data Number of DM-RS CDM groups without data. If not set, all the CDM groups of the
@@ -309,7 +308,8 @@ inline dmrs_information make_dmrs_info_common(const pusch_time_domain_resource_a
 inline dmrs_information make_dmrs_info_dedicated(const pusch_time_domain_resource_allocation& pusch_td_cfg,
                                                  pci_t                                        pci,
                                                  dmrs_typeA_position                          dmrs_typeA_pos,
-                                                 const dmrs_uplink_config&                    dmrs_ul_cfg,
+                                                 dmrs_additional_positions                    dmrs_add_pos,
+                                                 dmrs_max_length                              dmrs_max_len,
                                                  bool                                         use_transform_precoder,
                                                  const dmrs_port_mask&                        dmrs_ports,
                                                  std::optional<unsigned> nof_cdm_groups_without_data = std::nullopt)
@@ -317,19 +317,19 @@ inline dmrs_information make_dmrs_info_dedicated(const pusch_time_domain_resourc
   dmrs_information dmrs{};
 
   // See TS 38.211, 6.4.1.1.3.
-  if (dmrs_ul_cfg.additional_positions == dmrs_additional_positions::pos3 and
-      dmrs_typeA_pos != dmrs_typeA_position::pos2) {
+  if (dmrs_add_pos == dmrs_additional_positions::pos3 and dmrs_typeA_pos != dmrs_typeA_position::pos2) {
     ocudu_assertion_failure("Invalid PUSCH DMRS configuration. Cause: DMRS Additional Position of pos3 is only "
                             "supported when DMRS TypeA position is equal to pos2.");
   }
 
-  dmrs.dmrs_symb_pos = make_pusch_dmrs_symbol_mask(pusch_td_cfg, dmrs_typeA_pos, dmrs_ul_cfg.additional_positions);
-  dmrs.config_type   = dmrs_ul_cfg.type;
+  dmrs.dmrs_symb_pos = make_pusch_dmrs_symbol_mask(pusch_td_cfg, dmrs_typeA_pos, dmrs_add_pos);
+  // [Implementation-defined] The scheduler always uses the DMRS configuration type 1.
+  dmrs.config_type = dmrs_config_type::type1;
   // TODO: See TS 38.211, 7.4.1.1.1.
   dmrs.dmrs_scrambling_id = pci;
   dmrs.low_papr_dmrs      = false;
   dmrs.n_scid             = false;
-  set_pusch_dmrs_ports(dmrs, dmrs_ul_cfg, use_transform_precoder, dmrs_ports, nof_cdm_groups_without_data);
+  set_pusch_dmrs_ports(dmrs, dmrs_max_len, use_transform_precoder, dmrs_ports, nof_cdm_groups_without_data);
 
   return dmrs;
 }

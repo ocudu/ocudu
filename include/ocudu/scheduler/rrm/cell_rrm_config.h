@@ -10,7 +10,6 @@
 #include "ocudu/ran/configured_grant/cg_configuration.h"
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/dmrs/dmrs.h"
-#include "ocudu/ran/dmrs/dmrs_uplink_config.h"
 #include "ocudu/ran/pdsch/pdsch_time_domain_resource.h"
 #include "ocudu/ran/pucch/pucch_configuration.h"
 #include "ocudu/ran/pusch/pusch_time_domain_resource.h"
@@ -73,10 +72,12 @@ struct cell_pusch_rrm_config {
   x_overhead x_ov_head = x_overhead::not_set;
   /// Whether the UEs use transform precoding for the PUSCH scheduled with their dedicated configuration.
   bool transform_precoding_enabled = false;
-  /// DMRS configuration of the PUSCH of mapping type A.
-  dmrs_uplink_config dmrs_type_a;
-  /// Configuration of the UCI multiplexed on the PUSCH.
-  uci_on_pusch uci;
+  /// Additional DMRS positions of the PUSCH of mapping type A.
+  dmrs_additional_positions dmrs_add_pos = dmrs_additional_positions::pos2;
+  /// Maximum number of front-loaded DMRS symbols of the PUSCH of mapping type A.
+  dmrs_max_length dmrs_max_len = dmrs_max_length::len1;
+  /// Beta offsets of the UCI multiplexed on the PUSCH.
+  beta_offsets uci_beta_offsets;
   /// DCI format 0_1 time domain allocation list of the UEs with PUSCH repetitions: the common list, plus one entry
   /// for the repetitions. Empty if the cell has no PUSCH repetitions. See \ref make_ue_pusch_td_alloc_list.
   std::vector<pusch_time_domain_resource_allocation> rep_td_alloc_list;

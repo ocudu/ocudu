@@ -59,7 +59,8 @@ pusch_config_params ocudu::build_cg_pusch_cfg_params(const ue_cell_configuration
   const dmrs_information    dmrs                   = make_dmrs_info_dedicated(pusch_td_cfg,
                                                          cell_cfg.params.pci,
                                                          cell_cfg.params.dmrs_typeA_pos,
-                                                         cg_cfg.cg_dmrs_cfg,
+                                                         cg_cfg.cg_dmrs_cfg.additional_positions,
+                                                         cg_cfg.cg_dmrs_cfg.max_length,
                                                          use_transform_precoder,
                                                          get_su_pusch_dmrs_ports(nof_layers));
 

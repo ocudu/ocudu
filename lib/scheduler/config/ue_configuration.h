@@ -216,6 +216,9 @@ public:
                                : static_cast<unsigned>(x_overhead::not_set);
   }
 
+  /// Gets the maximum number of front-loaded DMRS symbols of the PUSCH of the cell.
+  dmrs_max_length pusch_dmrs_max_len() const { return cell_cfg_common.bwp_res[init_bwp().id].ul().pusch.dmrs_max_len; }
+
   /// \brief Number of PRBs of overhead that the PUSCH scheduling of the UE assumes.
   ///
   /// It is \c xOverhead of the PUSCH-ServingCellConfig, as per TS 38.214, Section 6.1.4.2. A UE without dedicated
@@ -243,8 +246,14 @@ public:
     return init_bwp().ul.ue_cfg()->cg.value();
   }
 
-  /// Configuration of the UCI that the UE multiplexes on the PUSCH.
-  const uci_on_pusch& pusch_uci_cfg() const { return cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.uci; }
+  /// Beta offsets of the UCI that the UE multiplexes on the PUSCH.
+  const beta_offsets& pusch_uci_beta_offsets() const
+  {
+    return cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.uci_beta_offsets;
+  }
+
+  /// [Implementation-defined] Scaling of the UCI on the PUSCH.
+  static constexpr alpha_scaling_opt pusch_uci_alpha_scaling = alpha_scaling_opt::f1;
 
   /// \brief Transport block size for limited buffer rate matching of the UE PDSCHs.
   ///

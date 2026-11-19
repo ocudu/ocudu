@@ -2211,11 +2211,21 @@ static void calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s&   out,
   // The cell parameters are the same for all the UEs. The UE gets them with its first PUSCH configuration.
   if (src_ue == nullptr) {
     out.dmrs_ul_for_pusch_map_type_a_present = true;
-    make_asn1_rrc_dmrs_ul_for_pusch(
-        out.dmrs_ul_for_pusch_map_type_a.set_setup(), dmrs_uplink_config{}, cell.dmrs_type_a);
+    // The DMRS has the default values, except for the additional positions and the maximum length.
+    dmrs_uplink_config dmrs_cfg;
+    dmrs_cfg.additional_positions = cell.dmrs_add_pos;
+    dmrs_cfg.max_length           = cell.dmrs_max_len;
+    dmrs_cfg.trans_precoder_disabled.emplace();
+    if (cell.transform_precoding_enabled) {
+      dmrs_cfg.trans_precoder_enabled.emplace(
+          dmrs_uplink_config::transform_precoder_enabled{std::nullopt, false, false});
+    }
+    make_asn1_rrc_dmrs_ul_for_pusch(out.dmrs_ul_for_pusch_map_type_a.set_setup(), dmrs_uplink_config{}, dmrs_cfg);
 
     out.uci_on_pusch_present = true;
-    fill_uci_on_pusch(out.uci_on_pusch.set_setup(), cell.uci);
+    uci_on_pusch uci;
+    uci.beta_offsets_cfg = uci_on_pusch::beta_offsets_semi_static{cell.uci_beta_offsets};
+    fill_uci_on_pusch(out.uci_on_pusch.set_setup(), uci);
   }
 
   if (dest.pusch_pwr_ctrl.has_value()) {

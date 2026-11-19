@@ -66,8 +66,9 @@ cell_bwp_res_config ocudu::make_cell_bwp_res_config(const ran_cell_config& cell_
                  },
              .pusch = {.x_ov_head                   = rrm_cfg.pusch.x_ov_head,
                        .transform_precoding_enabled = rrm_cfg.pusch.transform_precoding_enabled,
-                       .dmrs_type_a                 = rrm_cfg.pusch.dmrs_type_a,
-                       .uci                         = rrm_cfg.pusch.uci,
+                       .dmrs_add_pos                = rrm_cfg.pusch.dmrs_add_pos,
+                       .dmrs_max_len                = rrm_cfg.pusch.dmrs_max_len,
+                       .uci_beta_offsets            = rrm_cfg.pusch.uci_beta_offsets,
                        .rep_td_alloc_list           = rrm_cfg.pusch.rep_td_alloc_list},
              .cg    = rrm_cfg.cg}};
   res.dl.pdsch = {.x_ov_head         = rrm_cfg.pdsch.x_ov_head,

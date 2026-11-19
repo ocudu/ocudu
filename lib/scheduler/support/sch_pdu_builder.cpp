@@ -127,7 +127,8 @@ pusch_config_params ocudu::get_pusch_config_f0_1_c_rnti(const ue_cell_configurat
   pusch.dmrs = make_dmrs_info_dedicated(pusch_td_cfg,
                                         ue_cell_cfg.cell_cfg_common.params.pci,
                                         ue_cell_cfg.cell_cfg_common.params.dmrs_typeA_pos,
-                                        ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
+                                        ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_add_pos,
+                                        ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_max_len,
                                         ue_cell_cfg.use_pusch_transform_precoding_dci_0_1(),
                                         dmrs_ports,
                                         nof_cdm_groups_without_data);

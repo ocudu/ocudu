@@ -357,9 +357,8 @@ TEST_F(ul_mcs_tbs_prbs_calculator_error, effective_code_rate_exceeds_maximum)
 TEST_F(ul_mcs_tbs_prbs_calculator_error, two_bit_harq_ack_and_dc_overhead)
 {
   // A cell with a HARQ-ACK beta offset that makes the 2-bit HARQ-ACK and the DC overhead exceed the code rate.
-  sched_cell_configuration_request_message req = cell_req;
-  std::get<uci_on_pusch::beta_offsets_semi_static>(req.rrm.pusch.uci.beta_offsets_cfg.value()).beta_offset_ack_idx_1 =
-      15;
+  sched_cell_configuration_request_message req         = cell_req;
+  req.rrm.pusch.uci_beta_offsets.beta_offset_ack_idx_1 = 15;
   test_helpers::test_sched_config_manager cfg_mng_beta{{}, expert_cfg};
   cfg_mng_beta.add_cell(req);
   const ue_configuration* ue_cfg_beta = cfg_mng_beta.add_ue(cfg_mng_beta.get_default_ue_config_request());

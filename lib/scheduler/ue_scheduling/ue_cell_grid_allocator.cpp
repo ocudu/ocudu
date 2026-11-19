@@ -1217,9 +1217,8 @@ ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_interva
           pusch_cfg.max_nof_csi_part2_bits,
           static_cast<unsigned>(pusch_cfg.mcs_table),
           ue_cell_cfg.cell_cfg_common.params.dmrs_typeA_pos == dmrs_typeA_position::pos2 ? "pos2" : "pos3",
-          ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a.type,
-          static_cast<unsigned>(
-              ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a.additional_positions));
+          dmrs_config_type::type1,
+          static_cast<unsigned>(ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_add_pos));
     }
 
   } else {
@@ -1515,7 +1514,7 @@ ue_cell_grid_allocator::ul_newtx_grant_builder::set_pusch_params(const vrb_inter
     ocudu_assert(ue_cell_cfg.search_space(grant.cfg.ss_id).get_ul_dci_format() == dci_ul_format::f0_1,
                  "Only DCI f0_1 signals the PUSCH DM-RS ports");
     set_pusch_dmrs_ports(grant.cfg.pusch_cfg.dmrs,
-                         ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
+                         ue_cell_cfg.pusch_dmrs_max_len(),
                          grant.cfg.pusch_cfg.use_transform_precoder,
                          dmrs->ports,
                          dmrs->nof_cdm_groups_without_data);

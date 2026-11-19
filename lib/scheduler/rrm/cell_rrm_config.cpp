@@ -157,16 +157,8 @@ static cell_pusch_rrm_config make_cell_pusch_rrm_config(const ran_cell_config& c
   pusch.x_ov_head                   = params.x_ov_head;
   pusch.transform_precoding_enabled = params.transform_precoding_enabled;
 
-  pusch.dmrs_type_a.trans_precoder_disabled.emplace();
-  pusch.dmrs_type_a.additional_positions = params.additional_positions;
-  if (params.transform_precoding_enabled) {
-    pusch.dmrs_type_a.trans_precoder_enabled.emplace(
-        dmrs_uplink_config::transform_precoder_enabled{std::nullopt, false, false});
-  }
-
-  pusch.uci.scaling          = alpha_scaling_opt::f1;
-  pusch.uci.beta_offsets_cfg = uci_on_pusch::beta_offsets_semi_static{
-      params.uci_beta_offsets.value_or(config_helpers::make_default_uci_on_pusch_beta_offsets())};
+  pusch.dmrs_add_pos     = params.additional_positions;
+  pusch.uci_beta_offsets = params.uci_beta_offsets.value_or(config_helpers::make_default_uci_on_pusch_beta_offsets());
 
   // The cell has no repetitions when the app does not enable them.
   if (params.max_nof_repetitions > 1 and cell_cfg.ul_cfg_common.init_ul_bwp.pusch_cfg_common.has_value()) {

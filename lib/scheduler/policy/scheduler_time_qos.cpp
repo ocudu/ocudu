@@ -134,7 +134,6 @@ void rate_estimator::build_ul_max_tbs(const cell_configuration& cell_cfg)
   for (unsigned nof_layers = 1; nof_layers <= max_ul_layers; ++nof_layers) {
     const pusch_time_domain_resource_allocation pusch_td_cfg{
         2, sch_mapping_type::typeA, {0, NOF_OFDM_SYM_PER_SLOT_NORMAL_CP}};
-    const dmrs_uplink_config dmrs_cfg{};
     // Transform precoding only allows a single layer.
     const unsigned nof_tp_modes = nof_layers == 1 ? 2 : 1;
     for (unsigned tp = 0; tp != nof_tp_modes; ++tp) {
@@ -142,7 +141,8 @@ void rate_estimator::build_ul_max_tbs(const cell_configuration& cell_cfg)
       const auto                   dmrs                   = make_dmrs_info_dedicated(pusch_td_cfg,
                                                  cell_cfg.params.pci,
                                                  cell_cfg.params.dmrs_typeA_pos,
-                                                 dmrs_cfg,
+                                                 dmrs_additional_positions::pos2,
+                                                 dmrs_max_length::len1,
                                                  use_transform_precoder,
                                                  get_su_pusch_dmrs_ports(nof_layers));
       tbs_calculator_configuration tbs_cfg                = ul_tbs_cfg_ref;

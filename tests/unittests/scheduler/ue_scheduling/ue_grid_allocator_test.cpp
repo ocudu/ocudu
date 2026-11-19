@@ -83,7 +83,7 @@ class ue_grid_allocator_test : public ::testing::TestWithParam<duplex_mode>
       req.ran.ntn_params->ul_harq_mode_b = true;
     }
     req.rrm.pdsch.dmrs_max_len = params.pdsch_dmrs_max_length;
-    req.rrm.pusch.dmrs_type_a.max_length = params.pusch_dmrs_max_length;
+    req.rrm.pusch.dmrs_max_len = params.pusch_dmrs_max_length;
     req.rrm.pdsch.rbg_sz       = params.pdsch_rbg_size;
     if (params.pusch_repetitions) {
       // The cell has a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.

@@ -41,14 +41,14 @@ static ulsch_configuration build_ulsch_info(const pusch_config_params&   pusch_c
                                  .nof_layers  = pusch_cfg.nof_layers(),
                                  .contains_dc = contains_dc};
 
-  const uci_on_pusch* uci_cfg = ue_cell_cfg.has_dedicated_cfg() ? &ue_cell_cfg.pusch_uci_cfg() : nullptr;
-  ocudu_assert(uci_cfg != nullptr or (pusch_cfg.nof_harq_ack_bits == 0 and pusch_cfg.nof_csi_part1_bits == 0 and
-                                      pusch_cfg.max_nof_csi_part2_bits == 0),
+  const beta_offsets* uci_beta_offsets =
+      ue_cell_cfg.has_dedicated_cfg() ? &ue_cell_cfg.pusch_uci_beta_offsets() : nullptr;
+  ocudu_assert(uci_beta_offsets != nullptr or
+                   (pusch_cfg.nof_harq_ack_bits == 0 and pusch_cfg.nof_csi_part1_bits == 0 and
+                    pusch_cfg.max_nof_csi_part2_bits == 0),
                "No UCI bits should be present for fallback UEs.");
 
-  // For fallback UEs, no dedicated PUSCH config exists; in that case, we set this to a default value of
-  // alpha_scaling_opt::f1, as this is not used.
-  ulsch_info.alpha_scaling = alpha_scaling_to_float(uci_cfg != nullptr ? uci_cfg->scaling : alpha_scaling_opt::f1);
+  ulsch_info.alpha_scaling = alpha_scaling_to_float(ue_cell_configuration::pusch_uci_alpha_scaling);
 
   // HARQ-ACK beta offset. Which of the beta_offset to be used among the indices 1, 2, 3 is determined as per TS 38.213,
   // Section 9.3 and TS 38.331, \c BetaOffsets.
@@ -56,7 +56,7 @@ static ulsch_configuration build_ulsch_info(const pusch_config_params&   pusch_c
   if (pusch_cfg.nof_harq_ack_bits == 0) {
     ulsch_info.beta_offset_harq_ack = 0;
   } else {
-    const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg->beta_offsets_cfg.value());
+    const beta_offsets& beta_offsets = *uci_beta_offsets;
 
     // Use \c betaOffsetACK-Index1 for up to 2 bits HARQ-ACK reporting.
     if (pusch_cfg.nof_harq_ack_bits < 3) {
@@ -78,7 +78,7 @@ static ulsch_configuration build_ulsch_info(const pusch_config_params&   pusch_c
   if (pusch_cfg.nof_csi_part1_bits == 0) {
     ulsch_info.beta_offset_csi_part1 = 0;
   } else {
-    const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg->beta_offsets_cfg.value());
+    const beta_offsets& beta_offsets = *uci_beta_offsets;
 
     // Use \c betaOffsetCSI-Part1-Index1 for up to 11 bits CSI Part 1 reporting.
     if (pusch_cfg.nof_csi_part1_bits <= MAX_NOF_CSI_BITS_BETA_OFFSET_IDX_1) {
@@ -96,7 +96,7 @@ static ulsch_configuration build_ulsch_info(const pusch_config_params&   pusch_c
   if (pusch_cfg.max_nof_csi_part2_bits == 0) {
     ulsch_info.beta_offset_csi_part2 = 0;
   } else {
-    const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg->beta_offsets_cfg.value());
+    const beta_offsets& beta_offsets = *uci_beta_offsets;
 
     // Use \c betaOffsetCSI-Part2-Index1 for up to 11 bits CSI Part 2 reporting.
     if (pusch_cfg.max_nof_csi_part2_bits <= MAX_NOF_CSI_BITS_BETA_OFFSET_IDX_1) {
