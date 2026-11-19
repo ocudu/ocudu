@@ -30,6 +30,7 @@
 #include "ocudu/ran/pdcch/search_space.h"
 #include "ocudu/ran/pdsch/pdsch_mcs.h"
 #include "ocudu/ran/pusch/pusch_mcs.h"
+#include "ocudu/ran/resource_allocation/resource_allocation_frequency.h"
 #include "ocudu/ran/sch/sch_segmentation.h"
 #include "ocudu/ran/sch/tbs_calculator.h"
 #include "ocudu/scheduler/config/logical_channel_config_factory.h"
@@ -2147,7 +2148,7 @@ protected:
   /// config validator rejects a UE carrying a CG that its cell does not have.
   const ue& add_cg_repetition_ue(slot_point cg_slot)
   {
-    constexpr auto    period      = cg_configuration::periodicity_t::sl80;
+    constexpr auto    period      = cg_periodicity::sl80;
     constexpr uint8_t cg_mcs      = 10;
     constexpr uint8_t cg_td_alloc = 0;
     const unsigned    time_offset = cg_slot.count() % static_cast<unsigned>(period);

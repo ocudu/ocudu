@@ -8,25 +8,23 @@
 #include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include "ocudu/scheduler/config/scheduler_ue_config_validator.h"
+#include "ocudu/scheduler/rrm/cell_rrm_config.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
 
 /// Checks the validation of a UE that carries a Configured Grant, which the scheduler only supports on a CP-OFDM
-/// PUSCH: both build_cg_pusch_cfg_params() and build_dci_f0_1_cg_activation() hardcode transform precoding to
-/// disabled, so validate_cg_cfg() has to refuse a UE whose configuration would turn it on.
+/// PUSCH: build_dci_f0_1_cg_activation() hardcodes transform precoding to disabled, so validate_cg_cfg() has to refuse
+/// a UE whose dynamic PUSCH would use it with a Type 2 CG.
 class cg_transform_precoding_validator_test : public ::testing::Test
 {
 protected:
   scheduler_expert_config sched_cfg = config_helpers::make_default_scheduler_expert_config();
 
-  /// Validates a CG UE on a cell whose msg3-transformPrecoder is \c msg3_tp. The UE's configuredGrantConfig
-  /// transformPrecoder is set to \c cg_tp (absent if empty) and its dedicated pusch-Config transformPrecoder to
-  /// \c ded_tp.
-  error_type<std::string> validate(bool                       msg3_tp,
-                                   std::optional<bool>        cg_tp,
-                                   bool                       ded_tp,
-                                   cg_builder_params::cg_type type = cg_builder_params::cg_type::type1)
+  /// Validates a CG UE on a cell whose msg3-transformPrecoder is \c msg3_tp. The dedicated PUSCH of the UE uses
+  /// transform precoding if \c ded_tp is set.
+  error_type<std::string>
+  validate(bool msg3_tp, bool ded_tp, cg_builder_params::cg_type type = cg_builder_params::cg_type::type1)
   {
     // A new cell per call, so that a test can validate more than one combination.
     du_cell_group_config_pool                cfg_pool;
@@ -34,8 +32,6 @@ protected:
         sched_config_helper::make_default_sched_cell_configuration_request();
     cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = type};
     cell_req.rrm.cg              = config_helpers::make_default_cell_cg_config(cell_req.ran);
-    // The transform precoder of the CG is the same for all the UEs of the cell.
-    cell_req.rrm.cg->trans_precoder                                                 = cg_tp;
     cell_req.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->msg3_transform_precoder = msg3_tp;
     cell_req.rrm.pusch.transform_precoding_enabled                                  = ded_tp;
 
@@ -58,125 +54,69 @@ protected:
 
 TEST_F(cg_transform_precoding_validator_test, cg_without_transform_precoding_is_valid)
 {
-  ASSERT_TRUE(validate(false, false, false).has_value());
+  ASSERT_TRUE(validate(false, false).has_value());
 }
 
-TEST_F(cg_transform_precoding_validator_test, cg_with_cg_transform_precoding_is_invalid)
+TEST_F(cg_transform_precoding_validator_test, cg_ignores_msg3_transform_precoder)
 {
-  expect_tp_failure(validate(false, true, false));
-}
-
-TEST_F(cg_transform_precoding_validator_test, cg_falls_back_to_msg3_transform_precoder_when_cg_field_absent)
-{
-  // With no transformPrecoder in configuredGrantConfig, msg3-transformPrecoder decides, even if the dedicated
-  // pusch-Config disables transform precoding.
-  expect_tp_failure(validate(true, std::nullopt, false));
-  ASSERT_TRUE(validate(false, std::nullopt, false).has_value());
-}
-
-TEST_F(cg_transform_precoding_validator_test, cg_transform_precoder_overrides_msg3_transform_precoder)
-{
-  // transformPrecoder in configuredGrantConfig set to disabled takes precedence over msg3-transformPrecoder.
-  ASSERT_TRUE(validate(true, false, false).has_value());
+  // The CG uses CP-OFDM, whatever msg3-transformPrecoder says.
+  ASSERT_TRUE(validate(true, false).has_value());
 }
 
 TEST_F(cg_transform_precoding_validator_test, cg_type1_ignores_dedicated_transform_precoder)
 {
   // The dedicated pusch-Config transformPrecoder applies to dynamic grants only (TS 38.214, Section 6.1.3), so a
   // CP-OFDM Type 1 CG is valid while the dynamic PUSCH uses DFT-s-OFDM.
-  ASSERT_TRUE(validate(false, false, true).has_value());
-  ASSERT_TRUE(validate(true, false, true).has_value());
+  ASSERT_TRUE(validate(false, true).has_value());
+  ASSERT_TRUE(validate(true, true).has_value());
 }
 
 TEST_F(cg_transform_precoding_validator_test, cg_type2_requires_cp_ofdm_dynamic_pusch)
 {
   // The Type 2 activation DCI is sized after the dedicated PUSCH waveform, which must then match the CG one.
   constexpr auto type2 = cg_builder_params::cg_type::type2;
-  ASSERT_TRUE(validate(false, false, false, type2).has_value());
-  expect_tp_failure(validate(false, false, true, type2));
-  expect_tp_failure(validate(true, false, true, type2));
+  ASSERT_TRUE(validate(false, false, type2).has_value());
+  expect_tp_failure(validate(false, true, type2));
+  expect_tp_failure(validate(true, true, type2));
 }
 
-/// Checks the validation of the DM-RS configuration of a Configured Grant, whose Antenna ports field signals a row of
-/// the table of the CG DM-RS configuration.
+/// Checks that the DM-RS of a Configured Grant, whose Antenna ports field signals a row of the table of the CG DM-RS
+/// configuration, is compatible with the DM-RS of the dynamic PUSCH.
 class cg_dmrs_validator_test : public ::testing::Test
 {
 protected:
   scheduler_expert_config sched_cfg = config_helpers::make_default_scheduler_expert_config();
 
-  /// Validates a CG UE whose cg-DMRS-Configuration is \c cg_dmrs and whose dedicated PUSCH DM-RS has a maximum length
-  /// of
-  /// \c ded_max_len.
-  error_type<std::string> validate(const dmrs_uplink_config&  cg_dmrs,
-                                   dmrs_max_length            ded_max_len,
-                                   cg_builder_params::cg_type type = cg_builder_params::cg_type::type1)
+  /// Validates a CG UE of a cell whose dynamic PUSCH has the given maximum DM-RS length.
+  error_type<std::string> validate(dmrs_max_length pusch_max_len, cg_builder_params::cg_type type)
   {
-    // A new cell per call, so that a test can validate more than one combination.
     du_cell_group_config_pool                cfg_pool;
     sched_cell_configuration_request_message cell_req =
         sched_config_helper::make_default_sched_cell_configuration_request();
-    cell_req.ran.init_bwp.cg_cfg              = cg_builder_params{.type = type};
-    cell_req.rrm.cg                           = config_helpers::make_default_cell_cg_config(cell_req.ran);
-    cell_req.rrm.cg->cg_dmrs_cfg.type         = cg_dmrs.type;
-    cell_req.rrm.cg->cg_dmrs_cfg.max_length   = cg_dmrs.max_length;
-    cell_req.rrm.pusch.dmrs_max_len           = ded_max_len;
+    cell_req.ran.init_bwp.cg_cfg    = cg_builder_params{.type = type};
+    cell_req.rrm                    = make_cell_rrm_config(cell_req.ran);
+    cell_req.rrm.pusch.dmrs_max_len = pusch_max_len;
 
     const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
     sched_ue_creation_request_message ue_req =
         sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
-
-    ocudu_assert(ue_req.cfg.cells->front().ded.has_value(), "Dedicated configuration is required for this test");
-
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
-  }
-
-  /// Checks that the validation failed because of the DM-RS, so that a test cannot pass on an unrelated validation
-  /// failure.
-  static void expect_dmrs_failure(const error_type<std::string>& result)
-  {
-    ASSERT_FALSE(result.has_value());
-    ASSERT_NE(result.error().find("DM-RS"), std::string::npos) << result.error();
-  }
-
-  static dmrs_uplink_config make_dmrs(dmrs_config_type type, dmrs_max_length max_length)
-  {
-    dmrs_uplink_config dmrs;
-    dmrs.type       = type;
-    dmrs.max_length = max_length;
-    return dmrs;
   }
 };
 
-TEST_F(cg_dmrs_validator_test, cg_with_dmrs_type1_is_valid)
-{
-  for (const auto max_length : {dmrs_max_length::len1, dmrs_max_length::len2}) {
-    const dmrs_uplink_config dmrs = make_dmrs(dmrs_config_type::type1, max_length);
-    ASSERT_TRUE(validate(dmrs, max_length).has_value());
-    ASSERT_TRUE(validate(dmrs, max_length, cg_builder_params::cg_type::type2).has_value());
-  }
-}
-
-TEST_F(cg_dmrs_validator_test, cg_with_a_dmrs_without_antenna_ports_table_is_invalid)
-{
-  // The scheduler only holds the antenna ports tables of DM-RS type 1. The dynamic PUSCH keeps DM-RS type 1, so that
-  // the CG DM-RS is the one rejected.
-  for (const auto type : {cg_builder_params::cg_type::type1, cg_builder_params::cg_type::type2}) {
-    for (const auto max_length : {dmrs_max_length::len1, dmrs_max_length::len2}) {
-      const error_type<std::string> result = validate(make_dmrs(dmrs_config_type::type2, max_length), max_length, type);
-      ASSERT_FALSE(result.has_value());
-      ASSERT_NE(result.error().find("Configured Grant is not supported with DM-RS"), std::string::npos)
-          << result.error();
-    }
-  }
-}
-
-TEST_F(cg_dmrs_validator_test, cg_type2_requires_the_dmrs_of_the_dynamic_pusch)
+TEST_F(cg_dmrs_validator_test, cg_type2_requires_the_dmrs_maximum_length_of_the_cg_in_the_dynamic_pusch)
 {
   // The Antenna ports field of the activation DCI is sized after the dedicated PUSCH DM-RS, which must then match the
-  // CG one.
-  expect_dmrs_failure(validate(make_dmrs(dmrs_config_type::type1, dmrs_max_length::len1),
-                               dmrs_max_length::len2,
-                               cg_builder_params::cg_type::type2));
+  // CG one, which has a maximum length of 1.
+  constexpr auto type2 = cg_builder_params::cg_type::type2;
+  ASSERT_TRUE(validate(dmrs_max_length::len1, type2).has_value());
+
+  const error_type<std::string> result = validate(dmrs_max_length::len2, type2);
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("DM-RS"), std::string::npos) << result.error();
+
+  // A CG Type 1 does not use the DCI.
+  ASSERT_TRUE(validate(dmrs_max_length::len2, cg_builder_params::cg_type::type1).has_value());
 }
 
 /// Checks the Type 2 requirement for a UE-specific SearchSpace monitored with DCI format 0_1, which is the only format

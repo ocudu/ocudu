@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/csi_report/csi_report_configuration.h"
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/csi_rs/csi_report_config.h"
@@ -136,12 +136,46 @@ struct cell_pucch_res_config {
   }
 };
 
+/// Configured grant of a cell, which is the same for all the UEs of the cell.
+struct cell_cg_res_config {
+  /// Grant of a Type 1 configured grant.
+  struct type1_grant {
+    /// Index into the common PUSCH time domain allocation list.
+    uint8_t time_domain_allocation = 0;
+    /// MCS of the grant.
+    uint8_t mcs = 0;
+    /// Size of the BWP in RBs, which the frequency allocation of the grant refers to.
+    unsigned bwp_nof_rbs = 0;
+
+    bool operator==(const type1_grant& other) const
+    {
+      return time_domain_allocation == other.time_domain_allocation and mcs == other.mcs and
+             bwp_nof_rbs == other.bwp_nof_rbs;
+    }
+  };
+
+  /// Periodicity of the grant.
+  cg_periodicity periodicity = cg_periodicity::sl40;
+  /// Number of HARQ processes that the UE reserves for the configured grant.
+  uint8_t nof_harq_processes = 1;
+  /// Grant of a Type 1 configured grant. Absent for a Type 2 configured grant.
+  std::optional<type1_grant> type1;
+  /// Beta offsets of the UCI multiplexed on the configured grant PUSCH.
+  beta_offsets uci_beta_offsets;
+
+  bool operator==(const cell_cg_res_config& other) const
+  {
+    return periodicity == other.periodicity and nof_harq_processes == other.nof_harq_processes and
+           type1 == other.type1 and uci_beta_offsets == other.uci_beta_offsets;
+  }
+};
+
 /// \brief Cell-wide UL resources available in a given BWP.
 struct cell_ul_bwp_res_config {
   cell_pucch_res_config pucch;
   cell_pusch_res_config pusch;
   /// Configured grant of the cell. Absent if the cell has none.
-  std::optional<cg_configuration> cg;
+  std::optional<cell_cg_res_config> cg;
 
   bool operator==(const cell_ul_bwp_res_config& other) const
   {

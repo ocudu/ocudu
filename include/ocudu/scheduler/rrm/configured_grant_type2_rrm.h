@@ -8,6 +8,7 @@
 #include "ocudu/adt/circular_vector.h"
 #include "ocudu/adt/slotted_array.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
+#include "ocudu/scheduler/rrm/cell_rrm_config.h"
 #include "ocudu/scheduler/rrm/configured_grant_rrm.h"
 
 namespace ocudu {
@@ -31,7 +32,7 @@ private:
     explicit cell_context(const ran_cell_config& cell_cfg_);
 
     // Contains the default (per-cell) parameters for the Configured Grant configuration.
-    const cg_configuration default_cg_config;
+    const cell_cg_rrm_config default_cg_config;
     // Maximum number of UEs that the cell can serve with a Type-2 CG. It is the size of the resource pool held by the
     // scheduler's cg_type2_resource_manager, i.e. one resource per (usable slot offset, CRB block) pair.
     const unsigned max_nof_ues;

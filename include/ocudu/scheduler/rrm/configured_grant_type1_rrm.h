@@ -7,6 +7,7 @@
 
 #include "ocudu/adt/slotted_array.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
+#include "ocudu/scheduler/rrm/cell_rrm_config.h"
 #include "ocudu/scheduler/rrm/configured_grant_rrm.h"
 
 namespace ocudu {
@@ -33,8 +34,8 @@ private:
 
     const ran_cell_config cell_cfg;
     // Contains the default (per-cell) parameters for the Configured Grant configuration.
-    const cg_configuration default_cg_config;
-    const unsigned         nof_rbs_per_ue;
+    const cell_cg_rrm_config default_cg_config;
+    const unsigned           nof_rbs_per_ue;
     // Slot offsets, within the CG period, that CG resources can be placed at: full-UL slots (in TDD) that carry no
     // PRACH occasion on any of their occurrences. The offsets outside this list are never allocated, so the two
     // vectors below hold no meaningful state at their indices.

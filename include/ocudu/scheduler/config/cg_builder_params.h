@@ -6,7 +6,8 @@
 #pragma once
 
 #include "ocudu/adt/bounded_integer.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
+#include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/support/units.h"
 #include <optional>
 
@@ -22,7 +23,7 @@ struct cg_builder_params {
   /// For 14 symbols slots, values={1, 2, 4, 5, 8, 10, 16, 20, 32, 40, 64, 80, 128, 160, 256, 320, 512, 640, 1024, 1280,
   /// 2560, 5120}.
   /// For 12 symbols slots, values={1024, 5120} are not allowed.
-  cg_configuration::periodicity_t periodicity = cg_configuration::periodicity_t::sl40;
+  cg_periodicity periodicity = cg_periodicity::sl40;
   /// Configured Grant type used by the UEs of this cell.
   cg_type type = cg_type::type1;
   /// Grant size in bytes or rate in bytes per second requested for this Configured Grant.
@@ -36,7 +37,7 @@ struct cg_builder_params {
   /// Number of RBs that are available for configured grants at cell-level. Values: {1,...,275}.
   unsigned max_nof_cell_cg_rbs = 10;
   /// UCI beta offsets (semi-static) for Configured Grant.
-  std::optional<uci_on_pusch::beta_offsets_semi_static> uci_beta_offsets;
+  std::optional<beta_offsets> uci_beta_offsets;
 
   /// True if the Configured Grant is set as type 2.
   bool is_type2() const { return type == cg_type::type2; }

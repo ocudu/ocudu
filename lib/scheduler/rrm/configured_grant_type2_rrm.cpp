@@ -64,8 +64,7 @@ bool configured_grant_type2_rrm::build_ue_cg_config(ue_cell_config& ue_cell_cfg)
   }
 
   // The UE of a Type 2 CG has no resources of its own. The cell parameters are the same for all the UEs.
-  ocudu_assert(not cell.default_cg_config.rrc_configured_ul_grant_cfg.has_value(),
-               "rrc_configured_ul_grant must not be set for a Type 2 CG");
+  ocudu_assert(not cell.default_cg_config.type1.has_value(), "The grant must not be set for a Type 2 CG");
   // NOTE: CS-RNTI is allocated by the MAC layer's RNTI manager during UE reconfiguration and stored back via
   // set_cs_rnti().
   ue_cell_cfg.rrm.cg.emplace();

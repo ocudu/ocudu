@@ -10,6 +10,7 @@
 #include "ocudu/asn1/asn1_diff_utils.h"
 #include "ocudu/ran/band_helper.h"
 #include "ocudu/ran/frequency_range.h"
+#include "ocudu/ran/pusch/pusch_antenna_ports_mapping.h"
 #include "ocudu/ran/resource_allocation/resource_allocation_frequency.h"
 #include "ocudu/scheduler/config/serving_cell_config_builder.h"
 #include "ocudu/support/enum_utils.h"
@@ -1772,98 +1773,14 @@ static bool calculate_pucch_config_diff(asn1::rrc_nr::bwp_ul_ded_s&  out,
   return true;
 }
 
-static void make_asn1_rrc_ptrs_ul_cfg(asn1::rrc_nr::ptrs_ul_cfg_s& out, const ptrs_uplink_config& cfg)
-{
-  if (cfg.trans_precoder_disabled.has_value()) {
-    out.transform_precoder_disabled_present = true;
-
-    const auto& cfg_trans_preco_dis = cfg.trans_precoder_disabled.value();
-    auto&       out_trans_preco_dis = out.transform_precoder_disabled;
-
-    for (unsigned idx = 0; idx < cfg_trans_preco_dis.t_density.size(); idx++) {
-      out_trans_preco_dis.time_density[idx] = cfg_trans_preco_dis.t_density[idx];
-    }
-
-    for (unsigned idx = 0; idx < cfg_trans_preco_dis.f_density.size(); idx++) {
-      out_trans_preco_dis.freq_density[idx] = cfg_trans_preco_dis.f_density[idx];
-    }
-
-    switch (cfg_trans_preco_dis.max_ports) {
-      case ptrs_uplink_config::transform_precoder_disabled::max_nof_ports::n1:
-        out_trans_preco_dis.max_nrof_ports = ptrs_ul_cfg_s::transform_precoder_disabled_s_::max_nrof_ports_opts::n1;
-        break;
-      case ptrs_uplink_config::transform_precoder_disabled::max_nof_ports::n2:
-        out_trans_preco_dis.max_nrof_ports = ptrs_ul_cfg_s::transform_precoder_disabled_s_::max_nrof_ports_opts::n2;
-        break;
-      default:
-        ocudu_assertion_failure("Invalid PTRS UL Cfg Max. Ports={}", fmt::underlying(cfg_trans_preco_dis.max_ports));
-    }
-
-    if (cfg_trans_preco_dis.res_elem_offset !=
-        ocudu::ptrs_uplink_config::transform_precoder_disabled::resource_element_offset::not_set) {
-      switch (cfg_trans_preco_dis.res_elem_offset) {
-        case ptrs_uplink_config::transform_precoder_disabled::resource_element_offset::offset01:
-          out_trans_preco_dis.res_elem_offset =
-              ptrs_ul_cfg_s::transform_precoder_disabled_s_::res_elem_offset_opts::offset01;
-          break;
-        case ptrs_uplink_config::transform_precoder_disabled::resource_element_offset::offset10:
-          out_trans_preco_dis.res_elem_offset =
-              ptrs_ul_cfg_s::transform_precoder_disabled_s_::res_elem_offset_opts::offset10;
-          break;
-        case ptrs_uplink_config::transform_precoder_disabled::resource_element_offset::offset11:
-          out_trans_preco_dis.res_elem_offset =
-              ptrs_ul_cfg_s::transform_precoder_disabled_s_::res_elem_offset_opts::offset11;
-          break;
-        default:
-          ocudu_assertion_failure("Invalid Resource Element Offset={}",
-                                  fmt::underlying(cfg_trans_preco_dis.res_elem_offset));
-      }
-    }
-
-    switch (cfg_trans_preco_dis.power) {
-      case ptrs_uplink_config::transform_precoder_disabled::ptrs_power::p00:
-        out_trans_preco_dis.ptrs_pwr = ptrs_ul_cfg_s::transform_precoder_disabled_s_::ptrs_pwr_opts::p00;
-        break;
-      case ptrs_uplink_config::transform_precoder_disabled::ptrs_power::p01:
-        out_trans_preco_dis.ptrs_pwr = ptrs_ul_cfg_s::transform_precoder_disabled_s_::ptrs_pwr_opts::p01;
-        break;
-      case ptrs_uplink_config::transform_precoder_disabled::ptrs_power::p10:
-        out_trans_preco_dis.ptrs_pwr = ptrs_ul_cfg_s::transform_precoder_disabled_s_::ptrs_pwr_opts::p10;
-        break;
-      case ptrs_uplink_config::transform_precoder_disabled::ptrs_power::p11:
-        out_trans_preco_dis.ptrs_pwr = ptrs_ul_cfg_s::transform_precoder_disabled_s_::ptrs_pwr_opts::p11;
-        break;
-      default:
-        ocudu_assertion_failure("Invalid PTRS UL Cfg Power={}", fmt::underlying(cfg_trans_preco_dis.power));
-    }
-  }
-
-  if (cfg.trans_precoder_enabled.has_value()) {
-    out.transform_precoder_enabled_present = true;
-
-    const auto& cfg_trans_preco_enbl = cfg.trans_precoder_enabled.value();
-    auto&       out_trans_preco_enbl = out.transform_precoder_enabled;
-
-    for (unsigned idx = 0; idx < cfg_trans_preco_enbl.sampl_density.size(); idx++) {
-      out_trans_preco_enbl.sample_density[idx] = cfg_trans_preco_enbl.sampl_density[idx];
-    }
-    if (cfg_trans_preco_enbl.is_t_density_trans_precoding_d2) {
-      out_trans_preco_enbl.time_density_transform_precoding_present = true;
-    }
-  }
-}
-
 static void make_asn1_rrc_dmrs_ul_for_pusch(asn1::rrc_nr::dmrs_ul_cfg_s& out,
-                                            const dmrs_uplink_config&    src,
-                                            const dmrs_uplink_config&    dest)
+                                            dmrs_additional_positions    add_pos,
+                                            dmrs_max_length              max_len,
+                                            bool                         transform_precoding_enabled)
 {
-  if (dest.type == dmrs_config_type::type2) {
-    out.dmrs_type_present = true;
-  }
-
-  if (dest.additional_positions != ocudu::dmrs_additional_positions::pos2) {
+  if (add_pos != ocudu::dmrs_additional_positions::pos2) {
     out.dmrs_add_position_present = true;
-    switch (dest.additional_positions) {
+    switch (add_pos) {
       case dmrs_additional_positions::pos0:
         out.dmrs_add_position = dmrs_ul_cfg_s::dmrs_add_position_opts::pos0;
         break;
@@ -1874,53 +1791,17 @@ static void make_asn1_rrc_dmrs_ul_for_pusch(asn1::rrc_nr::dmrs_ul_cfg_s& out,
         out.dmrs_add_position = dmrs_ul_cfg_s::dmrs_add_position_opts::pos3;
         break;
       default:
-        ocudu_assertion_failure("Invalid UL DMRS Add. pos={}", fmt::underlying(dest.additional_positions));
+        ocudu_assertion_failure("Invalid UL DMRS Add. pos={}", fmt::underlying(add_pos));
     }
   }
 
-  if ((dest.ptrs.has_value() && not src.ptrs.has_value()) ||
-      (dest.ptrs.has_value() && src.ptrs.has_value() && dest.ptrs != src.ptrs)) {
-    out.phase_tracking_rs_present = true;
-    make_asn1_rrc_ptrs_ul_cfg(out.phase_tracking_rs.set_setup(), dest.ptrs.value());
-  } else if (src.ptrs.has_value() && not dest.ptrs.has_value()) {
-    out.phase_tracking_rs_present = true;
-    out.phase_tracking_rs.set_release();
-  }
-
-  if (dest.max_length == dmrs_max_length::len2) {
+  if (max_len == dmrs_max_length::len2) {
     out.max_len_present = true;
   }
 
-  if (dest.trans_precoder_disabled.has_value()) {
-    out.transform_precoding_disabled_present = true;
-
-    if (dest.trans_precoder_disabled.value().scrambling_id0.has_value()) {
-      out.transform_precoding_disabled.scrambling_id0_present = true;
-      out.transform_precoding_disabled.scrambling_id0 = dest.trans_precoder_disabled.value().scrambling_id0.value();
-    }
-
-    if (dest.trans_precoder_disabled.value().scrambling_id1.has_value()) {
-      out.transform_precoding_disabled.scrambling_id1_present = true;
-      out.transform_precoding_disabled.scrambling_id1 = dest.trans_precoder_disabled.value().scrambling_id1.value();
-    }
-  }
-
-  if (dest.trans_precoder_enabled.has_value()) {
-    out.transform_precoding_enabled_present = true;
-
-    if (dest.trans_precoder_enabled.value().n_pusch_id.has_value()) {
-      out.transform_precoding_enabled.npusch_id_present = true;
-      out.transform_precoding_enabled.npusch_id         = dest.trans_precoder_enabled.value().n_pusch_id.value();
-    }
-
-    if (dest.trans_precoder_enabled.value().is_seq_grp_hopping_disabled) {
-      out.transform_precoding_enabled.seq_group_hop_present = true;
-    }
-
-    if (dest.trans_precoder_enabled.value().is_seq_hopping_enabled) {
-      out.transform_precoding_enabled.seq_hop_present = true;
-    }
-  }
+  // The DMRS has the type 1, no PTRS and the default scrambling.
+  out.transform_precoding_disabled_present = true;
+  out.transform_precoding_enabled_present  = transform_precoding_enabled;
 }
 
 asn1::rrc_nr::pusch_pathloss_ref_rs_s
@@ -2095,44 +1976,11 @@ static void fill_uci_beta_offset(beta_offsets_s& beta_out, const beta_offsets& b
   }
 }
 
-static void fill_uci_on_pusch(asn1::rrc_nr::uci_on_pusch_s& uci_asn1, const uci_on_pusch& uci_in)
+static void fill_uci_on_pusch(asn1::rrc_nr::uci_on_pusch_s& uci_asn1, const beta_offsets& beta_offsets)
 {
-  switch (uci_in.scaling) {
-    case alpha_scaling_opt::f0p5:
-      uci_asn1.scaling.value = uci_on_pusch_s::scaling_opts::f0p5;
-      break;
-    case alpha_scaling_opt::f0p65:
-      uci_asn1.scaling.value = uci_on_pusch_s::scaling_opts::f0p65;
-      break;
-    case alpha_scaling_opt::f0p8:
-      uci_asn1.scaling.value = uci_on_pusch_s::scaling_opts::f0p8;
-      break;
-    case alpha_scaling_opt::f1:
-      uci_asn1.scaling.value = uci_on_pusch_s::scaling_opts::f1;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid Alpha Value Scaling={}", fmt::underlying(uci_in.scaling));
-  }
-
-  if (uci_in.beta_offsets_cfg.has_value()) {
-    uci_asn1.beta_offsets_present = true;
-    if (const auto* in_semi_static =
-            std::get_if<uci_on_pusch::beta_offsets_semi_static>(&uci_in.beta_offsets_cfg.value())) {
-      auto& out_semi_static = uci_asn1.beta_offsets.set_semi_static();
-      fill_uci_beta_offset(out_semi_static, *in_semi_static);
-    } else {
-      const auto& input_dynamic = std::get<uci_on_pusch::beta_offsets_dynamic>(uci_in.beta_offsets_cfg.value());
-      auto&       out_dynamic   = uci_asn1.beta_offsets.set_dyn();
-
-      ocudu_assert(input_dynamic.size() == out_dynamic.max_size(), "Mismatch between input and output vectors");
-
-      for (unsigned i = 0, e = input_dynamic.size(); i != e; ++i) {
-        fill_uci_beta_offset(out_dynamic[i], input_dynamic[i]);
-      }
-    }
-  } else {
-    uci_asn1.beta_offsets_present = false;
-  }
+  uci_asn1.scaling.value        = uci_on_pusch_s::scaling_opts::f1;
+  uci_asn1.beta_offsets_present = true;
+  fill_uci_beta_offset(uci_asn1.beta_offsets.set_semi_static(), beta_offsets);
 }
 
 static asn1::rrc_nr::pusch_time_domain_res_alloc_r16_s
@@ -2211,21 +2059,13 @@ static void calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s&   out,
   // The cell parameters are the same for all the UEs. The UE gets them with its first PUSCH configuration.
   if (src_ue == nullptr) {
     out.dmrs_ul_for_pusch_map_type_a_present = true;
-    // The DMRS has the default values, except for the additional positions and the maximum length.
-    dmrs_uplink_config dmrs_cfg;
-    dmrs_cfg.additional_positions = cell.dmrs_add_pos;
-    dmrs_cfg.max_length           = cell.dmrs_max_len;
-    dmrs_cfg.trans_precoder_disabled.emplace();
-    if (cell.transform_precoding_enabled) {
-      dmrs_cfg.trans_precoder_enabled.emplace(
-          dmrs_uplink_config::transform_precoder_enabled{std::nullopt, false, false});
-    }
-    make_asn1_rrc_dmrs_ul_for_pusch(out.dmrs_ul_for_pusch_map_type_a.set_setup(), dmrs_uplink_config{}, dmrs_cfg);
+    make_asn1_rrc_dmrs_ul_for_pusch(out.dmrs_ul_for_pusch_map_type_a.set_setup(),
+                                    cell.dmrs_add_pos,
+                                    cell.dmrs_max_len,
+                                    cell.transform_precoding_enabled);
 
     out.uci_on_pusch_present = true;
-    uci_on_pusch uci;
-    uci.beta_offsets_cfg = uci_on_pusch::beta_offsets_semi_static{cell.uci_beta_offsets};
-    fill_uci_on_pusch(out.uci_on_pusch.set_setup(), uci);
+    fill_uci_on_pusch(out.uci_on_pusch.set_setup(), cell.uci_beta_offsets);
   }
 
   if (dest.pusch_pwr_ctrl.has_value()) {
@@ -2668,254 +2508,146 @@ static void calculate_srs_config_diff(asn1::rrc_nr::srs_cfg_s& out, const srs_co
   }
 }
 
-static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out, const cg_configuration& cfg)
+static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out,
+                                        const cell_cg_rrm_config&      cfg,
+                                        const ue_cg_rrm_config&        ue_cg)
 {
-  // Frequency hopping.
-  if (cfg.frequency_hopping != cg_configuration::freq_hopping::disabled) {
-    out.freq_hop_present = true;
-    out.freq_hop         = cfg.frequency_hopping == cg_configuration::freq_hopping::intra_slot
-                               ? cfg_grant_cfg_s::freq_hop_e_::intra_slot
-                               : cfg_grant_cfg_s::freq_hop_e_::inter_slot;
-  }
-
-  // DMRS for CG-PUSCH.
-  make_asn1_rrc_dmrs_ul_for_pusch(out.cg_dmrs_cfg, dmrs_uplink_config{}, cfg.cg_dmrs_cfg);
-
-  // MCS table.
-  if (cfg.mcs_table != pusch_mcs_table::qam64) {
-    out.mcs_table_present = true;
-    out.mcs_table         = cfg.mcs_table == pusch_mcs_table::qam256 ? cfg_grant_cfg_s::mcs_table_e_::qam256
-                                                                     : cfg_grant_cfg_s::mcs_table_e_::qam64_low_se;
-  }
-
-  // MCS table for transform precoder.
-  if (cfg.mcs_table_transform_precoder != pusch_mcs_table::qam64) {
-    out.mcs_table_transform_precoder_present = true;
-    out.mcs_table_transform_precoder         = cfg.mcs_table_transform_precoder == pusch_mcs_table::qam256
-                                                   ? cfg_grant_cfg_s::mcs_table_transform_precoder_e_::qam256
-                                                   : cfg_grant_cfg_s::mcs_table_transform_precoder_e_::qam64_low_se;
-  }
+  // The CG PUSCH uses no frequency hopping, the MCS table 1, the transform precoder disabled and a single repetition.
+  // The resource allocation is of type 1, and the power control uses the closed loop 0 and the P0-PUSCH-Alpha set 0.
+  // Thus, the fields of these parameters are absent or have their default value.
+  make_asn1_rrc_dmrs_ul_for_pusch(out.cg_dmrs_cfg, CG_DMRS_ADD_POS, CG_DMRS_MAX_LEN, false);
 
   // UCI on PUSCH (CG-UCI-OnPUSCH carries only beta offsets, no scaling field).
-  if (cfg.uci_on_pusch_cfg.beta_offsets_cfg.has_value()) {
-    out.uci_on_pusch_present = true;
-    auto& cg_uci             = out.uci_on_pusch.set_setup();
-    if (const auto* semi_static =
-            std::get_if<uci_on_pusch::beta_offsets_semi_static>(&cfg.uci_on_pusch_cfg.beta_offsets_cfg.value())) {
-      fill_uci_beta_offset(cg_uci.set_semi_static(), *semi_static);
-    } else {
-      const auto& dyn = std::get<uci_on_pusch::beta_offsets_dynamic>(cfg.uci_on_pusch_cfg.beta_offsets_cfg.value());
-      auto&       asn1_dyn = cg_uci.set_dyn();
-      asn1_dyn.resize(dyn.size());
-      for (unsigned i = 0; i < dyn.size(); ++i) {
-        fill_uci_beta_offset(asn1_dyn[i], dyn[i]);
-      }
-    }
-  }
+  out.uci_on_pusch_present = true;
+  fill_uci_beta_offset(out.uci_on_pusch.set_setup().set_semi_static(), cfg.uci_beta_offsets);
 
-  // Resource allocation type.
-  switch (cfg.res_alloc) {
-    case cg_configuration::res_allocation::type_0:
-      out.res_alloc = cfg_grant_cfg_s::res_alloc_e_::res_alloc_type0;
-      break;
-    case cg_configuration::res_allocation::type_1:
-      out.res_alloc = cfg_grant_cfg_s::res_alloc_e_::res_alloc_type1;
-      break;
-    case cg_configuration::res_allocation::dynamic_switch:
-      out.res_alloc = cfg_grant_cfg_s::res_alloc_e_::dyn_switch;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid CG resource allocation type={}", fmt::underlying(cfg.res_alloc));
-  }
+  out.res_alloc            = cfg_grant_cfg_s::res_alloc_e_::res_alloc_type1;
+  out.pwr_ctrl_loop_to_use = cfg_grant_cfg_s::pwr_ctrl_loop_to_use_e_::n0;
+  out.p0_pusch_alpha       = MIN_P0_PUSCH_ALPHASET_ID;
 
-  // Power control loop.
-  out.pwr_ctrl_loop_to_use = cfg.enable_pwr_ctrl_loop_n1 ? cfg_grant_cfg_s::pwr_ctrl_loop_to_use_e_::n1
-                                                         : cfg_grant_cfg_s::pwr_ctrl_loop_to_use_e_::n0;
+  out.transform_precoder_present = true;
+  out.transform_precoder         = cfg_grant_cfg_s::transform_precoder_e_::disabled;
 
-  // P0-PUSCH-Alpha set index.
-  out.p0_pusch_alpha = cfg.p0_pusch_alpha;
-
-  // Transform precoder.
-  if (cfg.trans_precoder.has_value()) {
-    out.transform_precoder_present = true;
-    out.transform_precoder         = cfg.trans_precoder.value() ? cfg_grant_cfg_s::transform_precoder_e_::enabled
-                                                                : cfg_grant_cfg_s::transform_precoder_e_::disabled;
-  }
-
-  // Number of HARQ processes.
   out.nrof_harq_processes = cfg.nof_harq_processes;
-
-  // repK.
-  switch (cfg.rep.rep_k) {
-    case cg_configuration::rep_k_t::n1:
-      out.rep_k = cfg_grant_cfg_s::rep_k_e_::n1;
-      break;
-    case cg_configuration::rep_k_t::n2:
-      out.rep_k = cfg_grant_cfg_s::rep_k_e_::n2;
-      break;
-    case cg_configuration::rep_k_t::n4:
-      out.rep_k = cfg_grant_cfg_s::rep_k_e_::n4;
-      break;
-    case cg_configuration::rep_k_t::n8:
-      out.rep_k = cfg_grant_cfg_s::rep_k_e_::n8;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid CG repK={}", fmt::underlying(cfg.rep.rep_k));
-  }
-
-  // repK-RV (absent means the default sequence {0,2,3,1}).
-  if (cfg.rep.rv_seq != cg_configuration::rep_k_rv::s1_0231) {
-    out.rep_k_rv_present = true;
-    switch (cfg.rep.rv_seq) {
-      case cg_configuration::rep_k_rv::s2_0303:
-        out.rep_k_rv = cfg_grant_cfg_s::rep_k_rv_e_::s2_neg0303;
-        break;
-      case cg_configuration::rep_k_rv::s3_0000:
-        out.rep_k_rv = cfg_grant_cfg_s::rep_k_rv_e_::s3_neg0000;
-        break;
-      default:
-        break;
-    }
-  }
+  out.rep_k               = cfg_grant_cfg_s::rep_k_e_::n1;
 
   // Periodicity (mapping from slot count to ASN.1 symbol×slot enum for 14-symbol slots).
   // TODO: Add support for 12-symbol slots.
   switch (cfg.periodicity) {
-    case cg_configuration::periodicity_t::sl1:
+    case cg_periodicity::sl1:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym1x14;
       break;
-    case cg_configuration::periodicity_t::sl2:
+    case cg_periodicity::sl2:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym2x14;
       break;
-    case cg_configuration::periodicity_t::sl4:
+    case cg_periodicity::sl4:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym4x14;
       break;
-    case cg_configuration::periodicity_t::sl5:
+    case cg_periodicity::sl5:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym5x14;
       break;
-    case cg_configuration::periodicity_t::sl8:
+    case cg_periodicity::sl8:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym8x14;
       break;
-    case cg_configuration::periodicity_t::sl10:
+    case cg_periodicity::sl10:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym10x14;
       break;
-    case cg_configuration::periodicity_t::sl16:
+    case cg_periodicity::sl16:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym16x14;
       break;
-    case cg_configuration::periodicity_t::sl20:
+    case cg_periodicity::sl20:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym20x14;
       break;
-    case cg_configuration::periodicity_t::sl32:
+    case cg_periodicity::sl32:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym32x14;
       break;
-    case cg_configuration::periodicity_t::sl40:
+    case cg_periodicity::sl40:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym40x14;
       break;
-    case cg_configuration::periodicity_t::sl64:
+    case cg_periodicity::sl64:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym64x14;
       break;
-    case cg_configuration::periodicity_t::sl80:
+    case cg_periodicity::sl80:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym80x14;
       break;
-    case cg_configuration::periodicity_t::sl128:
+    case cg_periodicity::sl128:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym128x14;
       break;
-    case cg_configuration::periodicity_t::sl160:
+    case cg_periodicity::sl160:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym160x14;
       break;
-    case cg_configuration::periodicity_t::sl256:
+    case cg_periodicity::sl256:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym256x14;
       break;
-    case cg_configuration::periodicity_t::sl320:
+    case cg_periodicity::sl320:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym320x14;
       break;
-    case cg_configuration::periodicity_t::sl512:
+    case cg_periodicity::sl512:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym512x14;
       break;
-    case cg_configuration::periodicity_t::sl640:
+    case cg_periodicity::sl640:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym640x14;
       break;
-    case cg_configuration::periodicity_t::sl1024:
+    case cg_periodicity::sl1024:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym1024x14;
       break;
-    case cg_configuration::periodicity_t::sl1280:
+    case cg_periodicity::sl1280:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym1280x14;
       break;
-    case cg_configuration::periodicity_t::sl2560:
+    case cg_periodicity::sl2560:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym2560x14;
       break;
-    case cg_configuration::periodicity_t::sl5120:
+    case cg_periodicity::sl5120:
       out.periodicity = cfg_grant_cfg_s::periodicity_e_::sym5120x14;
       break;
     default:
       ocudu_assertion_failure("Invalid CG periodicity={}", fmt::underlying(cfg.periodicity));
   }
 
-  // Configured grant timer.
-  if (cfg.configured_grant_timer != 0) {
-    out.cfg_grant_timer_present = true;
-    out.cfg_grant_timer         = cfg.configured_grant_timer;
-  }
+  out.cfg_grant_timer_present = true;
+  out.cfg_grant_timer         = CG_TIMER;
 
   // RRC-configured UL grant (Type 1 CG).
-  if (cfg.rrc_configured_ul_grant_cfg.has_value()) {
+  if (cfg.type1.has_value()) {
     out.rrc_cfg_ul_grant_present = true;
-    auto&       asn1_grant       = out.rrc_cfg_ul_grant;
-    const auto& grant            = cfg.rrc_configured_ul_grant_cfg.value();
+    auto& asn1_grant             = out.rrc_cfg_ul_grant;
 
-    asn1_grant.time_domain_offset = grant.time_domain_offset;
-    asn1_grant.time_domain_alloc  = grant.time_domain_allocation;
+    asn1_grant.time_domain_offset = ue_cg.cg_offset;
+    asn1_grant.time_domain_alloc  = cfg.type1->time_domain_allocation;
 
     // Frequency domain allocation: RIV encoding for resource allocation type 1 (TS 38.214, clause 6.1.2.2).
-    const unsigned riv = ra_frequency_type1_get_riv(std::get<ra_frequency_type1_configuration>(grant.freq_domain_res));
+    const unsigned riv = ra_frequency_type1_get_riv(
+        ra_frequency_type1_configuration{cfg.type1->bwp_nof_rbs, ue_cg.vrbs.start(), ue_cg.vrbs.length()});
     asn1_grant.freq_domain_alloc.from_number(riv);
 
-    asn1_grant.ant_port = grant.antenna_port;
-    if (grant.dmrs_seq_initialization.has_value()) {
-      asn1_grant.dmrs_seq_initization_present = true;
-      asn1_grant.dmrs_seq_initization         = grant.dmrs_seq_initialization.value();
-    }
-    asn1_grant.precoding_and_nof_layers = grant.precoding_and_nof_layers;
-    if (grant.srs_resource_indicator.has_value()) {
-      asn1_grant.srs_res_ind_present = true;
-      asn1_grant.srs_res_ind         = grant.srs_resource_indicator.value();
-    }
-    asn1_grant.mcs_and_tbs = grant.mcs;
-    if (grant.frequency_hopping_offset.has_value()) {
-      asn1_grant.freq_hop_offset_present = true;
-      asn1_grant.freq_hop_offset         = grant.frequency_hopping_offset.value();
-    }
-    asn1_grant.pathloss_ref_idx = grant.pathloss_ref_index;
+    // One layer on the DMRS port 0 of the type 1, with all the CDM groups without data, which is the antenna port that
+    // the scheduler uses.
+    constexpr bool trans_precoding = false;
+    dmrs_port_mask cg_dmrs_ports(DMRS_MAX_NPORTS);
+    cg_dmrs_ports.set(0);
+    const std::optional<unsigned> ant_port = find_pusch_antenna_port_mapping_row_index(
+        trans_precoding,
+        dmrs_config_type::type1,
+        CG_DMRS_MAX_LEN,
+        {get_max_nof_cdm_groups_without_data(dmrs_config_type::type1), cg_dmrs_ports, 1});
+    ocudu_assert(ant_port.has_value(), "No antenna ports row for the DM-RS of the CG PUSCH");
+    asn1_grant.ant_port                     = *ant_port;
+    asn1_grant.dmrs_seq_initization_present = true;
+    asn1_grant.dmrs_seq_initization         = 0;
+    asn1_grant.precoding_and_nof_layers     = 0;
+    asn1_grant.mcs_and_tbs                  = cfg.type1->mcs;
+    asn1_grant.pathloss_ref_idx             = 0;
   }
 }
 
-/// Makes the ConfiguredGrantConfig of a UE: the values of the cell, and for a Type 1 CG the grant of the UE.
-static std::optional<cg_configuration> make_ue_cg_config(const std::optional<cg_configuration>& cell_cg,
-                                                         const std::optional<ue_cg_rrm_config>& ue_cg)
-{
-  if (not cell_cg.has_value() or not ue_cg.has_value()) {
-    return std::nullopt;
-  }
-
-  cg_configuration cfg = cell_cg.value();
-  if (cfg.rrc_configured_ul_grant_cfg.has_value()) {
-    auto& grant              = cfg.rrc_configured_ul_grant_cfg.value();
-    grant.time_domain_offset = ue_cg->cg_offset;
-    auto& freq_alloc         = std::get<ra_frequency_type1_configuration>(grant.freq_domain_res);
-    freq_alloc.start_vrb     = ue_cg->vrbs.start();
-    freq_alloc.length_vrb    = ue_cg->vrbs.length();
-  }
-  return cfg;
-}
-
-static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&            out,
-                                            const bwp_uplink_dedicated&            src,
-                                            const bwp_uplink_dedicated&            dest,
-                                            const cell_pucch_rrm_config&           cell_pucch,
-                                            const cell_pusch_rrm_config&           cell_pusch,
-                                            const std::optional<cg_configuration>& cell_cg,
-                                            const ue_rrm_config*                   src_rrm,
-                                            const ue_rrm_config&                   dest_rrm)
+static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&              out,
+                                            const bwp_uplink_dedicated&              src,
+                                            const bwp_uplink_dedicated&              dest,
+                                            const cell_pucch_rrm_config&             cell_pucch,
+                                            const cell_pusch_rrm_config&             cell_pusch,
+                                            const std::optional<cell_cg_rrm_config>& cell_cg,
+                                            const ue_rrm_config*                     src_rrm,
+                                            const ue_rrm_config&                     dest_rrm)
 {
   calculate_pucch_config_diff(out, cell_pucch, src_rrm, dest_rrm);
 
@@ -2944,13 +2676,12 @@ static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&         
     out.srs_cfg.set_release();
   }
 
-  const std::optional<cg_configuration> src_cg =
-      src_rrm != nullptr ? make_ue_cg_config(cell_cg, src_rrm->cg) : std::nullopt;
-  const std::optional<cg_configuration> dest_cg = make_ue_cg_config(cell_cg, dest_rrm.cg);
-  if (dest_cg.has_value() and (not src_cg.has_value() or dest_cg != src_cg)) {
+  const bool src_has_cg  = cell_cg.has_value() and src_rrm != nullptr and src_rrm->cg.has_value();
+  const bool dest_has_cg = cell_cg.has_value() and dest_rrm.cg.has_value();
+  if (dest_has_cg and (not src_has_cg or not(src_rrm->cg.value() == dest_rrm.cg.value()))) {
     out.cfg_grant_cfg_present = true;
-    make_asn1_rrc_cfg_grant_cfg(out.cfg_grant_cfg.set_setup(), dest_cg.value());
-  } else if (src_cg.has_value() and not dest_cg.has_value()) {
+    make_asn1_rrc_cfg_grant_cfg(out.cfg_grant_cfg.set_setup(), cell_cg.value(), dest_rrm.cg.value());
+  } else if (src_has_cg and not dest_has_cg) {
     out.cfg_grant_cfg_present = true;
     out.cfg_grant_cfg.set_release();
   }

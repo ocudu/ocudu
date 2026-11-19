@@ -20,7 +20,7 @@ configured_grant_type1_sched_impl::configured_grant_type1_sched_impl(const cell_
 
 bool configured_grant_type1_sched_impl::has_cg_grant_cfg(const ue_cell_configuration& ue_cfg) const
 {
-  return ue_cfg.has_cg() and ue_cfg.cg_cfg().rrc_configured_ul_grant_cfg.has_value();
+  return ue_cfg.has_cg() and ue_cfg.cg_cfg().type1.has_value();
 }
 
 void configured_grant_type1_sched_impl::add_ue_to_wheel(const ue_cell_configuration& ue_cfg)
@@ -41,15 +41,14 @@ void configured_grant_type1_sched_impl::add_ue_to_wheel(const ue_cell_configurat
     return;
   }
 
-  const auto& ul_grant = ue_cfg.cg_cfg().rrc_configured_ul_grant_cfg.value();
+  const auto& ul_grant = ue_cfg.cg_cfg().type1.value();
   const auto& ue_cg    = ue_cfg.ue_cg();
 
   // Fill the slot wheel at every slot where a CG PUSCH opportunity occurs.
   // The wheel is indexed by DL slot, the CG period/offset by UE UL slot against timeReferenceSFN (TS 38.321,
   // Section 5.8.2).
-  const unsigned wheel_offset =
-      cell_cfg.ue_ul_to_dl_slot_offset(ue_cg.cg_offset, static_cast<unsigned>(cg_periodicity));
-  const auto wheel_res = periodic_pusch_slot_wheel.add_ue(ue_cfg.crnti, wheel_offset);
+  const unsigned wheel_offset = cell_cfg.ue_ul_to_dl_slot_offset(ue_cg.cg_offset, static_cast<unsigned>(cg_period));
+  const auto     wheel_res    = periodic_pusch_slot_wheel.add_ue(ue_cfg.crnti, wheel_offset);
   if (wheel_res.nof_dup != 0) {
     logger.error("rnti={}: CG grant already present in slot wheel at {} offsets", ue_cfg.crnti, wheel_res.nof_dup);
   }
@@ -70,7 +69,7 @@ void configured_grant_type1_sched_impl::add_ue_to_wheel(const ue_cell_configurat
   constexpr unsigned non_applicable_res_id = 0U;
   // Save the PUSCH parameters that will be used for the periodic allocations.
   ue_cc->get_conf_grant_state_manager().update_state(
-      static_cast<unsigned>(cg_periodicity),
+      static_cast<unsigned>(cg_period),
       compute_ul_tbs_unsafe(pusch_params, sch_mcs_index{ul_grant.mcs}, cg_vrbs.length()),
       cg_vrbs,
       ul_grant.mcs,
@@ -89,9 +88,8 @@ void configured_grant_type1_sched_impl::rem_ue(const ue_cell_configuration& ue_c
   // Remove the UE from the periodic wheel and the updated-UE list, even though the UE is gone from the repository: this
   // is to avoid to keep allocating CG PUSCH for a released RNTI (stale entries).
   // The registration was shifted by k_mac in add_ue().
-  const unsigned wheel_offset =
-      cell_cfg.ue_ul_to_dl_slot_offset(ue_cg.cg_offset, static_cast<unsigned>(cg_periodicity));
-  const unsigned nof_missing = periodic_pusch_slot_wheel.rem_ue(ue_cfg.crnti, wheel_offset);
+  const unsigned wheel_offset = cell_cfg.ue_ul_to_dl_slot_offset(ue_cg.cg_offset, static_cast<unsigned>(cg_period));
+  const unsigned nof_missing  = periodic_pusch_slot_wheel.rem_ue(ue_cfg.crnti, wheel_offset);
   if (nof_missing != 0) {
     logger.error(
         "rnti={}: CG grant not found in slot wheel at {} offsets during UE removal", ue_cfg.crnti, nof_missing);

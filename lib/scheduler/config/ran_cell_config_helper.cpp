@@ -525,69 +525,36 @@ std::optional<unsigned> config_helpers::find_cg_pusch_td_res_idx(const ran_cell_
   return std::nullopt;
 }
 
-cg_configuration config_helpers::make_default_cell_cg_config(const ran_cell_config& cell_cfg)
+cell_cg_rrm_config config_helpers::make_default_cell_cg_config(const ran_cell_config& cell_cfg)
 {
   ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
   const cg_builder_params& cg_params = cell_cfg.init_bwp.cg_cfg.value();
 
-  cg_configuration cfg{};
-
+  cell_cg_rrm_config cfg;
   cfg.periodicity        = cg_params.periodicity;
   cfg.nof_harq_processes = static_cast<uint8_t>(cg_params.nof_harq_processes);
-  cfg.mcs_table          = pusch_mcs_table::qam64;
+  cfg.uci_beta_offsets = cg_params.uci_beta_offsets.value_or(config_helpers::make_default_uci_on_pusch_beta_offsets());
 
-  // TODO: add other DMRS options.
-  cfg.cg_dmrs_cfg = dmrs_uplink_config{};
-  cfg.cg_dmrs_cfg.trans_precoder_disabled.emplace();
-  cfg.trans_precoder.emplace(false);
-
-  // > UCI on PUSCH config.
-  auto& uci_cfg   = cfg.uci_on_pusch_cfg;
-  uci_cfg.scaling = alpha_scaling_opt::f1;
-  uci_cfg.beta_offsets_cfg =
-      cg_params.uci_beta_offsets.has_value()
-          ? uci_on_pusch::beta_offsets_semi_static{cg_params.uci_beta_offsets.value()}
-          : uci_on_pusch::beta_offsets_semi_static{config_helpers::make_default_uci_on_pusch_beta_offsets()};
-
-  // > RRC-configured uplink grant Type 2 CG: skip rrc_configured_ul_grant.
+  // A Type 2 CG has no RRC-configured grant.
   if (cg_params.is_type2()) {
     return cfg;
   }
 
-  // > RRC-configured uplink grant (Type 1 CG).
-  cg_configuration::rrc_configured_ul_grant grant{};
-  // [Implementation-defined] A CG PUSCH has a single layer on DM-RS port 0 and leaves all the CDM groups without data.
-  constexpr bool trans_precoding = false;
-  dmrs_port_mask cg_dmrs_ports(DMRS_MAX_NPORTS);
-  cg_dmrs_ports.set(0);
-  const std::optional<unsigned> antenna_port = find_pusch_antenna_port_mapping_row_index(
-      trans_precoding,
-      cfg.cg_dmrs_cfg.type,
-      cfg.cg_dmrs_cfg.max_length,
-      {get_max_nof_cdm_groups_without_data(cfg.cg_dmrs_cfg.type), cg_dmrs_ports, 1});
-  ocudu_assert(antenna_port.has_value(), "No antenna ports row for the DM-RS of the CG PUSCH");
-  grant.antenna_port             = *antenna_port;
-  grant.dmrs_seq_initialization  = 0;
-  grant.precoding_and_nof_layers = 0;
   // Pick the PUSCH time-domain resource that does not overlap the SRS. The cell configuration validator rejects a cell
   // in which no such resource exists, so falling back to index 0 here would silently place the CG PUSCH on top of the
   // SRS instead.
   const std::optional<unsigned> cg_td_res_idx = config_helpers::find_cg_pusch_td_res_idx(cell_cfg);
   ocudu_assert(cg_td_res_idx.has_value(),
                "No PUSCH time domain resource of the cell avoids the SRS symbols, so no CG PUSCH can be configured");
-  grant.time_domain_allocation = cg_td_res_idx.value_or(0U);
-  grant.mcs                    = static_cast<uint8_t>(cg_params.mcs);
-  // The time domain offset and the frequency allocation are different for each UE. The RRM sets them in the grant
-  // of the UE, thus here they only have the size of the BWP.
-  grant.time_domain_offset = 0;
-  grant.freq_domain_res =
-      ra_frequency_type1_configuration{cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length(), 0, 0};
-  cfg.rrc_configured_ul_grant_cfg.emplace(grant);
+  cfg.type1 =
+      cell_cg_rrm_config::type1_grant{.time_domain_allocation = static_cast<uint8_t>(cg_td_res_idx.value_or(0U)),
+                                      .mcs                    = static_cast<uint8_t>(cg_params.mcs),
+                                      .bwp_nof_rbs = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length()};
 
   return cfg;
 }
 
-unsigned config_helpers::compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_cfg, const cg_configuration& cg_cfg)
+unsigned config_helpers::compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_cfg, const cell_cg_rrm_config& cg_cfg)
 {
   ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
 
@@ -595,14 +562,8 @@ unsigned config_helpers::compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_
 
   unsigned cg_td_res_idx = 0U;
   if (not cell_cfg.init_bwp.cg_cfg.value().is_type2()) {
-    ocudu_assert(cg_cfg.rrc_configured_ul_grant_cfg.has_value(), "rrc_configured_ul_grant must be set for a Type 1 CG");
-    cg_td_res_idx = cg_cfg.rrc_configured_ul_grant_cfg.value().time_domain_allocation;
-
-    // For type1, the MCS is part of rrc_configured_ul_grant; ensure consistency between the user-set parameters and the
-    // default constructed configuration.
-    ocudu_assert(static_cast<uint8_t>(cell_cfg.init_bwp.cg_cfg.value().mcs) ==
-                     cg_cfg.rrc_configured_ul_grant_cfg.value().mcs,
-                 "MCS inconsistency detected between user-set CG parameters and default-constructed CG configuration");
+    ocudu_assert(cg_cfg.type1.has_value(), "The grant must be set for a Type 1 CG");
+    cg_td_res_idx = cg_cfg.type1->time_domain_allocation;
   } else {
     // For type2 CG, the TD allocation is not defined yet at this point; the scheduler will choose the symbols that do
     // not collide with SRS. In the following, we proceed under that assumption, which the cell configuration validator
@@ -620,15 +581,15 @@ unsigned config_helpers::compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_
   const dmrs_information    dmrs                   = make_dmrs_info_dedicated(pusch_td_cfg,
                                                          cell_cfg.pci,
                                                          cell_cfg.dmrs_typeA_pos,
-                                                         cg_cfg.cg_dmrs_cfg.additional_positions,
-                                                         cg_cfg.cg_dmrs_cfg.max_length,
+                                                         CG_DMRS_ADD_POS,
+                                                         CG_DMRS_MAX_LEN,
                                                          use_transform_precoder,
                                                          get_su_pusch_dmrs_ports(nof_layers));
   const unsigned            nof_dmrs_prb           = calculate_nof_dmrs_per_rb(dmrs);
   // TODO: Import p_pi2bpsk_present from PUSCH Config once it will have been added there.
   constexpr bool            tp_pi2bpsk_present = false;
   const sch_mcs_description mcs_info =
-      pusch_mcs_get_config(cg_cfg.mcs_table,
+      pusch_mcs_get_config(CG_MCS_TABLE,
                            sch_mcs_index{static_cast<uint8_t>(cell_cfg.init_bwp.cg_cfg.value().mcs)},
                            use_transform_precoder,
                            tp_pi2bpsk_present);
@@ -676,8 +637,8 @@ std::vector<crb_interval> config_helpers::compute_cg_type2_freq_resources(const 
   const unsigned nof_non_pucch_crbs = high_edge_first_crb - low_edge_last_crb - 1;
 
   // Calculate the RBs per CG resource and the number of CG resources that fit in the CG band.
-  const cg_configuration default_cg_config = config_helpers::make_default_cell_cg_config(cell_cfg);
-  const unsigned         nof_cg_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg, default_cg_config);
+  const cell_cg_rrm_config default_cg_config = config_helpers::make_default_cell_cg_config(cell_cfg);
+  const unsigned           nof_cg_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg, default_cg_config);
   ocudu_assert(nof_cg_rbs_per_ue > 0, "The number of PRBs required per CG UE must be positive");
   if (nof_cg_rbs_per_ue == 0) {
     return {};

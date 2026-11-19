@@ -6,12 +6,13 @@
 #pragma once
 
 #include "ocudu/ran/carrier_configuration.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/pdcch/aggregation_level.h"
 #include "ocudu/ran/pdcch/coreset.h"
 #include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/cell_config_builder_params.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
+#include "ocudu/scheduler/rrm/cell_rrm_config.h"
 
 namespace ocudu::config_helpers {
 
@@ -77,12 +78,12 @@ std::optional<unsigned> find_cg_pusch_td_res_idx(const ran_cell_config& cell_cfg
 
 /// \brief Builds the cell-default Configured Grant configuration from the cell-level CG parameters.
 /// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
-cg_configuration make_default_cell_cg_config(const ran_cell_config& cell_cfg);
+cell_cg_rrm_config make_default_cell_cg_config(const ran_cell_config& cell_cfg);
 
 /// \brief Computes the number of PRBs required per UE by a Configured Grant, derived from the CG grant size or
 /// bitrate and the configured MCS.
 /// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
-unsigned compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_cfg, const cg_configuration& cg_cfg);
+unsigned compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_cfg, const cell_cg_rrm_config& cg_cfg);
 
 /// \brief Computes the CRB blocks usable by the Type-2 Configured Grant resources of a cell.
 ///

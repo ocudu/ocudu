@@ -7,7 +7,7 @@
 #include "apps/units/flexible_o_du/o_du_high/du_high/du_high_config_validator.h"
 #include "tests/ocudu_test_requirements.h"
 #include "ocudu/ran/band_helper.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/ntn.h"
 #include "ocudu/ran/pusch/pusch_constants.h"
 #include <gtest/gtest.h>
@@ -294,10 +294,10 @@ TEST_P(du_high_cg_config_test, default_cg_config_is_valid)
 
 TEST_P(du_high_cg_config_test, fewer_cg_harq_processes_than_the_configured_grant_timer_are_rejected)
 {
-  cell().cg_cfg.nof_harq_processes = cg_configuration::configured_grant_timer;
+  cell().cg_cfg.nof_harq_processes = CG_TIMER;
   ASSERT_TRUE(validate());
 
-  cell().cg_cfg.nof_harq_processes = cg_configuration::configured_grant_timer - 1;
+  cell().cg_cfg.nof_harq_processes = CG_TIMER - 1;
   ASSERT_FALSE(validate());
 }
 

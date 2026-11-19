@@ -6,7 +6,7 @@
 #include "du_high_config_validator.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/ran/antenna_topology.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/duplex_mode.h"
 #include "ocudu/ran/frame_types.h"
 #include "ocudu/ran/nr_cell_identity.h"
@@ -1960,11 +1960,11 @@ static bool validate_cell_cg_config(const du_high_unit_base_cell_config& config,
 
   // The CG HARQ timeout is configured_grant_timer CG periods, so it only expires before the next CG occasion of the
   // same HARQ process if there are at least that many CG HARQ processes.
-  if (cg_cfg.nof_harq_processes < cg_configuration::configured_grant_timer) {
+  if (cg_cfg.nof_harq_processes < CG_TIMER) {
     fmt::print("The number of UE HARQ processes {} reserved for configured grant (CG) must be at least {}, the "
                "configured grant timer, so that the CG HARQ timeout expires before the HARQ process is used again.\n",
                cg_cfg.nof_harq_processes,
-               cg_configuration::configured_grant_timer);
+               CG_TIMER);
     return false;
   }
 

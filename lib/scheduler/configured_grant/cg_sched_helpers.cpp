@@ -11,10 +11,8 @@
 
 using namespace ocudu;
 
-harq_id_t ocudu::get_cg_harq_id(slot_point                      pusch_slot,
-                                unsigned                        symbol,
-                                cg_configuration::periodicity_t periodicity,
-                                uint8_t                         nof_harq_processes)
+harq_id_t
+ocudu::get_cg_harq_id(slot_point pusch_slot, unsigned symbol, cg_periodicity periodicity, uint8_t nof_harq_processes)
 {
   // As per TS 38.321, Section 5.4.1.
   const unsigned current_symbol =
@@ -34,7 +32,7 @@ span<const pusch_time_domain_resource_allocation> ocudu::get_cg_pusch_td_list(co
   // NOTE: the UE config validator applies the same rule to the raw serving cell configuration.
   ocudu_assert(
       ue_cell_cfg.has_cg(), "rnti={}: PUSCH TDRA list requested for a UE with no CG configured", ue_cell_cfg.crnti);
-  const bool is_type1 = ue_cell_cfg.cg_cfg().rrc_configured_ul_grant_cfg.has_value();
+  const bool is_type1 = ue_cell_cfg.cg_cfg().type1.has_value();
   return ue_cell_cfg.init_bwp().ul.td_mapper().pusch_td_resources(is_type1 ? dci_ul_format::f0_0 : dci_ul_format::f0_1);
 }
 
@@ -47,8 +45,6 @@ pusch_config_params ocudu::build_cg_pusch_cfg_params(const ue_cell_configuration
   // ue_cell_cfg is the new configuration but the UE cell context still holds the old one. Everything below must
   // therefore be read off \ref ue_cell_cfg, never off the \ref ue_cell.
 
-  const auto& cg_cfg = ue_cell_cfg.cg_cfg();
-
   const pusch_time_domain_resource_allocation& pusch_td_cfg = get_cg_pusch_td_list(ue_cell_cfg)[time_domain_allocation];
   pusch_config_params                          pusch_params;
   pusch_params.symbols = pusch_td_cfg.symbols;
@@ -59,14 +55,14 @@ pusch_config_params ocudu::build_cg_pusch_cfg_params(const ue_cell_configuration
   const dmrs_information    dmrs                   = make_dmrs_info_dedicated(pusch_td_cfg,
                                                          cell_cfg.params.pci,
                                                          cell_cfg.params.dmrs_typeA_pos,
-                                                         cg_cfg.cg_dmrs_cfg.additional_positions,
-                                                         cg_cfg.cg_dmrs_cfg.max_length,
+                                                         CG_DMRS_ADD_POS,
+                                                         CG_DMRS_MAX_LEN,
                                                          use_transform_precoder,
                                                          get_su_pusch_dmrs_ports(nof_layers));
 
   // Build PUSCH configuration parameters for TBS computation.
   pusch_params.dmrs      = dmrs;
-  pusch_params.mcs_table = cg_cfg.mcs_table;
+  pusch_params.mcs_table = CG_MCS_TABLE;
   // TODO: Import p_pi2bpsk_present from PUSCH Config once it will have been added there.
   pusch_params.tp_pi2bpsk_present = false;
   // Transform precoding not currently supported for CG. The mcs_table_transform_precoder field is separate.

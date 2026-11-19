@@ -219,11 +219,11 @@ TEST_P(configured_grant_type1_rrm_test, single_ue_cg_config_is_fully_populated)
   const auto& ue_cg = ue->rrm.cg.value();
 
   // Verify cg_builder_params are reflected in the CG configuration of the cell.
-  const cg_configuration cell_cg = config_helpers::make_default_cell_cg_config(cell_cfg_list.front().ran);
+  const cell_cg_rrm_config cell_cg = config_helpers::make_default_cell_cg_config(cell_cfg_list.front().ran);
   EXPECT_EQ(cell_cg.periodicity, cg_params.periodicity);
   EXPECT_EQ(cell_cg.nof_harq_processes, cg_params.nof_harq_processes);
-  ASSERT_TRUE(cell_cg.rrc_configured_ul_grant_cfg.has_value());
-  EXPECT_EQ(cell_cg.rrc_configured_ul_grant_cfg->mcs, cg_params.mcs);
+  ASSERT_TRUE(cell_cg.type1.has_value());
+  EXPECT_EQ(cell_cg.type1->mcs, cg_params.mcs);
 
   // The number of VRBs is derived by the resource manager from grant_size_or_bitrate and MCS; verify it is set.
   EXPECT_GT(ue_cg.vrbs.length(), 0U);
@@ -420,9 +420,8 @@ TEST(configured_grant_type1_rrm_tdd_test, allocation_is_refused_when_no_offset_s
 
   // TDD 7DL + 1S + 2UL (10-slot period) against a 16-slot CG period: gcd(16, 10) = 2, so each offset visits 5
   // different TDD slot indices, of which at most 2 are UL.
-  const du_cell_config du_cfg =
-      make_cg_du_cell_config(make_cell_cfg_params(cg_test_params{.nof_ul_slots = 2}),
-                             cg_builder_params{.periodicity = cg_configuration::periodicity_t::sl16});
+  const du_cell_config du_cfg = make_cg_du_cell_config(make_cell_cfg_params(cg_test_params{.nof_ul_slots = 2}),
+                                                       cg_builder_params{.periodicity = cg_periodicity::sl16});
 
   configured_grant_type1_rrm res_mng;
   res_mng.add_cell(to_du_cell_index(0), du_cfg.ran);

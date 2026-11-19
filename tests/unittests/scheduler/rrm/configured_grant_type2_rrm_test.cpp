@@ -71,7 +71,7 @@ protected:
   sched_cell_configuration_request_message make_cell_req() const
   {
     auto req                = cfg_mng.get_default_cell_config_request();
-    req.ran.init_bwp.cg_cfg = cg_builder_params{.periodicity         = cg_configuration::periodicity_t::sl40,
+    req.ran.init_bwp.cg_cfg = cg_builder_params{.periodicity         = cg_periodicity::sl40,
                                                 .type                = cg_builder_params::cg_type::type2,
                                                 .max_nof_cell_cg_rbs = GetParam().max_nof_cell_cg_rbs};
     req.rrm.cg              = config_helpers::make_default_cell_cg_config(req.ran);
@@ -166,10 +166,10 @@ TEST_P(configured_grant_type2_rrm_test, admitted_ues_get_a_type2_cg_config)
 
   ASSERT_TRUE(ue->serv_cell_cfg.ul_config.has_value());
   ASSERT_TRUE(ue->rrm.cg.has_value());
-  const cg_configuration cg_cfg = config_helpers::make_default_cell_cg_config(cell_cfg.params);
-  EXPECT_EQ(cg_cfg.periodicity, cg_configuration::periodicity_t::sl40);
+  const cell_cg_rrm_config cg_cfg = config_helpers::make_default_cell_cg_config(cell_cfg.params);
+  EXPECT_EQ(cg_cfg.periodicity, cg_periodicity::sl40);
   // Type 2 CG: the grant is given by DCI at activation, not by RRC.
-  EXPECT_FALSE(cg_cfg.rrc_configured_ul_grant_cfg.has_value());
+  EXPECT_FALSE(cg_cfg.type1.has_value());
 }
 
 /// Once the cap is reached, the next UE is refused and its config is left untouched.
@@ -319,8 +319,8 @@ TEST(configured_grant_type2_rrm_capacity_test, cell_without_usable_cg_offset_adm
   tdd_cfg.ref_scs                        = subcarrier_spacing::kHz30;
 
   odu::du_cell_config du_cfg = config_helpers::make_default_du_cell_config(cell_params);
-  du_cfg.ran.init_bwp.cg_cfg = cg_builder_params{.periodicity = cg_configuration::periodicity_t::sl16,
-                                                 .type        = cg_builder_params::cg_type::type2};
+  du_cfg.ran.init_bwp.cg_cfg =
+      cg_builder_params{.periodicity = cg_periodicity::sl16, .type = cg_builder_params::cg_type::type2};
 
   configured_grant_type2_rrm res_mng;
   res_mng.add_cell(to_du_cell_index(0), du_cfg.ran);

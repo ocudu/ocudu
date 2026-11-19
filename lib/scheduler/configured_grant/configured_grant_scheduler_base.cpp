@@ -21,8 +21,8 @@ configured_grant_scheduler_base::configured_grant_scheduler_base(const cell_conf
   uci_alloc(uci_alloc_),
   ues(ues_),
   logger(ocudulog::fetch_basic_logger("SCHED")),
-  cg_periodicity(cell_cg_cfg.periodicity),
-  periodic_pusch_slot_wheel(static_cast<unsigned>(cg_periodicity))
+  cg_period(cell_cg_cfg.periodicity),
+  periodic_pusch_slot_wheel(static_cast<unsigned>(cg_period))
 {
   // Pre-reserve space for the UEs that will be added.
   // Note: The list is cleared every slot, so it generally holds far fewer UEs than the cell can have contexts for.
@@ -232,8 +232,8 @@ bool configured_grant_scheduler_base::allocate_cg_opportunity(cell_slot_resource
   // TS 38.321 Section 5.4.1 derives the HARQ process from CURRENT_symbol, counted in the UE uplink frame; pusch_slot
   // is the gNB grid slot, k_mac ahead of it. Undo k_mac so both ends pick the same process for the occasion.
   const harq_id_t h_id = get_cg_harq_id(
-      cell_cfg.dl_to_ue_ul_slot(pusch_slot), pusch_params.symbols.start(), cg_periodicity, cg_cfg.nof_harq_processes);
-  const unsigned cg_harq_timeout = cg_configuration::configured_grant_timer * static_cast<unsigned>(cg_periodicity);
+      cell_cfg.dl_to_ue_ul_slot(pusch_slot), pusch_params.symbols.start(), cg_period, cg_cfg.nof_harq_processes);
+  const unsigned cg_harq_timeout = CG_TIMER * static_cast<unsigned>(cg_period);
   auto           h_ul =
       ue_cc->harqs.alloc_ul_harq(pusch_slot, pusch_slot, nof_harq_retx, cg_harq_alloc_params{h_id, cg_harq_timeout});
   ocudu_assert(h_ul.has_value(), "Failed to allocate UL HARQ id={}", fmt::underlying(h_id));
@@ -251,7 +251,8 @@ bool configured_grant_scheduler_base::allocate_cg_opportunity(cell_slot_resource
   ul_sched_info& sched_info = *pusch_pdu;
 
   // Configured Grant repetitions are not currently supported.
-  constexpr unsigned rep_idx = 0U;
+  // The CG PUSCH has a single repetition, which uses the RV 0.
+  constexpr uint8_t rv_index = 0U;
   build_pusch_cs_rnti(sched_info.pusch_cfg,
                       u->ue_cfg_dedicated()->get_cs_rnti().value(),
                       pusch_params,
@@ -259,7 +260,7 @@ bool configured_grant_scheduler_base::allocate_cg_opportunity(cell_slot_resource
                       ue_cfg,
                       ue_cc->active_bwp(),
                       cg_params->vrbs,
-                      get_cg_repetition_rv(cg_cfg.rep, rep_idx),
+                      rv_index,
                       h_ul.value().id());
 
   // Check if there is any UCI grant allocated on the PUCCH that can be moved to the PUSCH.

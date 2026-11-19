@@ -12,7 +12,7 @@
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
 #include "tests/test_doubles/scheduler/scheduler_result_finder.h"
 #include "tests/unittests/scheduler/test_utils/scheduler_test_simulator.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/resource_allocation/resource_allocation_frequency.h"
 #include "ocudu/scheduler/config/cg_builder_params.h"
 #include "ocudu/scheduler/config/pucch_resource_builder_params.h"
@@ -27,10 +27,10 @@ namespace ocudu {
 
 /// Parameters of a CG test scenario.
 struct cg_test_params {
-  cg_configuration::periodicity_t periodicity    = cg_configuration::periodicity_t::sl40;
-  unsigned                        period_slots   = 40;
-  unsigned                        mcs            = 5;
-  unsigned                        nof_harq_procs = 4;
+  cg_periodicity periodicity    = cg_periodicity::sl40;
+  unsigned       period_slots   = 40;
+  unsigned       mcs            = 5;
+  unsigned       nof_harq_procs = 4;
   /// When false, the cell is built without CG configured at cell level, so the CG scheduler is not instantiated.
   bool cell_cg_enabled = true;
   /// CG type. Type 2 requires an activation DCI before any CG PUSCH is scheduled.
@@ -88,8 +88,8 @@ inline cell_config_builder_params make_cell_builder_params(const cg_duplex_test_
 
 /// CG period of a parameterised test.
 struct cg_period_test_params {
-  cg_configuration::periodicity_t periodicity;
-  unsigned                        period_slots;
+  cg_periodicity periodicity;
+  unsigned       period_slots;
 };
 
 /// Formatter for period test params, used by gtest. Avoids the fallback raw-byte printer.

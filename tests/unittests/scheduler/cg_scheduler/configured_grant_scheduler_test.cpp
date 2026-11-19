@@ -741,10 +741,10 @@ TEST_P(cg_period_test, period_is_met)
 
 INSTANTIATE_TEST_SUITE_P(cg_periods,
                          cg_period_test,
-                         ::testing::Values(cg_period_test_params{cg_configuration::periodicity_t::sl10, 10},
-                                           cg_period_test_params{cg_configuration::periodicity_t::sl20, 20},
-                                           cg_period_test_params{cg_configuration::periodicity_t::sl40, 40},
-                                           cg_period_test_params{cg_configuration::periodicity_t::sl80, 80}));
+                         ::testing::Values(cg_period_test_params{cg_periodicity::sl10, 10},
+                                           cg_period_test_params{cg_periodicity::sl20, 20},
+                                           cg_period_test_params{cg_periodicity::sl40, 40},
+                                           cg_period_test_params{cg_periodicity::sl80, 80}));
 
 /// Fixture for the CSI mux test. The CG offset is forced to match the CSI report slot offset so that CG
 /// PUSCH and periodic CSI PUCCH overlap deterministically.

@@ -6,7 +6,7 @@
 #pragma once
 
 #include "../support/sch_pdu_builder.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/harq_id.h"
 #include "ocudu/ran/slot_point.h"
 
@@ -20,10 +20,8 @@ class ue_cell_configuration;
 /// \param[in] symbol First OFDM symbol of the CG PUSCH occasion.
 /// \param[in] periodicity CG periodicity.
 /// \param[in] nof_harq_processes Number of HARQ processes reserved for CG.
-harq_id_t get_cg_harq_id(slot_point                      pusch_slot,
-                         unsigned                        symbol,
-                         cg_configuration::periodicity_t periodicity,
-                         uint8_t                         nof_harq_processes);
+harq_id_t
+get_cg_harq_id(slot_point pusch_slot, unsigned symbol, cg_periodicity periodicity, uint8_t nof_harq_processes);
 
 /// \brief Returns the PUSCH TDRA list a CG resolves its time domain allocation index against.
 ///

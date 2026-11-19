@@ -5,10 +5,8 @@
 
 #pragma once
 
-#include "ocudu/adt/static_vector.h"
 #include "ocudu/adt/tiny_optional.h"
 #include <cstdint>
-#include <variant>
 
 namespace ocudu {
 
@@ -63,25 +61,6 @@ struct beta_offsets {
            beta_offset_csi_p2_idx_2 == rhs.beta_offset_csi_p2_idx_2;
   }
   bool operator!=(const beta_offsets& rhs) const { return !(rhs == *this); }
-};
-
-/// \c UCI-OnPUSCH, part of \c PUSCH-Config, as per TS 38.331.
-struct uci_on_pusch {
-  static constexpr size_t max_nof_beta_offsets = 4;
-
-  using beta_offsets_semi_static = beta_offsets;
-  using beta_offsets_dynamic     = static_vector<beta_offsets, max_nof_beta_offsets>;
-
-  std::optional<std::variant<beta_offsets_dynamic, beta_offsets_semi_static>> beta_offsets_cfg;
-  /// This value is not used for Configured Grant.
-  alpha_scaling_opt scaling = alpha_scaling_opt::f1;
-
-  bool operator==(const uci_on_pusch& rhs) const
-  {
-    return beta_offsets_cfg == rhs.beta_offsets_cfg and scaling == rhs.scaling;
-  }
-
-  bool operator!=(const uci_on_pusch& rhs) const { return !(rhs == *this); }
 };
 
 } // namespace ocudu

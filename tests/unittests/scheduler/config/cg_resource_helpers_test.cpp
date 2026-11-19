@@ -27,7 +27,7 @@ namespace {
 
 // Builds a cell with CG enabled. \c nof_ul_slots, when set, makes it TDD with that many full-UL slots in a 10-slot
 // pattern; otherwise the cell is FDD.
-ran_cell_config make_cg_cell_cfg(std::optional<unsigned> nof_ul_slots, cg_configuration::periodicity_t cg_period)
+ran_cell_config make_cg_cell_cfg(std::optional<unsigned> nof_ul_slots, cg_periodicity cg_period)
 {
   const bool                 is_tdd = nof_ul_slots.has_value();
   cell_config_builder_params cell_params =
@@ -95,7 +95,7 @@ struct cg_offsets_test_params {
   // If set, it's TDD and the value is the number of full-UL slots in the TDD pattern; otherwise FDD.
   std::optional<unsigned> nof_ul_slots;
   // CG period. The interesting cases are the ones that are not a multiple of the TDD period.
-  cg_configuration::periodicity_t cg_period;
+  cg_periodicity cg_period;
 };
 
 std::ostream& operator<<(std::ostream& out, const cg_offsets_test_params& p)
@@ -181,16 +181,16 @@ INSTANTIATE_TEST_SUITE_P(
     cg_usable_slot_offsets_test,
     ::testing::Values(
         // CG period that is a multiple of the 10-slot TDD period: every occurrence keeps the same TDD phase.
-        cg_offsets_test_params{.nof_ul_slots = 2, .cg_period = cg_configuration::periodicity_t::sl40},
-        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_configuration::periodicity_t::sl40},
-        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_configuration::periodicity_t::sl20},
+        cg_offsets_test_params{.nof_ul_slots = 2, .cg_period = cg_periodicity::sl40},
+        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_periodicity::sl40},
+        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_periodicity::sl20},
         // CG period that is NOT a multiple of the 10-slot TDD period: the offset walks the TDD pattern.
-        cg_offsets_test_params{.nof_ul_slots = 2, .cg_period = cg_configuration::periodicity_t::sl16},
-        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_configuration::periodicity_t::sl16},
-        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_configuration::periodicity_t::sl64},
+        cg_offsets_test_params{.nof_ul_slots = 2, .cg_period = cg_periodicity::sl16},
+        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_periodicity::sl16},
+        cg_offsets_test_params{.nof_ul_slots = 6, .cg_period = cg_periodicity::sl64},
         // FDD, for the PRACH-only checks.
-        cg_offsets_test_params{.cg_period = cg_configuration::periodicity_t::sl16},
-        cg_offsets_test_params{.cg_period = cg_configuration::periodicity_t::sl40}),
+        cg_offsets_test_params{.cg_period = cg_periodicity::sl16},
+        cg_offsets_test_params{.cg_period = cg_periodicity::sl40}),
     [](const ::testing::TestParamInfo<cg_offsets_test_params>& param_info) {
       std::ostringstream os;
       os << param_info.param;
@@ -208,7 +208,7 @@ TEST(cg_usable_slot_offsets_regression_test, offset_that_walks_onto_a_dl_slot_is
 
   // CG period of 16 slots against a 10-slot TDD pattern: gcd(16, 10) = 2, so each offset visits 5 different TDD slot
   // indices instead of always landing on the same one.
-  const ran_cell_config cell_cfg = make_cg_cell_cfg(2, cg_configuration::periodicity_t::sl16);
+  const ran_cell_config cell_cfg = make_cg_cell_cfg(2, cg_periodicity::sl16);
 
   // Collect the offsets that pass a first-occurrence-only check but fail on a later occurrence: these are exactly the
   // ones the old implementation returned.
@@ -241,7 +241,7 @@ TEST(cg_usable_slot_offsets_regression_test, a_cg_period_aligned_with_the_tdd_pa
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-3");
 
-  const ran_cell_config cell_cfg = make_cg_cell_cfg(6, cg_configuration::periodicity_t::sl40);
+  const ran_cell_config cell_cfg = make_cg_cell_cfg(6, cg_periodicity::sl40);
 
   const std::vector<unsigned> offsets = config_helpers::compute_cg_usable_slot_offsets(cell_cfg);
   EXPECT_FALSE(offsets.empty()) << "no usable CG slot offset was found for a TDD cell with 6 UL slots";
@@ -255,7 +255,7 @@ TEST(cg_usable_slot_offsets_regression_test, fdd_cell_only_drops_the_prach_offse
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-3");
 
-  const ran_cell_config cell_cfg = make_cg_cell_cfg(std::nullopt, cg_configuration::periodicity_t::sl40);
+  const ran_cell_config cell_cfg = make_cg_cell_cfg(std::nullopt, cg_periodicity::sl40);
 
   const std::vector<unsigned> offsets = config_helpers::compute_cg_usable_slot_offsets(cell_cfg);
   ASSERT_FALSE(offsets.empty());
@@ -284,7 +284,7 @@ TEST(find_cg_pusch_td_res_idx_test, without_srs_the_first_resource_is_selected)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-3");
 
-  const ran_cell_config cell_cfg = make_cg_cell_cfg(std::nullopt, cg_configuration::periodicity_t::sl40);
+  const ran_cell_config cell_cfg = make_cg_cell_cfg(std::nullopt, cg_periodicity::sl40);
   ASSERT_EQ(cell_cfg.init_bwp.srs_cfg.srs_type_enabled, srs_type::disabled);
 
   EXPECT_EQ(config_helpers::find_cg_pusch_td_res_idx(cell_cfg), 0U);
@@ -296,7 +296,7 @@ TEST(find_cg_pusch_td_res_idx_test, resource_clear_of_the_srs_is_selected)
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-3");
 
   constexpr unsigned max_nof_srs_symbols = 2;
-  ran_cell_config    cell_cfg            = make_cg_cell_cfg(std::nullopt, cg_configuration::periodicity_t::sl40);
+  ran_cell_config    cell_cfg            = make_cg_cell_cfg(std::nullopt, cg_periodicity::sl40);
   enable_srs(cell_cfg, max_nof_srs_symbols, srs_nof_symbols::n1);
 
   const std::optional<unsigned> idx = config_helpers::find_cg_pusch_td_res_idx(cell_cfg);
@@ -319,7 +319,7 @@ TEST(find_cg_pusch_td_res_idx_test, every_fdd_srs_configuration_leaves_a_resourc
   for (srs_nof_symbols nof_symbols : {srs_nof_symbols::n1, srs_nof_symbols::n2, srs_nof_symbols::n4}) {
     const unsigned res_syms = static_cast<unsigned>(nof_symbols);
     for (unsigned max_nof_symbols = res_syms; max_nof_symbols <= 6; ++max_nof_symbols) {
-      ran_cell_config cell_cfg = make_cg_cell_cfg(std::nullopt, cg_configuration::periodicity_t::sl40);
+      ran_cell_config cell_cfg = make_cg_cell_cfg(std::nullopt, cg_periodicity::sl40);
       enable_srs(cell_cfg, max_nof_symbols, nof_symbols);
 
       // The SRS resources of the cell are whole blocks anchored at the last symbol of the slot, so they reach no

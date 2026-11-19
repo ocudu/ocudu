@@ -18,6 +18,7 @@
 #include "ocudu/ran/subcarrier_spacing.h"
 #include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/support/units.h"
+#include <variant>
 
 namespace ocudu {
 namespace fapi {

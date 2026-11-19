@@ -14,7 +14,7 @@
 #include "tests/test_doubles/scheduler/cell_config_builder_profiles.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
 #include "tests/test_doubles/utils/test_rng.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/du_types.h"
 #include "ocudu/ran/duplex_mode.h"
 #include "ocudu/ran/harq_id.h"
@@ -768,12 +768,12 @@ protected:
   }
 
   /// Not a multiple of the CG period, so the Koffset shifts the CG phase.
-  static constexpr unsigned                        koffset_ms = 240;
-  static constexpr cg_configuration::periodicity_t cg_period  = cg_configuration::periodicity_t::sl32;
-  static constexpr unsigned                        cg_offset  = 3;
-  const du_ue_index_t                              ue_index   = to_du_ue_index(0);
-  const rnti_t                                     rnti       = to_rnti(0x4601);
-  const rnti_t                                     cs_rnti    = to_rnti(0xe0ef);
+  static constexpr unsigned       koffset_ms = 240;
+  static constexpr cg_periodicity cg_period  = cg_periodicity::sl32;
+  static constexpr unsigned       cg_offset  = 3;
+  const du_ue_index_t             ue_index   = to_du_ue_index(0);
+  const rnti_t                    rnti       = to_rnti(0x4601);
+  const rnti_t                    cs_rnti    = to_rnti(0xe0ef);
 };
 
 TEST_F(scheduler_ntn_fallback_cg_test, harq_ack_is_not_placed_in_a_cg_slot_past_the_koffset)

@@ -318,8 +318,8 @@ TEST_P(configured_grant_type2_period_test, unconfirmed_activation_is_resent_for_
 
 INSTANTIATE_TEST_SUITE_P(cg_periods,
                          configured_grant_type2_period_test,
-                         ::testing::Values(cg_period_test_params{cg_configuration::periodicity_t::sl10, 10},
-                                           cg_period_test_params{cg_configuration::periodicity_t::sl40, 40}),
+                         ::testing::Values(cg_period_test_params{cg_periodicity::sl10, 10},
+                                           cg_period_test_params{cg_periodicity::sl40, 40}),
                          [](const auto& p) { return fmt::format("period_{}_slots", p.param.period_slots); });
 
 TEST_F(configured_grant_type2_scheduler_test, cg_puschs_keep_their_offset_while_the_activation_is_unconfirmed)
@@ -544,8 +544,7 @@ class configured_grant_type2_short_period_vs_k2_test : public configured_grant_t
 {
 protected:
   configured_grant_type2_short_period_vs_k2_test() :
-    configured_grant_type2_scheduler_test(
-        cg_test_params{.periodicity = cg_configuration::periodicity_t::sl4, .period_slots = 4})
+    configured_grant_type2_scheduler_test(cg_test_params{.periodicity = cg_periodicity::sl4, .period_slots = 4})
   {
   }
 };

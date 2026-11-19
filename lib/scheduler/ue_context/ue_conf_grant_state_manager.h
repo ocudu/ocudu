@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/slot_point.h"
 #include "ocudu/support/units.h"

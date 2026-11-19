@@ -622,7 +622,6 @@ void ocudu::build_pusch_cs_rnti(pusch_information&           pusch,
 {
   const cell_configuration& cell_cfg = ue_cell_cfg.cell_cfg_common;
   ocudu_assert(ue_cell_cfg.has_cg(), "Configured Grant configuration doesn't exist");
-  const cg_configuration& cg_cfg = ue_cell_cfg.cg_cfg();
 
   pusch.intra_slot_freq_hopping = false;
   pusch.is_cg                   = true;
@@ -636,9 +635,9 @@ void ocudu::build_pusch_cs_rnti(pusch_information&           pusch,
   pusch.rbs                  = vrbs;
   pusch.symbols              = pusch_cfg.symbols;
 
-  // Backup to MSG3 transform precode in RACH-ConfigCommon if CG transform precoding is not set.
-  pusch.transform_precoding = cg_cfg.trans_precoder.value_or(ue_cell_cfg.cell_cfg_common.use_msg3_transform_precoder());
-  pusch.mcs_table           = pusch.transform_precoding ? cg_cfg.mcs_table_transform_precoder : cg_cfg.mcs_table;
+  // The CG PUSCH uses CP-OFDM.
+  pusch.transform_precoding = false;
+  pusch.mcs_table           = CG_MCS_TABLE;
   pusch.mcs_index           = mcs_tbs_info.mcs.value();
   // tp_pi2bpsk is only set with dynamic grants;
   constexpr bool tp_pi2bpsk_present = false;

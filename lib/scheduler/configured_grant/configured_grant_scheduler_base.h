@@ -57,7 +57,7 @@ protected:
   ocudulog::basic_logger&   logger;
 
   /// \brief CG periodicity of the cell, shared by every UE of the cell.
-  const cg_configuration::periodicity_t cg_periodicity;
+  const cg_periodicity cg_period;
 
   /// Periodic CG PUSCH opportunities to be scheduled in the resource grid.
   cg_slot_wheel periodic_pusch_slot_wheel;

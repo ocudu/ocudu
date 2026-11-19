@@ -7,7 +7,7 @@
 
 #include "ocudu/adt/span.h"
 #include "ocudu/adt/static_vector.h"
-#include "ocudu/ran/configured_grant/cg_configuration.h"
+#include "ocudu/ran/configured_grant/cg_parameters.h"
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/dmrs/dmrs.h"
 #include "ocudu/ran/pdsch/pdsch_time_domain_resource.h"
@@ -83,6 +83,40 @@ struct cell_pusch_rrm_config {
   std::vector<pusch_time_domain_resource_allocation> rep_td_alloc_list;
 };
 
+/// Configured grant parameters of a cell. They are the same for all the UEs of the cell.
+struct cell_cg_rrm_config {
+  /// Grant that the RRC configures to the UEs of a Type 1 configured grant.
+  struct type1_grant {
+    /// Index into the common PUSCH time domain allocation list.
+    uint8_t time_domain_allocation = 0;
+    /// MCS of the grant.
+    uint8_t mcs = 0;
+    /// Size of the BWP in RBs, which the frequency allocation of the grant refers to.
+    unsigned bwp_nof_rbs = 0;
+
+    bool operator==(const type1_grant& other) const
+    {
+      return time_domain_allocation == other.time_domain_allocation and mcs == other.mcs and
+             bwp_nof_rbs == other.bwp_nof_rbs;
+    }
+  };
+
+  /// Periodicity of the grant.
+  cg_periodicity periodicity = cg_periodicity::sl40;
+  /// Number of HARQ processes that the UE reserves for the configured grant.
+  uint8_t nof_harq_processes = 1;
+  /// Grant of a Type 1 configured grant. Absent for a Type 2 configured grant.
+  std::optional<type1_grant> type1;
+  /// Beta offsets of the UCI multiplexed on the configured grant PUSCH.
+  beta_offsets uci_beta_offsets;
+
+  bool operator==(const cell_cg_rrm_config& other) const
+  {
+    return periodicity == other.periodicity and nof_harq_processes == other.nof_harq_processes and
+           type1 == other.type1 and uci_beta_offsets == other.uci_beta_offsets;
+  }
+};
+
 /// Cell resources that the RRM allocates to the UEs of a cell.
 struct cell_rrm_config {
   cell_pucch_rrm_config pucch;
@@ -90,7 +124,7 @@ struct cell_rrm_config {
   cell_csi_rrm_config   csi;
   cell_pusch_rrm_config pusch;
   /// Configured grant of the cell. Absent if the cell has none.
-  std::optional<cg_configuration> cg;
+  std::optional<cell_cg_rrm_config> cg;
 };
 
 /// \brief Makes the PDSCH time domain allocation list of the UEs with repetitions: the common list plus one entry for

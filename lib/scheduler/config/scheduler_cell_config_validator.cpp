@@ -312,9 +312,9 @@ static error_type<std::string> validate_cg_cfg(const sched_cell_configuration_re
   // Verify that the CG parameters are consistent, i.e. the number of RBs required per UE (derived from the CG grant
   // size or bitrate and the MCS) does not exceed the maximum number of RBs reserved for CG in the cell. Otherwise, no
   // CG resources could ever be allocated to any UE.
-  const cg_configuration default_cg_cfg = config_helpers::make_default_cell_cg_config(msg.ran);
-  const unsigned         nof_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(msg.ran, default_cg_cfg);
-  const unsigned         max_cg_rbs     = msg.ran.init_bwp.cg_cfg.value().max_nof_cell_cg_rbs;
+  const cell_cg_rrm_config default_cg_cfg = config_helpers::make_default_cell_cg_config(msg.ran);
+  const unsigned           nof_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(msg.ran, default_cg_cfg);
+  const unsigned           max_cg_rbs     = msg.ran.init_bwp.cg_cfg.value().max_nof_cell_cg_rbs;
   VERIFY(nof_rbs_per_ue <= max_cg_rbs,
          "The Configured Grant size/bitrate requires {} RBs per UE at the configured MCS, which exceeds the maximum "
          "of {} RBs reserved for CG in the cell. No CG resources could be allocated to any UE",
