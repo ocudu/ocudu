@@ -9,6 +9,7 @@
 #include "ocudu/ran/harq_id.h"
 #include "ocudu/ran/pdcch/dci_packing.h"
 #include "ocudu/ran/pdsch/pdsch_mcs.h"
+#include "ocudu/ran/pusch/pusch_mcs.h"
 #include "ocudu/ran/radio_link_monitoring.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
 #include "ocudu/ran/sch/tbs_calculator.h"

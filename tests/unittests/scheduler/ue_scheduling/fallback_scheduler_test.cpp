@@ -281,12 +281,6 @@ protected:
     ue_create_req.crnti              = tc_rnti;
     ue_create_req.ue_index           = ue_index;
     ue_create_req.starts_in_fallback = true;
-    if (enable_pusch_transform_precoding and not remove_ded_cfg) {
-      ue_create_req.cfg.cells.value()[0]
-          .ded->serv_cell_cfg.ul_config.value()
-          .init_ul_bwp.pusch_cfg.value()
-          .trans_precoder = pusch_config::transform_precoder::enabled;
-    }
     if (msg3_rx_slot.valid()) {
       ue_create_req.ul_ccch_slot_rx = msg3_rx_slot;
     }
@@ -1483,6 +1477,8 @@ protected:
   {
     auto msg = sched_config_helper::make_default_sched_cell_configuration_request(builder_params);
     msg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->msg3_transform_precoder = enable_pusch_transform_precoding;
+    // The UEs with dedicated configuration use the transform precoding of the cell.
+    msg.rrm.pusch.transform_precoding_enabled = enable_pusch_transform_precoding;
     setup_sched(config_helpers::make_default_scheduler_expert_config(), msg);
   }
 

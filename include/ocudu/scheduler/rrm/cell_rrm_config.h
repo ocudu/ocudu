@@ -9,10 +9,13 @@
 #include "ocudu/adt/static_vector.h"
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/dmrs/dmrs.h"
+#include "ocudu/ran/dmrs/dmrs_uplink_config.h"
 #include "ocudu/ran/pdsch/pdsch_time_domain_resource.h"
 #include "ocudu/ran/pucch/pucch_configuration.h"
+#include "ocudu/ran/pusch/pusch_time_domain_resource.h"
 #include "ocudu/ran/sch/tbs_calculator.h"
 #include "ocudu/ran/sr_configuration.h"
+#include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/result/resource_block_group.h"
 #include "ocudu/scheduler/rrm/cell_pucch_resources.h"
 #include <optional>
@@ -67,6 +70,15 @@ struct cell_csi_rrm_config {
 struct cell_pusch_rrm_config {
   /// \c xOverhead of the \c PUSCH-ServingCellConfig of the UEs.
   x_overhead x_ov_head = x_overhead::not_set;
+  /// Whether the UEs use transform precoding for the PUSCH scheduled with their dedicated configuration.
+  bool transform_precoding_enabled = false;
+  /// DMRS configuration of the PUSCH of mapping type A.
+  dmrs_uplink_config dmrs_type_a;
+  /// Configuration of the UCI multiplexed on the PUSCH.
+  uci_on_pusch uci;
+  /// DCI format 0_1 time domain allocation list of the UEs with PUSCH repetitions: the common list, plus one entry
+  /// for the repetitions. Empty if the cell has no PUSCH repetitions. See \ref make_ue_pusch_td_alloc_list.
+  std::vector<pusch_time_domain_resource_allocation> rep_td_alloc_list;
 };
 
 /// Cell resources that the RRM allocates to the UEs of a cell.
@@ -94,6 +106,16 @@ std::vector<pdsch_time_domain_resource_allocation> make_pdsch_rep_td_alloc_list(
 /// \param[in] nof_repetitions Number of PDSCH repetitions of the UE. A value of 1 means no repetitions.
 std::vector<pdsch_time_domain_resource_allocation>
 make_ue_pdsch_td_alloc_list(span<const pdsch_time_domain_resource_allocation> cell_rep_list, unsigned nof_repetitions);
+
+/// \brief Makes the dedicated PUSCH time domain allocation list of a UE.
+///
+/// The list is empty if the UE has no repetitions, thus it uses the common list. Else, it is the list of the cell, with
+/// the repetition count of the UE in the last entry.
+///
+/// \param[in] cell_rep_list Repetition list of the cell. See \ref cell_pusch_rrm_config::rep_td_alloc_list.
+/// \param[in] nof_repetitions Number of PUSCH repetitions of the UE. A value of 1 means no repetitions.
+std::vector<pusch_time_domain_resource_allocation>
+make_ue_pusch_td_alloc_list(span<const pusch_time_domain_resource_allocation> cell_rep_list, unsigned nof_repetitions);
 
 /// Generates the CSI resources that the RRM allocates to the UEs of a cell.
 cell_csi_rrm_config make_cell_csi_rrm_config(const ran_cell_config& cell_cfg);

@@ -105,19 +105,19 @@ static validator_result validate_zp_csi_rs(const serving_cell_config& ue_cell_cf
   return {};
 }
 
-validator_result config_validators::validate_pusch_cfg(const uplink_config& ul_config, bool has_csi)
+validator_result config_validators::validate_pusch_cfg(const uplink_config&      ul_config,
+                                                       const uci_on_pusch&       uci_cfg,
+                                                       const dmrs_uplink_config& dmrs_cfg,
+                                                       bool                      has_csi)
 {
   VERIFY(ul_config.init_ul_bwp.pusch_cfg.has_value(), "Missing configuration for pusch-Config in spCellConfig");
 
   const auto& pusch_cfg = ul_config.init_ul_bwp.pusch_cfg.value();
 
-  VERIFY(pusch_cfg.uci_cfg.has_value(), "Missing configuration for uci-OnPUSCH in pusch-Config");
-  VERIFY(pusch_cfg.uci_cfg.value().beta_offsets_cfg.has_value() and
-             std::holds_alternative<uci_on_pusch::beta_offsets_semi_static>(
-                 pusch_cfg.uci_cfg.value().beta_offsets_cfg.value()),
+  VERIFY(uci_cfg.beta_offsets_cfg.has_value() and
+             std::holds_alternative<uci_on_pusch::beta_offsets_semi_static>(uci_cfg.beta_offsets_cfg.value()),
          "Missing configuration or wrong configuration for beta-Offsets in uci-OnPUSCH");
-  const auto& beta_offsets =
-      std::get<uci_on_pusch::beta_offsets_semi_static>(pusch_cfg.uci_cfg.value().beta_offsets_cfg.value());
+  const auto& beta_offsets = std::get<uci_on_pusch::beta_offsets_semi_static>(uci_cfg.beta_offsets_cfg.value());
   VERIFY(beta_offsets.beta_offset_ack_idx_1.has_value() and beta_offsets.beta_offset_ack_idx_2.has_value() and
              beta_offsets.beta_offset_ack_idx_3.has_value(),
          "betaOffsetACK-Index1, betaOffsetACK-Index2 and betaOffsetACK-Index3 in uci-OnPUSCH must be configured");
@@ -134,9 +134,6 @@ validator_result config_validators::validate_pusch_cfg(const uplink_config& ul_c
              pusch_cfg.pusch_pwr_ctrl.value().p0_alphasets.front().p0.has_value(),
          "The P0-alphaSet list for PUSCH power control is expected to have size 1 with p0 value configured");
 
-  VERIFY(pusch_cfg.pusch_mapping_type_a_dmrs.has_value(),
-         "Missing configuration for dmrs-UplinkForPUSCH-MappingTypeA in pusch-Config");
-  const dmrs_uplink_config& dmrs_cfg = pusch_cfg.pusch_mapping_type_a_dmrs.value();
   VERIFY(not get_pusch_antenna_port_mapping_table(false, dmrs_cfg.type, dmrs_cfg.max_length, 1).empty(),
          "PUSCH is not supported with DM-RS {} and maximum length {}",
          dmrs_cfg.type,
@@ -430,21 +427,12 @@ validator_result config_validators::validate_csi_meas_cfg(const serving_cell_con
 
     if (std::holds_alternative<csi_report_config::aperiodic_report>(rep_cfg.report_cfg_type)) {
       const auto& aperiodic_csi = std::get<csi_report_config::aperiodic_report>(rep_cfg.report_cfg_type);
-      if (not ue_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->pusch_td_alloc_list.empty()) {
-        VERIFY(ue_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->pusch_td_alloc_list.size() ==
-                   aperiodic_csi.report_slot_offset_list.size(),
-               "The number of PUSCH time domain allocations ({}) does not match the number of CSI report slot offsets "
-               "({})",
-               ue_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->pusch_td_alloc_list.size(),
-               aperiodic_csi.report_slot_offset_list.size());
-      } else {
-        VERIFY(ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list.size() ==
-                   aperiodic_csi.report_slot_offset_list.size(),
-               "The number of PUSCH time domain allocations ({}) does not match the number of CSI report slot offsets "
-               "({})",
-               ue_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->pusch_td_alloc_list.size(),
-               ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list.size());
-      }
+      VERIFY(ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list.size() ==
+                 aperiodic_csi.report_slot_offset_list.size(),
+             "The number of PUSCH time domain allocations ({}) does not match the number of CSI report slot offsets "
+             "({})",
+             ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list.size(),
+             aperiodic_csi.report_slot_offset_list.size());
     }
   }
 

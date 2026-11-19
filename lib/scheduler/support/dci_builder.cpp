@@ -456,7 +456,7 @@ void ocudu::build_dci_f0_1_c_rnti(dci_ul_info&                  dci,
 
   const std::optional<unsigned> antenna_ports_row =
       find_pusch_antenna_ports_row_index(dmrs,
-                                         ue_cell_cfg.init_bwp().ul.ded()->pusch_cfg->pusch_mapping_type_a_dmrs.value(),
+                                         ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
                                          ue_cell_cfg.use_pusch_transform_precoding_dci_0_1());
   ocudu_assert(antenna_ports_row.has_value(),
                "DCI f0_1 cannot signal DM-RS ports {:#x} with {} CDM group(s) without data",

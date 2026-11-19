@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "pusch_default_time_allocation.h"
+#include "../../config/time_domain_mapper.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/scheduler/config/sched_bwp_config.h"
 #include "ocudu/scheduler/config/serving_cell_config.h"
@@ -113,12 +114,12 @@ ocudu::get_c_rnti_pusch_time_domain_list(bool is_common_ss, coreset_id cs_id, co
   bool fallback = is_common_ss and cs_id == to_coreset_id(0);
 
   // See TS 38.214, Table 6.1.2.1.1-1.
-  if (not fallback and active_bwp.ul.pusch_ded() != nullptr and
-      not active_bwp.ul.pusch_ded()->pusch_td_alloc_list.empty()) {
+  if (not fallback and not active_bwp.ul.td_mapper().dedicated_pusch_td_resources().empty()) {
     // Cases:
     // - Any common search space not associated with CORESET 0, pusch-Config includes pusch-TimeDomainAllocationList
     // - UE specific search space, pusch-Config includes pusch-TimeDomainAllocationList
-    return active_bwp.ul.pusch_ded()->pusch_td_alloc_list;
+    // The list is the dedicated list of the UE, or the common one if the UE has no dedicated list.
+    return active_bwp.ul.td_mapper().dedicated_pusch_td_resources();
   }
 
   if (not active_bwp.ul.pusch_common()->pusch_td_alloc_list.empty()) {

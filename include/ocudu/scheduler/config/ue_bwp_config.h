@@ -8,6 +8,7 @@
 #include "ocudu/ran/harq_id.h"
 #include "ocudu/ran/pdcch/dci_packing.h"
 #include "ocudu/ran/pdsch/pdsch_mcs.h"
+#include "ocudu/ran/pusch/pusch_mcs.h"
 #include "ocudu/ran/pusch/tx_scheme_configuration.h"
 #include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
@@ -70,10 +71,18 @@ struct ue_pusch_config {
   uint8_t nof_harqs = MAX_NOF_HARQS_NON_NTN;
   /// A bit set to 1 identifies a UL HARQ process in mode A, and a bit set to 0 a process in mode B.
   harq_ul_mode_mask harq_mode = ~harq_ul_mode_mask(MAX_NOF_HARQS);
+  /// MCS table of the PUSCH of the UE.
+  pusch_mcs_table mcs_table = pusch_mcs_table::qam64;
+  /// Resource allocation type of the PUSCH of the UE.
+  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  /// Number of bits of the HARQ process number field of the DCI formats 0_1 and 0_2.
+  harq_process_num_field_size dci_harq_field_size = harq_process_num_field_size::n4;
 
   bool operator==(const ue_pusch_config& other) const
   {
-    return tx_cfg == other.tx_cfg and nof_harqs == other.nof_harqs and harq_mode == other.harq_mode;
+    return tx_cfg == other.tx_cfg and nof_harqs == other.nof_harqs and harq_mode == other.harq_mode and
+           mcs_table == other.mcs_table and res_alloc == other.res_alloc and
+           dci_harq_field_size == other.dci_harq_field_size;
   }
 };
 

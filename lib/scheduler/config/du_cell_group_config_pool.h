@@ -40,7 +40,8 @@ public:
   sched_bwp_config add_ded_cfg(const bwp_downlink_dedicated*                     dl_ded,
                                const bwp_uplink_dedicated*                       ul_ded,
                                const ue_bwp_config&                              ue_bwp_cfg,
-                               span<const pdsch_time_domain_resource_allocation> ded_pdsch_td_list);
+                               span<const pdsch_time_domain_resource_allocation> ded_pdsch_td_list,
+                               span<const pusch_time_domain_resource_allocation> ded_pusch_td_list);
 
   const sched_bwp_config& cell_cfg() const { return common_bwp_cfg; }
 
@@ -49,10 +50,9 @@ private:
   /// Builds and interns a new mapper in \c dl_td_mapper_pool unless an equal one is already there (flyweight).
   const dl_time_domain_mapper& get_dl_td_mapper(span<const pdsch_time_domain_resource_allocation> ded_pdsch_td_list);
 
-  /// \brief Retrieve the UL TD resource mapper for a UE with the given dedicated UL BWP config (or \c nullptr for
-  /// the cell-wide common config). Builds and interns a new mapper in \c ul_td_mapper_pool unless an equal one is
-  /// already there (flyweight). The dedicated list may carry repetition rows (TS 38.214, Table 6.1.2.1.1-1).
-  const ul_time_domain_mapper& get_ul_td_mapper(const bwp_uplink_dedicated* ul_ded);
+  /// \brief Retrieve the UL TD resource mapper for the given dedicated PUSCH TDRA list (empty: the common list).
+  /// Builds and interns a new mapper in \c ul_td_mapper_pool unless an equal one is already there (flyweight).
+  const ul_time_domain_mapper& get_ul_td_mapper(span<const pusch_time_domain_resource_allocation> ded_pusch_td_list);
 
   const bwp_id_t                               bwp_id;
   const bwp_downlink_common                    bwp_dl_cmn;

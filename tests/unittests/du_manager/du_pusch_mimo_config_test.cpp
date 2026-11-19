@@ -40,17 +40,8 @@ protected:
 
   const ue_cell_config& pcell_cfg() const { return ue_res->value().cell_group.cells.at(SERVING_PCELL_IDX); }
 
-  /// Returns the maximum PUSCH rank of the UE, checking that the RRC and scheduler configurations match.
-  unsigned max_rank() const
-  {
-    const auto& rrc_tx_cfg = pcell_cfg().serv_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->tx_cfg;
-    report_fatal_error_if_not(rrc_tx_cfg.has_value() and std::holds_alternative<tx_scheme_codebook>(*rrc_tx_cfg),
-                              "No codebook tx scheme");
-    const tx_scheme_codebook& codebook = std::get<tx_scheme_codebook>(*rrc_tx_cfg);
-    report_fatal_error_if_not(codebook == pcell_cfg().bwps.front().ul.pusch.tx_cfg,
-                              "The scheduler PUSCH tx scheme differs from the RRC one");
-    return codebook.max_rank.value();
-  }
+  /// Returns the maximum PUSCH rank of the UE.
+  unsigned max_rank() const { return pcell_cfg().rrm.pusch.tx_cfg.max_rank.value(); }
 
   /// Returns the number of SRS ports of the UE, checking that every SRS resource has the same number.
   unsigned nof_srs_ports() const

@@ -174,57 +174,42 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
   dci_sz_cfg.ptrs_uplink_configured       = false;
   dci_sz_cfg.dynamic_beta_offsets         = false;
   dci_sz_cfg.pusch_res_allocation_type    = resource_allocation::resource_allocation_type_1;
-  dci_sz_cfg.transform_precoding_enabled  = use_pusch_transform_precoding(
-      init_bwp.ul.pusch_ded(), opt_rach_cfg.has_value() and opt_rach_cfg->msg3_transform_precoder);
-  if (init_bwp.ul.ded() != nullptr) {
-    const std::optional<pusch_config>& opt_pusch_cfg = init_bwp.ul.ded()->pusch_cfg;
-    const std::optional<srs_config>&   opt_srs_cfg   = init_bwp.ul.ded()->srs_cfg;
-    if (opt_pusch_cfg.has_value()) {
-      dci_sz_cfg.pusch_tx_scheme = opt_pusch_cfg->tx_cfg;
-      if ((opt_pusch_cfg.value().pusch_mapping_type_a_dmrs.has_value() and
-           opt_pusch_cfg.value().pusch_mapping_type_a_dmrs.value().ptrs.has_value()) or
-          (opt_pusch_cfg.value().pusch_mapping_type_b_dmrs.has_value() and
-           opt_pusch_cfg.value().pusch_mapping_type_b_dmrs.value().ptrs.has_value())) {
-        dci_sz_cfg.ptrs_uplink_configured = true;
+  const cell_pusch_res_config& cell_pusch = ue_cell_cfg.cell_cfg_common.bwp_res[init_bwp.id].ul().pusch;
+  const ue_pusch_config*       ue_pusch   = init_bwp.ul.ue_cfg() != nullptr ? &init_bwp.ul.ue_cfg()->pusch : nullptr;
+  // Without dedicated configuration, the UE uses the transform precoding of the msg3.
+  dci_sz_cfg.transform_precoding_enabled = ue_pusch != nullptr
+                                               ? cell_pusch.transform_precoding_enabled
+                                               : (opt_rach_cfg.has_value() and opt_rach_cfg->msg3_transform_precoder);
+  if (ue_pusch != nullptr) {
+    dci_sz_cfg.pusch_tx_scheme = ue_pusch->tx_cfg;
+    dci_sz_cfg.dynamic_beta_offsets =
+        cell_pusch.uci.beta_offsets_cfg.has_value() and
+        std::holds_alternative<uci_on_pusch::beta_offsets_dynamic>(cell_pusch.uci.beta_offsets_cfg.value());
+    dci_sz_cfg.ptrs_uplink_configured = cell_pusch.dmrs_type_a.ptrs.has_value();
+    switch (ue_pusch->res_alloc) {
+      case resource_allocation::resource_allocation_type_0: {
+        dci_sz_cfg.pusch_res_allocation_type = resource_allocation::resource_allocation_type_0;
+        // TODO: Once rbg-Size is declared in PUSCH-Config, use the value from config.
+        dci_sz_cfg.nof_ul_rb_groups = get_nof_rbgs(active_ul_bwp.crbs, rbg_size::config1);
+        break;
       }
-      if (opt_pusch_cfg.value().uci_cfg.has_value() and
-          opt_pusch_cfg.value().uci_cfg.value().beta_offsets_cfg.has_value() and
-          std::holds_alternative<uci_on_pusch::beta_offsets_dynamic>(
-              opt_pusch_cfg.value().uci_cfg.value().beta_offsets_cfg.value())) {
-        dci_sz_cfg.dynamic_beta_offsets = true;
+      case resource_allocation::resource_allocation_type_1: {
+        dci_sz_cfg.pusch_res_allocation_type = resource_allocation::resource_allocation_type_1;
+        break;
       }
-      switch (opt_pusch_cfg.value().res_alloc) {
-        case pusch_config::resource_allocation::resource_allocation_type_0: {
-          dci_sz_cfg.pusch_res_allocation_type = resource_allocation::resource_allocation_type_0;
-          // TODO: Once rbg-Size is declared in PUSCH-Config, use the value from config.
-          dci_sz_cfg.nof_ul_rb_groups = get_nof_rbgs(active_ul_bwp.crbs, rbg_size::config1);
-          break;
-        }
-        case pusch_config::resource_allocation::resource_allocation_type_1: {
-          dci_sz_cfg.pusch_res_allocation_type = resource_allocation::resource_allocation_type_1;
-          break;
-        }
-        case pusch_config::resource_allocation::dynamic_switch: {
-          dci_sz_cfg.pusch_res_allocation_type = resource_allocation::dynamic_switch;
-          // TODO: Once rbg-Size is defined in PUSCH-Config, use the value from config.
-          dci_sz_cfg.nof_ul_rb_groups = get_nof_rbgs(active_ul_bwp.crbs, rbg_size::config1);
-          break;
-        }
-      }
-      if (opt_pusch_cfg.value().pusch_mapping_type_a_dmrs.has_value()) {
-        dci_sz_cfg.pusch_dmrs_A_type    = opt_pusch_cfg.value().pusch_mapping_type_a_dmrs.value().type;
-        dci_sz_cfg.pusch_dmrs_A_max_len = opt_pusch_cfg.value().pusch_mapping_type_a_dmrs.value().max_length;
-      }
-      if (opt_pusch_cfg.value().pusch_mapping_type_b_dmrs.has_value()) {
-        dci_sz_cfg.pusch_dmrs_B_type    = opt_pusch_cfg.value().pusch_mapping_type_b_dmrs.value().type;
-        dci_sz_cfg.pusch_dmrs_B_max_len = opt_pusch_cfg.value().pusch_mapping_type_b_dmrs.value().max_length;
-      }
-      if (opt_pusch_cfg->harq_process_num_size_dci_0_1.has_value()) {
-        if (opt_pusch_cfg->harq_process_num_size_dci_0_1.value() == pusch_config::harq_process_num_dci_0_1_size::n5) {
-          dci_sz_cfg.ul_harq_process_number_field_size = 5;
-        }
+      case resource_allocation::dynamic_switch: {
+        dci_sz_cfg.pusch_res_allocation_type = resource_allocation::dynamic_switch;
+        // TODO: Once rbg-Size is defined in PUSCH-Config, use the value from config.
+        dci_sz_cfg.nof_ul_rb_groups = get_nof_rbgs(active_ul_bwp.crbs, rbg_size::config1);
+        break;
       }
     }
+    dci_sz_cfg.pusch_dmrs_A_type                 = cell_pusch.dmrs_type_a.type;
+    dci_sz_cfg.pusch_dmrs_A_max_len              = cell_pusch.dmrs_type_a.max_length;
+    dci_sz_cfg.ul_harq_process_number_field_size = static_cast<unsigned>(ue_pusch->dci_harq_field_size);
+  }
+  if (init_bwp.ul.ded() != nullptr) {
+    const std::optional<srs_config>& opt_srs_cfg = init_bwp.ul.ded()->srs_cfg;
     if (opt_srs_cfg.has_value()) {
       // Deduce the SRS usage from the selected PUSCH transmission scheme.
       const srs_usage usage = (dci_sz_cfg.pusch_tx_scheme.has_value() &&
@@ -253,11 +238,7 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
       }
       dci_sz_cfg.nof_srs_resources = srs_res_set->srs_res_id_list.size();
     }
-    dci_sz_cfg.pusch_max_layers = 1;
-    if (opt_pusch_cfg->tx_cfg.has_value() and
-        std::holds_alternative<tx_scheme_codebook>(opt_pusch_cfg.value().tx_cfg.value())) {
-      dci_sz_cfg.pusch_max_layers = std::get<tx_scheme_codebook>(opt_pusch_cfg->tx_cfg.value()).max_rank.value();
-    }
+    dci_sz_cfg.pusch_max_layers = ue_pusch != nullptr ? ue_pusch->tx_cfg.max_rank.value() : 1;
   }
   if (dci_sz_cfg.pdsch_harq_ack_cb == pdsch_harq_ack_codebook::dynamic) {
     // TODO: Set value based on config.

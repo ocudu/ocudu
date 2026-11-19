@@ -98,6 +98,13 @@ TEST_F(ue_configuration_test, when_td_alloc_list_r16_is_configured_then_dci_tdra
     msg.rrm.pdsch.rep_td_alloc_list.push_back(common_pdsch_list.front());
   }
 
+  // The cell supports PUSCH repetitions too.
+  const auto& common_pusch_list = msg.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
+  msg.rrm.pusch.rep_td_alloc_list.assign(common_pusch_list.begin(), common_pusch_list.end());
+  for (unsigned i = 0; i != 3; ++i) {
+    msg.rrm.pusch.rep_td_alloc_list.push_back(common_pusch_list.front());
+  }
+
   const cell_configuration& cell_cfg = add_cell();
   ue_cell_configuration ue_cfg{to_rnti(0x4601), cell_cfg, cfg_pool.add_ue(ue_create_msg).cells[cell_cfg.cell_index]};
 
@@ -120,19 +127,9 @@ TEST_F(ue_configuration_test, when_td_alloc_list_r16_is_configured_then_dci_tdra
   recfg_req.cfg.cells.emplace();
   recfg_req.cfg.cells.value().push_back(ue_create_msg.cfg.cells->at(0));
   recfg_req.cfg.cells.value()[0].ded->bwps = ue_create_msg.cfg.cells->at(0).ded->bwps;
-  serving_cell_config& serv_cell           = recfg_req.cfg.cells.value()[0].ded->serv_cell_cfg;
 
   recfg_req.cfg.cells.value()[0].ded->rrm.pdsch.max_nof_repetitions = 4;
-  auto& pusch_cfg = serv_cell.ul_config->init_ul_bwp.pusch_cfg.value();
-  for (const auto& alloc :
-       ue_cfg.search_space(to_search_space_id(2)).bwp->ul.td_mapper().dedicated_pusch_td_resources()) {
-    pusch_cfg.pusch_td_alloc_list.push_back(alloc);
-  }
-  for (uint8_t rep : {2, 4, 8}) {
-    pusch_time_domain_resource_allocation rep_alloc = pusch_cfg.pusch_td_alloc_list.front();
-    rep_alloc.nof_repetitions                       = rep;
-    pusch_cfg.pusch_td_alloc_list.push_back(rep_alloc);
-  }
+  recfg_req.cfg.cells.value()[0].ded->rrm.pusch.max_nof_repetitions = 4;
   ue_cfg.reconfigure(cfg_pool.reconf_ue(recfg_req).cells[to_du_cell_index(0)]);
 
   // The TDRA field size of the non-fallback DCI formats now follows the Rel-16 lists, which the scheduler selects rows
@@ -143,16 +140,16 @@ TEST_F(ue_configuration_test, when_td_alloc_list_r16_is_configured_then_dci_tdra
     ASSERT_EQ(ss.dci_sz.format1_1_ue_size->time_resource,
               units::bits(log2_ceil(msg.rrm.pdsch.rep_td_alloc_list.size())));
     ASSERT_TRUE(ss.dci_sz.format0_1_ue_size.has_value());
-    ASSERT_EQ(ss.dci_sz.format0_1_ue_size->time_resource, units::bits(log2_ceil(pusch_cfg.pusch_td_alloc_list.size())));
+    ASSERT_EQ(ss.dci_sz.format0_1_ue_size->time_resource,
+              units::bits(log2_ceil(msg.rrm.pusch.rep_td_alloc_list.size())));
   }
 }
 
 TEST_F(ue_configuration_test, when_resource_allocation_type_0_is_configured_then_dci_frequency_field_size_is_nof_rbgs)
 {
-  serving_cell_config& serv_cell                          = ue_create_msg.cfg.cells->at(0).ded->serv_cell_cfg;
   msg.rrm.pdsch.rbg_sz                                    = rbg_size::config2;
   ue_create_msg.cfg.cells->at(0).ded->rrm.pdsch.res_alloc = resource_allocation::resource_allocation_type_0;
-  serv_cell.ul_config->init_ul_bwp.pusch_cfg->res_alloc = pusch_config::resource_allocation::resource_allocation_type_0;
+  ue_create_msg.cfg.cells->at(0).ded->rrm.pusch.res_alloc = resource_allocation::resource_allocation_type_0;
 
   const cell_configuration& cell_cfg = add_cell();
   ue_cell_configuration ue_cfg{to_rnti(0x4601), cell_cfg, cfg_pool.add_ue(ue_create_msg).cells[cell_cfg.cell_index]};

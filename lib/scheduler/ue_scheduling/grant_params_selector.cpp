@@ -167,7 +167,7 @@ static std::optional<mcs_prbs_selection> compute_newtx_required_mcs_and_prbs(con
   // Note: We make the pessimistic assumption that the DC intersects the newTx grant.
   static constexpr bool contains_dc = true;
   while (nof_prbs <= nof_rb_lims.stop() and
-         not is_pusch_effective_rate_valid(pusch_cfg, ue_cc.active_bwp(), mcs, nof_prbs, contains_dc)) {
+         not is_pusch_effective_rate_valid(pusch_cfg, ue_cc.cfg(), mcs, nof_prbs, contains_dc)) {
     ++nof_prbs;
   }
   if (nof_prbs > nof_rb_lims.stop()) {
@@ -517,7 +517,7 @@ compute_retx_nof_rbs_mcs(const pusch_config_params&                  pusch_cfg,
     // Re-validate TBS: UCI overhead can change across retransmissions.
     // Note: Assume worst-case that the grant would collide with DC.
     static constexpr bool contains_dc = true;
-    const auto            tbs = compute_ul_tbs(pusch_cfg, ue_cc.active_bwp(), prev_h_params.mcs, nof_rbs, contains_dc);
+    const auto            tbs         = compute_ul_tbs(pusch_cfg, ue_cc.cfg(), prev_h_params.mcs, nof_rbs, contains_dc);
     if (not tbs.has_value() or tbs.value() != prev_h_params.tbs) {
       // UCI would lead to an invalid code rate.
       return std::nullopt;

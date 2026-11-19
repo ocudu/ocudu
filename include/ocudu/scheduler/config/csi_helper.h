@@ -11,6 +11,7 @@
 #include "ocudu/ran/pci.h"
 #include "ocudu/ran/pdsch/pdsch_mcs.h"
 #include "ocudu/ran/precoding/precoding_codebook_properties.h"
+#include "ocudu/ran/pusch/pusch_time_domain_resource.h"
 #include "ocudu/ran/ssb/ssb_properties.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
 #include <array>

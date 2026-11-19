@@ -7,13 +7,9 @@
 
 #include "ocudu/ran/alpha.h"
 #include "ocudu/ran/csi_rs/csi_rs_id.h"
-#include "ocudu/ran/dmrs/dmrs_uplink_config.h"
-#include "ocudu/ran/pusch/pusch_mcs.h"
-#include "ocudu/ran/pusch/pusch_time_domain_resource.h"
-#include "ocudu/ran/pusch/tx_scheme_configuration.h"
 #include "ocudu/ran/ssb/ssb_configuration.h"
-#include "ocudu/ran/uci/uci_configuration.h"
 #include <optional>
+#include <variant>
 #include <vector>
 
 namespace ocudu {
@@ -121,85 +117,11 @@ struct pusch_config {
     bool operator!=(const pusch_power_control& rhs) const { return !(rhs == *this); }
   };
 
-  /// \brief Resource allocation type of to DCI format 0_1.
-  /// \remark See TS 38.214, clause 6.1.2.
-  enum class resource_allocation : unsigned { resource_allocation_type_0, resource_allocation_type_1, dynamic_switch };
-
-  /// \brief Transformer precoder for PUSCH.
-  /// \remark See TS 38.214, clause 6.1.3.
-  enum class transform_precoder : unsigned { enabled, disabled, not_set };
-
-  /// \brief HARQ process number for DCI Format 0_1.
-  /// \remark See TS 38.212, Section 7.3.1.1.2 Format 0_1.
-  enum class harq_process_num_dci_0_1_size { n4 = 4, n5 = 5 };
-
-  /// \brief HARQ process number for DCI Format 0_2.
-  /// \remark See TS 38.212, Section 7.3.1.1.3 Format 0_2.
-  enum class harq_process_num_dci_0_2_size { n0 = 0, n1 = 1, n2 = 2, n3 = 3, n4 = 4, n5 = 5 };
-
-  /// Identifier used to initalite data scrambling (c_init) for PUSCH. If the field is absent, the UE applies the
-  /// physical cell ID. See TS 38.211, clause 6.3.1.1.
-  std::optional<uint16_t> data_scrambling_id_pusch;
-  /// \brief PUSCH transmission schemes according to TS 38.214 Section 6.1.1.
-  ///
-  /// The transmit scheme is given by the field \e txConfig in TS 38.331 Section 6.3.2, Information Element
-  /// \e PUSCH-Config.
-  ///
-  /// The UE is not supposed to receive DCI Format 0_1 if this field is not present.
-  std::optional<pusch_tx_scheme_configuration> tx_cfg;
-  /// DMRS configuration for PUSCH transmissions using PUSCH (chosen dynamically via
-  /// PUSCH-TimeDomainResourceAllocation). Only the fields dmrs-Type, dmrs-AdditionalPosition and maxLength may be set
-  /// differently for mapping type A and B. The field dmrs-UplinkForPUSCH-MappingTypeA applies to DCI format 0_1.
-  std::optional<dmrs_uplink_config>  pusch_mapping_type_a_dmrs;
-  std::optional<dmrs_uplink_config>  pusch_mapping_type_b_dmrs;
+  /// \brief Power control of the PUSCH. The other \c PUSCH-Config parameters are in the RRM structures.
   std::optional<pusch_power_control> pusch_pwr_ctrl;
-  resource_allocation                res_alloc;
-  /// \brief PUSCH time domain resource allocations, i.e., the Rel-16 \e pusch-TimeDomainAllocationListDCI-0-1-r16,
-  /// which replaces the common lists for DCI format 0_1. Size: (0..maxNrofUL-Allocations-r16=64).
-  std::vector<pusch_time_domain_resource_allocation> pusch_td_alloc_list;
-  /// Indicates which MCS table the UE shall use for PUSCH.
-  pusch_mcs_table mcs_table{pusch_mcs_table::qam64};
-  /// The UE specific selection of transformer precoder for PUSCH. When the field is not set the UE applies the value of
-  /// the field msg3-transformPrecoder.
-  transform_precoder trans_precoder{transform_precoder::not_set};
 
-  /// \c uci-OnPUSCH.
-  std::optional<uci_on_pusch> uci_cfg;
-
-  /// The UE specific HARQ Process number field size in DCI Format 0_1.
-  /// 5 bits if higher layer parameter harq-ProcessNumberSizeDCI-0-1 is configured; otherwise 4 bit.
-  std::optional<harq_process_num_dci_0_1_size> harq_process_num_size_dci_0_1{harq_process_num_dci_0_1_size::n4};
-
-  /// The UE specific HARQ Process number field size in DCI Format 0_2.
-  /// 5 bits determined by higher layer parameter harq-ProcessNumberSizeDCI-0-2-v1700 if configured.
-  /// otherwise 0, 1, 2, 3 or 4 bits determined by higher layer parameter harq-ProcessNumberSizeDCI-0-2.
-  std::optional<harq_process_num_dci_0_2_size> harq_process_num_size_dci_0_2{harq_process_num_dci_0_2_size::n4};
-
-  bool operator==(const pusch_config& rhs) const
-  {
-    return data_scrambling_id_pusch == rhs.data_scrambling_id_pusch && tx_cfg == rhs.tx_cfg &&
-           pusch_mapping_type_a_dmrs == rhs.pusch_mapping_type_a_dmrs &&
-           pusch_mapping_type_b_dmrs == rhs.pusch_mapping_type_b_dmrs && pusch_pwr_ctrl == rhs.pusch_pwr_ctrl &&
-           res_alloc == rhs.res_alloc && mcs_table == rhs.mcs_table && trans_precoder == rhs.trans_precoder &&
-           uci_cfg == rhs.uci_cfg && pusch_td_alloc_list == rhs.pusch_td_alloc_list &&
-           harq_process_num_size_dci_0_1 == rhs.harq_process_num_size_dci_0_1 &&
-           harq_process_num_size_dci_0_2 == rhs.harq_process_num_size_dci_0_2;
-  }
+  bool operator==(const pusch_config& rhs) const { return pusch_pwr_ctrl == rhs.pusch_pwr_ctrl; }
   bool operator!=(const pusch_config& rhs) const { return !(rhs == *this); }
 };
-
-/// \brief Determines the use of transform precoding for a PUSCH scheduled by DCI Format 0_1, as per TS 38.214,
-/// Section 6.1.3.
-/// \param[in] pusch_cfg Dedicated \e pusch-Config of the BWP, or \c nullptr if not configured.
-/// \param[in] msg3_transform_precoder Value of \e msg3-transformPrecoder, applied when \e transformPrecoder is not set
-/// in \e pusch-Config.
-/// \return True if transform precoding is enabled.
-inline bool use_pusch_transform_precoding(const pusch_config* pusch_cfg, bool msg3_transform_precoder)
-{
-  if (pusch_cfg == nullptr or pusch_cfg->trans_precoder == pusch_config::transform_precoder::not_set) {
-    return msg3_transform_precoder;
-  }
-  return pusch_cfg->trans_precoder == pusch_config::transform_precoder::enabled;
-}
 
 } // namespace ocudu

@@ -226,6 +226,9 @@ public:
                                : static_cast<unsigned>(x_overhead::not_set);
   }
 
+  /// Configuration of the UCI that the UE multiplexes on the PUSCH.
+  const uci_on_pusch& pusch_uci_cfg() const { return cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.uci; }
+
   /// \brief Transport block size for limited buffer rate matching of the UE PDSCHs.
   ///
   /// Parameter \f$TBS_{LBRM}\f$ of TS 38.212, Section 5.4.2.1, derived from the UE configuration.
@@ -234,7 +237,9 @@ public:
   /// Determines the use of transform precoding for DCI Format 0_1 for C-RNTI.
   bool use_pusch_transform_precoding_dci_0_1() const
   {
-    return use_pusch_transform_precoding(init_bwp().ul.pusch_ded(), cell_cfg_common.use_msg3_transform_precoder());
+    // Without dedicated configuration, the UE uses the transform precoding of the msg3.
+    return has_dedicated_cfg() ? cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.transform_precoding_enabled
+                               : cell_cfg_common.use_msg3_transform_precoder();
   }
 
   /// \brief Gets the PUSCH transmit scheme codebook configuration.

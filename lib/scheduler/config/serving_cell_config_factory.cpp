@@ -55,50 +55,10 @@ static std::optional<radio_link_monitoring_config> make_default_rlm_config(const
   return rlm_cfg;
 }
 
-static beta_offsets make_default_beta_uci_on_pusch()
-{
-  return beta_offsets{.beta_offset_ack_idx_1    = 9,
-                      .beta_offset_ack_idx_2    = 9,
-                      .beta_offset_ack_idx_3    = 9,
-                      .beta_offset_csi_p1_idx_1 = 9,
-                      .beta_offset_csi_p1_idx_2 = 9,
-                      .beta_offset_csi_p2_idx_1 = 9,
-                      .beta_offset_csi_p2_idx_2 = 9};
-}
-
-static pusch_config make_default_pusch_config(const ran_cell_config& cell_cfg, const ue_bwp_config& ue_bwp_cfg)
+static pusch_config make_default_pusch_config(const ran_cell_config& cell_cfg)
 {
   pusch_config cfg{};
-  cfg.res_alloc                     = pusch_config::resource_allocation::resource_allocation_type_1;
-  cfg.harq_process_num_size_dci_0_1 = pusch_config::harq_process_num_dci_0_1_size::n4;
-  cfg.harq_process_num_size_dci_0_2 = pusch_config::harq_process_num_dci_0_2_size::n4;
-
-  const auto& cell_pusch_cfg = cell_cfg.init_bwp.pusch;
-  cfg.mcs_table              = cell_pusch_cfg.mcs_table;
-  cfg.tx_cfg                 = ue_bwp_cfg.ul.pusch.tx_cfg;
-
-  cfg.pusch_mapping_type_a_dmrs.emplace();
-  cfg.pusch_mapping_type_a_dmrs->trans_precoder_disabled.emplace();
-  cfg.pusch_mapping_type_a_dmrs->additional_positions = cell_pusch_cfg.additional_positions;
-
-  // > Transform precoding config.
-  if (cell_pusch_cfg.transform_precoding_enabled) {
-    cfg.trans_precoder = pusch_config::transform_precoder::enabled;
-    cfg.pusch_mapping_type_a_dmrs->trans_precoder_enabled.emplace(
-        dmrs_uplink_config::transform_precoder_enabled{std::nullopt, false, false});
-  } else {
-    cfg.trans_precoder = pusch_config::transform_precoder::disabled;
-  }
-
-  // > UCI on PUSCH config.
-  auto& uci_cfg = cfg.uci_cfg.emplace();
-  if (cell_pusch_cfg.uci_beta_offsets.has_value()) {
-    uci_cfg.scaling          = alpha_scaling_opt::f1;
-    uci_cfg.beta_offsets_cfg = uci_on_pusch::beta_offsets_semi_static{cell_pusch_cfg.uci_beta_offsets.value()};
-  } else {
-    uci_cfg.scaling          = alpha_scaling_opt::f1;
-    uci_cfg.beta_offsets_cfg = make_default_beta_uci_on_pusch();
-  }
+  const auto&  cell_pusch_cfg = cell_cfg.init_bwp.pusch;
 
   // > PUSCH power control config.
   cfg.pusch_pwr_ctrl =
@@ -198,7 +158,7 @@ static cg_configuration make_default_cg_config(const cg_builder_params& cg_param
   // > UCI on PUSCH config.
   auto& uci_cfg            = cfg.uci_on_pusch_cfg;
   uci_cfg.scaling          = alpha_scaling_opt::f1;
-  uci_cfg.beta_offsets_cfg = make_default_beta_uci_on_pusch();
+  uci_cfg.beta_offsets_cfg = make_default_uci_on_pusch_beta_offsets();
 
   // > RRC-configured uplink grant Type 2 CG: skip rrc_configured_ul_grant.
   if (cg_params.is_type2()) {
@@ -238,7 +198,7 @@ static uplink_config make_default_ue_uplink_config(const ran_cell_config& cell_c
   uplink_config ul_config{};
 
   // > PUSCH config.
-  ul_config.init_ul_bwp.pusch_cfg.emplace(make_default_pusch_config(cell_cfg, ue_bwp_cfg));
+  ul_config.init_ul_bwp.pusch_cfg.emplace(make_default_pusch_config(cell_cfg));
 
   // > SRS config.
   ul_config.init_ul_bwp.srs_cfg.emplace(make_default_srs_config(cell_cfg, ue_bwp_cfg));
@@ -302,6 +262,8 @@ static ue_rrm_config make_default_ue_rrm_cfg(const ran_cell_config& cell_cfg)
           {
               .nof_harqs = cell_cfg.init_bwp.pusch.max_harq_procs,
               .harq_mode = cell_cfg.init_bwp.pusch.ul_harq_mode,
+              .mcs_table = cell_cfg.init_bwp.pusch.mcs_table,
+              .tx_cfg = tx_scheme_codebook{.max_rank = 1, .codebook_subset = tx_scheme_codebook_subset::non_coherent},
           },
   };
   if (cell_cfg.init_bwp.csi.has_value() and cell_cfg.init_bwp.csi->csi_report_slot_offset.has_value()) {
@@ -323,11 +285,6 @@ static ue_bwp_config make_default_ue_bwp_cfg(const ran_cell_config& cell_cfg)
           },
       .ul =
           {
-              .pusch =
-                  {
-                      .tx_cfg =
-                          tx_scheme_codebook{.max_rank = 1, .codebook_subset = tx_scheme_codebook_subset::non_coherent},
-                  },
               .srs =
                   {
                       .nof_ports = srs_config::srs_resource::nof_srs_ports::port1,

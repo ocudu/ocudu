@@ -8,6 +8,8 @@
 #include "ocudu/ran/harq_id.h"
 #include "ocudu/ran/pdcch/dci_packing.h"
 #include "ocudu/ran/pdsch/pdsch_mcs.h"
+#include "ocudu/ran/pusch/pusch_mcs.h"
+#include "ocudu/ran/pusch/tx_scheme_configuration.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
 #include "ocudu/scheduler/rrm/cell_pucch_resources.h"
 #include <optional>
@@ -93,10 +95,22 @@ struct ue_pusch_rrm_config {
   /// A bit set to 1 indicates a UL HARQ process in mode A, and a bit set to 0 a process in mode B. See TS 38.331, \c
   /// uplinkHARQ-mode.
   harq_ul_mode_mask harq_mode = ~harq_ul_mode_mask(MAX_NOF_HARQS);
+  /// MCS table of the PUSCH. See TS 38.214, Table 6.1.4.1-[1-2].
+  pusch_mcs_table mcs_table = pusch_mcs_table::qam64;
+  /// Codebook-based transmission of the PUSCH, with the maximum rank and the codebook subset of the UE.
+  tx_scheme_codebook tx_cfg;
+  /// Resource allocation type of the PUSCH.
+  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  /// Number of bits of the HARQ process number field of the DCI formats 0_1 and 0_2.
+  harq_process_num_field_size dci_harq_field_size = harq_process_num_field_size::n4;
+  /// Maximum number of PUSCH repetitions of the UE. A value of 1 means that the UE has no repetitions.
+  uint8_t max_nof_repetitions = 1;
 
   bool operator==(const ue_pusch_rrm_config& other) const
   {
-    return nof_harqs == other.nof_harqs and harq_mode == other.harq_mode;
+    return nof_harqs == other.nof_harqs and harq_mode == other.harq_mode and mcs_table == other.mcs_table and
+           tx_cfg == other.tx_cfg and res_alloc == other.res_alloc and
+           dci_harq_field_size == other.dci_harq_field_size and max_nof_repetitions == other.max_nof_repetitions;
   }
 };
 

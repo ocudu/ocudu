@@ -64,7 +64,11 @@ cell_bwp_res_config ocudu::make_cell_bwp_res_config(const ran_cell_config& cell_
                      .common    = config_helpers::generate_cell_common_pucch_res_list(pucch_res_common, bwp_size_rbs),
                      .dedicated = rrm_cfg.pucch.res,
                  },
-             .pusch = {.x_ov_head = rrm_cfg.pusch.x_ov_head}}};
+             .pusch = {.x_ov_head                   = rrm_cfg.pusch.x_ov_head,
+                       .transform_precoding_enabled = rrm_cfg.pusch.transform_precoding_enabled,
+                       .dmrs_type_a                 = rrm_cfg.pusch.dmrs_type_a,
+                       .uci                         = rrm_cfg.pusch.uci,
+                       .rep_td_alloc_list           = rrm_cfg.pusch.rep_td_alloc_list}}};
   res.dl.pdsch = {.x_ov_head         = rrm_cfg.pdsch.x_ov_head,
                   .dmrs_add_pos      = rrm_cfg.pdsch.dmrs_add_pos,
                   .dmrs_max_len      = rrm_cfg.pdsch.dmrs_max_len,

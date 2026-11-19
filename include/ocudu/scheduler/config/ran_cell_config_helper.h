@@ -9,6 +9,7 @@
 #include "ocudu/ran/configured_grant/cg_configuration.h"
 #include "ocudu/ran/pdcch/aggregation_level.h"
 #include "ocudu/ran/pdcch/coreset.h"
+#include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/cell_config_builder_params.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
 
@@ -38,6 +39,9 @@ ssb_configuration make_default_ssb_config(const cell_config_builder_params_exten
 
 /// Generates default RAN cell configuration used by gNB DU. The default configuration should be valid.
 ran_cell_config make_default_ran_cell_config(const cell_config_builder_params_extended& params = {});
+
+/// Default beta offsets of the UCI on PUSCH.
+beta_offsets make_default_uci_on_pusch_beta_offsets();
 
 /// Builds CSI meas config builder parameters from the RAN cell configuration.
 csi_helper::csi_meas_config_builder_params make_csi_meas_config_builder_params(const ran_cell_config& cell_cfg);

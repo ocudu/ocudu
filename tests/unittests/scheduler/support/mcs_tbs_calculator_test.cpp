@@ -151,8 +151,8 @@ TEST_P(ul_mcs_tbs_prbs_calculator_test_bench, test_values)
   mcs_test_entry test_entry{.max_mcs = GetParam().max_mcs, .nof_prbs = GetParam().nof_prbs};
 
   // Run test function.
-  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test = compute_ul_mcs_tbs(
-      pusch_cfg, ue_cell_cfg.init_bwp(), sch_mcs_index(test_entry.max_mcs), test_entry.nof_prbs, false);
+  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
+      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, sch_mcs_index(test_entry.max_mcs), test_entry.nof_prbs, false);
 
   ASSERT_TRUE(test.has_value());
   ASSERT_EQ(GetParam().final_mcs, test.value().mcs);
@@ -200,8 +200,8 @@ TEST_P(ul_mcs_tbs_prbs_calculator_dci_0_1_test_bench, test_values_with_uci)
   mcs_test_entry test_entry{.max_mcs = GetParam().max_mcs, .nof_prbs = GetParam().nof_prbs};
 
   // Run test function.
-  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test = compute_ul_mcs_tbs(
-      pusch_cfg, ue_cell_cfg.init_bwp(), sch_mcs_index(test_entry.max_mcs), test_entry.nof_prbs, false);
+  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
+      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, sch_mcs_index(test_entry.max_mcs), test_entry.nof_prbs, false);
 
   ASSERT_TRUE(test.has_value());
   ASSERT_EQ(GetParam().final_mcs, test.value().mcs);
@@ -252,8 +252,8 @@ TEST_F(ul_mcs_tbs_prbs_calculator_low_mcs_test_bench, test_values_with_uci)
   mcs_test_entry test_1_prb{.final_mcs = 5, .tbs_bytes = 12, .max_mcs = 5, .nof_prbs = 1};
 
   // Run test function.
-  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test = compute_ul_mcs_tbs(
-      pusch_cfg, ue_cell_cfg.init_bwp(), sch_mcs_index(test_1_prb.max_mcs), test_1_prb.nof_prbs, false);
+  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
+      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, sch_mcs_index(test_1_prb.max_mcs), test_1_prb.nof_prbs, false);
 
   ASSERT_TRUE(test.has_value()) << to_string(test.error());
   ASSERT_EQ(test_1_prb.final_mcs, test.value().mcs);
@@ -263,8 +263,7 @@ TEST_F(ul_mcs_tbs_prbs_calculator_low_mcs_test_bench, test_values_with_uci)
   test_1_prb.max_mcs = 4;
 
   // Run test function.
-  test = compute_ul_mcs_tbs(
-      pusch_cfg, ue_cell_cfg.init_bwp(), sch_mcs_index(test_1_prb.max_mcs), test_1_prb.nof_prbs, false);
+  test = compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, sch_mcs_index(test_1_prb.max_mcs), test_1_prb.nof_prbs, false);
 
   ASSERT_FALSE(test.has_value());
 
@@ -272,8 +271,7 @@ TEST_F(ul_mcs_tbs_prbs_calculator_low_mcs_test_bench, test_values_with_uci)
   mcs_test_entry test_2_prb{.final_mcs = 4, .tbs_bytes = 19, .max_mcs = 4, .nof_prbs = 2};
 
   // Run test function.
-  test = compute_ul_mcs_tbs(
-      pusch_cfg, ue_cell_cfg.init_bwp(), sch_mcs_index(test_2_prb.max_mcs), test_2_prb.nof_prbs, false);
+  test = compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, sch_mcs_index(test_2_prb.max_mcs), test_2_prb.nof_prbs, false);
   ASSERT_TRUE(test.has_value());
   ASSERT_EQ(test_2_prb.final_mcs, test.value().mcs);
   ASSERT_EQ(test_2_prb.tbs_bytes, test.value().tbs.value());
@@ -283,7 +281,7 @@ TEST_F(ul_mcs_tbs_prbs_calculator_low_mcs_test_bench, test_values_with_uci)
 
   // Run test function.
   test = compute_ul_mcs_tbs(
-      pusch_cfg, ue_cell_cfg.init_bwp(), sch_mcs_index(test_2_prb_mcs_0.max_mcs), test_2_prb_mcs_0.nof_prbs, false);
+      pusch_cfg, ue_cell_cfg, sch_mcs_index(test_2_prb_mcs_0.max_mcs), test_2_prb_mcs_0.nof_prbs, false);
   ASSERT_TRUE(test.has_value());
   ASSERT_EQ(test_2_prb_mcs_0.final_mcs, test.value().mcs);
   ASSERT_EQ(test_2_prb_mcs_0.tbs_bytes, test.value().tbs.value());
@@ -313,8 +311,8 @@ TEST_F(ul_mcs_tbs_prbs_calculator_with_harq_ack, test_values_with_2_harq_bits)
   mcs_test_entry test_1_prb{.final_mcs = 27, .tbs_bytes = 88, .max_mcs = 28, .nof_prbs = 1};
 
   // Run test function.
-  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test = compute_ul_mcs_tbs(
-      pusch_cfg, ue_cell_cfg.init_bwp(), sch_mcs_index(test_1_prb.max_mcs), test_1_prb.nof_prbs, false);
+  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
+      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, sch_mcs_index(test_1_prb.max_mcs), test_1_prb.nof_prbs, false);
 
   ASSERT_TRUE(test.has_value());
   ASSERT_EQ(test_1_prb.final_mcs, test.value().mcs);
@@ -350,7 +348,7 @@ TEST_F(ul_mcs_tbs_prbs_calculator_error, effective_code_rate_exceeds_maximum)
 
   // Run test function.
   expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
-      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg.init_bwp(), max_mcs, nof_prbs, contains_dc);
+      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, max_mcs, nof_prbs, contains_dc);
 
   ASSERT_FALSE(test.has_value());
   ASSERT_EQ(test.error(), compute_ul_mcs_tbs_error::effective_code_rate_exceeds_maximum) << to_string(test.error());
@@ -358,19 +356,20 @@ TEST_F(ul_mcs_tbs_prbs_calculator_error, effective_code_rate_exceeds_maximum)
 
 TEST_F(ul_mcs_tbs_prbs_calculator_error, two_bit_harq_ack_and_dc_overhead)
 {
-  sched_bwp_config     active_bwp_cfg = ue_cell_cfg.init_bwp();
-  bwp_uplink_dedicated bwp_ded        = *active_bwp_cfg.ul.ded();
-  std::get<uci_on_pusch::beta_offsets_semi_static>(bwp_ded.pusch_cfg->uci_cfg->beta_offsets_cfg.value())
-      .beta_offset_ack_idx_1 = 15;
-  active_bwp_cfg.ul =
-      sched_bwp_ul_config{active_bwp_cfg.ul.common(), std::move(bwp_ded), std::nullopt, active_bwp_cfg.ul.td_mapper()};
+  // A cell with a HARQ-ACK beta offset that makes the 2-bit HARQ-ACK and the DC overhead exceed the code rate.
+  sched_cell_configuration_request_message req = cell_req;
+  std::get<uci_on_pusch::beta_offsets_semi_static>(req.rrm.pusch.uci.beta_offsets_cfg.value()).beta_offset_ack_idx_1 =
+      15;
+  test_helpers::test_sched_config_manager cfg_mng_beta{{}, expert_cfg};
+  cfg_mng_beta.add_cell(req);
+  const ue_configuration* ue_cfg_beta = cfg_mng_beta.add_ue(cfg_mng_beta.get_default_ue_config_request());
 
   pusch_cfg.nof_csi_part1_bits = 11;
   pusch_cfg.nof_harq_ack_bits  = 2;
 
   // Run test function.
   expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
-      compute_ul_mcs_tbs(pusch_cfg, active_bwp_cfg, max_mcs, nof_prbs, contains_dc);
+      compute_ul_mcs_tbs(pusch_cfg, ue_cfg_beta->pcell_cfg(), max_mcs, nof_prbs, contains_dc);
 
   ASSERT_FALSE(test.has_value());
   ASSERT_EQ(test.error(), compute_ul_mcs_tbs_error::two_bit_harq_ack_and_dc_overhead) << to_string(test.error());
@@ -383,7 +382,7 @@ TEST_F(ul_mcs_tbs_prbs_calculator_error, invalid_ulsch_information)
 
   // Run test function.
   expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
-      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg.init_bwp(), max_mcs, nof_prbs, false);
+      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, max_mcs, nof_prbs, false);
 
   ASSERT_FALSE(test.has_value());
   ASSERT_EQ(test.error(), compute_ul_mcs_tbs_error::invalid_ulsch_information) << to_string(test.error());

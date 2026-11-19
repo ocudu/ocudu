@@ -9,8 +9,11 @@
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/csi_rs/csi_report_config.h"
 #include "ocudu/ran/dmrs/dmrs.h"
+#include "ocudu/ran/dmrs/dmrs_uplink_config.h"
 #include "ocudu/ran/pucch/pucch_configuration.h"
 #include "ocudu/ran/pucch/pucch_constants.h"
+#include "ocudu/ran/pusch/pusch_time_domain_resource.h"
+#include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
 #include "ocudu/scheduler/config/ue_bwp_config.h"
 #include "ocudu/scheduler/result/resource_block_group.h"
@@ -77,8 +80,20 @@ struct cell_pusch_res_config {
   /// Overhead that the PUSCH scheduling assumes for the UEs with a dedicated configuration, as per TS 38.214,
   /// Section 6.1.4.2 (\c xOverhead).
   x_overhead x_ov_head = x_overhead::not_set;
+  /// Whether the UEs use transform precoding for the PUSCH scheduled with their dedicated configuration.
+  bool transform_precoding_enabled = false;
+  /// DMRS configuration of the PUSCH of mapping type A.
+  dmrs_uplink_config dmrs_type_a;
+  /// Configuration of the UCI multiplexed on the PUSCH.
+  uci_on_pusch uci;
+  /// DCI format 0_1 time domain allocation list of the UEs with PUSCH repetitions. Empty if the cell has none.
+  std::vector<pusch_time_domain_resource_allocation> rep_td_alloc_list;
 
-  bool operator==(const cell_pusch_res_config& other) const { return x_ov_head == other.x_ov_head; }
+  bool operator==(const cell_pusch_res_config& other) const
+  {
+    return x_ov_head == other.x_ov_head and transform_precoding_enabled == other.transform_precoding_enabled and
+           dmrs_type_a == other.dmrs_type_a and uci == other.uci and rep_td_alloc_list == other.rep_td_alloc_list;
+  }
 };
 
 /// This structure defines all the UE dedicated DL resources available in a given BWP.

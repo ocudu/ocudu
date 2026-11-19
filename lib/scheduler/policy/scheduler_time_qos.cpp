@@ -176,9 +176,9 @@ unsigned rate_estimator::estimate_max_dl_tbs(const ue_cell& ue_cc) const
 
 unsigned rate_estimator::estimate_max_ul_tbs(const ue_cell& ue_cc) const
 {
-  const pusch_config*   pusch_ded              = ue_cc.cfg().init_bwp().ul.pusch_ded();
-  const pusch_mcs_table mcs_table              = pusch_ded != nullptr ? pusch_ded->mcs_table : pusch_mcs_table::qam64;
-  const bool            use_transform_precoder = ue_cc.cfg().use_pusch_transform_precoding_dci_0_1();
+  const ue_uplink_bwp_config* bwp_ue_ul = ue_cc.cfg().init_bwp().ul.ue_cfg();
+  const pusch_mcs_table       mcs_table = bwp_ue_ul != nullptr ? bwp_ue_ul->pusch.mcs_table : pusch_mcs_table::qam64;
+  const bool                  use_transform_precoder = ue_cc.cfg().use_pusch_transform_precoding_dci_0_1();
 
   const sch_mcs_index mcs = ue_cc.link_adaptation_controller().calculate_ul_mcs(mcs_table, use_transform_precoder);
   const unsigned      nof_layers = ue_cc.channel_state_manager().get_nof_ul_layers();

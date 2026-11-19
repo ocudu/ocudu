@@ -53,10 +53,14 @@ struct test_params {
   unsigned nof_dl_ports = 1;
   /// Whether the cell allocates PDSCH repetitions to the UEs.
   bool pdsch_repetitions = false;
+  /// Whether the cell allocates PUSCH repetitions to the UEs.
+  bool pusch_repetitions = false;
   /// Maximum number of front-loaded DM-RS symbols that the cell configures for the PDSCH.
   dmrs_max_length pdsch_dmrs_max_length = dmrs_max_length::len1;
   /// RBG size of the PDSCH resource allocation type 0 of the cell.
   rbg_size pdsch_rbg_size = rbg_size::config1;
+  /// Maximum number of front-loaded DM-RS symbols that the cell configures for the PUSCH.
+  dmrs_max_length pusch_dmrs_max_length = dmrs_max_length::len1;
 };
 
 class ue_grid_allocator_test : public ::testing::TestWithParam<duplex_mode>
@@ -79,7 +83,14 @@ class ue_grid_allocator_test : public ::testing::TestWithParam<duplex_mode>
       req.ran.ntn_params->ul_harq_mode_b = true;
     }
     req.rrm.pdsch.dmrs_max_len = params.pdsch_dmrs_max_length;
+    req.rrm.pusch.dmrs_type_a.max_length = params.pusch_dmrs_max_length;
     req.rrm.pdsch.rbg_sz       = params.pdsch_rbg_size;
+    if (params.pusch_repetitions) {
+      // The cell has a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.
+      const auto& common_list = req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
+      req.rrm.pusch.rep_td_alloc_list.assign(common_list.begin(), common_list.end());
+      req.rrm.pusch.rep_td_alloc_list.push_back(common_list.front());
+    }
     if (params.pdsch_repetitions) {
       // The cell has a Rel-16 PDSCH TDRA list that mirrors the common list and appends a repetition entry.
       const auto& common_list = req.ran.dl_cfg_common.init_dl_bwp.pdsch_common.pdsch_td_alloc_list;
@@ -1348,8 +1359,9 @@ INSTANTIATE_TEST_SUITE_P(ue_grid_allocator_test,
 class ue_grid_allocator_ul_dmrs_ports_test : public ue_grid_allocator_test
 {
 protected:
-  ue_grid_allocator_ul_dmrs_ports_test() :
-    ue_grid_allocator_test(test_params{.sched_cfg = config_helpers::make_default_scheduler_expert_config()})
+  explicit ue_grid_allocator_ul_dmrs_ports_test(dmrs_max_length dmrs_len = dmrs_max_length::len1) :
+    ue_grid_allocator_test(test_params{.sched_cfg             = config_helpers::make_default_scheduler_expert_config(),
+                                       .pusch_dmrs_max_length = dmrs_len})
   {
   }
 
@@ -1456,9 +1468,8 @@ protected:
     ue_cell.serv_cell_cfg.init_dl_bwp.pdcch_cfg = cell_cfg.bwp_res[to_bwp_id(0)].dl().ded_pdcchs[0];
 
     const tx_scheme_codebook tx_cfg{.max_rank = 2, .codebook_subset = tx_scheme_codebook_subset::non_coherent};
-    ue_cell.init_bwp().ul.pusch.tx_cfg                             = tx_cfg;
-    ue_cell.serv_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->tx_cfg = tx_cfg;
-    ue_cell.init_bwp().ul.srs.nof_ports                            = srs_config::srs_resource::nof_srs_ports::ports2;
+    ue_cell.rrm.pusch.tx_cfg            = tx_cfg;
+    ue_cell.init_bwp().ul.srs.nof_ports = srs_config::srs_resource::nof_srs_ports::ports2;
     for (auto& srs_res : ue_cell.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list) {
       srs_res.nof_ports = srs_config::srs_resource::nof_srs_ports::ports2;
     }
@@ -1479,28 +1490,6 @@ TEST_P(ue_grid_allocator_ul_dmrs_ports_test, single_user_pusch_uses_dmrs_port_0_
   ASSERT_EQ(pusch.dmrs.dmrs_ports, get_su_pusch_dmrs_ports(1));
   ASSERT_EQ(pusch.dmrs.num_dmrs_cdm_grps_no_data, 2);
   // TS 38.212 Table 7.3.1.1.2-8, value 2.
-  ASSERT_EQ(dci_antenna_ports(u.crnti), 2);
-  ASSERT_EQ(pusch.tb_size_bytes, ue_derived_tbs(pusch));
-}
-
-TEST_P(ue_grid_allocator_ul_dmrs_ports_test, single_user_pusch_with_dmrs_max_length_2_uses_single_symbol_dmrs)
-{
-  sched_ue_creation_request_message ue_creation_req =
-      sched_config_helper::create_default_sched_ue_creation_request(cell_cfg.params);
-  ue_creation_req.ue_index            = to_du_ue_index(0);
-  ue_creation_req.crnti               = to_rnti(0x4601);
-  serving_cell_config& serv_cell_cfg  = (*ue_creation_req.cfg.cells)[0].ded->serv_cell_cfg;
-  serv_cell_cfg.init_dl_bwp.pdcch_cfg = cell_cfg.bwp_res[to_bwp_id(0)].dl().ded_pdcchs[0];
-  serv_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->pusch_mapping_type_a_dmrs->max_length = dmrs_max_length::len2;
-  const ue& u                                                                           = add_ue(ue_creation_req);
-
-  ASSERT_TRUE(run_until([&]() { allocate_ul_newtx_grant_on_ports(slice_ues[u.ue_index], std::nullopt); },
-                        [&]() { return find_pusch(u.crnti) != nullptr; }));
-  const pusch_information& pusch = find_pusch(u.crnti)->pusch_cfg;
-  ASSERT_EQ(pusch.nof_layers, 1);
-  ASSERT_EQ(pusch.dmrs.dmrs_ports, get_su_pusch_dmrs_ports(1));
-  ASSERT_EQ(pusch.dmrs.num_dmrs_cdm_grps_no_data, 2);
-  // TS 38.212 Table 7.3.1.1.2-12, value 2, which has a single front-load symbol.
   ASSERT_EQ(dci_antenna_ports(u.crnti), 2);
   ASSERT_EQ(pusch.tb_size_bytes, ue_derived_tbs(pusch));
 }
@@ -1580,6 +1569,37 @@ TEST_P(ue_grid_allocator_ul_dmrs_ports_test, retx_keeps_the_dmrs_ports_of_a_two_
 
 INSTANTIATE_TEST_SUITE_P(ue_grid_allocator_test,
                          ue_grid_allocator_ul_dmrs_ports_test,
+                         testing::Values(duplex_mode::FDD, duplex_mode::TDD));
+
+class ue_grid_allocator_ul_dmrs_len2_test : public ue_grid_allocator_ul_dmrs_ports_test
+{
+protected:
+  ue_grid_allocator_ul_dmrs_len2_test() : ue_grid_allocator_ul_dmrs_ports_test(dmrs_max_length::len2) {}
+};
+
+TEST_P(ue_grid_allocator_ul_dmrs_len2_test, single_user_pusch_with_dmrs_max_length_2_uses_single_symbol_dmrs)
+{
+  sched_ue_creation_request_message ue_creation_req =
+      sched_config_helper::create_default_sched_ue_creation_request(cell_cfg.params);
+  ue_creation_req.ue_index            = to_du_ue_index(0);
+  ue_creation_req.crnti               = to_rnti(0x4601);
+  serving_cell_config& serv_cell_cfg  = (*ue_creation_req.cfg.cells)[0].ded->serv_cell_cfg;
+  serv_cell_cfg.init_dl_bwp.pdcch_cfg = cell_cfg.bwp_res[to_bwp_id(0)].dl().ded_pdcchs[0];
+  const ue& u                         = add_ue(ue_creation_req);
+
+  ASSERT_TRUE(run_until([&]() { allocate_ul_newtx_grant_on_ports(slice_ues[u.ue_index], std::nullopt); },
+                        [&]() { return find_pusch(u.crnti) != nullptr; }));
+  const pusch_information& pusch = find_pusch(u.crnti)->pusch_cfg;
+  ASSERT_EQ(pusch.nof_layers, 1);
+  ASSERT_EQ(pusch.dmrs.dmrs_ports, get_su_pusch_dmrs_ports(1));
+  ASSERT_EQ(pusch.dmrs.num_dmrs_cdm_grps_no_data, 2);
+  // TS 38.212 Table 7.3.1.1.2-12, value 2, which has a single front-load symbol.
+  ASSERT_EQ(dci_antenna_ports(u.crnti), 2);
+  ASSERT_EQ(pusch.tb_size_bytes, ue_derived_tbs(pusch));
+}
+
+INSTANTIATE_TEST_SUITE_P(ue_grid_allocator_test,
+                         ue_grid_allocator_ul_dmrs_len2_test,
                          testing::Values(duplex_mode::FDD, duplex_mode::TDD));
 
 // An NTN cell with a UE whose HARQ processes split between DL HARQ feedback enabled and disabled, so that the
@@ -2083,6 +2103,7 @@ protected:
     params.sched_cfg.ue.pusch_crb_limits = pusch_crb_limits;
     params.sched_cfg.ue.pusch_force_rep  = force_rep;
     params.ntn_k_mac                     = k_mac;
+    params.pusch_repetitions             = true;
     return params;
   }
 
@@ -2096,7 +2117,7 @@ protected:
   // Shifts the PUSCH grant away from CRB 0, so an occasion's repeated PRBs stay clear of the cell's PUCCH.
   ue_grid_allocator_pusch_repetition_test() : ue_grid_allocator_pusch_repetition_test(crb_interval{10, 40}) {}
 
-  // Adds a UE configured with a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.
+  // Adds a UE that the cell configures with PUSCH repetitions.
   const ue& add_repetition_ue(std::optional<meas_gap_config> meas_gap = std::nullopt)
   {
     sched_ue_creation_request_message req =
@@ -2107,16 +2128,10 @@ protected:
     req.cfg.lc_config_list->push_back(config_helpers::create_default_logical_channel_config(drb_lcid));
     (*req.cfg.cells)[0].ded->serv_cell_cfg.init_dl_bwp.pdcch_cfg = cell_cfg.bwp_res[to_bwp_id(0)].dl().ded_pdcchs[0];
 
-    auto&       pusch_cfg   = (*req.cfg.cells)[0].ded->serv_cell_cfg.ul_config->init_ul_bwp.pusch_cfg.value();
     const auto& common_list = cell_cfg.params.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
-    for (const auto& common_alloc : common_list) {
-      pusch_cfg.pusch_td_alloc_list.push_back(common_alloc);
-    }
-    rep_time_resource                               = pusch_cfg.pusch_td_alloc_list.size();
-    pusch_time_domain_resource_allocation rep_alloc = common_list.front();
-    rep_alloc.nof_repetitions                       = nof_reps;
-    rep_k2                                          = rep_alloc.k2;
-    pusch_cfg.pusch_td_alloc_list.push_back(rep_alloc);
+    (*req.cfg.cells)[0].ded->rrm.pusch.max_nof_repetitions = nof_reps;
+    rep_time_resource                                      = common_list.size();
+    rep_k2                                                 = common_list.front().k2;
 
     return add_ue(req);
   }

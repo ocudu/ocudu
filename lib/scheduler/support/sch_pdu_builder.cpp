@@ -114,7 +114,7 @@ pusch_config_params ocudu::get_pusch_config_f0_1_c_rnti(const ue_cell_configurat
                                                         const unsigned          nof_harq_ack_bits,
                                                         bool                    is_csi_report_slot)
 {
-  const pusch_mcs_table mcs_table = ue_cell_cfg.init_bwp().ul.ded()->pusch_cfg->mcs_table;
+  const pusch_mcs_table mcs_table = ue_cell_cfg.init_bwp().ul.ue_cfg()->pusch.mcs_table;
   // As per TS 38.214, Section 5.1.3.2 and 6.1.4.2, and TS 38.212, Section 7.3.1.1 and 7.3.1.2, TB scaling filed is only
   // used for DCI Format 1-0 (in the DL). Therefore, for the PUSCH this is set to 0.
   constexpr unsigned tb_scaling_field = 0;
@@ -124,12 +124,10 @@ pusch_config_params ocudu::get_pusch_config_f0_1_c_rnti(const ue_cell_configurat
   pusch_config_params pusch;
 
   // TODO: Consider DMRS configured in PUSCH-Config. Need helpers from Phy.
-  ocudu_assert(ue_cell_cfg.init_bwp().ul.ded()->pusch_cfg->pusch_mapping_type_a_dmrs.has_value(),
-               "No DMRS configured in PUSCH configuration");
   pusch.dmrs = make_dmrs_info_dedicated(pusch_td_cfg,
                                         ue_cell_cfg.cell_cfg_common.params.pci,
                                         ue_cell_cfg.cell_cfg_common.params.dmrs_typeA_pos,
-                                        ue_cell_cfg.init_bwp().ul.ded()->pusch_cfg->pusch_mapping_type_a_dmrs.value(),
+                                        ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
                                         ue_cell_cfg.use_pusch_transform_precoding_dci_0_1(),
                                         dmrs_ports,
                                         nof_cdm_groups_without_data);
@@ -565,13 +563,9 @@ void ocudu::build_pusch_f0_1_c_rnti(pusch_information&           pusch,
                                     const vrb_interval&          vrbs,
                                     bool                         is_new_data)
 {
-  const cell_configuration&                cell_cfg      = ue_cell_cfg.cell_cfg_common;
-  const search_space_info&                 ss_info       = ue_cell_cfg.search_space(ss_id);
-  const sched_bwp_config&                  bwp_info      = *ss_info.bwp;
-  const bwp_uplink_dedicated*              bwp_ul_ded    = bwp_info.ul.ded();
-  const bwp_uplink_common&                 bwp_ul_cmn    = bwp_info.ul.common();
-  const std::optional<rach_config_common>& opt_rach_cfg  = bwp_ul_cmn.rach_cfg_common;
-  const std::optional<pusch_config>&       pusch_cfg_ded = bwp_ul_ded->pusch_cfg;
+  const cell_configuration& cell_cfg = ue_cell_cfg.cell_cfg_common;
+  const search_space_info&  ss_info  = ue_cell_cfg.search_space(ss_id);
+  const sched_bwp_config&   bwp_info = *ss_info.bwp;
 
   // TODO: Populate based on config.
   pusch.intra_slot_freq_hopping = false;
@@ -597,23 +591,9 @@ void ocudu::build_pusch_f0_1_c_rnti(pusch_information&           pusch,
                                          ue_cell_cfg.use_pusch_transform_precoding_dci_0_1(),
                                          pusch_cfg.tp_pi2bpsk_present);
 
-  pusch.n_id          = cell_cfg.params.pci;
-  pusch.pusch_dmrs_id = cell_cfg.params.pci;
-  if (opt_rach_cfg.has_value()) {
-    pusch.transform_precoding = opt_rach_cfg.value().msg3_transform_precoder;
-  }
-
-  // Dedicated config overrides previously set value.
-  if (pusch_cfg_ded.has_value()) {
-    pusch.transform_precoding = false;
-    if (pusch_cfg_ded.value().trans_precoder != pusch_config::transform_precoder::not_set) {
-      pusch.transform_precoding = pusch_cfg_ded.value().trans_precoder == pusch_config::transform_precoder::enabled;
-    }
-
-    if (pusch_cfg_ded.value().data_scrambling_id_pusch.has_value()) {
-      pusch.n_id = pusch_cfg_ded.value().data_scrambling_id_pusch.value();
-    }
-  }
+  pusch.n_id                = cell_cfg.params.pci;
+  pusch.pusch_dmrs_id       = cell_cfg.params.pci;
+  pusch.transform_precoding = ue_cell_cfg.use_pusch_transform_precoding_dci_0_1();
 
   pusch.dmrs = pusch_cfg.dmrs;
 

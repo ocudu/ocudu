@@ -22,10 +22,10 @@ protected:
   /// Validates a CG UE on a cell whose msg3-transformPrecoder is \c msg3_tp. The UE's configuredGrantConfig
   /// transformPrecoder is set to \c cg_tp (absent if empty) and its dedicated pusch-Config transformPrecoder to
   /// \c ded_tp.
-  error_type<std::string> validate(bool                             msg3_tp,
-                                   std::optional<bool>              cg_tp,
-                                   pusch_config::transform_precoder ded_tp,
-                                   cg_builder_params::cg_type       type = cg_builder_params::cg_type::type1)
+  error_type<std::string> validate(bool                       msg3_tp,
+                                   std::optional<bool>        cg_tp,
+                                   bool                       ded_tp,
+                                   cg_builder_params::cg_type type = cg_builder_params::cg_type::type1)
   {
     // A new cell per call, so that a test can validate more than one combination.
     du_cell_group_config_pool                cfg_pool;
@@ -33,15 +33,15 @@ protected:
         sched_config_helper::make_default_sched_cell_configuration_request();
     cell_req.ran.init_bwp.cg_cfg                                                    = cg_builder_params{.type = type};
     cell_req.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->msg3_transform_precoder = msg3_tp;
+    cell_req.rrm.pusch.transform_precoding_enabled                                  = ded_tp;
 
     const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
     sched_ue_creation_request_message ue_req =
         sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
 
     ocudu_assert(ue_req.cfg.cells->front().ded.has_value(), "Dedicated configuration is required for this test");
-    auto& ul_cfg                                 = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config.value();
-    ul_cfg.init_ul_bwp.pusch_cfg->trans_precoder = ded_tp;
-    ul_cfg.init_ul_bwp.cg_cfg->trans_precoder    = cg_tp;
+    auto& ul_cfg                              = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config.value();
+    ul_cfg.init_ul_bwp.cg_cfg->trans_precoder = cg_tp;
 
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
   }
@@ -57,43 +57,43 @@ protected:
 
 TEST_F(cg_transform_precoding_validator_test, cg_without_transform_precoding_is_valid)
 {
-  ASSERT_TRUE(validate(false, false, pusch_config::transform_precoder::disabled).has_value());
+  ASSERT_TRUE(validate(false, false, false).has_value());
 }
 
 TEST_F(cg_transform_precoding_validator_test, cg_with_cg_transform_precoding_is_invalid)
 {
-  expect_tp_failure(validate(false, true, pusch_config::transform_precoder::disabled));
+  expect_tp_failure(validate(false, true, false));
 }
 
 TEST_F(cg_transform_precoding_validator_test, cg_falls_back_to_msg3_transform_precoder_when_cg_field_absent)
 {
   // With no transformPrecoder in configuredGrantConfig, msg3-transformPrecoder decides, even if the dedicated
   // pusch-Config disables transform precoding.
-  expect_tp_failure(validate(true, std::nullopt, pusch_config::transform_precoder::disabled));
-  ASSERT_TRUE(validate(false, std::nullopt, pusch_config::transform_precoder::disabled).has_value());
+  expect_tp_failure(validate(true, std::nullopt, false));
+  ASSERT_TRUE(validate(false, std::nullopt, false).has_value());
 }
 
 TEST_F(cg_transform_precoding_validator_test, cg_transform_precoder_overrides_msg3_transform_precoder)
 {
   // transformPrecoder in configuredGrantConfig set to disabled takes precedence over msg3-transformPrecoder.
-  ASSERT_TRUE(validate(true, false, pusch_config::transform_precoder::disabled).has_value());
+  ASSERT_TRUE(validate(true, false, false).has_value());
 }
 
 TEST_F(cg_transform_precoding_validator_test, cg_type1_ignores_dedicated_transform_precoder)
 {
   // The dedicated pusch-Config transformPrecoder applies to dynamic grants only (TS 38.214, Section 6.1.3), so a
   // CP-OFDM Type 1 CG is valid while the dynamic PUSCH uses DFT-s-OFDM.
-  ASSERT_TRUE(validate(false, false, pusch_config::transform_precoder::enabled).has_value());
-  ASSERT_TRUE(validate(true, false, pusch_config::transform_precoder::not_set).has_value());
+  ASSERT_TRUE(validate(false, false, true).has_value());
+  ASSERT_TRUE(validate(true, false, true).has_value());
 }
 
 TEST_F(cg_transform_precoding_validator_test, cg_type2_requires_cp_ofdm_dynamic_pusch)
 {
   // The Type 2 activation DCI is sized after the dedicated PUSCH waveform, which must then match the CG one.
   constexpr auto type2 = cg_builder_params::cg_type::type2;
-  ASSERT_TRUE(validate(false, false, pusch_config::transform_precoder::disabled, type2).has_value());
-  expect_tp_failure(validate(false, false, pusch_config::transform_precoder::enabled, type2));
-  expect_tp_failure(validate(true, false, pusch_config::transform_precoder::not_set, type2));
+  ASSERT_TRUE(validate(false, false, false, type2).has_value());
+  expect_tp_failure(validate(false, false, true, type2));
+  expect_tp_failure(validate(true, false, true, type2));
 }
 
 /// Checks the validation of the DM-RS configuration of a Configured Grant, whose Antenna ports field signals a row of
@@ -112,7 +112,9 @@ protected:
     du_cell_group_config_pool                cfg_pool;
     sched_cell_configuration_request_message cell_req =
         sched_config_helper::make_default_sched_cell_configuration_request();
-    cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = type};
+    cell_req.ran.init_bwp.cg_cfg              = cg_builder_params{.type = type};
+    cell_req.rrm.pusch.dmrs_type_a.type       = ded_dmrs.type;
+    cell_req.rrm.pusch.dmrs_type_a.max_length = ded_dmrs.max_length;
 
     const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
     sched_ue_creation_request_message ue_req =
@@ -122,8 +124,6 @@ protected:
     auto& ul_cfg                                      = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config.value();
     ul_cfg.init_ul_bwp.cg_cfg->cg_dmrs_cfg.type       = cg_dmrs.type;
     ul_cfg.init_ul_bwp.cg_cfg->cg_dmrs_cfg.max_length = cg_dmrs.max_length;
-    ul_cfg.init_ul_bwp.pusch_cfg->pusch_mapping_type_a_dmrs->type       = ded_dmrs.type;
-    ul_cfg.init_ul_bwp.pusch_cfg->pusch_mapping_type_a_dmrs->max_length = ded_dmrs.max_length;
 
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
   }
@@ -192,17 +192,14 @@ protected:
     du_cell_group_config_pool                cfg_pool;
     sched_cell_configuration_request_message cell_req =
         sched_config_helper::make_default_sched_cell_configuration_request();
+    cell_req.rrm.pusch.dmrs_type_a.type       = type;
+    cell_req.rrm.pusch.dmrs_type_a.max_length = max_length;
 
     const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
     sched_ue_creation_request_message ue_req =
         sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
 
     ocudu_assert(ue_req.cfg.cells->front().ded.has_value(), "Dedicated configuration is required for this test");
-    dmrs_uplink_config& dmrs =
-        ue_req.cfg.cells->front()
-            .ded->serv_cell_cfg.ul_config->init_ul_bwp.pusch_cfg->pusch_mapping_type_a_dmrs.value();
-    dmrs.type       = type;
-    dmrs.max_length = max_length;
 
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
   }
@@ -273,7 +270,8 @@ protected:
       sched_config_helper::make_default_sched_cell_configuration_request();
   du_cell_group_config_pool cfg_pool;
 
-  /// \brief Validates a Type 2 CG UE whose dedicated TDRA list mirrors the cell's common list.
+  /// \brief Validates a Type 2 CG UE with PUSCH repetitions, whose dedicated TDRA list is the one of the cell, which
+  /// mirrors the cell's common list.
   /// \param nof_repetitions Repetitions every row asks for. A row asking for more than one is unusable, as the CG
   /// scheduler emits a single PUSCH per occasion.
   /// \param prepend_row Whether to put a row absent from the common list ahead of the mirrored ones, so that the
@@ -282,29 +280,32 @@ protected:
   {
     cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = cg_builder_params::cg_type::type2};
 
-    const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
-    sched_ue_creation_request_message ue_req =
-        sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
-    auto& ul_cfg = ue_req.cfg.cells->front().ded->serv_cell_cfg.ul_config.value();
-    // A Type 2 CG carries no RRC-configured grant.
-    ul_cfg.init_ul_bwp.cg_cfg->rrc_configured_ul_grant_cfg.reset();
-
-    // Give the UE a dedicated list that copies the cell's common list, as the DU does, and have every row ask for the
-    // repetitions under test. The activation resolves against the dedicated list whenever one is configured, so these
-    // rows are the only candidates the scheduler would have.
+    // The activation resolves against the dedicated list whenever one is configured, so the rows of the list of the
+    // cell are the only candidates that the scheduler would have.
     const auto& common_list = cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
-    auto&       ded_list    = ul_cfg.init_ul_bwp.pusch_cfg->pusch_td_alloc_list;
-    ded_list.assign(common_list.begin(), common_list.end());
+    auto&       rep_list    = cell_req.rrm.pusch.rep_td_alloc_list;
+    rep_list.assign(common_list.begin(), common_list.end());
     if (nof_repetitions > 1) {
-      for (pusch_time_domain_resource_allocation& td_res : ded_list) {
+      for (pusch_time_domain_resource_allocation& td_res : rep_list) {
         td_res.nof_repetitions = nof_repetitions;
       }
     }
+    // The last row is the one for the repetitions of the UE.
+    rep_list.push_back(common_list.front());
     if (prepend_row) {
       pusch_time_domain_resource_allocation extra_row = common_list.front();
       ++extra_row.k2;
-      ded_list.insert(ded_list.begin(), extra_row);
+      rep_list.insert(rep_list.begin(), extra_row);
     }
+
+    const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
+    sched_ue_creation_request_message ue_req =
+        sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
+    auto& ded = ue_req.cfg.cells->front().ded;
+    // A Type 2 CG carries no RRC-configured grant.
+    ded->serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg->rrc_configured_ul_grant_cfg.reset();
+    // The UE has PUSCH repetitions, so it uses the list of the cell.
+    ded->rrm.pusch.max_nof_repetitions = 2;
 
     return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
   }

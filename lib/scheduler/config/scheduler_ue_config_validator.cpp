@@ -63,9 +63,7 @@ validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& r
   if (type2) {
     // The size of the Antenna ports field of the activation DCI follows the DM-RS configuration of the dedicated
     // pusch-Config, while its row is taken from the table of the CG DM-RS configuration. Both tables must be the same.
-    VERIFY(bwp_ul_ded_cfg.pusch_cfg.has_value() and bwp_ul_ded_cfg.pusch_cfg->pusch_mapping_type_a_dmrs.has_value(),
-           "Configured Grant Type 2 requires the DM-RS configuration of the dynamic PUSCH");
-    const dmrs_uplink_config& ded_dmrs_cfg = bwp_ul_ded_cfg.pusch_cfg->pusch_mapping_type_a_dmrs.value();
+    const dmrs_uplink_config& ded_dmrs_cfg = cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a;
     VERIFY(ded_dmrs_cfg.type == cg_cfg.cg_dmrs_cfg.type and ded_dmrs_cfg.max_length == cg_cfg.cg_dmrs_cfg.max_length,
            "Configured Grant Type 2 requires the same DM-RS type and maximum length for the CG and the dynamic PUSCH");
 
@@ -73,9 +71,7 @@ validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& r
     // (or msg3-transformPrecoder when not set), while build_dci_f0_1_cg_activation() picks the antenna-port row from
     // the CP-OFDM table. As TS 38.212, Section 7.3.1.1.2 does not state which table the UE applies to an activation
     // DCI when the two waveforms differ, the dedicated PUSCH must be CP-OFDM too.
-    const bool ded_tp_enabled =
-        use_pusch_transform_precoding(bwp_ul_ded_cfg.pusch_cfg.has_value() ? &*bwp_ul_ded_cfg.pusch_cfg : nullptr,
-                                      cell_cfg.use_msg3_transform_precoder());
+    const bool ded_tp_enabled = cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.transform_precoding_enabled;
     VERIFY(not ded_tp_enabled,
            "Configured Grant Type 2 is not supported with transform precoding enabled for the dynamic PUSCH");
   }
@@ -119,13 +115,13 @@ validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& r
     // A Type 2 CG has no configured time-domain row: the scheduler picks one at activation, from the same list the
     // activation DCI is resolved against, and skips the rows that overlap the SRS region or ask for slot repetitions.
     // If none is found, activation fails on every attempt.
-    const bool has_ded_td_list =
-        bwp_ul_ded_cfg.pusch_cfg.has_value() and not bwp_ul_ded_cfg.pusch_cfg->pusch_td_alloc_list.empty();
+    const std::vector<pusch_time_domain_resource_allocation> ded_td_list = make_ue_pusch_td_alloc_list(
+        cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.rep_td_alloc_list, rrm.pusch.max_nof_repetitions);
+    const bool                                              has_ded_td_list = not ded_td_list.empty();
     const span<const pusch_time_domain_resource_allocation> activation_td_list =
-        has_ded_td_list
-            ? span<const pusch_time_domain_resource_allocation>(bwp_ul_ded_cfg.pusch_cfg->pusch_td_alloc_list)
-            : span<const pusch_time_domain_resource_allocation>(
-                  cell_cfg.init_bwp.ul.pusch_common()->pusch_td_alloc_list);
+        has_ded_td_list ? span<const pusch_time_domain_resource_allocation>(ded_td_list)
+                        : span<const pusch_time_domain_resource_allocation>(
+                              cell_cfg.init_bwp.ul.pusch_common()->pusch_td_alloc_list);
 
     const unsigned last_non_srs_symbol = config_helpers::compute_last_non_srs_symbol(cell_cfg.params);
     VERIFY(std::any_of(activation_td_list.begin(),
@@ -224,7 +220,10 @@ static validator_result validate_ue_cells(span<const sched_ue_cell_config> cells
             validate_srs_cfg(serv_cell_cfg, cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs, k1_list));
       }
 
-      HANDLE_ERROR(validate_pusch_cfg(serv_cell_cfg.ul_config.value(), cell_cfg.params.init_bwp.csi.has_value()));
+      HANDLE_ERROR(validate_pusch_cfg(serv_cell_cfg.ul_config.value(),
+                                      cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.uci,
+                                      cell_cfg.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
+                                      cell_cfg.params.init_bwp.csi.has_value()));
 
       if (serv_cell_cfg.ul_config->init_ul_bwp.cg_cfg.has_value()) {
         HANDLE_ERROR(validate_cg_cfg(serv_cell_cfg, cell.ded->rrm, cell_cfg));

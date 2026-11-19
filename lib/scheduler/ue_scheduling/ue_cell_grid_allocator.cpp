@@ -1189,8 +1189,7 @@ ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_interva
     // contained in the RBs. This may slightly reduce the MCS beyond what's needed to satisfy the effective code rate
     // limits. We do this to simplify the search for available RBs during HARQ retxs.
     constexpr bool contains_dc = true;
-    mcs_tbs_info =
-        compute_ul_mcs_tbs(pusch_cfg, ue_cc.active_bwp(), grant.cfg.recommended_mcs, vrbs.length(), contains_dc);
+    mcs_tbs_info = compute_ul_mcs_tbs(pusch_cfg, ue_cc.cfg(), grant.cfg.recommended_mcs, vrbs.length(), contains_dc);
 
     // If there is not MCS-TBS info, it means no MCS exists such that the effective code rate is <= 0.95.
     if (not mcs_tbs_info.has_value()) {
@@ -1218,9 +1217,9 @@ ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_interva
           pusch_cfg.max_nof_csi_part2_bits,
           static_cast<unsigned>(pusch_cfg.mcs_table),
           ue_cell_cfg.cell_cfg_common.params.dmrs_typeA_pos == dmrs_typeA_position::pos2 ? "pos2" : "pos3",
-          ue_cell_cfg.init_bwp().ul.ded()->pusch_cfg->pusch_mapping_type_a_dmrs.value().type,
+          ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a.type,
           static_cast<unsigned>(
-              ue_cell_cfg.init_bwp().ul.ded()->pusch_cfg->pusch_mapping_type_a_dmrs.value().additional_positions));
+              ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a.additional_positions));
     }
 
   } else {
@@ -1516,7 +1515,7 @@ ue_cell_grid_allocator::ul_newtx_grant_builder::set_pusch_params(const vrb_inter
     ocudu_assert(ue_cell_cfg.search_space(grant.cfg.ss_id).get_ul_dci_format() == dci_ul_format::f0_1,
                  "Only DCI f0_1 signals the PUSCH DM-RS ports");
     set_pusch_dmrs_ports(grant.cfg.pusch_cfg.dmrs,
-                         ue_cell_cfg.init_bwp().ul.ded()->pusch_cfg->pusch_mapping_type_a_dmrs.value(),
+                         ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_type_a,
                          grant.cfg.pusch_cfg.use_transform_precoder,
                          dmrs->ports,
                          dmrs->nof_cdm_groups_without_data);

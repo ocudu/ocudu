@@ -2135,28 +2135,6 @@ static void fill_uci_on_pusch(asn1::rrc_nr::uci_on_pusch_s& uci_asn1, const uci_
   }
 }
 
-static asn1::rrc_nr::pusch_time_domain_res_alloc_s
-make_asn1_rrc_pusch_time_domain_alloc_list(const pusch_time_domain_resource_allocation& cfg)
-{
-  pusch_time_domain_res_alloc_s out{};
-  out.k2_present = true;
-  out.k2         = cfg.k2;
-  switch (cfg.map_type) {
-    case sch_mapping_type::typeA:
-      out.map_type = pusch_time_domain_res_alloc_s::map_type_opts::type_a;
-      break;
-    case sch_mapping_type::typeB:
-      out.map_type = pusch_time_domain_res_alloc_s::map_type_opts::type_b;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid SCH mapping Type={}", fmt::underlying(cfg.map_type));
-  }
-
-  out.start_symbol_and_len = ofdm_symbol_range_to_sliv(cfg.symbols);
-
-  return out;
-}
-
 static asn1::rrc_nr::pusch_time_domain_res_alloc_r16_s
 make_asn1_rrc_pusch_time_domain_alloc_r16(const pusch_time_domain_resource_allocation& cfg)
 {
@@ -2193,73 +2171,51 @@ make_asn1_rrc_pusch_time_domain_alloc_r16(const pusch_time_domain_resource_alloc
   return out;
 }
 
-static void
-calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s& out, const pusch_config& src, const pusch_config& dest)
+/// Checks whether the PUSCH values of the UE that the PUSCH-Config carries change.
+static bool pusch_cfg_changed(const ue_pusch_rrm_config* src_ue, const ue_pusch_rrm_config& dest_ue)
 {
-  if (dest.data_scrambling_id_pusch.has_value()) {
-    out.data_scrambling_id_pusch_present = true;
-    out.data_scrambling_id_pusch         = dest.data_scrambling_id_pusch.value();
-  }
+  return src_ue == nullptr or src_ue->mcs_table != dest_ue.mcs_table or not(src_ue->tx_cfg == dest_ue.tx_cfg) or
+         src_ue->res_alloc != dest_ue.res_alloc or src_ue->dci_harq_field_size != dest_ue.dci_harq_field_size or
+         src_ue->max_nof_repetitions != dest_ue.max_nof_repetitions;
+}
 
+/// \param[in] src_ue PUSCH parameters of the UE before the change. Null if the UE has no PUSCH configuration.
+static void calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s&   out,
+                                        const pusch_config&          src,
+                                        const pusch_config&          dest,
+                                        const ue_pusch_rrm_config*   src_ue,
+                                        const ue_pusch_rrm_config&   dest_ue,
+                                        const cell_pusch_rrm_config& cell)
+{
   // According to TS 38.331 Section 6.3.2 Information Element PUSCH-Config, the fields codebookSubset and maxRank must
   // be present if the field txConfig is set to codebook.
-  if (dest.tx_cfg.has_value()) {
-    if (std::holds_alternative<tx_scheme_codebook>(dest.tx_cfg.value())) {
-      // Extract codebook transmit scheme parameters.
-      const auto& tx_cfg = std::get<tx_scheme_codebook>(dest.tx_cfg.value());
+  out.tx_cfg_present = true;
+  out.tx_cfg         = pusch_cfg_s::tx_cfg_opts::codebook;
 
-      // Set the transmission scheme.
-      out.tx_cfg_present = true;
-      out.tx_cfg         = pusch_cfg_s::tx_cfg_opts::codebook;
-
-      // Set the codebook subset field.
-      out.codebook_subset_present = true;
-      switch (tx_cfg.codebook_subset) {
-        case tx_scheme_codebook_subset::fully_and_partial_and_non_coherent:
-          out.codebook_subset = pusch_cfg_s::codebook_subset_opts::fully_and_partial_and_non_coherent;
-          break;
-        case tx_scheme_codebook_subset::partial_and_non_coherent:
-          out.codebook_subset = pusch_cfg_s::codebook_subset_opts::partial_and_non_coherent;
-          break;
-        case tx_scheme_codebook_subset::non_coherent:
-          out.codebook_subset = pusch_cfg_s::codebook_subset_opts::non_coherent;
-          break;
-      }
-
-      // Set maximum rank field.
-      out.max_rank_present = true;
-      out.max_rank         = tx_cfg.max_rank.value();
-    } else if (std::holds_alternative<tx_scheme_non_codebook>(dest.tx_cfg.value())) {
-      // Set the transmission scheme to non-codebook.
-      out.tx_cfg_present = true;
-      out.tx_cfg         = pusch_cfg_s::tx_cfg_opts::non_codebook;
-    }
+  out.codebook_subset_present = true;
+  switch (dest_ue.tx_cfg.codebook_subset) {
+    case tx_scheme_codebook_subset::fully_and_partial_and_non_coherent:
+      out.codebook_subset = pusch_cfg_s::codebook_subset_opts::fully_and_partial_and_non_coherent;
+      break;
+    case tx_scheme_codebook_subset::partial_and_non_coherent:
+      out.codebook_subset = pusch_cfg_s::codebook_subset_opts::partial_and_non_coherent;
+      break;
+    case tx_scheme_codebook_subset::non_coherent:
+      out.codebook_subset = pusch_cfg_s::codebook_subset_opts::non_coherent;
+      break;
   }
 
-  if ((dest.pusch_mapping_type_a_dmrs.has_value() && not src.pusch_mapping_type_a_dmrs.has_value()) ||
-      (dest.pusch_mapping_type_a_dmrs.has_value() && src.pusch_mapping_type_a_dmrs.has_value() &&
-       dest.pusch_mapping_type_a_dmrs != src.pusch_mapping_type_a_dmrs)) {
-    out.dmrs_ul_for_pusch_map_type_a_present = true;
-    make_asn1_rrc_dmrs_ul_for_pusch(out.dmrs_ul_for_pusch_map_type_a.set_setup(),
-                                    src.pusch_mapping_type_a_dmrs.has_value() ? src.pusch_mapping_type_a_dmrs.value()
-                                                                              : dmrs_uplink_config{},
-                                    dest.pusch_mapping_type_a_dmrs.value());
-  } else if (src.pusch_mapping_type_a_dmrs.has_value() && not dest.pusch_mapping_type_a_dmrs.has_value()) {
-    out.dmrs_ul_for_pusch_map_type_a_present = true;
-    out.dmrs_ul_for_pusch_map_type_a.set_release();
-  }
+  out.max_rank_present = true;
+  out.max_rank         = dest_ue.tx_cfg.max_rank.value();
 
-  if ((dest.pusch_mapping_type_b_dmrs.has_value() && not src.pusch_mapping_type_b_dmrs.has_value()) ||
-      (dest.pusch_mapping_type_b_dmrs.has_value() && src.pusch_mapping_type_b_dmrs.has_value() &&
-       dest.pusch_mapping_type_b_dmrs != src.pusch_mapping_type_b_dmrs)) {
-    out.dmrs_ul_for_pusch_map_type_b_present = true;
-    make_asn1_rrc_dmrs_ul_for_pusch(out.dmrs_ul_for_pusch_map_type_b.set_setup(),
-                                    src.pusch_mapping_type_b_dmrs.has_value() ? src.pusch_mapping_type_b_dmrs.value()
-                                                                              : dmrs_uplink_config{},
-                                    dest.pusch_mapping_type_b_dmrs.value());
-  } else if (src.pusch_mapping_type_b_dmrs.has_value() && not dest.pusch_mapping_type_b_dmrs.has_value()) {
-    out.dmrs_ul_for_pusch_map_type_b_present = true;
-    out.dmrs_ul_for_pusch_map_type_b.set_release();
+  // The cell parameters are the same for all the UEs. The UE gets them with its first PUSCH configuration.
+  if (src_ue == nullptr) {
+    out.dmrs_ul_for_pusch_map_type_a_present = true;
+    make_asn1_rrc_dmrs_ul_for_pusch(
+        out.dmrs_ul_for_pusch_map_type_a.set_setup(), dmrs_uplink_config{}, cell.dmrs_type_a);
+
+    out.uci_on_pusch_present = true;
+    fill_uci_on_pusch(out.uci_on_pusch.set_setup(), cell.uci);
   }
 
   if (dest.pusch_pwr_ctrl.has_value()) {
@@ -2270,18 +2226,18 @@ calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s& out, const pusch_config& 
                                  dest.pusch_pwr_ctrl.value());
   }
 
-  switch (dest.res_alloc) {
-    case pusch_config::resource_allocation::resource_allocation_type_0:
+  switch (dest_ue.res_alloc) {
+    case resource_allocation::resource_allocation_type_0:
       out.res_alloc = pusch_cfg_s::res_alloc_opts::res_alloc_type0;
       break;
-    case pusch_config::resource_allocation::resource_allocation_type_1:
+    case resource_allocation::resource_allocation_type_1:
       out.res_alloc = pusch_cfg_s::res_alloc_opts::res_alloc_type1;
       break;
-    case pusch_config::resource_allocation::dynamic_switch:
+    case resource_allocation::dynamic_switch:
       out.res_alloc = pusch_cfg_s::res_alloc_opts::dyn_switch;
       break;
     default:
-      ocudu_assertion_failure("Invalid PUSCH Resource Allocation={}", fmt::underlying(dest.res_alloc));
+      ocudu_assertion_failure("Invalid PUSCH Resource Allocation={}", fmt::underlying(dest_ue.res_alloc));
   }
 
   // PUSCH Time Domain Allocation: encoded via the legacy IE (pusch-TimeDomainAllocationList), or, when an entry
@@ -2291,11 +2247,16 @@ calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s& out, const pusch_config& 
   auto has_pusch_repetitions = [](const std::vector<pusch_time_domain_resource_allocation>& list) {
     return std::any_of(list.begin(), list.end(), [](const auto& alloc) { return alloc.nof_repetitions.has_value(); });
   };
-  const bool dest_is_r16 = has_pusch_repetitions(dest.pusch_td_alloc_list);
-  const bool src_is_r16  = has_pusch_repetitions(src.pusch_td_alloc_list);
+  const std::vector<pusch_time_domain_resource_allocation> src_td_list =
+      src_ue != nullptr ? make_ue_pusch_td_alloc_list(cell.rep_td_alloc_list, src_ue->max_nof_repetitions)
+                        : std::vector<pusch_time_domain_resource_allocation>{};
+  const std::vector<pusch_time_domain_resource_allocation> dest_td_list =
+      make_ue_pusch_td_alloc_list(cell.rep_td_alloc_list, dest_ue.max_nof_repetitions);
+  const bool dest_is_r16 = has_pusch_repetitions(dest_td_list);
+  const bool src_is_r16  = has_pusch_repetitions(src_td_list);
 
-  if (not dest.pusch_td_alloc_list.empty() && dest_is_r16) {
-    if (not src_is_r16 && not src.pusch_td_alloc_list.empty()) {
+  if (not dest_td_list.empty() && dest_is_r16) {
+    if (not src_is_r16 && not src_td_list.empty()) {
       out.pusch_time_domain_alloc_list_present = true;
       out.pusch_time_domain_alloc_list.set_release();
     }
@@ -2305,37 +2266,21 @@ calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s& out, const pusch_config& 
     out.pusch_rep_type_ind_dci_0_1_r16.value   = pusch_cfg_s::pusch_rep_type_ind_dci_0_1_r16_opts::pusch_rep_type_a;
     // availableSlotCounting-r17: the scheduler counts occasions over available (fully UL), not consecutive, slots.
     out.available_slot_count_r17_present = true;
-    if (not src_is_r16 || dest.pusch_td_alloc_list != src.pusch_td_alloc_list) {
+    if (not src_is_r16 || dest_td_list != src_td_list) {
       out.pusch_time_domain_alloc_list_dci_0_1_r16.set_present();
       auto& alloc_list = out.pusch_time_domain_alloc_list_dci_0_1_r16->set_setup();
-      for (const auto& td_alloc : dest.pusch_td_alloc_list) {
+      for (const auto& td_alloc : dest_td_list) {
         alloc_list.push_back(make_asn1_rrc_pusch_time_domain_alloc_r16(td_alloc));
-      }
-    }
-  } else if (not dest.pusch_td_alloc_list.empty()) {
-    // dest is a legacy (non-repetition) list.
-    if (src_is_r16) {
-      out.pusch_time_domain_alloc_list_dci_0_1_r16.set_present();
-      out.pusch_time_domain_alloc_list_dci_0_1_r16->set_release();
-    }
-    if (src_is_r16 || src.pusch_td_alloc_list.empty() || dest.pusch_td_alloc_list != src.pusch_td_alloc_list) {
-      out.pusch_time_domain_alloc_list_present = true;
-      auto& alloc_list                         = out.pusch_time_domain_alloc_list.set_setup();
-      for (const auto& td_alloc : dest.pusch_td_alloc_list) {
-        alloc_list.push_back(make_asn1_rrc_pusch_time_domain_alloc_list(td_alloc));
       }
     }
   } else if (src_is_r16) {
     out.pusch_time_domain_alloc_list_dci_0_1_r16.set_present();
     out.pusch_time_domain_alloc_list_dci_0_1_r16->set_release();
-  } else if (not src.pusch_td_alloc_list.empty()) {
-    out.pusch_time_domain_alloc_list_present = true;
-    out.pusch_time_domain_alloc_list.set_release();
   }
 
-  if (dest.mcs_table != ocudu::pusch_mcs_table::qam64) {
+  if (dest_ue.mcs_table != ocudu::pusch_mcs_table::qam64) {
     out.mcs_table_present = true;
-    switch (dest.mcs_table) {
+    switch (dest_ue.mcs_table) {
       case pusch_mcs_table::qam64LowSe:
         out.mcs_table.value = pusch_cfg_s::mcs_table_opts::qam64_low_se;
         break;
@@ -2343,58 +2288,31 @@ calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s& out, const pusch_config& 
         out.mcs_table.value = pusch_cfg_s::mcs_table_opts::qam256;
         break;
       default:
-        report_fatal_error("Invalid PUSCH MCS Table={}", fmt::underlying(dest.mcs_table));
+        report_fatal_error("Invalid PUSCH MCS Table={}", fmt::underlying(dest_ue.mcs_table));
     }
   }
 
-  if (dest.trans_precoder != ocudu::pusch_config::transform_precoder::not_set) {
-    out.transform_precoder_present = true;
-    switch (dest.trans_precoder) {
-      case pusch_config::transform_precoder::enabled:
-        out.transform_precoder = pusch_cfg_s::transform_precoder_opts::enabled;
+  out.transform_precoder_present = true;
+  out.transform_precoder         = cell.transform_precoding_enabled ? pusch_cfg_s::transform_precoder_opts::enabled
+                                                                    : pusch_cfg_s::transform_precoder_opts::disabled;
+  if (dest_ue.mcs_table != pusch_mcs_table::qam64) {
+    out.mcs_table_transform_precoder_present = true;
+    switch (dest_ue.mcs_table) {
+      case pusch_mcs_table::qam64LowSe:
+        out.mcs_table_transform_precoder.value = pusch_cfg_s::mcs_table_transform_precoder_opts::qam64_low_se;
         break;
-      case pusch_config::transform_precoder::disabled:
-        out.transform_precoder = pusch_cfg_s::transform_precoder_opts::disabled;
+      case pusch_mcs_table::qam256:
+        out.mcs_table_transform_precoder.value = pusch_cfg_s::mcs_table_transform_precoder_opts::qam256;
         break;
       default:
-        ocudu_assertion_failure("Invalid PUSCH Transform Precoder={}", fmt::underlying(dest.trans_precoder));
-    }
-
-    if (dest.mcs_table != pusch_mcs_table::qam64) {
-      out.mcs_table_transform_precoder_present = true;
-      switch (dest.mcs_table) {
-        case pusch_mcs_table::qam64LowSe:
-          out.mcs_table_transform_precoder.value = pusch_cfg_s::mcs_table_transform_precoder_opts::qam64_low_se;
-          break;
-        case pusch_mcs_table::qam256:
-          out.mcs_table_transform_precoder.value = pusch_cfg_s::mcs_table_transform_precoder_opts::qam256;
-          break;
-        default:
-          report_fatal_error("Invalid PUSCH MCS Table={}", fmt::underlying(dest.mcs_table));
-      }
+        report_fatal_error("Invalid PUSCH MCS Table={}", fmt::underlying(dest_ue.mcs_table));
     }
   }
 
-  if ((dest.uci_cfg.has_value() && not src.uci_cfg.has_value()) ||
-      (dest.uci_cfg.has_value() && src.uci_cfg.has_value() && dest.uci_cfg.has_value() != src.uci_cfg.has_value())) {
-    out.uci_on_pusch_present = true;
-    auto& uci                = out.uci_on_pusch.set_setup();
-    fill_uci_on_pusch(uci, dest.uci_cfg.value());
-  } else if (src.uci_cfg.has_value() && not dest.uci_cfg.has_value()) {
-    out.uci_on_pusch_present = true;
-    out.uci_on_pusch.set_release();
-  }
-
-  // DCI Format 0_1 size.
-  if (dest.harq_process_num_size_dci_0_1.has_value() and
-      dest.harq_process_num_size_dci_0_1 == pusch_config::harq_process_num_dci_0_1_size::n5) {
-    out.harq_process_num_size_dci_0_1_r17_present = true;
-    out.harq_process_num_size_dci_0_1_r17         = 5;
-  }
-
-  // DCI Format 0_2 size.
-  if (dest.harq_process_num_size_dci_0_2.has_value() and
-      dest.harq_process_num_size_dci_0_2 == pusch_config::harq_process_num_dci_0_2_size::n5) {
+  // HARQ process number field size of the DCI formats 0_1 and 0_2.
+  if (dest_ue.dci_harq_field_size == harq_process_num_field_size::n5) {
+    out.harq_process_num_size_dci_0_1_r17_present   = true;
+    out.harq_process_num_size_dci_0_1_r17           = 5;
     out.harq_process_num_size_dci_0_2_v1700_present = true;
     out.harq_process_num_size_dci_0_2_v1700         = 5;
   }
@@ -2965,17 +2883,22 @@ static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&  out,
                                             const bwp_uplink_dedicated&  src,
                                             const bwp_uplink_dedicated&  dest,
                                             const cell_pucch_rrm_config& cell_pucch,
+                                            const cell_pusch_rrm_config& cell_pusch,
                                             const ue_rrm_config*         src_rrm,
                                             const ue_rrm_config&         dest_rrm)
 {
   calculate_pucch_config_diff(out, cell_pucch, src_rrm, dest_rrm);
 
-  if ((dest.pusch_cfg.has_value() && not src.pusch_cfg.has_value()) ||
-      (dest.pusch_cfg.has_value() && src.pusch_cfg.has_value() && dest.pusch_cfg != src.pusch_cfg)) {
+  if (dest.pusch_cfg.has_value() &&
+      (not src.pusch_cfg.has_value() || dest.pusch_cfg != src.pusch_cfg ||
+       pusch_cfg_changed(src_rrm != nullptr ? &src_rrm->pusch : nullptr, dest_rrm.pusch))) {
     out.pusch_cfg_present = true;
     calculate_pusch_config_diff(out.pusch_cfg.set_setup(),
                                 src.pusch_cfg.has_value() ? src.pusch_cfg.value() : pusch_config{},
-                                dest.pusch_cfg.value());
+                                dest.pusch_cfg.value(),
+                                src_rrm != nullptr ? &src_rrm->pusch : nullptr,
+                                dest_rrm.pusch,
+                                cell_pusch);
   } else if (src.pusch_cfg.has_value() && not dest.pusch_cfg.has_value()) {
     out.pusch_cfg_present = true;
     out.pusch_cfg.set_release();
@@ -3045,7 +2968,8 @@ static void calculate_pusch_serving_cell_cfg_diff(asn1::rrc_nr::pusch_serving_ce
 /// Checks whether the PUSCH-ServingCellConfig of the UE changes.
 static bool pusch_serving_cell_cfg_changed(const ue_rrm_config* src_rrm, const ue_rrm_config& dest_rrm)
 {
-  return src_rrm == nullptr or not(src_rrm->pusch == dest_rrm.pusch);
+  return src_rrm == nullptr or src_rrm->pusch.nof_harqs != dest_rrm.pusch.nof_harqs or
+         src_rrm->pusch.harq_mode != dest_rrm.pusch.harq_mode;
 }
 
 static bool calculate_uplink_config_diff(asn1::rrc_nr::ul_cfg_s& out,
@@ -3056,7 +2980,7 @@ static bool calculate_uplink_config_diff(asn1::rrc_nr::ul_cfg_s& out,
                                          const ue_rrm_config&    dest_rrm)
 {
   out.init_ul_bwp_present = calculate_bwp_ul_dedicated_diff(
-      out.init_ul_bwp, src.init_ul_bwp, dest.init_ul_bwp, cell_rrm.pucch, src_rrm, dest_rrm);
+      out.init_ul_bwp, src.init_ul_bwp, dest.init_ul_bwp, cell_rrm.pucch, cell_rrm.pusch, src_rrm, dest_rrm);
 
   // PUSCH-ServingCellConfig.
   if (pusch_serving_cell_cfg_changed(src_rrm, dest_rrm)) {

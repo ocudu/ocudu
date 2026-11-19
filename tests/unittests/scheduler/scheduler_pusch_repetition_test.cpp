@@ -64,24 +64,21 @@ protected:
 
     // Add Cell.
     auto cell_req = sched_config_helper::make_default_sched_cell_configuration_request(params);
+    // The cell has a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.
+    const auto& common_list = cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
+    cell_req.rrm.pusch.rep_td_alloc_list.assign(common_list.begin(), common_list.end());
+    rep_time_resource = cell_req.rrm.pusch.rep_td_alloc_list.size();
+    cell_req.rrm.pusch.rep_td_alloc_list.push_back(common_list.front());
+    rep_k2 = common_list.front().k2;
     this->add_cell(cell_req);
     cell_rrm = cell_req.rrm;
     pucch_cfg_builder.add_cell(to_du_cell_index(0), cell_cfg(to_du_cell_index(0)).params, cell_rrm);
 
-    // Add UE with a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.
-    auto ue_cfg           = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran, {ue_drb_lcid});
-    ue_cfg.ue_index       = ue_idx;
-    ue_cfg.crnti          = ue_rnti;
-    auto&       pusch_cfg = (*ue_cfg.cfg.cells)[0].ded->serv_cell_cfg.ul_config->init_ul_bwp.pusch_cfg.value();
-    const auto& common_list = cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
-    for (const auto& alloc : common_list) {
-      pusch_cfg.pusch_td_alloc_list.push_back(alloc);
-    }
-    rep_time_resource                               = pusch_cfg.pusch_td_alloc_list.size();
-    pusch_time_domain_resource_allocation rep_alloc = common_list.front();
-    rep_alloc.nof_repetitions                       = nof_reps;
-    rep_k2                                          = rep_alloc.k2;
-    pusch_cfg.pusch_td_alloc_list.push_back(rep_alloc);
+    // Add UE with PUSCH repetitions.
+    auto ue_cfg     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran, {ue_drb_lcid});
+    ue_cfg.ue_index = ue_idx;
+    ue_cfg.crnti    = ue_rnti;
+    (*ue_cfg.cfg.cells)[0].ded->rrm.pusch.max_nof_repetitions = nof_reps;
     // Give the UE dedicated PUCCH resources: a HARQ-ACK on the cell's common resources cannot be multiplexed onto a
     // PUSCH, so a bundle overlapping one is rejected before its DAI is ever considered.
     report_fatal_error_if_not(pucch_cfg_builder.alloc_resources(*(*ue_cfg.cfg.cells)[0].ded),
@@ -490,21 +487,19 @@ protected:
   {
     cell_config_builder_params params = cell_config_builder_profiles::create(duplex_mode::FDD);
     params.dl_carrier.carrier_bw      = bs_channel_bandwidth::MHz20;
-    auto cell_req                     = sched_config_helper::make_default_sched_cell_configuration_request(params);
+    auto        cell_req              = sched_config_helper::make_default_sched_cell_configuration_request(params);
+    const auto& common_list           = cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
+    cell_req.rrm.pusch.rep_td_alloc_list.assign(common_list.begin(), common_list.end());
+    cell_req.rrm.pusch.rep_td_alloc_list.push_back(common_list.front());
     add_cell(cell_req);
     cell_rrm = cell_req.rrm;
     pucch_cfg_builder.add_cell(to_du_cell_index(0), cell_cfg(to_du_cell_index(0)).params, cell_rrm);
 
-    const auto& common_list = cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
     for (unsigned i = 0; i != nof_ues; ++i) {
       auto ue_cfg     = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran, {LCID_MIN_DRB});
       ue_cfg.ue_index = to_du_ue_index(i);
       ue_cfg.crnti    = to_rnti(0x4601 + i);
-      auto& pusch_cfg = (*ue_cfg.cfg.cells)[0].ded->serv_cell_cfg.ul_config->init_ul_bwp.pusch_cfg.value();
-      pusch_cfg.pusch_td_alloc_list.assign(common_list.begin(), common_list.end());
-      pusch_time_domain_resource_allocation rep_alloc = common_list.front();
-      rep_alloc.nof_repetitions                       = nof_reps;
-      pusch_cfg.pusch_td_alloc_list.push_back(rep_alloc);
+      (*ue_cfg.cfg.cells)[0].ded->rrm.pusch.max_nof_repetitions = nof_reps;
       report_fatal_error_if_not(pucch_cfg_builder.alloc_resources(*(*ue_cfg.cfg.cells)[0].ded),
                                 "Failed to allocate PUCCH resources");
       add_ue(ue_cfg);

@@ -30,6 +30,7 @@ moved:
 
 - The PUCCH-Config.
 - The PDSCH-Config.
+- The PUSCH-Config, except the power control.
 - The serving cell parameters of the PDSCH and the PUSCH.
 
 The DU builds the PUCCH-Config from the RRM structures (see below). The HARQ processes of a UE are in

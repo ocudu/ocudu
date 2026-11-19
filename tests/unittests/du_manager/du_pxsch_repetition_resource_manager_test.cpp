@@ -58,9 +58,16 @@ protected:
     return make_ue_pdsch_td_alloc_list(cell_rrm.pdsch.rep_td_alloc_list, get_pdsch_rrm(ue).max_nof_repetitions);
   }
 
-  static const pusch_config& get_pusch_cfg(const cell_group_config& ue)
+  static const ue_pusch_rrm_config& get_pusch_rrm(const cell_group_config& ue)
   {
-    return ue.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.value().init_ul_bwp.pusch_cfg.value();
+    return ue.cells.at(SERVING_PCELL_IDX).rrm.pusch;
+  }
+
+  /// Makes the dedicated PUSCH TDRA list that the DU signals to the UE.
+  std::vector<pusch_time_domain_resource_allocation> make_pusch_td_alloc_list(const cell_group_config& ue) const
+  {
+    const cell_rrm_config cell_rrm = make_cell_rrm_config(cell_cfg_list.front().ran);
+    return make_ue_pusch_td_alloc_list(cell_rrm.pusch.rep_td_alloc_list, get_pusch_rrm(ue).max_nof_repetitions);
   }
 
   cell_config_builder_params  params{cell_config_builder_profiles::create(duplex_mode::TDD)};
@@ -158,7 +165,7 @@ TEST_F(du_pxsch_repetition_resource_manager_test, when_ue_supports_pusch_repetit
 
   const auto& common_list =
       cell_cfg_list.front().ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common.value().pusch_td_alloc_list;
-  const auto& list = get_pusch_cfg(ue).pusch_td_alloc_list;
+  const auto list = make_pusch_td_alloc_list(ue);
 
   // The list mirrors the common list entries and appends a single entry with numberOfRepetitions=8.
   ASSERT_EQ(list.size(), common_list.size() + 1);
@@ -188,7 +195,7 @@ TEST_F(du_pxsch_repetition_resource_manager_test, dedicated_pusch_list_offers_ex
 
   const auto& common_list =
       cell_cfg_list.front().ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common.value().pusch_td_alloc_list;
-  const auto& ded_list = get_pusch_cfg(ue).pusch_td_alloc_list;
+  const auto ded_list = make_pusch_td_alloc_list(ue);
   ASSERT_FALSE(ded_list.empty());
 
   const auto offers_k2 = [](const auto& list, uint8_t k2) {
@@ -213,9 +220,9 @@ TEST_F(du_pxsch_repetition_resource_manager_test, when_ue_does_not_support_pusch
 
   // No UE capabilities available.
   pusch_mng.alloc_resources(ue);
-  ASSERT_TRUE(get_pusch_cfg(ue).pusch_td_alloc_list.empty());
+  ASSERT_TRUE(make_pusch_td_alloc_list(ue).empty());
 
   // UE capabilities without pusch-RepetitionTypeA-r16/puschTypeA-RepetitionsAvailSlot-r17 support.
   pusch_mng.update_resources(ue, make_caps(16, false));
-  ASSERT_TRUE(get_pusch_cfg(ue).pusch_td_alloc_list.empty());
+  ASSERT_TRUE(make_pusch_td_alloc_list(ue).empty());
 }

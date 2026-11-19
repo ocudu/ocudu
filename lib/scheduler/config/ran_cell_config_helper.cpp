@@ -402,6 +402,17 @@ ran_cell_config config_helpers::make_default_ran_cell_config(const cell_config_b
   return cfg;
 }
 
+beta_offsets config_helpers::make_default_uci_on_pusch_beta_offsets()
+{
+  return beta_offsets{.beta_offset_ack_idx_1    = 9,
+                      .beta_offset_ack_idx_2    = 9,
+                      .beta_offset_ack_idx_3    = 9,
+                      .beta_offset_csi_p1_idx_1 = 9,
+                      .beta_offset_csi_p1_idx_2 = 9,
+                      .beta_offset_csi_p2_idx_1 = 9,
+                      .beta_offset_csi_p2_idx_2 = 9};
+}
+
 csi_helper::csi_meas_config_builder_params
 config_helpers::make_csi_meas_config_builder_params(const ran_cell_config& cell_cfg)
 {
