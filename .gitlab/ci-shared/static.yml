@@ -130,6 +130,12 @@ include:
     - cd $CPP_SRC_DIR
     - $CI_PROJECT_DIR/.gitlab/ci/static/high-resolution-clock-check.sh
 
+.cuda-last-error:
+  extends: .static
+  script:
+    - cd $CPP_SRC_DIR
+    - $CI_PROJECT_DIR/.gitlab/ci/static/cuda-last-error-check.sh
+
 .dco:
   extends: .static
   stage: ci

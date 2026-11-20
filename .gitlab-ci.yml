@@ -342,6 +342,28 @@ high-resolution-clock:
       optional: true
       artifacts: false
 
+cuda-last-error:
+  extends: .cuda-last-error
+  rules:
+    - if: $ON_MR
+      changes: &cuda_changes
+        paths:
+          - "**/cuda/**/*"
+          - "lib/**/*cuda*"
+          - "lib/**/*gpu*"
+          - "include/**/*cuda*"
+          - "include/**/*gpu*"
+          - "tests/**/*cuda*"
+          - "tests/**/*gpu*"
+          - "apps/**/*cuda*"
+          - "apps/**/*gpu*"
+          - cmake/modules/add_cuda_test.cmake
+          - cmake/modules/FindVkFFT.cmake
+  needs:
+    - job: trigger static
+      optional: true
+      artifacts: false
+
 dco:
   extends: .dco
   rules:
