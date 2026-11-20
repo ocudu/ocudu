@@ -86,7 +86,7 @@ struct srs_estimator_time_alignment {
 
 /// Channel the estimate measured, and the powers it rests on.
 struct srs_estimator_measurements {
-  /// Channel coefficient of each receive and transmit port pair, the receive port varying fastest.
+  /// Channel coefficient of each receive and transmit port pair, the transmit port varying fastest.
   static_vector<cf_t, SRS_ESTIMATOR_MAX_RX_PORTS * SRS_ESTIMATOR_MAX_TX_PORTS> coefficients;
   /// Average energy per resource element, in linear scale.
   float epre_linear = 0.0F;
