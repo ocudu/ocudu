@@ -1420,8 +1420,7 @@ cuda_result transport_block_encoder::impl::encoder_encode(transport_block_encode
       cb_words,
       handle->tb_cfg.ldpc_cfg.num_filler_bits);
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the segmentation kernel");
-      !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the segmentation kernel"); !status.has_value()) {
     return status;
   }
 
@@ -1629,8 +1628,7 @@ cuda_result transport_block_encoder::impl::encoder_encode(transport_block_encode
         total_bits,
         output_bytes);
 
-    if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the interleave and scramble kernel");
-        !status.has_value()) {
+    if (cuda_result status = check_last_cuda_error("launch the interleave and scramble kernel"); !status.has_value()) {
       return status;
     }
 
@@ -1699,8 +1697,7 @@ cuda_result transport_block_encoder::impl::encoder_encode(transport_block_encode
           d_rate_matched.data(), d_interleaved.data(), nof_short, E_short, E_long, rm_words, num_cbs, total_bits);
     }
 
-    if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the interleave kernel");
-        !status.has_value()) {
+    if (cuda_result status = check_last_cuda_error("launch the interleave kernel"); !status.has_value()) {
       return status;
     }
 
@@ -1716,8 +1713,7 @@ cuda_result transport_block_encoder::impl::encoder_encode(transport_block_encode
     int num_byte_blocks = (output_bytes + block_size - 1) / block_size;
     bits_to_bytes_kernel<<<num_byte_blocks, block_size, 0, native_stream>>>(d_final_output, d_output, output_bytes);
 
-    if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the bit packing kernel");
-        !status.has_value()) {
+    if (cuda_result status = check_last_cuda_error("launch the bit packing kernel"); !status.has_value()) {
       return status;
     }
   }

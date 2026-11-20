@@ -5926,8 +5926,7 @@ cuda_result ldpc_decoder::impl::decoder_decode_batch(ldpc_decoder::impl* handle,
         );
   }
 
-  if (cuda_result status = check_cuda_error(static_cast<int>(cudaPeekAtLastError()), "LDPC decoding");
-      !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("LDPC decoding"); !status.has_value()) {
     return status;
   }
 
@@ -6585,8 +6584,7 @@ cuda_result ldpc_decoder::impl::decoder_decode_batch_half(ldpc_decoder::impl* ha
 
   } // end FP16 dispatch scope
 
-  if (cuda_result status = check_cuda_error(static_cast<int>(cudaPeekAtLastError()), "LDPC decoding");
-      !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("LDPC decoding"); !status.has_value()) {
     return status;
   }
 

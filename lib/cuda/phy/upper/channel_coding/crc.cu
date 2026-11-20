@@ -1827,7 +1827,7 @@ cuda_result crc24a_compute_batch(uint32_t*          d_crc_out,
   crc24a_batch_kernel<<<num_tbs, BATCH_CRC24A_BLOCK_SIZE, 0, native_stream>>>(
       d_tb_data, d_crc_out, tb_stride_bytes, tb_size_bits);
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return status;
   }
   return {};
@@ -1847,7 +1847,7 @@ cuda_result crc24b_compute(uint32_t* d_crc, const uint8_t* d_data, unsigned num_
 
   crc24b_kernel<<<1, 1, 0, native_stream>>>(d_data, d_crc, num_bytes);
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return status;
   }
   return {};
@@ -1872,7 +1872,7 @@ cuda_result crc16_compute(uint16_t* d_crc, const uint8_t* d_data, unsigned num_b
     crc16_kernel<<<1, 1, 0, native_stream>>>(d_data, d_crc, num_bytes, num_bits);
   }
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return status;
   }
   return {};
@@ -1891,7 +1891,7 @@ cuda_result crc24a_compute_and_attach(uint8_t* d_tb_with_crc, unsigned tb_size_b
   // Single kernel: compute CRC-24A + attach (saves 1 launch + 1 memset!)
   crc24a_compute_and_attach_kernel<<<1, 32, 0, native_stream>>>(d_tb_with_crc, tb_size_bits);
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return status;
   }
   return {};
@@ -1910,7 +1910,7 @@ cuda_result crc16_compute_and_attach(uint8_t* d_tb_with_crc, unsigned tb_size_bi
   // Single kernel: compute CRC-16 + attach
   crc16_compute_and_attach_kernel<<<1, 32, 0, native_stream>>>(d_tb_with_crc, tb_size_bits);
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return status;
   }
   return {};
@@ -1946,7 +1946,7 @@ cuda_expected<bool> crc24a_check(const uint8_t* d_data, unsigned num_bits, const
   int total_bytes = (num_bits + 7) / 8;
 
   check_crc24a_kernel<<<1, 1, 0, native_stream>>>(d_data, total_bytes, s_d_crc_result);
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return make_unexpected(status.error());
   }
   if (cuda_result status = check_cuda_error(cudaStreamSynchronize(native_stream), "wait for the checksum kernel");
@@ -1977,7 +1977,7 @@ cuda_expected<bool> crc24b_check(const uint8_t* d_data, unsigned num_bits, const
   int total_bytes = (num_bits + 7) / 8;
 
   check_crc24b_kernel<<<1, 1, 0, native_stream>>>(d_data, total_bytes, s_d_crc_result);
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return make_unexpected(status.error());
   }
   if (cuda_result status = check_cuda_error(cudaStreamSynchronize(native_stream), "wait for the checksum kernel");
@@ -2010,7 +2010,7 @@ cuda_expected<bool> crc16_check(const uint8_t* d_data, unsigned num_bits, const 
   uint16_t* d_result16 = reinterpret_cast<uint16_t*>(s_d_crc_result);
 
   check_crc16_kernel<<<1, 1, 0, native_stream>>>(d_data, total_bytes, d_result16);
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return make_unexpected(status.error());
   }
   if (cuda_result status = check_cuda_error(cudaStreamSynchronize(native_stream), "wait for the checksum kernel");
@@ -2801,7 +2801,7 @@ cuda_result crc_check_batch_packed(int*               d_results,
       return make_unexpected(std::string("The CRC call carries an invalid configuration"));
   }
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return status;
   }
   return {};
@@ -2848,7 +2848,7 @@ cuda_result crc_check_batch_packed_uniform(int*               d_results,
       return make_unexpected(std::string("The CRC call carries an invalid configuration"));
   }
 
-  if (cuda_result status = check_cuda_error(cudaPeekAtLastError(), "launch the checksum kernel"); !status.has_value()) {
+  if (cuda_result status = check_last_cuda_error("launch the checksum kernel"); !status.has_value()) {
     return status;
   }
   return {};
