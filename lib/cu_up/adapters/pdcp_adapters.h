@@ -203,6 +203,16 @@ public:
     gtpu_handler->handle_sdu(std::move(pdu), sn);
   }
 
+  void on_forwarding_stopped() override
+  {
+    if (gtpu_handler == nullptr) {
+      ocudulog::fetch_basic_logger("PDCP").warning(
+          "Unconnected GTP-U handler in forwarding adapter. Dropping end-marker.");
+      return;
+    }
+    gtpu_handler->handle_forwarding_stopped();
+  }
+
 private:
   gtpu_tunnel_pdcp_tx_lower_layer_interface* gtpu_handler = nullptr;
 };

@@ -1710,5 +1710,5 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
 
 void pdcp_entity_tx::handle_end_marker()
 {
-  // forward_dn->stop_forwarding();
+  forward_dn->on_forwarding_stopped();
 }

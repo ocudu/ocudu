@@ -62,6 +62,8 @@ public:
 
   /// Forward DL PDCP SDU to GTP-U tunnel, along the sequence number.
   virtual void on_new_pdu(byte_buffer pdu, uint32_t pdcp_sn) = 0;
+
+  virtual void on_forwarding_stopped() = 0;
 };
 
 /// This interface represents the notification entry point of the transmitting side of a PDCP entity.

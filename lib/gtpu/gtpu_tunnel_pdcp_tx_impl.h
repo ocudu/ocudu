@@ -30,6 +30,7 @@ public:
 
   void stop();
   void handle_sdu(byte_buffer buf, uint32_t pdcp_pdu_number) override;
+  void handle_forwarding_stopped() override;
 
 private:
   /// Tx config.

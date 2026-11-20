@@ -87,3 +87,5 @@ void gtpu_tunnel_pdcp_tx_impl::handle_sdu(byte_buffer buf, uint32_t pdcp_pdu_num
       buf.begin(), buf.end(), "TX G-PDU. gpdu_len={} teid={} pdcp_pdu_num={}", buf.length(), hdr.teid, pdcp_pdu_number);
   send_pdu(std::move(buf), peer_sockaddr);
 }
+
+void gtpu_tunnel_pdcp_tx_impl::handle_forwarding_stopped() {}
