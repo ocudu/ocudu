@@ -50,6 +50,10 @@ static odu::du_low_config generate_du_low_config(const du_low_unit_config&      
       du_low.loggers.phy_rx_symbol_printer.triggers.pusch_threshold_sinr_dB;
   upper_phy_factory_config.rx_symbol_printer.triggers.pusch_threshold_iter =
       du_low.loggers.phy_rx_symbol_printer.triggers.pusch_threshold_iter;
+  upper_phy_factory_config.rx_symbol_printer.triggers.pucch_on_ko =
+      du_low.loggers.phy_rx_symbol_printer.triggers.pucch_on_ko;
+  upper_phy_factory_config.rx_symbol_printer.triggers.pucch_threshold_sinr_dB =
+      du_low.loggers.phy_rx_symbol_printer.triggers.pucch_threshold_sinr_dB;
   upper_phy_factory_config.rx_symbol_printer.triggers.srs_threshold_rsrp_dB =
       du_low.loggers.phy_rx_symbol_printer.triggers.srs_threshold_rsrp_dB;
   upper_phy_factory_config.ldpc_encoder_type          = "auto";

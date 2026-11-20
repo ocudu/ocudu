@@ -62,6 +62,18 @@ static void configure_cli11_log_args(CLI::App& app, du_low_unit_logger_config& l
                  "Minimum number of PUSCH decoder iterations to dump the uplink resource grid IQ symbols. Only works "
                  "if \"phy_rx_symbols_filename\" is set.")
       ->capture_default_str();
+  app.add_option("--phy_rx_symbols_pucch_on_ko",
+                 log_params.phy_rx_symbol_printer.triggers.pucch_on_ko,
+                 "Set to true to dump the uplink resource grid IQ symbols when a PUCCH carrying HARQ-ACK or CSI is not "
+                 "received successfully (SR-only occasions are ignored). Only works if \"phy_rx_symbols_filename\" is "
+                 "set.")
+      ->capture_default_str();
+  app.add_option(
+         "--phy_rx_symbols_pucch_threshold_sinr_dB",
+         log_params.phy_rx_symbol_printer.triggers.pucch_threshold_sinr_dB,
+         "Set to a SINR threshold in dB to dump the uplink resource grid IQ symbols when a successfully received PUCCH "
+         "has a SINR below this value. Only works if \"phy_rx_symbols_filename\" is set.")
+      ->capture_default_str();
   app.add_option(
          "--phy_rx_symbols_srs_threshold_rsrp_dB",
          log_params.phy_rx_symbol_printer.triggers.srs_threshold_rsrp_dB,

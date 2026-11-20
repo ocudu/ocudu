@@ -59,7 +59,28 @@ public:
   }
 
   // See the upper_phy_rx_results_notifier interface for documentation.
-  void on_new_pucch_results(const ul_pucch_results& result) override { base_notifier.on_new_pucch_results(result); }
+  void on_new_pucch_results(const ul_pucch_results& result) override
+  {
+    const pucch_uci_message& message = result.processor_result.message;
+    uci_status               status  = message.get_status();
+    std::optional<float>     sinr    = result.processor_result.csi.get_sinr_dB();
+
+    // Discarded transmissions carry no measurements - the grid content is not meaningful.
+    bool is_processed = sinr.has_value();
+    // SR-only occasions are DTX when there is no pending SR.
+    bool is_sr_only =
+        (message.get_expected_nof_harq_ack_bits() == 0) && (message.get_expected_nof_csi_part1_bits() == 0);
+
+    bool trigger = triggers.pucch_on_ko && is_processed && !is_sr_only && (status == uci_status::invalid);
+    trigger      = trigger || (!std::isnan(triggers.pucch_threshold_sinr_dB) && is_processed &&
+                          (status == uci_status::valid) && (sinr.value() < triggers.pucch_threshold_sinr_dB));
+
+    if (trigger) {
+      backend.on_grid_trigger(sector, result.context.slot);
+    }
+
+    base_notifier.on_new_pucch_results(result);
+  }
 
   // See the upper_phy_rx_results_notifier interface for documentation.
   void on_new_srs_results(const ul_srs_results& result) override
