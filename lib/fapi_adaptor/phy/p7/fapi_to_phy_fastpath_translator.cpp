@@ -426,7 +426,15 @@ static expected<uplink_pdus> translate_ul_tti_pdus_to_phy_pdus(const fapi::ul_tt
     }
 
     uplink_pdu_slot_repository::pusch_pdu& ul_pdu = pdus.pusch.emplace_back();
-    convert_pusch_fapi_to_phy(ul_pdu, pusch_pdu, msg.slot, carrier_cfg.num_rx_ant, part2_repo, ntn_k_mac_slots);
+    if (error_type<std::string> conversion =
+            convert_pusch_fapi_to_phy(ul_pdu, pusch_pdu, msg.slot, carrier_cfg.num_rx_ant, part2_repo, ntn_k_mac_slots);
+        !conversion.has_value()) {
+      logger.warning("Sector#{}: Skipping UL_TTI.request: invalid PUSCH PDU with the following error\n    {}",
+                     sector_id,
+                     conversion.error());
+      return make_unexpected(default_error_t{});
+    }
+
     // Each FAPI PUSCH PDU carries a single UE. The buffers are not needed for the validation.
     pusch_processor::ue_specific_parameters ue_params = {
         .grant = ul_pdu.ues.front().grant, .rm_buffer = unique_rx_buffer(), .data = {}};

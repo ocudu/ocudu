@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "ocudu/adt/expected.h"
 #include "ocudu/fapi/p7/messages/ul_pusch_pdu.h"
 #include "ocudu/phy/upper/uplink_pdu_slot_repository.h"
 
@@ -21,12 +22,13 @@ class uci_part2_correspondence_repository;
 /// \param[in]  num_rx_ant      Number of reception antennas.
 /// \param[in]  part2_repo      UCI Part2 correspondence repository.
 /// \param[in]  ntn_k_mac_slots Number of slots the gNB reception lags the UE transmission by.
-void convert_pusch_fapi_to_phy(uplink_pdu_slot_repository::pusch_pdu& pdu,
-                               const fapi::ul_pusch_pdu&              fapi_pdu,
-                               slot_point                             slot,
-                               uint16_t                               num_rx_ant,
-                               uci_part2_correspondence_repository&   part2_repo,
-                               unsigned                               ntn_k_mac_slots);
+/// \return An error describing the invalid field if the FAPI PDU cannot be converted, otherwise success.
+error_type<std::string> convert_pusch_fapi_to_phy(uplink_pdu_slot_repository::pusch_pdu& pdu,
+                                                  const fapi::ul_pusch_pdu&              fapi_pdu,
+                                                  slot_point                             slot,
+                                                  uint16_t                               num_rx_ant,
+                                                  uci_part2_correspondence_repository&   part2_repo,
+                                                  unsigned                               ntn_k_mac_slots);
 
 } // namespace fapi_adaptor
 } // namespace ocudu

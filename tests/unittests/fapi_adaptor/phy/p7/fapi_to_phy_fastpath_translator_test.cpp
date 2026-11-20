@@ -594,6 +594,31 @@ TEST_F(fapi_to_phy_translator_fixture, pusch_pdu_with_nof_layers_not_matching_dm
   ASSERT_EQ(error_msg.slot, slot);
 }
 
+/// Verify that a PUSCH PDU whose UCI Part2 size map index is out of the repository range is rejected.
+TEST_F(fapi_to_phy_translator_fixture, pusch_pdu_with_part2_size_map_index_out_of_range_is_rejected)
+{
+  translator.handle_new_slot(slot);
+
+  fapi::ul_tti_request msg;
+  msg.slot = slot;
+  {
+    auto& pusch = msg.pusch_pdus.emplace_back(unittest::build_valid_ul_pusch_pdu());
+    ASSERT_TRUE(pusch.uci_correspondence.has_value());
+    pusch.uci_correspondence->part2.front().part2_size_map_index = std::numeric_limits<uint16_t>::max();
+  }
+  translator.send_ul_tti_request(msg);
+
+  // The PDU must not reach the PHY.
+  ASSERT_TRUE(pdu_repo.get_pusch_pdus().empty());
+
+  // The UL_TTI.request must be reported as invalid.
+  ASSERT_TRUE(error_notifier_spy.has_on_error_indication_been_called());
+  const fapi::error_indication& error_msg = error_notifier_spy.get_message();
+  ASSERT_EQ(error_msg.message_id, fapi::message_type_id::ul_tti_request);
+  ASSERT_EQ(error_msg.error_code, fapi::error_code_id::msg_slot_err);
+  ASSERT_EQ(error_msg.slot, slot);
+}
+
 // ---- NTN k_mac PUCCH slot tests -------------------------------------------------------
 
 /// Verify that with ntn_k_mac_slots != 0 the FAPI translator sets the PUCCH format configuration slot offset to

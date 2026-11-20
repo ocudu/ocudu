@@ -27,9 +27,12 @@ public:
     ocudu_assert(!repo_map.empty(), "Empty container");
   }
 
+  /// Returns the number of entries in the repository.
+  unsigned size() const { return repo_map.size(); }
+
   /// \brief Returns a list of Part2 sizes related to Part1 parameters associated to the given index.
   ///
-  /// \note Index value must be valid.
+  /// \note Index value must be lower than \ref size(). Otherwise, the application terminates.
   span<const uint16_t> get_uci_part2_correspondence(unsigned index) const;
 };
 

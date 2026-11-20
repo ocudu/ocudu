@@ -35,23 +35,26 @@ static void fill_rb_allocation(pusch_processor::common_parameters& proc_pdu, con
       fapi_pdu.resource_allocation_1.vrbs.start(), fapi_pdu.resource_allocation_1.vrbs.length(), std::nullopt);
 }
 
-/// Fills the \c UCI parameters of the PUSCH UE grant.
-static void fill_uci(pusch_processor::ue_grant&           proc_pdu,
-                     const fapi::ul_pusch_pdu&            fapi_pdu,
-                     uci_part2_correspondence_repository& part2_repo)
+/// Fills the \c UCI parameters of the PUSCH UE grant. Returns an error if the UCI Part1 to Part2 correspondence is
+/// invalid.
+static error_type<std::string> fill_uci(pusch_processor::uci_description&    phy_uci,
+                                        const fapi::ul_pusch_pdu&            fapi_pdu,
+                                        uci_part2_correspondence_repository& part2_repo)
 {
   if (!fapi_pdu.pusch_uci.has_value()) {
     // Set every bitlength to 0.
-    proc_pdu.uci.nof_harq_ack   = 0U;
-    proc_pdu.uci.nof_csi_part1  = 0U;
-    proc_pdu.uci.csi_part2_size = {};
-
-    return;
+    phy_uci.nof_harq_ack          = 0U;
+    phy_uci.nof_csi_part1         = 0U;
+    phy_uci.csi_part2_size        = {};
+    phy_uci.alpha_scaling         = 0;
+    phy_uci.beta_offset_harq_ack  = 0;
+    phy_uci.beta_offset_csi_part1 = 0;
+    phy_uci.beta_offset_csi_part2 = 0;
+    return default_success_t();
   }
 
   // Fill the UCI parameters.
-  pusch_processor::uci_description& phy_uci  = proc_pdu.uci;
-  const fapi::ul_pusch_uci&         fapi_uci = *fapi_pdu.pusch_uci;
+  const fapi::ul_pusch_uci& fapi_uci = *fapi_pdu.pusch_uci;
 
   phy_uci.nof_harq_ack          = fapi_uci.harq_ack_bit.value();
   phy_uci.nof_csi_part1         = fapi_uci.csi_part1_bit.value();
@@ -59,14 +62,33 @@ static void fill_uci(pusch_processor::ue_grant&           proc_pdu,
   phy_uci.beta_offset_harq_ack  = beta_harq_ack_to_float(fapi_uci.beta_offset_harq_ack);
   phy_uci.beta_offset_csi_part1 = beta_csi_to_float(fapi_uci.beta_offset_csi1);
   phy_uci.beta_offset_csi_part2 = beta_csi_to_float(fapi_uci.beta_offset_csi2);
+  phy_uci.csi_part2_size        = {};
   if (!fapi_pdu.uci_correspondence.has_value()) {
-    phy_uci.csi_part2_size = {};
-    return;
+    return default_success_t();
   }
 
-  // UCI Part2 present.
+  // UCI Part2 present. Check CSI Part 2 parameters before indexing the repository or filling fixed-capacity containers.
   for (const auto& part2 : fapi_pdu.uci_correspondence->part2) {
-    ocudu_assert(part2.param_offsets.size() == part2.param_sizes.size(), "Both vectors sizes should be equal");
+    if (part2.param_offsets.size() != part2.param_sizes.size()) {
+      return make_unexpected(fmt::format("UCI Part2 number of parameter offsets (i.e., {}) does not match the number "
+                                         "of parameter sizes (i.e., {})",
+                                         part2.param_offsets.size(),
+                                         part2.param_sizes.size()));
+    }
+
+    if (part2.param_offsets.size() > uci_part2_size_description::max_nof_parameters) {
+      return make_unexpected(fmt::format("UCI Part2 number of parameters (i.e., {}) exceeds the maximum (i.e., {})",
+                                         part2.param_offsets.size(),
+                                         uci_part2_size_description::max_nof_parameters));
+    }
+
+    if (part2.part2_size_map_index >= part2_repo.size()) {
+      return make_unexpected(
+          fmt::format("UCI Part2 size map index (i.e., {}) is out of range, the repository has {} entries",
+                      part2.part2_size_map_index,
+                      part2_repo.size()));
+    }
+
     uci_part2_size_description::entry& entry = phy_uci.csi_part2_size.entries.emplace_back();
 
     for (unsigned i = 0, e = part2.param_offsets.size(); i != e; ++i) {
@@ -76,14 +98,16 @@ static void fill_uci(pusch_processor::ue_grant&           proc_pdu,
     span<const uint16_t> indices = part2_repo.get_uci_part2_correspondence(part2.part2_size_map_index);
     entry.map.assign(indices.begin(), indices.end());
   }
+
+  return default_success_t();
 }
 
-void ocudu::fapi_adaptor::convert_pusch_fapi_to_phy(uplink_pdu_slot_repository::pusch_pdu& pdu,
-                                                    const fapi::ul_pusch_pdu&              fapi_pdu,
-                                                    slot_point                             slot,
-                                                    uint16_t                               num_rx_ant,
-                                                    uci_part2_correspondence_repository&   part2_repo,
-                                                    unsigned                               ntn_k_mac_slots)
+error_type<std::string> ocudu::fapi_adaptor::convert_pusch_fapi_to_phy(uplink_pdu_slot_repository::pusch_pdu& pdu,
+                                                                       const fapi::ul_pusch_pdu&              fapi_pdu,
+                                                                       slot_point                             slot,
+                                                                       uint16_t                             num_rx_ant,
+                                                                       uci_part2_correspondence_repository& part2_repo,
+                                                                       unsigned ntn_k_mac_slots)
 {
   // Fill the PUSCH processor common parameters.
   pusch_processor::common_parameters& proc_pdu = pdu.common;
@@ -133,5 +157,5 @@ void ocudu::fapi_adaptor::convert_pusch_fapi_to_phy(uplink_pdu_slot_repository::
 
   fill_codeword(ue_pdu, fapi_pdu);
 
-  fill_uci(ue, fapi_pdu, part2_repo);
+  return fill_uci(ue.uci, fapi_pdu, part2_repo);
 }
