@@ -46,6 +46,9 @@ public:
 
   /// This callback is invoked on each generated PDU.
   virtual void on_new_pdu(byte_buffer pdu) = 0;
+
+  /// TODO.
+  virtual void on_stop_dl_forwarding() = 0;
 };
 
 /// This interface represents the entry point of the transmitting side of a SDAP entity.
@@ -56,6 +59,9 @@ public:
 
   /// Handle the incoming SDU.
   virtual void handle_sdu(byte_buffer sdu, qos_flow_id_t qos_flow_id) = 0;
+
+  /// Handle reception of End-Marker.
+  virtual void handle_end_marker_received(qos_flow_id_t qos_flow_id) = 0;
 };
 
 /// Interface for the SDAP entity.

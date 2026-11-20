@@ -16,18 +16,21 @@
 
 using namespace ocudu;
 
-class gtpu_tunnel_rx_lower_dummy : public gtpu_tunnel_psup_rx_lower_layer_notifier
+class gtpu_tunnel_rx_lower_dummy final : public gtpu_tunnel_psup_rx_lower_layer_notifier
 {
-  void on_new_sdu(byte_buffer sdu, qos_flow_id_t qos_flow_id) final
+  void on_new_sdu(byte_buffer sdu, qos_flow_id_t qos_flow_id) override
   {
     last_rx             = std::move(sdu);
     last_rx_qos_flow_id = qos_flow_id;
   }
 
+  void on_end_marker_received(qos_flow_id_t qos_flow_id) override {}
+
 public:
   byte_buffer   last_rx;
   qos_flow_id_t last_rx_qos_flow_id;
 };
+
 class gtpu_tunnel_tx_upper_dummy : public gtpu_tunnel_common_tx_upper_layer_notifier
 {
   void on_new_pdu(byte_buffer buf, const ::sockaddr_storage& dest_addr) final

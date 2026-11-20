@@ -147,6 +147,8 @@ public:
   /// function, will also be forwarded to the tunnel.
   void start_dl_forwarding(pdcp_tx_forward_notifier* tx_forward_) override;
 
+  void handle_end_marker() override;
+
   /// Get the TX SN size.
   pdcp_rlc_mode get_rlc_mode() const override { return cfg.rlc_mode; }
 

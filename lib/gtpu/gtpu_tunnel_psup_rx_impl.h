@@ -138,6 +138,13 @@ protected:
 
     logger.log_debug(pdu.buf.begin(), pdu.buf.end(), "RX PDU. pdu_len={} rx_state=[{}]", pdu_len, rx_state);
 
+    // Handle End-Marker if received.
+    if (pdu.hdr.message_type == GTPU_MSG_END_MARKER) {
+      logger.log_info("Received GTP-U end marker. qos={}", pdu_session_info.qos_flow_id);
+      lower_dn.on_end_marker_received(pdu_session_info.qos_flow_id);
+      return;
+    }
+
     if (!pdu.hdr.flags.seq_number || config.t_reordering.count() == 0) {
       // Forward this SDU straight away.
       byte_buffer      rx_sdu      = gtpu_extract_msg(std::move(pdu)); // header is invalidated after extraction

@@ -31,6 +31,12 @@ public:
     pdu_notifier.on_new_pdu(std::move(sdu));
   }
 
+  void handle_end_marker_received()
+  {
+    logger.log_debug("DL forwarding stopping. Cause: end-marker received. {}", qfi);
+    pdu_notifier.on_stop_dl_forwarding();
+  }
+
   drb_id_t get_drb_id() const { return drb_id; }
 
 private:

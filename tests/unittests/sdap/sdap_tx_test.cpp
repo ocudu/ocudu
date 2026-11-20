@@ -19,6 +19,8 @@ public:
 
   // sdap_tx_pdu_notifier interface
   void on_new_pdu(byte_buffer pdu) override { pdu_queue.push(std::move(pdu)); }
+
+  void on_stop_dl_forwarding() override {}
 };
 
 /// Fixture class for SDAP TX tests

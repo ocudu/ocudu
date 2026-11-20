@@ -49,6 +49,9 @@ public:
   /// \param sdu SDU to be passed down.
   /// \param qfi QoS flow ID that is associated with the SDU.
   virtual void on_new_sdu(byte_buffer sdu, qos_flow_id_t qfi) = 0;
+
+  /// \brief TODO
+  virtual void on_end_marker_received(qos_flow_id_t qfi) = 0;
 };
 
 } // namespace ocudu

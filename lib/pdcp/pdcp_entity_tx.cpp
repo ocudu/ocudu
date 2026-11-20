@@ -1707,3 +1707,8 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
   st = {count, count, count, count, count};
   logger.log_info("Setted PDCP TX state. {}", st);
 }
+
+void pdcp_entity_tx::handle_end_marker()
+{
+  // forward_dn->stop_forwarding();
+}

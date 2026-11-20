@@ -56,6 +56,16 @@ public:
     pdcp_handler->handle_sdu(std::move(pdu));
   }
 
+  void on_stop_dl_forwarding() override
+  {
+    if (pdcp_handler == nullptr) {
+      ocudulog::fetch_basic_logger("SDAP").warning("Unconnected PDCP handler. Dropping end-marker");
+      return;
+    }
+
+    pdcp_handler->handle_end_marker();
+  }
+
 private:
   pdcp_tx_upper_data_interface* pdcp_handler = nullptr;
 };

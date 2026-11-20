@@ -62,6 +62,18 @@ public:
     sdap_handler->handle_sdu(std::move(sdu), qos_flow_id);
   }
 
+  // See interface for documentation.
+  void on_end_marker_received(qos_flow_id_t qos_flow_id) override
+  {
+    ocudu_assert(sdap_handler != nullptr, "SDAP handler must not be nullptr");
+    if (sdap_handler == nullptr) {
+      ocudulog::fetch_basic_logger("GTPU", false).debug("Dropped DL GTP-U SDU. Adapter is disconnected.");
+      return;
+    }
+
+    sdap_handler->handle_end_marker_received(qos_flow_id);
+  }
+
 private:
   sdap_tx_sdu_handler* sdap_handler = nullptr;
 };

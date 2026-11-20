@@ -44,6 +44,16 @@ public:
     tx_it->second->handle_sdu(std::move(sdu));
   }
 
+  void handle_end_marker_received(qos_flow_id_t qos_flow_id) override
+  {
+    auto tx_it = tx_map.find(qos_flow_id);
+    if (tx_it == tx_map.end()) {
+      logger.log_warning("No mapping for SDU with {}", qos_flow_id);
+      return;
+    }
+    tx_it->second->handle_end_marker_received();
+  }
+
   bool is_mapped(qos_flow_id_t qfi) final { return tx_map.find(qfi) != tx_map.end(); }
 
   bool

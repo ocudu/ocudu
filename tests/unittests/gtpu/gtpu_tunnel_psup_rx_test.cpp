@@ -106,13 +106,15 @@ private:
 public:
 };
 
-class gtpu_tunnel_rx_lower_dummy : public gtpu_tunnel_psup_rx_lower_layer_notifier
+class gtpu_tunnel_rx_lower_dummy final : public gtpu_tunnel_psup_rx_lower_layer_notifier
 {
-  void on_new_sdu(byte_buffer sdu, qos_flow_id_t qos_flow_id) final
+  void on_new_sdu(byte_buffer sdu, qos_flow_id_t qos_flow_id) override
   {
     rx_sdus.push_back(std::move(sdu));
     rx_qfis.push_back(qos_flow_id);
   }
+
+  void on_end_marker_received(qos_flow_id_t qos_flow_id) override {}
 
 public:
   void clear()
