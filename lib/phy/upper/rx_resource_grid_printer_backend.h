@@ -93,7 +93,10 @@ public:
   ///
   /// Matches the requested slot against the buffered grid entry. If the slot matches, reads the antenna-port range
   /// [start_port, end_port) for every OFDM symbol in the slot, and appends the raw \c cf_t samples to the binary file.
-  /// The write is offloaded to the internal task worker. A warning is logged when the task queue is full.
+  /// If the grid for the slot is not buffered yet, which happens when a PDU ends before the last OFDM symbol of the
+  /// slot, the trigger is kept pending and the grid is written as soon as handle_rx_symbol() buffers it. Triggers for
+  /// slots whose grid has already been replaced by a newer one are dropped. The write is offloaded to the internal task
+  /// worker. A warning is logged when the task queue is full.
   ///
   /// \param sector  Sector identifier.
   /// \param slot    Slot point (SFN + slot index) identifying the resource grid to write.
@@ -112,43 +115,22 @@ public:
 
     // Queue trigger.
     if (not worker.push_task([this, sector, slot, tk = std::move(token)]() {
+          unsigned index = slot.system_slot() % nof_slots_timeout;
+
           // Select resource grid/slot entry.
-          slot_entry<shared_resource_grid>& slot_rg =
-              sectors[sector].grid_entries[slot.system_slot() % nof_slots_timeout];
+          slot_entry<shared_resource_grid>& slot_rg = sectors[sector].grid_entries[index];
 
-          // Skip if the slot is not matched.
           if (slot_rg.slot != slot) {
-            return;
-          }
-
-          // Exchange the grid with an invalid one. Skip further steps if it is invalid.
-          shared_resource_grid grid = std::exchange(slot_rg.resource, {});
-          if (!grid) {
-            return;
-          }
-
-          // Obtain reference to the resource grid reader.
-          const resource_grid_reader& rg_reader = grid->get_reader();
-
-          // Save the resource grid.
-          for (unsigned i_port = start_port; i_port != end_port; ++i_port) {
-            for (unsigned symbol_idx = 0; symbol_idx != nof_symbols; ++symbol_idx) {
-              rg_reader.get(temp_buffer, i_port, symbol_idx, 0);
-              file.write(reinterpret_cast<const char*>(temp_buffer.data()), temp_buffer.size() * sizeof(cf_t));
+            // The grid is not buffered yet - keep the trigger pending until handle_rx_symbol() buffers it.
+            if (!slot_rg.slot.valid() || (slot_rg.slot < slot)) {
+              sectors[sector].pending_grid_triggers[index] = slot;
             }
+            // Otherwise, the trigger is late and its grid has already been replaced by a newer one - drop it.
+            return;
           }
 
-          // Log the resource grid information.
-          unsigned nof_complex_floats = temp_buffer.size() * nof_symbols * (end_port - start_port);
-          logger.info(slot.sfn(),
-                      slot.slot_index(),
-                      "RX_SYMBOL: sector={} offset={} size={}",
-                      sector,
-                      file_offset,
-                      nof_complex_floats);
-
-          // Advance file offset.
-          file_offset += nof_complex_floats;
+          // Exchange the grid with an invalid one, as it is written only once.
+          write_grid(sector, slot, std::exchange(slot_rg.resource, {}));
         })) {
       logger.warning(
           slot.sfn(), slot.slot_index(), "RX_SYMBOL: Failed to write UL samples. Cause: task worker queue is full");
@@ -272,10 +254,20 @@ public:
 
     // Queue write request.
     if (not worker.push_task([this, context, rg = grid.copy(), tk = std::move(token)]() mutable {
-          slot_entry<shared_resource_grid>& entry =
-              sectors[context.sector].grid_entries[context.slot.system_slot() % nof_slots_timeout];
-          entry.slot     = context.slot;
-          entry.resource = std::move(rg);
+          unsigned           index  = context.slot.system_slot() % nof_slots_timeout;
+          sector_repository& sector = sectors[context.sector];
+
+          slot_entry<shared_resource_grid>& entry = sector.grid_entries[index];
+          entry.slot                              = context.slot;
+          entry.resource                          = std::move(rg);
+
+          // Write the grid right away if a trigger for this slot arrived before the grid was buffered. Any other
+          // pending trigger with the same index is stale (its grid was never buffered) and it expires here, so that it
+          // cannot match a grid with the same slot identity after the SFN wraps around.
+          slot_point pending_trigger = std::exchange(sector.pending_grid_triggers[index], slot_point());
+          if (pending_trigger == context.slot) {
+            write_grid(context.sector, context.slot, std::exchange(entry.resource, {}));
+          }
         })) {
       logger.warning(context.slot.sfn(),
                      context.slot.slot_index(),
@@ -371,7 +363,47 @@ private:
     std::vector<std::unique_ptr<upper_phy_rx_results_notifier>>     notifiers;
     std::array<slot_entry<shared_prach_buffer>, nof_slots_timeout>  prach_entries;
     std::array<slot_entry<shared_resource_grid>, nof_slots_timeout> grid_entries;
+    /// \brief Slots whose grid trigger arrived before the grid was buffered, indexed like \c grid_entries.
+    ///
+    /// An invalid slot point means no pending trigger. Each entry is cleared by the next grid buffered with the same
+    /// index, whether it matches or not, so a pending trigger lives for at most \c nof_slots_timeout slots.
+    std::array<slot_point, nof_slots_timeout> pending_grid_triggers;
   };
+
+  /// \brief Writes a buffered resource grid to the file.
+  ///
+  /// Reads the antenna-port range [start_port, end_port) for every OFDM symbol in the slot and appends the raw \c cf_t
+  /// samples to the binary file. It must be called from the task worker. It does nothing if the grid is invalid, for
+  /// instance when it has already been written by a previous trigger.
+  void write_grid(unsigned sector, slot_point slot, shared_resource_grid grid)
+  {
+    if (!grid) {
+      return;
+    }
+
+    // Obtain reference to the resource grid reader.
+    const resource_grid_reader& rg_reader = grid->get_reader();
+
+    // Save the resource grid.
+    for (unsigned i_port = start_port; i_port != end_port; ++i_port) {
+      for (unsigned symbol_idx = 0; symbol_idx != nof_symbols; ++symbol_idx) {
+        rg_reader.get(temp_buffer, i_port, symbol_idx, 0);
+        file.write(reinterpret_cast<const char*>(temp_buffer.data()), temp_buffer.size() * sizeof(cf_t));
+      }
+    }
+
+    // Log the resource grid information.
+    unsigned nof_complex_floats = temp_buffer.size() * nof_symbols * (end_port - start_port);
+    logger.info(slot.sfn(),
+                slot.slot_index(),
+                "RX_SYMBOL: sector={} offset={} size={}",
+                sector,
+                file_offset,
+                nof_complex_floats);
+
+    // Advance file offset.
+    file_offset += nof_complex_floats;
+  }
 
   /// Current byte offset in the output binary file (used for logging).
   size_t file_offset = 0;
