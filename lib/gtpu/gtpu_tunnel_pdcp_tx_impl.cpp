@@ -88,4 +88,23 @@ void gtpu_tunnel_pdcp_tx_impl::handle_sdu(byte_buffer buf, uint32_t pdcp_pdu_num
   send_pdu(std::move(buf), peer_sockaddr);
 }
 
-void gtpu_tunnel_pdcp_tx_impl::handle_forwarding_stopped() {}
+void gtpu_tunnel_pdcp_tx_impl::handle_forwarding_stopped()
+{
+  gtpu_header hdr         = {};
+  hdr.flags.version       = GTPU_FLAGS_VERSION_V1;
+  hdr.flags.protocol_type = GTPU_FLAGS_GTP_PROTOCOL;
+  hdr.flags.ext_hdr       = false;
+  hdr.message_type        = GTPU_MSG_END_MARKER;
+  hdr.length              = 4 + 4;
+  hdr.teid                = current_peer_teid;
+
+  byte_buffer buf;
+  bool        write_ok = gtpu_write_header(buf, hdr, logger);
+
+  if (!write_ok) {
+    logger.log_error("Dropped T-PDU, error writing GTP-U header. teid={}", hdr.teid);
+    return;
+  }
+  logger.log_info(buf.begin(), buf.end(), "TX end marker. gpdu_len={} teid={} pdcp_pdu_num={}", buf.length(), hdr.teid);
+  send_pdu(std::move(buf), peer_sockaddr);
+}

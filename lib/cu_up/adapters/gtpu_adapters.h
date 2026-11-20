@@ -103,8 +103,6 @@ public:
 #endif
   }
 
-  void on_forwarding_stopped() {}
-
 private:
   pdcp_tx_upper_data_interface* pdcp_handler = nullptr;
   ocudulog::basic_logger&       logger;
