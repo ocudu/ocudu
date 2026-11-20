@@ -1039,7 +1039,9 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
       if (cudaGraphLaunch(handle->graph_exec, native_stream) == cudaSuccess) {
         graph_launched = true;
       } else {
+        // The launch leaves its error latched, and the capture below starts a new attempt.
         destroy_graph(handle);
+        (void)cudaGetLastError();
       }
     }
 
@@ -1073,6 +1075,10 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
   }
 
   if (!graph_launched) {
+    // A capture that gives up leaves its error latched, and the check below covers only the
+    // launches this function makes.
+    (void)cudaGetLastError();
+
     cuda_result launch_status = launch_fast_auto_ta_operations(handle, d_grid_cbf16, native_stream);
     if (!launch_status.has_value()) {
       return make_unexpected(launch_status.error());
@@ -1088,7 +1094,7 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
     }
   }
 
-  if (cudaPeekAtLastError() != cudaSuccess) {
+  if (cudaGetLastError() != cudaSuccess) {
     return make_unexpected(std::string("The SRS estimation failed on the device"));
   }
   cuda_expected<cuda_wait_outcome> drained = stream.synchronize_for(wait_timeout);
