@@ -6122,7 +6122,7 @@ cuda_result ldpc_decoder::impl::decoder_decode_batch_half(ldpc_decoder::impl* ha
           cudaError_t err =
               cudaFuncSetAttribute(kernel_ptr, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shmem_size);
           if (err != cudaSuccess) {
-            cudaGetLastError();
+            (void)cudaGetLastError();
             return false;
           }
           return true;
@@ -6241,7 +6241,7 @@ cuda_result ldpc_decoder::impl::decoder_decode_batch_half(ldpc_decoder::impl* ha
         if (err == cudaSuccess) {
           return true;
         }
-        cudaGetLastError();
+        (void)cudaGetLastError();
       }
       return false;
     };
@@ -6763,7 +6763,7 @@ ldpc_decoder::impl::decoder_decode_batch_half_from_rate_matched(ldpc_decoder::im
     cudaError_t attr_err =
         cudaFuncSetAttribute(kernel_ptr, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)shmem_bytes);
     if (attr_err != cudaSuccess) {
-      cudaGetLastError();
+      (void)cudaGetLastError();
       return make_unexpected(std::string("The LDPC decoder reported a CUDA failure"));
     }
   }
