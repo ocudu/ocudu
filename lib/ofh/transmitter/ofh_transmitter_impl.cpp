@@ -12,19 +12,16 @@ using namespace ofh;
 
 static uplink_request_handler_impl_config generate_uplink_request_handler_config(const transmitter_config& tx_config)
 {
-  uplink_request_handler_impl_config config;
-  config.sector                                 = tx_config.sector;
-  config.is_prach_cp_enabled                    = tx_config.is_prach_cp_enabled;
-  config.is_prach_multiple_td_occasions_enabled = tx_config.is_prach_multiple_td_occasions_enabled;
-  config.prach_eaxc                             = tx_config.prach_eaxc;
-  config.ul_data_eaxc                           = tx_config.ul_eaxc;
-  config.tdd_config                             = tx_config.tdd_config;
-  config.cp                                     = tx_config.cp;
-  config.scs                                    = tx_config.scs;
-  config.tx_timing_params                       = tx_config.tx_timing_params;
-  config.enable_log_warnings_for_lates          = tx_config.enable_log_warnings_for_lates;
-
-  return config;
+  return {.sector                                 = tx_config.sector,
+          .is_prach_cp_enabled                    = tx_config.is_prach_cp_enabled,
+          .is_prach_multiple_td_occasions_enabled = tx_config.is_prach_multiple_td_occasions_enabled,
+          .prach_eaxc                             = tx_config.prach_eaxc,
+          .ul_data_eaxc                           = tx_config.ul_eaxc,
+          .tdd_config                             = tx_config.tdd_config,
+          .cp                                     = tx_config.cp,
+          .scs                                    = tx_config.scs,
+          .tx_timing_params                       = tx_config.tx_timing_params,
+          .enable_log_warnings_for_lates          = tx_config.enable_log_warnings_for_lates};
 }
 
 static uplink_request_handler_impl_dependencies
