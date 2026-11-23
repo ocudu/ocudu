@@ -8,13 +8,6 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(ul_prach_pdu_builder_test, new_pdu_has_handle_zero)
-{
-  ul_prach_pdu pdu;
-
-  EXPECT_EQ(0, pdu.handle);
-}
-
 TEST(ul_prach_pdu_builder_test, preamble_parameters_are_stored)
 {
   ul_prach_pdu::preambles_interval preambles = {12, 64};

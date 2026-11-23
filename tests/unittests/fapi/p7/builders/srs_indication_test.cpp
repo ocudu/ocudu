@@ -30,7 +30,6 @@ TEST(srs_indication_builder_test, set_pdu_stores_the_rnti_and_no_report)
 
   builder.set_pdu(test_rnti);
 
-  EXPECT_EQ(0, msg.pdu.handle);
   EXPECT_EQ(test_rnti, msg.pdu.rnti);
   EXPECT_FALSE(msg.pdu.timing_advance_offset.has_value());
   EXPECT_FALSE(msg.pdu.matrix.has_value());

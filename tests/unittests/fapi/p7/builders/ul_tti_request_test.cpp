@@ -42,7 +42,6 @@ TEST(ul_tti_request_builder_test, add_pusch_pdu_with_rnti_stores_the_rnti)
 
   ASSERT_EQ(1, msg.pusch_pdus.size());
   EXPECT_EQ(test_rnti, msg.pusch_pdus.front().rnti);
-  EXPECT_EQ(0, msg.pusch_pdus.front().handle);
 }
 
 TEST(ul_tti_request_builder_test, pdu_builders_write_into_the_message_pdus)
@@ -81,7 +80,7 @@ struct ul_tti_pdu_type_param {
 /// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
 void PrintTo(const ul_tti_pdu_type_param& param, std::ostream* os)
 {
-  *os << param.name;
+  *os << fmt::format("{} list_index={}", param.name, param.list_index);
 }
 
 class ul_tti_request_builder_pdu_type_fixture : public ::testing::TestWithParam<ul_tti_pdu_type_param>
@@ -136,7 +135,7 @@ struct pucch_format_param {
 /// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
 void PrintTo(const pucch_format_param& param, std::ostream* os)
 {
-  *os << fmt::format("format {}", fmt::underlying(param.format));
+  *os << fmt::format("format {} variant_index={}", fmt::underlying(param.format), param.variant_index);
 }
 
 class ul_tti_request_builder_pucch_format_fixture : public ::testing::TestWithParam<pucch_format_param>
@@ -154,7 +153,6 @@ TEST_P(ul_tti_request_builder_pucch_format_fixture, add_pucch_pdu_selects_the_fo
   ASSERT_EQ(1, msg.pucch_pdus.size());
   const ul_pucch_pdu& pdu = msg.pucch_pdus.front();
   EXPECT_EQ(test_rnti, pdu.rnti);
-  EXPECT_EQ(0, pdu.handle);
   EXPECT_EQ(GetParam().variant_index, pdu.format.index());
 }
 

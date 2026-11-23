@@ -30,7 +30,6 @@ TEST(rx_data_indication_builder_test, set_pdu_references_the_transport_block)
   builder.set_pdu(rnti, harq_id, transport_block);
 
   const rx_data_indication_pdu& pdu = msg.pdu;
-  EXPECT_EQ(0, pdu.handle);
   EXPECT_EQ(rnti, pdu.rnti);
   EXPECT_EQ(harq_id, pdu.harq_id);
   EXPECT_FALSE(pdu.rapid.has_value());

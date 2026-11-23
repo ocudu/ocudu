@@ -125,7 +125,7 @@ struct power_control_offset_ss_param {
 /// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
 void PrintTo(const power_control_offset_ss_param& param, std::ostream* os)
 {
-  *os << fmt::format("{}dB", param.value_dB);
+  *os << fmt::format("{}dB value={}", param.value_dB, fmt::underlying(param.value));
 }
 
 class power_control_offset_ss_fixture : public ::testing::TestWithParam<power_control_offset_ss_param>

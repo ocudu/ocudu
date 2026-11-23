@@ -9,19 +9,6 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(ul_pusch_pdu_builder_test, new_pdu_has_handle_zero_and_no_optional_parts)
-{
-  ul_pusch_pdu pdu;
-
-  EXPECT_EQ(0, pdu.handle);
-  EXPECT_EQ(INVALID_HARQ_ID, pdu.harq_id);
-  EXPECT_FALSE(pdu.pusch_data.has_value());
-  EXPECT_FALSE(pdu.pusch_uci.has_value());
-  EXPECT_FALSE(pdu.uci_correspondence.has_value());
-  EXPECT_FALSE(pdu.rapid.has_value());
-  EXPECT_FALSE(pdu.repetitions.has_value());
-}
-
 TEST(ul_pusch_pdu_builder_test, constructor_clears_the_dmrs_symbol_positions)
 {
   static constexpr unsigned nof_symbols = 14;

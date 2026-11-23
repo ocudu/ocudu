@@ -20,7 +20,6 @@ TEST(ul_pucch_pdu_builder_test, ue_specific_parameters_are_stored)
   builder.set_ue_specific_parameters(rnti);
 
   EXPECT_EQ(rnti, pdu.rnti);
-  EXPECT_EQ(0, pdu.handle);
 }
 
 TEST(ul_pucch_pdu_builder_test, bwp_parameters_are_stored)

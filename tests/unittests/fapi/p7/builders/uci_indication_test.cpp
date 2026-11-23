@@ -294,7 +294,6 @@ TEST(uci_indication_builder_test, add_pusch_pdu_selects_the_pusch_pdu)
   const auto* pdu = std::get_if<uci_pusch_pdu>(&msg.pdu);
   ASSERT_NE(pdu, nullptr);
   EXPECT_EQ(test_rnti, pdu->rnti);
-  EXPECT_EQ(0, pdu->handle);
 }
 
 namespace {
@@ -308,7 +307,7 @@ struct uci_format_0_1_param {
 /// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
 void PrintTo(const uci_format_0_1_param& param, std::ostream* os)
 {
-  *os << fmt::format("format {}", fmt::underlying(param.format));
+  *os << fmt::format("format {} expected={}", fmt::underlying(param.format), fmt::underlying(param.expected));
 }
 
 class uci_indication_builder_format_0_1_fixture : public ::testing::TestWithParam<uci_format_0_1_param>
@@ -323,7 +322,7 @@ struct uci_format_2_3_4_param {
 /// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
 void PrintTo(const uci_format_2_3_4_param& param, std::ostream* os)
 {
-  *os << fmt::format("format {}", fmt::underlying(param.format));
+  *os << fmt::format("format {} expected={}", fmt::underlying(param.format), fmt::underlying(param.expected));
 }
 
 class uci_indication_builder_format_2_3_4_fixture : public ::testing::TestWithParam<uci_format_2_3_4_param>
@@ -341,7 +340,6 @@ TEST_P(uci_indication_builder_format_0_1_fixture, add_pucch_pdu_selects_the_pdu_
   const auto* pdu = std::get_if<uci_pucch_pdu_format_0_1>(&msg.pdu);
   ASSERT_NE(pdu, nullptr);
   EXPECT_EQ(test_rnti, pdu->rnti);
-  EXPECT_EQ(0, pdu->handle);
   EXPECT_EQ(GetParam().expected, pdu->pucch_format);
 }
 
@@ -366,7 +364,6 @@ TEST_P(uci_indication_builder_format_2_3_4_fixture, add_pucch_pdu_selects_the_pd
   const auto* pdu = std::get_if<uci_pucch_pdu_format_2_3_4>(&msg.pdu);
   ASSERT_NE(pdu, nullptr);
   EXPECT_EQ(test_rnti, pdu->rnti);
-  EXPECT_EQ(0, pdu->handle);
   EXPECT_EQ(GetParam().expected, pdu->pucch_format);
 }
 

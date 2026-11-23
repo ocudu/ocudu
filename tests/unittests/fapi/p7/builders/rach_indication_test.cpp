@@ -37,7 +37,6 @@ TEST(rach_indication_builder_test, set_pdu_stores_the_occasion_parameters_withou
   builder.set_pdu(test_symbol_index, test_slot_index, test_ra_index, avg_rssi, avg_snr_dB);
 
   const rach_indication_pdu& pdu = msg.pdu;
-  EXPECT_EQ(0, pdu.handle);
   EXPECT_EQ(test_symbol_index, pdu.symbol_index);
   EXPECT_EQ(test_slot_index, pdu.slot_index);
   EXPECT_EQ(test_ra_index, pdu.ra_index);

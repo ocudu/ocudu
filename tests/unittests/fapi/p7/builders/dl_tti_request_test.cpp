@@ -86,7 +86,7 @@ struct dl_tti_pdu_type_param {
 /// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
 void PrintTo(const dl_tti_pdu_type_param& param, std::ostream* os)
 {
-  *os << param.name;
+  *os << fmt::format("{} list_index={}", param.name, param.list_index);
 }
 
 class dl_tti_request_builder_pdu_type_fixture : public ::testing::TestWithParam<dl_tti_pdu_type_param>
