@@ -12,6 +12,7 @@
 #include "ocudu/ran/pusch/tx_scheme_configuration.h"
 #include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
+#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/scheduler/rrm/cell_pucch_resources.h"
 #include <optional>
 
@@ -100,6 +101,8 @@ struct ue_pusch_rrm_config {
   pusch_mcs_table mcs_table = pusch_mcs_table::qam64;
   /// Codebook-based transmission of the PUSCH, with the maximum rank and the codebook subset of the UE.
   tx_scheme_codebook tx_cfg;
+  /// Number of SRS ports of the UE. The PUSCH codebook-based transmission and its DCI depend on it.
+  srs_config::srs_resource::nof_srs_ports nof_srs_ports = srs_config::srs_resource::nof_srs_ports::port1;
   /// Resource allocation type of the PUSCH.
   resource_allocation res_alloc = resource_allocation::type_1;
   /// Number of bits of the HARQ process number field of the DCI formats 0_1 and 0_2.
@@ -110,7 +113,7 @@ struct ue_pusch_rrm_config {
   bool operator==(const ue_pusch_rrm_config& other) const
   {
     return nof_harqs == other.nof_harqs and harq_mode == other.harq_mode and mcs_table == other.mcs_table and
-           tx_cfg == other.tx_cfg and res_alloc == other.res_alloc and
+           tx_cfg == other.tx_cfg and nof_srs_ports == other.nof_srs_ports and res_alloc == other.res_alloc and
            dci_harq_field_size == other.dci_harq_field_size and max_nof_repetitions == other.max_nof_repetitions;
   }
 };
@@ -125,12 +128,27 @@ struct ue_cg_rrm_config {
   bool operator==(const ue_cg_rrm_config& other) const { return cg_offset == other.cg_offset and vrbs == other.vrbs; }
 };
 
+/// SRS resource that the RRM allocates to a UE.
+struct ue_srs_rrm_config {
+  /// ID of the SRS resource of the UE in the cell. See \ref cell_srs_rrm_config::res.
+  uint16_t cell_res_id = 0;
+  /// Slot offset of the SRS within its period. Only the periodic SRS uses it.
+  uint16_t offset = 0;
+
+  bool operator==(const ue_srs_rrm_config& other) const
+  {
+    return cell_res_id == other.cell_res_id and offset == other.offset;
+  }
+};
+
 /// Resources that the RRM allocates to a UE in a cell.
 struct ue_rrm_config {
   ue_pucch_rrm_config pucch;
   ue_csi_rrm_config   csi;
   ue_pdsch_rrm_config pdsch;
   ue_pusch_rrm_config pusch;
+  /// SRS resource of the UE. Absent if the cell has no SRS.
+  std::optional<ue_srs_rrm_config> srs;
   /// \brief Configured grant of the UE. Absent if the UE has none.
   ///
   /// A Type 2 configured grant has no resources of the UE, because the activation DCI provides the grant. Thus, only
@@ -140,7 +158,7 @@ struct ue_rrm_config {
   bool operator==(const ue_rrm_config& other) const
   {
     return pucch == other.pucch and csi == other.csi and pdsch == other.pdsch and pusch == other.pusch and
-           cg == other.cg;
+           srs == other.srs and cg == other.cg;
   }
 };
 

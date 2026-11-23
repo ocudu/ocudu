@@ -4,6 +4,8 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "ocudu/scheduler/rrm/cell_rrm_config.h"
+#include "srs_resource_generator.h"
+#include "srs_resource_manager_helpers.h"
 #include "ocudu/scheduler/config/csi_helper.h"
 #include "ocudu/scheduler/config/pucch_resource_generator.h"
 #include "ocudu/scheduler/config/pusch_td_resource_indices.h"
@@ -235,12 +237,42 @@ cell_cg_rrm_config ocudu::make_cell_cg_rrm_config(const ran_cell_config& cell_cf
   return cfg;
 }
 
+std::optional<cell_srs_rrm_config> ocudu::make_cell_srs_rrm_config(const ran_cell_config& cell_cfg)
+{
+  if (not cell_cfg.init_bwp.srs_cfg.has_value()) {
+    return std::nullopt;
+  }
+  const srs_builder_params& params = *cell_cfg.init_bwp.srs_cfg;
+
+  cell_srs_rrm_config srs;
+  srs.type                    = params.srs_type_enabled;
+  srs.period_or_prohibit_time = params.srs_period_prohib_time;
+  srs.tx_comb                 = params.tx_comb;
+  srs.p0                      = static_cast<int16_t>(params.p0);
+
+  const srs_res_mng_details::srs_freq_params freq_params = srs_res_mng_details::compute_srs_freq_params(cell_cfg);
+  srs.c_srs                                              = static_cast<uint8_t>(freq_params.c_srs);
+  srs.freq_domain_shift                                  = static_cast<uint16_t>(freq_params.freq_shift);
+
+  if (srs.type == srs_type::aperiodic) {
+    srs.aperiodic_slot_offset = srs_res_mng_details::compute_aperiodic_slot_offset(cell_cfg);
+    // NOTE: If there is pattern2, then we expect pattern 2 to have the same number of symbols in the special slot as
+    // pattern1.
+    const bool use_special_slot_only = cell_cfg.tdd_cfg.has_value() and cell_cfg.tdd_cfg->pattern1.nof_ul_symbols != 0;
+    srs.res                          = generate_cell_srs_list(cell_cfg, use_special_slot_only);
+  } else {
+    srs.res = generate_cell_srs_list(cell_cfg);
+  }
+  return srs;
+}
+
 cell_rrm_config ocudu::make_cell_rrm_config(const ran_cell_config& cell_cfg)
 {
   return cell_rrm_config{.pucch = make_cell_pucch_rrm_config(cell_cfg),
                          .pdsch = make_cell_pdsch_rrm_config(cell_cfg),
                          .csi   = make_cell_csi_rrm_config(cell_cfg),
                          .pusch = make_cell_pusch_rrm_config(cell_cfg),
+                         .srs   = make_cell_srs_rrm_config(cell_cfg),
                          .cg    = cell_cfg.init_bwp.cg_cfg.has_value()
                                       ? std::make_optional(make_cell_cg_rrm_config(cell_cfg))
                                       : std::nullopt};

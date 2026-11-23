@@ -16,8 +16,10 @@
 #include "ocudu/ran/sch/tbs_calculator.h"
 #include "ocudu/ran/sr_configuration.h"
 #include "ocudu/ran/uci/uci_configuration.h"
+#include "ocudu/scheduler/config/srs_builder_params.h"
 #include "ocudu/scheduler/result/resource_block_group.h"
 #include "ocudu/scheduler/rrm/cell_pucch_resources.h"
+#include "ocudu/scheduler/rrm/du_srs_resource.h"
 #include <optional>
 #include <vector>
 
@@ -39,6 +41,28 @@ struct cell_pucch_rrm_config {
 
 /// Size of the static PRB bundle of the PDSCH. See TS 38.214, Section 5.1.2.3.
 enum class pdsch_prb_bundle_size { n4, wideband };
+
+/// SRS parameters of the UEs of a cell.
+struct cell_srs_rrm_config {
+  /// Type of SRS of the UEs.
+  srs_type type = srs_type::periodic;
+  /// Period of the periodic SRS, or prohibit time of the aperiodic SRS, in slots. See TS 38.331, \c
+  /// periodicityAndOffset-p, \c SRS-Resource, for the period.
+  srs_periodicity period_or_prohibit_time = srs_periodicity::sl40;
+  /// Size of the transmission comb of the SRS resources. See TS 38.331, \c transmissionComb.
+  tx_comb_size tx_comb = tx_comb_size::n4;
+  /// \c c-SRS of the SRS resources. See TS 38.331, \c SRS-Resource.
+  uint8_t c_srs = 0;
+  /// \c freqDomainShift of the SRS resources, in CRBs. See TS 38.331, \c SRS-Resource.
+  uint16_t freq_domain_shift = 0;
+  /// \c p0 of the SRS resource sets, in dBm. See TS 38.331, \c SRS-ResourceSet.
+  int16_t p0 = -84;
+  /// Slot offset between the DCI and the SRS. Only the aperiodic SRS uses it. See TS 38.331, \c slotOffset, \c
+  /// SRS-ResourceSet.
+  unsigned aperiodic_slot_offset = 0;
+  /// SRS resources of the cell. The UEs share them.
+  std::vector<du_srs_resource> res;
+};
 
 /// PDSCH parameters of the UEs of a cell.
 struct cell_pdsch_rrm_config {
@@ -126,6 +150,8 @@ struct cell_rrm_config {
   cell_pdsch_rrm_config pdsch;
   cell_csi_rrm_config   csi;
   cell_pusch_rrm_config pusch;
+  /// SRS of the cell. Absent if the cell has no SRS.
+  std::optional<cell_srs_rrm_config> srs;
   /// Configured grant of the cell. Absent if the cell has none.
   std::optional<cell_cg_rrm_config> cg;
 };
@@ -157,6 +183,10 @@ make_ue_pdsch_td_alloc_list(span<const pdsch_time_domain_resource_allocation> ce
 /// \param[in] nof_repetitions Number of PUSCH repetitions of the UE. A value of 1 means no repetitions.
 std::vector<pusch_time_domain_resource_allocation>
 make_ue_pusch_td_alloc_list(span<const pusch_time_domain_resource_allocation> cell_rep_list, unsigned nof_repetitions);
+
+/// Generates the SRS parameters and resources that the RRM allocates to the UEs of a cell. Empty if the cell has no
+/// SRS.
+std::optional<cell_srs_rrm_config> make_cell_srs_rrm_config(const ran_cell_config& cell_cfg);
 
 /// Generates the CSI resources that the RRM allocates to the UEs of a cell.
 cell_csi_rrm_config make_cell_csi_rrm_config(const ran_cell_config& cell_cfg);
