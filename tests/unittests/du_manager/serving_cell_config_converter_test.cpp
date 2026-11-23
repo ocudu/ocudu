@@ -81,29 +81,27 @@ static srs_config make_initial_srs_config()
 
   cfg.srs_res_set_list.push_back(srs_config::srs_resource_set{
       .id              = static_cast<srs_config::srs_res_set_id>(0),
-      .srs_res_id_list = {static_cast<srs_config::srs_res_id>(0)},
+      .srs_res_id_list = {static_cast<srs_res_id>(0)},
       .res_type =
           srs_config::srs_resource_set::aperiodic_resource_type{.aperiodic_srs_res_trigger = 1, .slot_offset = 2},
       .srs_res_set_usage  = srs_usage::codebook,
       .srs_pwr_ctrl_alpha = alpha::alpha1,
       .p0                 = -80});
-  srs_config::srs_resource::tx_comb_params tx_comb{
-      .size = tx_comb_size::n2, .tx_comb_offset = 0, .tx_comb_cyclic_shift = 0};
-  cfg.srs_res_list.push_back(srs_config::srs_resource{
-      .id                    = srs_config::srs_res_id_t{0U, static_cast<srs_config::srs_res_id>(0)},
-      .nof_ports             = srs_config::srs_resource::nof_srs_ports::port1,
-      .tx_comb               = tx_comb,
-      .res_mapping           = srs_config::resource_mapping{.start_pos   = 2,
-                                                            .nof_symb    = srs_nof_symbols::n1,
-                                                            .rept_factor = srs_nof_symbols::n1},
-      .freq_domain_pos       = 0,
-      .freq_domain_shift     = 0,
-      .freq_hop              = srs_config::srs_resource::frequency_hopping{.c_srs = 0, .b_srs = 0, .b_hop = 0},
-      .grp_or_seq_hop        = srs_group_or_sequence_hopping::neither,
-      .res_type              = srs_resource_type::aperiodic,
-      .sequence_id           = 40,
-      .spatial_relation_info = srs_config::srs_resource::srs_spatial_relation_info{
-          .reference_signal = static_cast<nzp_csi_rs_res_id_t>(0)}});
+  srs_resource::tx_comb_params tx_comb{.size = tx_comb_size::n2, .tx_comb_offset = 0, .tx_comb_cyclic_shift = 0};
+  cfg.srs_res_list.push_back(srs_resource{
+      .id        = srs_res_id_t{0U, static_cast<srs_res_id>(0)},
+      .nof_ports = srs_resource::nof_srs_ports::port1,
+      .tx_comb   = tx_comb,
+      .res_mapping =
+          resource_mapping{.start_pos = 2, .nof_symb = srs_nof_symbols::n1, .rept_factor = srs_nof_symbols::n1},
+      .freq_domain_pos   = 0,
+      .freq_domain_shift = 0,
+      .freq_hop          = srs_resource::frequency_hopping{.c_srs = 0, .b_srs = 0, .b_hop = 0},
+      .grp_or_seq_hop    = srs_group_or_sequence_hopping::neither,
+      .res_type          = srs_resource_type::aperiodic,
+      .sequence_id       = 40,
+      .spatial_relation_info =
+          srs_resource::srs_spatial_relation_info{.reference_signal = static_cast<nzp_csi_rs_res_id_t>(0)}});
 
   return cfg;
 }
@@ -851,7 +849,7 @@ TEST(serving_cell_config_converter_test, test_ue_custom_srs_cfg_conversion)
   semi_persistent_resource.associated_csi_rs = static_cast<nzp_csi_rs_res_id_t>(1);
   dest_pusch_cfg.srs_res_set_list.push_back(
       srs_config::srs_resource_set{.id                 = static_cast<srs_config::srs_res_set_id>(1),
-                                   .srs_res_id_list    = {static_cast<srs_config::srs_res_id>(1)},
+                                   .srs_res_id_list    = {static_cast<srs_res_id>(1)},
                                    .res_type           = semi_persistent_resource,
                                    .srs_res_set_usage  = srs_usage::non_codebook,
                                    .srs_pwr_ctrl_alpha = alpha::alpha07,
@@ -859,27 +857,26 @@ TEST(serving_cell_config_converter_test, test_ue_custom_srs_cfg_conversion)
   // Release.
   dest_pusch_cfg.srs_res_set_list.erase(dest_pusch_cfg.srs_res_set_list.begin());
 
-  srs_config::srs_resource::tx_comb_params tx_comb = {
+  srs_resource::tx_comb_params tx_comb = {
       .size = ocudu::tx_comb_size::n4, .tx_comb_offset = 0, .tx_comb_cyclic_shift = 0};
-  dest_pusch_cfg.srs_res_list.push_back(srs_config::srs_resource{
-      .id                    = srs_config::srs_res_id_t{0U, static_cast<srs_config::srs_res_id>(1)},
-      .nof_ports             = srs_config::srs_resource::nof_srs_ports::port1,
-      .tx_comb               = tx_comb,
-      .res_mapping           = srs_config::resource_mapping{.start_pos   = 50,
-                                                            .nof_symb    = srs_nof_symbols::n1,
-                                                            .rept_factor = srs_nof_symbols::n1},
+  dest_pusch_cfg.srs_res_list.push_back(srs_resource{
+      .id        = srs_res_id_t{0U, static_cast<srs_res_id>(1)},
+      .nof_ports = srs_resource::nof_srs_ports::port1,
+      .tx_comb   = tx_comb,
+      .res_mapping =
+          resource_mapping{.start_pos = 50, .nof_symb = srs_nof_symbols::n1, .rept_factor = srs_nof_symbols::n1},
       .freq_domain_pos       = 0,
       .freq_domain_shift     = 0,
-      .freq_hop              = srs_config::srs_resource::frequency_hopping{.c_srs = 0, .b_srs = 0, .b_hop = 0},
+      .freq_hop              = srs_resource::frequency_hopping{.c_srs = 0, .b_srs = 0, .b_hop = 0},
       .grp_or_seq_hop        = srs_group_or_sequence_hopping::group_hopping,
       .res_type              = srs_resource_type::semi_persistent,
       .sequence_id           = 41,
-      .spatial_relation_info = srs_config::srs_resource::srs_spatial_relation_info{
-          .reference_signal = srs_config::srs_resource::srs_spatial_relation_info::srs_ref_signal{
-              .res_id = static_cast<srs_config::srs_res_id>(1), .ul_bwp = static_cast<bwp_id_t>(1)}}});
+      .spatial_relation_info = srs_resource::srs_spatial_relation_info{
+          .reference_signal = srs_resource::srs_spatial_relation_info::srs_ref_signal{
+              .res_id = static_cast<srs_res_id>(1), .ul_bwp = static_cast<bwp_id_t>(1)}}});
 
   dest_pusch_cfg.srs_res_list.back().periodicity_and_offset.emplace(
-      srs_config::srs_periodicity_and_offset{.period = ocudu::srs_periodicity::sl10, .offset = 5});
+      srs_periodicity_and_offset{.period = ocudu::srs_periodicity::sl10, .offset = 5});
 
   // Release.
   dest_pusch_cfg.srs_res_list.erase(dest_pusch_cfg.srs_res_list.begin());

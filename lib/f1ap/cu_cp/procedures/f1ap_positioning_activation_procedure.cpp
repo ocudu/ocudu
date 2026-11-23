@@ -140,7 +140,7 @@ static inline asn1::f1ap::ref_sig_c ref_sig_to_asn1(const spatial_relation_info_
 
   if (std::holds_alternative<nzp_csi_rs_res_id_t>(ref_sig)) {
     asn1_ref_sig.set_nzp_csi_rs() = std::get<nzp_csi_rs_res_id_t>(ref_sig);
-  } else if (std::holds_alternative<srs_config::srs_res_id>(ref_sig)) {
+  } else if (std::holds_alternative<srs_res_id>(ref_sig)) {
     ssb_t              ssb      = std::get<ssb_t>(ref_sig);
     asn1::f1ap::ssb_s& asn1_ssb = asn1_ref_sig.set_ssb();
     asn1_ssb.pci_nr             = ssb.pci_nr;
@@ -148,8 +148,8 @@ static inline asn1::f1ap::ref_sig_c ref_sig_to_asn1(const spatial_relation_info_
       asn1_ssb.ssb_idx_present = true;
       asn1_ssb.ssb_idx         = ssb.ssb_idx.value();
     }
-  } else if (std::holds_alternative<srs_config::srs_res_id>(ref_sig)) {
-    asn1_ref_sig.set_srs() = std::get<srs_config::srs_res_id>(ref_sig);
+  } else if (std::holds_alternative<srs_res_id>(ref_sig)) {
+    asn1_ref_sig.set_srs() = std::get<srs_res_id>(ref_sig);
   } else if (std::holds_alternative<srs_config::srs_pos_res_id>(ref_sig)) {
     asn1_ref_sig.set_positioning_srs() = std::get<srs_config::srs_pos_res_id>(ref_sig);
   } else {

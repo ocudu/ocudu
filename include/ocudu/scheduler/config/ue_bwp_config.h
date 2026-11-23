@@ -94,7 +94,7 @@ struct ue_cg_config {
 };
 
 struct ue_srs_config {
-  srs_config::srs_resource::nof_srs_ports nof_ports;
+  srs_resource::nof_srs_ports nof_ports;
   /// Offset (periodicity is common).
 
   bool operator==(const ue_srs_config& other) const { return nof_ports == other.nof_ports; }

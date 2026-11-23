@@ -7,7 +7,7 @@
 
 using namespace ocudu;
 
-ofdm_symbol_range ocudu::get_srs_symbol_range(const srs_config::srs_resource& res, cyclic_prefix cp)
+ofdm_symbol_range ocudu::get_srs_symbol_range(const srs_resource& res, cyclic_prefix cp)
 {
   // Calculate the starting symbol.
   unsigned start_symbol = get_nsymb_per_slot(cp) - 1 - res.res_mapping.start_pos;
@@ -15,7 +15,7 @@ ofdm_symbol_range ocudu::get_srs_symbol_range(const srs_config::srs_resource& re
   return ofdm_symbol_range::start_and_len(start_symbol, res.res_mapping.nof_symb);
 }
 
-srs_resource_configuration ocudu::to_srs_resource_configuration(const srs_config::srs_resource& res, cyclic_prefix cp)
+srs_resource_configuration ocudu::to_srs_resource_configuration(const srs_resource& res, cyclic_prefix cp)
 {
   // Convert the number of antenna ports.
   auto nof_antenna_ports = static_cast<srs_resource_configuration::one_two_four_enum>(res.nof_ports);

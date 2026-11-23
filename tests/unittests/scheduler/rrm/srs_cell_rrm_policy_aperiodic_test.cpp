@@ -455,7 +455,7 @@ TEST_P(srs_aperiodic_rrm_policy_param_tester, when_ue_is_added_srs_resources_par
     ASSERT_EQ(srs_res_set.srs_res_id_list[0], 0U);
     ASSERT_EQ(ue_srs_config.srs_res_list.size(), 1U);
     const auto& srs_res = ue_srs_config.srs_res_list[0];
-    ASSERT_EQ(srs_res.id.ue_res_id, static_cast<srs_config::srs_res_id>(0U));
+    ASSERT_EQ(srs_res.id.ue_res_id, static_cast<srs_res_id>(0U));
     ASSERT_EQ(srs_res.res_type, srs_resource_type::aperiodic);
     ASSERT_LT(srs_res.tx_comb.tx_comb_offset, static_cast<unsigned>(srs_res.tx_comb.size));
     ASSERT_LT(srs_res.tx_comb.tx_comb_cyclic_shift, srs_res.tx_comb.size == tx_comb_size::n2 ? 8U : 12U);

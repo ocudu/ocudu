@@ -329,7 +329,7 @@ std::vector<periodic_occasion> get_srs_occasions(const srs_config& srs_cfg, cons
 {
   std::vector<periodic_occasion> occasions;
 
-  for (const srs_config::srs_resource& res : srs_cfg.srs_res_list) {
+  for (const srs_resource& res : srs_cfg.srs_res_list) {
     if (res.res_type != srs_resource_type::periodic or not res.periodicity_and_offset.has_value()) {
       // Aperiodic and semi-persistent SRS resources do not recur, so they cannot be modelled as periodic occasions.
       continue;

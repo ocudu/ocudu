@@ -12,8 +12,7 @@
 using namespace ocudu;
 
 // Helper to generate an SRS info PDU for a given SRS resource.
-static srs_info
-create_srs_pdu(rnti_t rnti, const bwp_configuration& ul_bwp_cfg, const srs_config::srs_resource& srs_res_cfg)
+static srs_info create_srs_pdu(rnti_t rnti, const bwp_configuration& ul_bwp_cfg, const srs_resource& srs_res_cfg)
 {
   srs_info pdu;
   pdu.crnti             = rnti;
@@ -41,8 +40,7 @@ create_srs_pdu(rnti_t rnti, const bwp_configuration& ul_bwp_cfg, const srs_confi
   return pdu;
 }
 
-static grant_info get_srs_res_grid_grant(const bwp_configuration&        ul_bwp_cfg,
-                                         const srs_config::srs_resource& srs_res_cfg)
+static grant_info get_srs_res_grid_grant(const bwp_configuration& ul_bwp_cfg, const srs_resource& srs_res_cfg)
 {
   // NOTE: the validator ensures that B_SRS = 0 (or srs_res_cfg.freq_hop.b_srs == 0); under this assumption, the only
   // possible value for b_SRS is 0 (as per TS 38.211, Section 6.4.1.4.3).

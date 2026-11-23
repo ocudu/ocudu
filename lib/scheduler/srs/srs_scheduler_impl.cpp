@@ -37,10 +37,10 @@ static bool has_periodic_srs_resources_in_same_slot(const srs_config& srs_cfg)
 }
 
 // Helper to generate an SRS info PDU for a given SRS resource.
-static srs_info create_srs_pdu(rnti_t                          rnti,
-                               const bwp_configuration&        ul_bwp_cfg,
-                               const srs_config::srs_resource& srs_res_cfg,
-                               bool                            pos_meas_requested)
+static srs_info create_srs_pdu(rnti_t                   rnti,
+                               const bwp_configuration& ul_bwp_cfg,
+                               const srs_resource&      srs_res_cfg,
+                               bool                     pos_meas_requested)
 {
   srs_info pdu;
   pdu.crnti             = rnti;
@@ -121,10 +121,9 @@ void srs_scheduler_impl::add_ue_to_grid(const ue_cell_configuration& ue_cfg, boo
   const srs_config& srs_cfg = ue_cfg.init_bwp().ul.ded()->srs_cfg.value();
 
   auto get_srs_res_with_id = [&srs_cfg](unsigned srs_res_id) {
-    return std::find_if(
-        srs_cfg.srs_res_list.begin(),
-        srs_cfg.srs_res_list.end(),
-        [srs_res_id](const srs_config::srs_resource& srs_res) { return srs_res.id.ue_res_id == srs_res_id; });
+    return std::find_if(srs_cfg.srs_res_list.begin(),
+                        srs_cfg.srs_res_list.end(),
+                        [srs_res_id](const srs_resource& srs_res) { return srs_res.id.ue_res_id == srs_res_id; });
   };
 
   for (const auto& srs_res_set : srs_cfg.srs_res_set_list) {
@@ -174,10 +173,9 @@ void srs_scheduler_impl::rem_ue(const ue_cell_configuration& ue_cfg)
   const srs_config& srs_cfg = ue_cfg.init_bwp().ul.ded()->srs_cfg.value();
 
   auto get_srs_res_with_id = [&srs_cfg](unsigned srs_res_id) {
-    return std::find_if(
-        srs_cfg.srs_res_list.begin(),
-        srs_cfg.srs_res_list.end(),
-        [srs_res_id](const srs_config::srs_resource& srs_res) { return srs_res.id.ue_res_id == srs_res_id; });
+    return std::find_if(srs_cfg.srs_res_list.begin(),
+                        srs_cfg.srs_res_list.end(),
+                        [srs_res_id](const srs_resource& srs_res) { return srs_res.id.ue_res_id == srs_res_id; });
   };
 
   for (const auto& srs_res_set : srs_cfg.srs_res_set_list) {
@@ -448,7 +446,7 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
     }
   }
 
-  span<const srs_config::srs_resource> srs_res_list;
+  span<const srs_resource> srs_res_list;
   if (is_crnti(srs_opportunity.rnti)) {
     // SRS of UE connected to the cell.
 
@@ -479,8 +477,8 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
   }
 
   // Retrieve the SRS resource ID from the UE dedicated config.
-  const srs_config::srs_resource* srs_res =
-      std::find_if(srs_res_list.begin(), srs_res_list.end(), [&srs_opportunity](const srs_config::srs_resource& s) {
+  const srs_resource* srs_res =
+      std::find_if(srs_res_list.begin(), srs_res_list.end(), [&srs_opportunity](const srs_resource& s) {
         return s.id.ue_res_id == srs_opportunity.srs_res_id;
       });
 
@@ -518,10 +516,7 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
   return true;
 }
 
-bool srs_scheduler_impl::add_resource(rnti_t                 crnti,
-                                      srs_periodicity        res_period,
-                                      unsigned               res_offset,
-                                      srs_config::srs_res_id res_id)
+bool srs_scheduler_impl::add_resource(rnti_t crnti, srs_periodicity res_period, unsigned res_offset, srs_res_id res_id)
 {
   // The resource takes one element in each slot of the periodic SRS slot wheel that it maps to.
   auto srs_period = static_cast<unsigned>(res_period);
@@ -566,10 +561,7 @@ bool srs_scheduler_impl::add_resource(rnti_t                 crnti,
   return true;
 }
 
-void srs_scheduler_impl::rem_resource(rnti_t                 crnti,
-                                      srs_periodicity        res_period,
-                                      unsigned               res_offset,
-                                      srs_config::srs_res_id res_id)
+void srs_scheduler_impl::rem_resource(rnti_t crnti, srs_periodicity res_period, unsigned res_offset, srs_res_id res_id)
 {
   // For each offset in the periodic SRS slot wheel. The registration was shifted by k_mac in add_resource().
   auto           srs_period     = static_cast<unsigned>(res_period);

@@ -62,7 +62,7 @@ protected:
   const du_srs_resource& get_du_srs_res(unsigned cell_res_id) const;
 
   /// Fills the parameters of a UE SRS resource that do not depend on the SRS policy.
-  void fill_ue_srs_resource(srs_config::srs_resource& res_out, const du_srs_resource& du_res) const;
+  void fill_ue_srs_resource(srs_resource& res_out, const du_srs_resource& du_res) const;
 
   /// SRS parameters of the cell.
   const srs_policy_common common;

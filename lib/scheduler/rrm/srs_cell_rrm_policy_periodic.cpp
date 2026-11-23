@@ -106,7 +106,7 @@ bool srs_periodic_rrm_policy::alloc(srs_config& ue_srs_cfg)
   auto& only_ue_srs_res = ue_srs_cfg.srs_res_list.front();
   fill_ue_srs_resource(only_ue_srs_res, get_du_srs_res(cell_res_id));
   only_ue_srs_res.periodicity_and_offset.emplace(
-      srs_config::srs_periodicity_and_offset{.period = srs_period, .offset = static_cast<uint16_t>(srs_offset)});
+      srs_periodicity_and_offset{.period = srs_period, .offset = static_cast<uint16_t>(srs_offset)});
 
   // Update the SRS resource set with the SRS id and the p0.
   auto& srs_res_set                   = ue_srs_cfg.srs_res_set_list.front();

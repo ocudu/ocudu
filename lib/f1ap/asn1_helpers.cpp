@@ -981,12 +981,12 @@ asn1::f1ap::trp_info_s ocudu::trp_info_to_asn1(const odu::du_trp_info& trp)
   return asn1out;
 }
 
-static srs_config::srs_resource from_asn1(const srs_res_s& asn1cfg)
+static srs_resource from_asn1(const srs_res_s& asn1cfg)
 {
-  srs_config::srs_resource out{};
+  srs_resource out{};
 
-  out.id.ue_res_id = static_cast<srs_config::srs_res_id>(asn1cfg.srs_res_id);
-  out.nof_ports    = static_cast<srs_config::srs_resource::nof_srs_ports>(asn1cfg.nrof_srs_ports.to_number());
+  out.id.ue_res_id = static_cast<srs_res_id>(asn1cfg.srs_res_id);
+  out.nof_ports    = static_cast<srs_resource::nof_srs_ports>(asn1cfg.nrof_srs_ports.to_number());
   if (asn1cfg.tx_comb.type().value == tx_comb_c::types_opts::n2) {
     const auto& n2                   = asn1cfg.tx_comb.n2();
     out.tx_comb.size                 = tx_comb_size::n2;
@@ -1051,7 +1051,7 @@ static srs_config::srs_resource_set from_asn1(const srs_res_set_s& asn1cfg)
 
   out.id = static_cast<srs_config::srs_res_set_id>(asn1cfg.srs_res_set_id);
   for (const auto& res_id : asn1cfg.srs_res_id_list) {
-    out.srs_res_id_list.push_back(static_cast<srs_config::srs_res_id>(res_id));
+    out.srs_res_id_list.push_back(static_cast<srs_res_id>(res_id));
   }
   switch (asn1cfg.res_set_type.type().value) {
     case res_set_type_c::types_opts::periodic:

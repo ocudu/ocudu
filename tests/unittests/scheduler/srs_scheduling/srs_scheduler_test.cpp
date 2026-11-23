@@ -74,9 +74,9 @@ create_sched_ue_creation_request_for_srs_cfg(const sched_ue_creation_request_mes
   ue_srs_cfg.srs_res_set_list.front().res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
 
   // Set SRS resource periodic.
-  srs_config::srs_resource& srs_res = ue_srs_cfg.srs_res_list.front();
-  srs_res.res_type                  = srs_resource_type::periodic;
-  uint16_t srs_offset               = 0U;
+  srs_resource& srs_res = ue_srs_cfg.srs_res_list.front();
+  srs_res.res_type      = srs_resource_type::periodic;
+  uint16_t srs_offset   = 0U;
   // The offset needs to be an UL slot.
   if (tdd_cfg.has_value()) {
     ocudu_assert(static_cast<unsigned>(srs_period) >= tdd_cfg.value().pattern1.dl_ul_tx_period_nof_slots,
@@ -89,7 +89,7 @@ create_sched_ue_creation_request_for_srs_cfg(const sched_ue_creation_request_mes
   } else {
     srs_offset = test_rng::uniform_int<uint16_t>(0, static_cast<uint16_t>(srs_period) - 1);
   }
-  srs_res.periodicity_and_offset.emplace(srs_config::srs_periodicity_and_offset{srs_period, srs_offset});
+  srs_res.periodicity_and_offset.emplace(srs_periodicity_and_offset{srs_period, srs_offset});
 
   // This is for 1 UE only. If more UEs are added, this should be updated.
   srs_res.tx_comb.size                 = ocudu::tx_comb_size::n4;
@@ -436,7 +436,7 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_2_srs_resource
   // Same slot every 20 slots: offset 0 with period 10, and offset 10 with period 20.
   srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
   srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(srs_periodicity::sl20, 10).srs_res_list.front());
-  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_config::srs_res_id>(1);
+  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_res_id>(1);
 
   constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
   sched_log_spy.reset_counters();
@@ -461,7 +461,7 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_srs_resources_
   constexpr uint16_t second_offset = 5;
   srs_config         srs_cfg       = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
   srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(second_period, second_offset).srs_res_list.front());
-  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_config::srs_res_id>(1);
+  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_res_id>(1);
 
   constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
   sched_log_spy.reset_counters();
@@ -496,7 +496,7 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_non_periodic_s
 {
   srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
   srs_cfg.srs_res_list.push_back(srs_cfg.srs_res_list.front());
-  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_config::srs_res_id>(1);
+  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_res_id>(1);
   srs_cfg.srs_res_list.back().periodicity_and_offset.reset();
 
   constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;

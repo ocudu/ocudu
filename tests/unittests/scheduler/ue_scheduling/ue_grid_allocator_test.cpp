@@ -1517,9 +1517,9 @@ protected:
 
     const tx_scheme_codebook tx_cfg{.max_rank = 2, .codebook_subset = tx_scheme_codebook_subset::non_coherent};
     ue_cell.rrm.pusch.tx_cfg            = tx_cfg;
-    ue_cell.init_bwp().ul.srs.nof_ports = srs_config::srs_resource::nof_srs_ports::ports2;
+    ue_cell.init_bwp().ul.srs.nof_ports = srs_resource::nof_srs_ports::ports2;
     for (auto& srs_res : ue_cell.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list) {
-      srs_res.nof_ports = srs_config::srs_resource::nof_srs_ports::ports2;
+      srs_res.nof_ports = srs_resource::nof_srs_ports::ports2;
     }
     return add_ue(req);
   }

@@ -243,11 +243,11 @@ public:
     sched_ue_creation_request_message ue_req = base_ue_req;
 
     // Set SRS resource aperiodic.
-    srs_config::srs_resource& srs_res = ue_req.cfg.cells.value()
-                                            .front()
-                                            .ded->serv_cell_cfg.ul_config.value()
-                                            .init_ul_bwp.srs_cfg.value()
-                                            .srs_res_list.front();
+    srs_resource& srs_res = ue_req.cfg.cells.value()
+                                .front()
+                                .ded->serv_cell_cfg.ul_config.value()
+                                .init_ul_bwp.srs_cfg.value()
+                                .srs_res_list.front();
     srs_res.res_type = srs_resource_type::aperiodic;
 
     // The TX comb size is not used in this test to check collision among SRS resources, but only to check that the

@@ -25,9 +25,9 @@ protected:
                          .ded->serv_cell_cfg.ul_config.value()
                          .init_ul_bwp.srs_cfg.value();
     cfg.srs_res_set_list.front().res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
-    srs_config::srs_resource& res = cfg.srs_res_list.front();
-    res.res_type                  = srs_resource_type::periodic;
-    res.periodicity_and_offset.emplace(srs_config::srs_periodicity_and_offset{period, static_cast<uint16_t>(offset)});
+    srs_resource& res = cfg.srs_res_list.front();
+    res.res_type      = srs_resource_type::periodic;
+    res.periodicity_and_offset.emplace(srs_periodicity_and_offset{period, static_cast<uint16_t>(offset)});
     return cfg;
   }
 

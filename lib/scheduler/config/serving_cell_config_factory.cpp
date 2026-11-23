@@ -92,8 +92,8 @@ static srs_config make_default_srs_config(const ran_cell_config& cell_cfg, const
 
   cfg.srs_res_list.emplace_back();
   // TODO: Verify correctness of the config based on what we support.
-  srs_config::srs_resource& res    = cfg.srs_res_list.back();
-  res.id                           = {0, static_cast<srs_config::srs_res_id>(0)};
+  srs_resource& res                = cfg.srs_res_list.back();
+  res.id                           = {0, static_cast<srs_res_id>(0)};
   res.nof_ports                    = ue_bwp_cfg.ul.srs.nof_ports;
   res.tx_comb.size                 = cell_srs_cfg.tx_comb;
   res.tx_comb.tx_comb_offset       = 0;
@@ -118,7 +118,7 @@ static srs_config make_default_srs_config(const ran_cell_config& cell_cfg, const
   srs_config::srs_resource_set& res_set = cfg.srs_res_set_list.emplace_back();
   // Set the SRS resource set ID to 0, as there is only 1 SRS resource set per UE.
   res_set.id = static_cast<srs_config::srs_res_set_id>(0);
-  res_set.srs_res_id_list.emplace_back(static_cast<srs_config::srs_res_id>(0));
+  res_set.srs_res_id_list.emplace_back(static_cast<srs_res_id>(0));
   res_set.res_type =
       srs_config::srs_resource_set::aperiodic_resource_type{.aperiodic_srs_res_trigger = 1, .slot_offset = 7};
 
@@ -130,7 +130,7 @@ static srs_config make_default_srs_config(const ran_cell_config& cell_cfg, const
     res.res_type = srs_resource_type::periodic;
     // Set offset to 0. The offset will be updated later on, when the UE is allocated the SRS resources.
     res.periodicity_and_offset.emplace(
-        srs_config::srs_periodicity_and_offset{.period = cell_srs_cfg.srs_period_prohib_time, .offset = 0});
+        srs_periodicity_and_offset{.period = cell_srs_cfg.srs_period_prohib_time, .offset = 0});
     res_set.res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>(
         srs_config::srs_resource_set::periodic_resource_type{});
   } else {
@@ -237,7 +237,7 @@ static ue_bwp_config make_default_ue_bwp_cfg(const ran_cell_config& cell_cfg)
           {
               .srs =
                   {
-                      .nof_ports = srs_config::srs_resource::nof_srs_ports::port1,
+                      .nof_ports = srs_resource::nof_srs_ports::port1,
                   },
           },
   };

@@ -69,12 +69,12 @@ const du_srs_resource& srs_cell_rrm_policy::get_du_srs_res(unsigned cell_res_id)
   return common.cell_srs_res_list[cell_res_id];
 }
 
-void srs_cell_rrm_policy::fill_ue_srs_resource(srs_config::srs_resource& res_out, const du_srs_resource& du_res) const
+void srs_cell_rrm_policy::fill_ue_srs_resource(srs_resource& res_out, const du_srs_resource& du_res) const
 {
   // Each UE has 1 SRS resource, with UE resource ID 0.
   res_out.id.cell_res_id               = du_res.cell_res_id;
-  res_out.id.ue_res_id                 = static_cast<srs_config::srs_res_id>(0U);
-  res_out.nof_ports                    = srs_config::srs_resource::nof_srs_ports::port1;
+  res_out.id.ue_res_id                 = static_cast<srs_res_id>(0U);
+  res_out.nof_ports                    = srs_resource::nof_srs_ports::port1;
   res_out.tx_comb.size                 = common.tx_comb;
   res_out.tx_comb.tx_comb_offset       = du_res.tx_comb_offset.value();
   res_out.tx_comb.tx_comb_cyclic_shift = du_res.cs;

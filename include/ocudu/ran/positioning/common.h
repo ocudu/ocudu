@@ -132,8 +132,7 @@ struct dl_prs_t {
 };
 
 struct spatial_relation_info_t {
-  using reference_signal =
-      std::variant<nzp_csi_rs_res_id_t, ssb_t, srs_config::srs_res_id, srs_config::srs_pos_res_id, dl_prs_t>;
+  using reference_signal = std::variant<nzp_csi_rs_res_id_t, ssb_t, srs_res_id, srs_config::srs_pos_res_id, dl_prs_t>;
 
   std::vector<reference_signal> reference_signals;
 

@@ -47,7 +47,7 @@ f1ap_du_positioning_information_exchange_procedure::request_du_for_positioning_i
   return du_mng.request_positioning_info(du_req);
 }
 
-static asn1::f1ap::srs_res_s convert_to_asn1(const srs_config::srs_resource& cfg)
+static asn1::f1ap::srs_res_s convert_to_asn1(const srs_resource& cfg)
 {
   using namespace asn1::f1ap;
 

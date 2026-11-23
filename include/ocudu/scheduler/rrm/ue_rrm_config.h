@@ -102,7 +102,7 @@ struct ue_pusch_rrm_config {
   /// Codebook-based transmission of the PUSCH, with the maximum rank and the codebook subset of the UE.
   tx_scheme_codebook tx_cfg;
   /// Number of SRS ports of the UE. The PUSCH codebook-based transmission and its DCI depend on it.
-  srs_config::srs_resource::nof_srs_ports nof_srs_ports = srs_config::srs_resource::nof_srs_ports::port1;
+  srs_resource::nof_srs_ports nof_srs_ports = srs_resource::nof_srs_ports::port1;
   /// Resource allocation type of the PUSCH.
   resource_allocation res_alloc = resource_allocation::type_1;
   /// Number of bits of the HARQ process number field of the DCI formats 0_1 and 0_2.

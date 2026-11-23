@@ -155,7 +155,7 @@ validator_result config_validators::validate_srs_cfg(const serving_cell_config& 
            "The SRS resource set ID {}'s aperiodic_srs_res_trigger should be equal its ID + 1",
            fmt::underlying(srs_res_set.id));
   }
-  VERIFY(srs_cfg.srs_res_list.size() == 1 and srs_cfg.srs_res_list.front().id.ue_res_id == srs_config::MIN_SRS_RES_ID,
+  VERIFY(srs_cfg.srs_res_list.size() == 1 and srs_cfg.srs_res_list.front().id.ue_res_id == MIN_SRS_RES_ID,
          "The SRS resource list is expected to have size 1 and its only resource is expected to have ID 0");
   VERIFY(srs_res_set.srs_res_id_list.size() == 1,
          "The SRS resource list of the SRS resource set ID {} is expected to have size 1",

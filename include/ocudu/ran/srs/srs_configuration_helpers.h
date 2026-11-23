@@ -13,10 +13,10 @@
 namespace ocudu {
 
 /// Gets the SRS symbol range for a SRS resource within a slot.
-ofdm_symbol_range get_srs_symbol_range(const srs_config::srs_resource& res, cyclic_prefix cp);
+ofdm_symbol_range get_srs_symbol_range(const srs_resource& res, cyclic_prefix cp);
 
 /// \brief Converts a \c SRS-Resource, as per TS 38.331, into the physical layer parameters needed to derive its RE
 /// mapping, as per TS 38.211, Section 6.4.1.4.
-srs_resource_configuration to_srs_resource_configuration(const srs_config::srs_resource& res, cyclic_prefix cp);
+srs_resource_configuration to_srs_resource_configuration(const srs_resource& res, cyclic_prefix cp);
 
 } // namespace ocudu

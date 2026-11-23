@@ -1120,7 +1120,7 @@ inline spatial_relation_info_t::reference_signal asn1_to_ref_sig(const asn1::nrp
     }
     ref_sig = ssb;
   } else if (asn1_ref_sig.type() == asn1::nrppa::ref_sig_c::types_opts::options::srs) {
-    ref_sig = srs_config::srs_res_id(asn1_ref_sig.srs());
+    ref_sig = srs_res_id(asn1_ref_sig.srs());
   } else if (asn1_ref_sig.type() == asn1::nrppa::ref_sig_c::types_opts::options::positioning_srs) {
     ref_sig = srs_config::srs_pos_res_id(asn1_ref_sig.positioning_srs());
   } else {
@@ -1242,9 +1242,9 @@ inline srs_configuration_t asn1_to_srs_configuration(const asn1::nrppa::srs_conf
     // > Fill SRS configuration.
     // >> Fill SRS res list.
     for (const auto& asn1_srs_res : asn1_srs_carrier_list_item.active_ul_bwp.srs_cfg.srs_res_list) {
-      srs_config::srs_resource srs_res;
-      srs_res.id.ue_res_id = (srs_config::srs_res_id)asn1_srs_res.srs_res_id;
-      srs_res.nof_ports    = (srs_config::srs_resource::nof_srs_ports)asn1_srs_res.nrof_srs_ports.to_number();
+      srs_resource srs_res;
+      srs_res.id.ue_res_id = (srs_res_id)asn1_srs_res.srs_res_id;
+      srs_res.nof_ports    = (srs_resource::nof_srs_ports)asn1_srs_res.nrof_srs_ports.to_number();
       if (asn1_srs_res.tx_comb.type() == asn1::nrppa::tx_comb_c::types_opts::options::n2) {
         srs_res.tx_comb.size                 = tx_comb_size::n2;
         srs_res.tx_comb.tx_comb_offset       = asn1_srs_res.tx_comb.n2().comb_offset_n2;
@@ -1303,7 +1303,7 @@ inline srs_configuration_t asn1_to_srs_configuration(const asn1::nrppa::srs_conf
     // >> Fill pos SRS res list.
     for (const auto& asn1_pos_srs_res : asn1_srs_carrier_list_item.active_ul_bwp.srs_cfg.pos_srs_res_list) {
       srs_config::srs_pos_resource pos_srs_res;
-      pos_srs_res.id.ue_res_id = (srs_config::srs_res_id)asn1_pos_srs_res.srs_pos_res_id;
+      pos_srs_res.id.ue_res_id = (srs_res_id)asn1_pos_srs_res.srs_pos_res_id;
       if (asn1_pos_srs_res.tx_comb_pos.type() == asn1::nrppa::tx_comb_pos_c::types_opts::options::n2) {
         pos_srs_res.tx_comb.tx_comb_pos_offset       = asn1_pos_srs_res.tx_comb_pos.n2().comb_offset_n2;
         pos_srs_res.tx_comb.tx_comb_pos_cyclic_shift = asn1_pos_srs_res.tx_comb_pos.n2().cyclic_shift_n2;
@@ -1394,7 +1394,7 @@ inline srs_configuration_t asn1_to_srs_configuration(const asn1::nrppa::srs_conf
       srs_config::srs_resource_set srs_res_set;
       srs_res_set.id = (srs_config::srs_res_set_id)asn1_srs_res_set.srs_res_set_id1;
       for (const auto& asn1_res_id : asn1_srs_res_set.srs_res_id_list) {
-        srs_res_set.srs_res_id_list.push_back((srs_config::srs_res_id)asn1_res_id);
+        srs_res_set.srs_res_id_list.push_back((srs_res_id)asn1_res_id);
       }
       if (asn1_srs_res_set.res_set_type.type() == asn1::nrppa::res_set_type_c::types_opts::options::periodic) {
         srs_res_set.res_type = srs_config::srs_resource_set::periodic_resource_type{};
@@ -1423,7 +1423,7 @@ inline srs_configuration_t asn1_to_srs_configuration(const asn1::nrppa::srs_conf
       srs_config::srs_resource_set pos_srs_res_set;
       pos_srs_res_set.id = (srs_config::srs_res_set_id)asn1_pos_srs_res_set.possrs_res_set_id;
       for (const auto& asn1_pos_srs_res_id : asn1_pos_srs_res_set.poss_rs_res_id_per_set_list) {
-        pos_srs_res_set.srs_res_id_list.push_back((srs_config::srs_res_id)asn1_pos_srs_res_id);
+        pos_srs_res_set.srs_res_id_list.push_back((srs_res_id)asn1_pos_srs_res_id);
       }
       if (asn1_pos_srs_res_set.posres_set_type.type() ==
           asn1::nrppa::pos_res_set_type_c::types_opts::options::periodic) {

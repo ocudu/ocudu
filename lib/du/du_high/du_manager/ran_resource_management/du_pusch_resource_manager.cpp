@@ -25,9 +25,9 @@ static void set_srs_nof_ports(ue_cell_config& cell_cfg, unsigned nof_srs_ports)
     return;
   }
 
-  cell_cfg.init_bwp().ul.srs.nof_ports = static_cast<srs_config::srs_resource::nof_srs_ports>(nof_srs_ports);
+  cell_cfg.init_bwp().ul.srs.nof_ports = static_cast<srs_resource::nof_srs_ports>(nof_srs_ports);
   for (auto& srs_res : cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list) {
-    srs_res.nof_ports = static_cast<srs_config::srs_resource::nof_srs_ports>(nof_srs_ports);
+    srs_res.nof_ports = static_cast<srs_resource::nof_srs_ports>(nof_srs_ports);
   }
 }
 

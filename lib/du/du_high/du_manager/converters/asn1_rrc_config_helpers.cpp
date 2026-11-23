@@ -2266,8 +2266,8 @@ static srs_res_set_s make_asn1_rrc_srs_res_set(const srs_config::srs_resource_se
   return srs_res_set;
 }
 
-static void make_asn1_rrc_srs_config_perioidicity_and_offset(asn1::rrc_nr::srs_periodicity_and_offset_c&   out,
-                                                             const srs_config::srs_periodicity_and_offset& cfg)
+static void make_asn1_rrc_srs_config_perioidicity_and_offset(asn1::rrc_nr::srs_periodicity_and_offset_c& out,
+                                                             const srs_periodicity_and_offset&           cfg)
 {
   if (cfg.period != srs_periodicity::sl1) {
     ocudu_sanity_check(cfg.offset < static_cast<uint16_t>(cfg.period), "Offset must be smaller than the periodicity");
@@ -2346,32 +2346,32 @@ static void make_asn1_rrc_srs_config_perioidicity_and_offset(asn1::rrc_nr::srs_p
   }
 }
 
-static srs_res_s make_asn1_rrc_srs_res(const srs_config::srs_resource& cfg)
+static srs_res_s make_asn1_rrc_srs_res(const srs_resource& cfg)
 {
   srs_res_s res;
   res.srs_res_id = cfg.id.ue_res_id;
 
   switch (cfg.nof_ports) {
-    case srs_config::srs_resource::nof_srs_ports::port1:
+    case srs_resource::nof_srs_ports::port1:
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::port1;
       break;
-    case srs_config::srs_resource::nof_srs_ports::ports2:
+    case srs_resource::nof_srs_ports::ports2:
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::ports2;
       break;
-    case srs_config::srs_resource::nof_srs_ports::ports4:
+    case srs_resource::nof_srs_ports::ports4:
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::ports4;
       break;
     default:
       ocudu_assertion_failure("Invalid number of SRS ports={}", fmt::underlying(cfg.nof_ports));
   }
 
-  if (cfg.ptrs_port != srs_config::srs_resource::ptrs_port_index::not_set) {
+  if (cfg.ptrs_port != srs_resource::ptrs_port_index::not_set) {
     res.ptrs_port_idx_present = true;
     switch (cfg.ptrs_port) {
-      case srs_config::srs_resource::ptrs_port_index::n0:
+      case srs_resource::ptrs_port_index::n0:
         res.ptrs_port_idx = srs_res_s::ptrs_port_idx_opts::n0;
         break;
-      case srs_config::srs_resource::ptrs_port_index::n1:
+      case srs_resource::ptrs_port_index::n1:
         res.ptrs_port_idx = srs_res_s::ptrs_port_idx_opts::n1;
         break;
       default:
@@ -2473,9 +2473,8 @@ static srs_res_s make_asn1_rrc_srs_res(const srs_config::srs_resource& cfg)
                    std::get_if<nzp_csi_rs_res_id_t>(&cfg.spatial_relation_info.value().reference_signal)) {
       auto& csi_rs_idx = res.spatial_relation_info.ref_sig.set_csi_rs_idx();
       csi_rs_idx       = *nzp_csi_res;
-    } else if (const auto* cfg_srs_ref_sig =
-                   std::get_if<srs_config::srs_resource::srs_spatial_relation_info::srs_ref_signal>(
-                       &cfg.spatial_relation_info.value().reference_signal)) {
+    } else if (const auto* cfg_srs_ref_sig = std::get_if<srs_resource::srs_spatial_relation_info::srs_ref_signal>(
+                   &cfg.spatial_relation_info.value().reference_signal)) {
       auto& srs_ref_sig  = res.spatial_relation_info.ref_sig.set_srs();
       srs_ref_sig.res_id = cfg_srs_ref_sig->res_id;
       srs_ref_sig.ul_bwp = cfg_srs_ref_sig->ul_bwp;
@@ -2500,8 +2499,8 @@ static void calculate_srs_config_diff(asn1::rrc_nr::srs_cfg_s& out, const srs_co
       out.srs_res_to_release_list,
       src.srs_res_list,
       dest.srs_res_list,
-      [](const srs_config::srs_resource& res) { return make_asn1_rrc_srs_res(res); },
-      [](const srs_config::srs_resource& res) { return res.id.ue_res_id; });
+      [](const srs_resource& res) { return make_asn1_rrc_srs_res(res); },
+      [](const srs_resource& res) { return res.id.ue_res_id; });
 
   if (dest.is_tpc_accum_disabled) {
     out.tpc_accumulation_present = true;
