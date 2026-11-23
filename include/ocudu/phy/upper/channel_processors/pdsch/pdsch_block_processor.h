@@ -46,6 +46,20 @@ public:
     unsigned nof_layers;
   };
 
+  /// Codeblock batch parameters.
+  struct batch_configuration {
+    /// Index of the first codeblock of the batch.
+    unsigned first_cb;
+    /// Number of codeblocks of the batch.
+    unsigned nof_cb;
+    /// \brief Number of modulation symbols of the first codeblock to discard.
+    ///
+    /// The block processor generates these modulation symbols with the first codeblock and discards them.
+    unsigned nof_discarded_modulation_symbols;
+    /// Number of modulation symbols to deliver, including all the codeword layers.
+    unsigned nof_modulation_symbols;
+  };
+
   /// \brief Configures a new transmission.
   ///
   /// The method configure_new_transmission() configures the processor for a new transmission and returns a reference to

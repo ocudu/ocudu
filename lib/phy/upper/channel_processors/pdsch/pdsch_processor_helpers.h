@@ -9,11 +9,14 @@
 #pragma once
 
 #include "ocudu/instrumentation/traces/du_traces.h"
+#include "ocudu/phy/upper/channel_processors/pdsch/pdsch_block_processor.h"
 #include "ocudu/phy/upper/channel_processors/pdsch/pdsch_processor.h"
 #include "ocudu/phy/upper/dmrs_mapping.h"
 #include "ocudu/phy/upper/signal_processors/pdsch/dmrs_pdsch_processor.h"
 #include "ocudu/phy/upper/signal_processors/ptrs/ptrs_pdsch_generator.h"
+#include "ocudu/ran/pdsch/pdsch_constants.h"
 #include "ocudu/ran/ptrs/ptrs_pattern.h"
+#include "ocudu/support/math/math_utils.h"
 #include "ocudu/support/tracing/event_tracing.h"
 
 namespace ocudu {
@@ -169,67 +172,283 @@ inline unsigned pdsch_compute_nof_data_re(const pdsch_processor::pdu_t& pdu)
   return nof_grid_re - nof_reserved_re - nof_grid_dmrs;
 }
 
+/// Mask of precoding matrix columns, that is, of beams in the beam list.
+using pdsch_beam_mask = bounded_bitset<precoding_constants::MAX_NOF_PORTS>;
+
+/// \brief Gets the range of layers that a codeword is mapped onto.
+///
+/// The transmission carries \f$N_{CW} = \lceil \nu / 4 \rceil\f$ codewords. The first codeword takes
+/// \f$\lfloor \nu / N_{CW} \rfloor\f$ layers and the second codeword takes the rest, as per TS38.211
+/// Table 7.3.1.3-1, where:
+/// - \f$\nu\f$ is the number of transmission layers; and
+/// - \f$N_{CW}\f$ is the number of codewords.
+///
+/// \param[in] nof_layers Number of transmission layers.
+/// \param[in] i_cw       Codeword index.
+/// \return The range of layer indices of the codeword.
+/// \remark An assertion is triggered if the codeword index is not lower than the number of codewords.
+inline interval<unsigned> pdsch_get_codeword_layers(unsigned nof_layers, unsigned i_cw)
+{
+  unsigned nof_codewords = divide_ceil(nof_layers, pdsch_constants::MAX_NOF_LAYERS_PER_CODEWORD);
+  ocudu_assert(i_cw < nof_codewords,
+               "The codeword index (i.e., {}) must be lower than the number of codewords (i.e., {}) for {} layers.",
+               i_cw,
+               nof_codewords,
+               nof_layers);
+
+  unsigned nof_layers_cw0 = nof_layers / nof_codewords;
+  if (i_cw == 0) {
+    return {0, nof_layers_cw0};
+  }
+  return {nof_layers_cw0, nof_layers};
+}
+
+/// \brief Gets the beams that carry a codeword.
+///
+/// A beam carries the codeword if its precoding matrix column has a non-zero coefficient in any of the codeword layers,
+/// in any PRG.
+///
+/// \param[in] precoding Precoding and beamforming configuration of the transmission.
+/// \param[in] i_cw      Codeword index.
+/// \return The mask of precoding matrix columns that carry the codeword.
+inline pdsch_beam_mask pdsch_get_codeword_beams(const precoding_beamforming_configuration& precoding, unsigned i_cw)
+{
+  interval<unsigned> layers    = pdsch_get_codeword_layers(precoding.get_nof_layers(), i_cw);
+  unsigned           nof_beams = precoding.get_nof_beams();
+
+  pdsch_beam_mask beams(nof_beams);
+  for (unsigned i_prg = 0, i_prg_end = precoding.get_nof_prg(); i_prg != i_prg_end; ++i_prg) {
+    const precoding_weight_matrix& mimo = precoding.get_prg(i_prg).mimo;
+    for (unsigned i_beam = 0; i_beam != nof_beams; ++i_beam) {
+      for (unsigned i_layer = layers.start(), i_layer_end = layers.stop(); i_layer != i_layer_end; ++i_layer) {
+        if (mimo.get_coefficient(i_layer, i_beam) != cf_t()) {
+          beams.set(i_beam);
+          break;
+        }
+      }
+    }
+  }
+
+  return beams;
+}
+
+/// \brief Determines whether the codewords of a transmission share resource grid ports.
+///
+/// \param[in] precoding     Precoding and beamforming configuration of the transmission.
+/// \param[in] nof_codewords Number of codewords of the transmission.
+/// \return \c true if a resource grid port carries layers of both codewords, \c false otherwise.
+/// \remark Each beam of a PRG must select a different resource grid port, as the PDSCH validator requires.
+inline bool pdsch_codewords_overlap(const precoding_beamforming_configuration& precoding, unsigned nof_codewords)
+{
+  if (nof_codewords < 2) {
+    return false;
+  }
+
+  pdsch_beam_mask beams_cw0 = pdsch_get_codeword_beams(precoding, 0);
+  pdsch_beam_mask beams_cw1 = pdsch_get_codeword_beams(precoding, 1);
+
+  return (beams_cw0 & beams_cw1).any();
+}
+
 /// \brief Extracts the precoding and beamforming configuration of a codeword.
 ///
-/// The codewords split the transmission layers as described in TS38.211 Table 7.3.1.3-1, and the beams that carry the
-/// transmission are split evenly among them, following the beam list order: the first codeword is carried by the first
-/// half of the beams and the second codeword is carried by the last half.
+/// The codewords split the transmission layers as described in TS38.211 Table 7.3.1.3-1. The codeword configuration
+/// keeps the rows of the codeword layers and the columns of the beams that carry the codeword, as given by
+/// \ref pdsch_get_codeword_beams. For a single codeword, the configuration is returned unchanged.
 ///
 /// \param[in] precoding     Precoding and beamforming configuration of the transmission.
 /// \param[in] nof_codewords Number of codewords of the transmission.
 /// \param[in] i_cw          Codeword index.
 /// \return The precoding and beamforming configuration of the given codeword.
-/// \remark An assertion is triggered if the number of beams is not divisible by the number of codewords.
+/// \remark An assertion is triggered if the codewords share resource grid ports.
+/// \remark An assertion is triggered if no beam carries the codeword.
 inline precoding_beamforming_configuration
 pdsch_extract_codeword_precoding(const precoding_beamforming_configuration& precoding,
                                  unsigned                                   nof_codewords,
                                  unsigned                                   i_cw)
 {
-  unsigned nof_layers = precoding.get_nof_layers();
-  unsigned nof_beams  = precoding.get_nof_beams();
+  if (nof_codewords < 2) {
+    return precoding;
+  }
 
-  ocudu_assert(nof_beams % nof_codewords == 0,
-               "The number of beams (i.e., {}) must be divisible by the number of codewords (i.e., {}).",
-               nof_beams,
-               nof_codewords);
+  ocudu_assert(!pdsch_codewords_overlap(precoding, nof_codewords),
+               "The codewords share resource grid ports, the codeword precoding cannot be extracted.");
 
-  // Number of beams that carry each of the codewords.
-  unsigned nof_beams_cw = nof_beams / nof_codewords;
-
-  // Number of layers of the first codeword, as per TS38.211 Table 7.3.1.3-1.
-  unsigned nof_layers_cw0 = nof_layers / nof_codewords;
-
-  // Number of layers of the given codeword.
-  unsigned nof_layers_cw = (i_cw == 0) ? nof_layers_cw0 : (nof_layers - nof_layers_cw0);
-
-  // First layer and first beam of the given codeword.
-  unsigned first_layer = i_cw * nof_layers_cw0;
-  unsigned first_beam  = i_cw * nof_beams_cw;
+  interval<unsigned> layers       = pdsch_get_codeword_layers(precoding.get_nof_layers(), i_cw);
+  pdsch_beam_mask    beams        = pdsch_get_codeword_beams(precoding, i_cw);
+  unsigned           nof_beams_cw = beams.count();
+  ocudu_assert(nof_beams_cw != 0, "No beam carries codeword {}.", i_cw);
 
   precoding_beamforming_configuration result(
-      nof_layers_cw, nof_beams_cw, precoding.get_nof_prg(), precoding.get_prg_size());
+      layers.length(), nof_beams_cw, precoding.get_nof_prg(), precoding.get_prg_size());
 
-  // Iterate each PRG.
   for (unsigned i_prg = 0, i_prg_end = precoding.get_nof_prg(); i_prg != i_prg_end; ++i_prg) {
     const precoding_beamforming_composite& prg_composite = precoding.get_prg(i_prg);
 
-    // Extract the MIMO precoding coefficients of the codeword layers and beams.
-    precoding_weight_matrix mimo(nof_layers_cw, nof_beams_cw);
-    for (unsigned i_layer = 0; i_layer != nof_layers_cw; ++i_layer) {
-      for (unsigned i_beam = 0; i_beam != nof_beams_cw; ++i_beam) {
-        mimo.set_coefficient(
-            prg_composite.mimo.get_coefficient(first_layer + i_layer, first_beam + i_beam), i_layer, i_beam);
+    precoding_weight_matrix mimo(layers.length(), nof_beams_cw);
+    precoding_beam_list     beam_list;
+    beams.for_each(0, beams.size(), [&](unsigned i_beam) {
+      unsigned i_beam_cw = beam_list.size();
+      for (unsigned i_layer = layers.start(), i_layer_end = layers.stop(); i_layer != i_layer_end; ++i_layer) {
+        mimo.set_coefficient(prg_composite.mimo.get_coefficient(i_layer, i_beam), i_layer - layers.start(), i_beam_cw);
       }
-    }
+      beam_list.push_back(prg_composite.beams[i_beam]);
+    });
 
-    // Extract the beams that carry the codeword.
-    precoding_beam_list beams(prg_composite.beams.begin() + first_beam,
-                              prg_composite.beams.begin() + first_beam + nof_beams_cw);
-
-    result.set_prg({mimo, beams}, i_prg);
+    result.set_prg({mimo, beam_list}, i_prg);
   }
 
   return result;
 }
+
+/// \brief Scales the precoding weights of the layers of each codeword by the scaling factor of that codeword.
+///
+/// For every PRG, the precoding weight of each layer \f$l\f$ of codeword \f$c\f$ and beam \f$p\f$ becomes
+/// \f$s_c \cdot w(l, p)\f$, where:
+/// - \f$w(l, p)\f$ is the precoding weight of layer \f$l\f$ and beam \f$p\f$;
+/// - \f$s_c\f$ is the scaling factor of codeword \f$c\f$; and
+/// - the layers of each codeword are given by \ref pdsch_get_codeword_layers.
+///
+/// \param[in,out] precoding Precoding and beamforming configuration of the transmission.
+/// \param[in]     scaling   Scaling factor \f$s_c\f$ of each codeword \f$c\f$.
+/// \remark An assertion is triggered if the number of scaling factors does not correspond to the number of layers, as
+/// per TS38.211 Table 7.3.1.3-1.
+inline void pdsch_scale_codeword_layers(precoding_beamforming_configuration& precoding, span<const float> scaling)
+{
+  unsigned nof_layers    = precoding.get_nof_layers();
+  unsigned nof_beams     = precoding.get_nof_beams();
+  unsigned nof_codewords = scaling.size();
+  ocudu_assert(nof_codewords == divide_ceil(nof_layers, pdsch_constants::MAX_NOF_LAYERS_PER_CODEWORD),
+               "The number of scaling factors (i.e., {}) does not correspond to the number of layers (i.e., {}).",
+               nof_codewords,
+               nof_layers);
+
+  for (unsigned i_prg = 0, i_prg_end = precoding.get_nof_prg(); i_prg != i_prg_end; ++i_prg) {
+    precoding_beamforming_composite prg_composite = precoding.get_prg(i_prg);
+    for (unsigned i_cw = 0; i_cw != nof_codewords; ++i_cw) {
+      interval<unsigned> layers = pdsch_get_codeword_layers(nof_layers, i_cw);
+      for (unsigned i_layer = layers.start(), i_layer_end = layers.stop(); i_layer != i_layer_end; ++i_layer) {
+        for (unsigned i_beam = 0; i_beam != nof_beams; ++i_beam) {
+          prg_composite.mimo.set_coefficient(
+              prg_composite.mimo.get_coefficient(i_layer, i_beam) * scaling[i_cw], i_layer, i_beam);
+        }
+      }
+    }
+    precoding.set_prg(prg_composite, i_prg);
+  }
+}
+
+/// \brief Maps the codeblocks of a codeword onto the PDSCH resource elements.
+///
+/// Each codeblock spans a contiguous range of resource elements. The first \f$C_s = C - (N_{RE} \bmod C)\f$
+/// codeblocks span \f$\lfloor N_{RE} / C \rfloor\f$ resource elements and the rest span
+/// \f$\lceil N_{RE} / C \rceil\f$, as per TS38.212 Section 5.4.2.1, where:
+/// - \f$N_{RE} = G / (N_L Q_m)\f$ is the codeword length in resource elements;
+/// - \f$G\f$ is the codeword length in bits;
+/// - \f$N_L\f$ is the number of layers of the codeword;
+/// - \f$Q_m\f$ is the modulation order;
+/// - \f$C\f$ is the number of codeblocks; and
+/// - \f$C_s\f$ is the number of short codeblocks.
+class pdsch_codeblock_re_map
+{
+public:
+  /// Creates an empty map.
+  pdsch_codeblock_re_map() = default;
+
+  /// \brief Creates the map of a codeword.
+  /// \param[in] nof_re_     Codeword length in resource elements, \f$N_{RE}\f$.
+  /// \param[in] nof_layers_ Number of layers of the codeword, \f$N_L\f$.
+  /// \param[in] nof_cb_     Number of codeblocks of the codeword, \f$C\f$.
+  /// \remark An assertion is triggered if the codeword length in resource elements is lower than the number of
+  /// codeblocks.
+  pdsch_codeblock_re_map(unsigned nof_re_, unsigned nof_layers_, unsigned nof_cb_) :
+    nof_re(nof_re_),
+    nof_layers(nof_layers_),
+    nof_cb(nof_cb_),
+    nof_short_cb(nof_cb_ - (nof_re_ % nof_cb_)),
+    short_cb_length(nof_re_ / nof_cb_),
+    long_cb_length(divide_ceil(nof_re_, nof_cb_))
+  {
+    ocudu_assert(short_cb_length > 0,
+                 "The number of resource elements (i.e., {}) is lower than the number of codeblocks (i.e., {}).",
+                 nof_re,
+                 nof_cb);
+  }
+
+  /// Gets the number of codeblocks.
+  unsigned get_nof_codeblocks() const { return nof_cb; }
+
+  /// Gets the index of the first resource element of a codeblock. A codeblock index equal to the number of codeblocks
+  /// gives the number of resource elements.
+  unsigned get_offset(unsigned i_cb) const
+  {
+    if (i_cb < nof_short_cb) {
+      return i_cb * short_cb_length;
+    }
+    return nof_short_cb * short_cb_length + (i_cb - nof_short_cb) * long_cb_length;
+  }
+
+  /// Gets the range of resource elements that a batch delivers.
+  interval<unsigned> get_re_range(const pdsch_block_processor::batch_configuration& batch_config) const
+  {
+    unsigned re_start = get_offset(batch_config.first_cb) + batch_config.nof_discarded_modulation_symbols / nof_layers;
+    return {re_start, re_start + batch_config.nof_modulation_symbols / nof_layers};
+  }
+
+  /// Gets the index of the codeblock that carries a resource element.
+  unsigned get_codeblock(unsigned i_re) const
+  {
+    unsigned short_cb_re = nof_short_cb * short_cb_length;
+    if (i_re < short_cb_re) {
+      return i_re / short_cb_length;
+    }
+    return nof_short_cb + (i_re - short_cb_re) / long_cb_length;
+  }
+
+  /// \brief Gets the batch configuration of a batch of whole codeblocks.
+  /// \remark An assertion is triggered if the batch is empty or exceeds the number of codeblocks.
+  pdsch_block_processor::batch_configuration get_batch_configuration(unsigned first_cb, unsigned nof_cb_batch) const
+  {
+    ocudu_assert((nof_cb_batch > 0) && (first_cb + nof_cb_batch <= nof_cb),
+                 "The codeblock batch [{}, {}) is empty or exceeds the number of codeblocks (i.e., {}).",
+                 first_cb,
+                 first_cb + nof_cb_batch,
+                 nof_cb);
+    return {.first_cb                         = first_cb,
+            .nof_cb                           = nof_cb_batch,
+            .nof_discarded_modulation_symbols = 0,
+            .nof_modulation_symbols = (get_offset(first_cb + nof_cb_batch) - get_offset(first_cb)) * nof_layers};
+  }
+
+  /// \brief Gets the batch configuration of the codeblocks that carry a range of resource elements.
+  /// \remark An assertion is triggered if the range is empty or exceeds the number of resource elements.
+  pdsch_block_processor::batch_configuration get_batch_configuration(interval<unsigned> re_range) const
+  {
+    ocudu_assert(!re_range.empty() && (re_range.stop() <= nof_re),
+                 "The resource element range {} is empty or exceeds the number of resource elements (i.e., {}).",
+                 re_range,
+                 nof_re);
+    unsigned first_cb = get_codeblock(re_range.start());
+    unsigned last_cb  = get_codeblock(re_range.stop() - 1);
+    return {.first_cb                         = first_cb,
+            .nof_cb                           = last_cb - first_cb + 1,
+            .nof_discarded_modulation_symbols = (re_range.start() - get_offset(first_cb)) * nof_layers,
+            .nof_modulation_symbols           = re_range.length() * nof_layers};
+  }
+
+private:
+  /// Number of resource elements of the transmission.
+  unsigned nof_re = 0;
+  /// Number of layers of the codeword.
+  unsigned nof_layers = 0;
+  /// Number of codeblocks.
+  unsigned nof_cb = 0;
+  /// Number of codeblocks with the short length.
+  unsigned nof_short_cb = 0;
+  /// Number of resource elements of a short codeblock.
+  unsigned short_cb_length = 0;
+  /// Number of resource elements of a long codeblock.
+  unsigned long_cb_length = 0;
+};
 
 } // namespace ocudu

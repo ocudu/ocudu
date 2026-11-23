@@ -4,9 +4,12 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "pdsch_processor_validator_impl.h"
+#include "pdsch_processor_helpers.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/phy/upper/dmrs_mapping.h"
 #include "ocudu/ran/dmrs/dmrs.h"
+#include "ocudu/ran/pdsch/pdsch_constants.h"
+#include "ocudu/support/math/math_utils.h"
 #include <algorithm>
 
 using namespace ocudu;
@@ -96,6 +99,15 @@ error_type<std::string> pdsch_processor_validator_impl::is_valid(const pdsch_pro
                     nof_layers));
   }
 
+  // The number of codewords is given by the number of layers, as per TS38.211 Table 7.3.1.3-1.
+  unsigned nof_codewords = divide_ceil(nof_layers, pdsch_constants::MAX_NOF_LAYERS_PER_CODEWORD);
+  if (pdu.codewords.size() != nof_codewords) {
+    return make_unexpected(
+        fmt::format("The number of codewords (i.e., {}) does not correspond to the number of layers (i.e., {}).",
+                    pdu.codewords.size(),
+                    nof_layers));
+  }
+
   // The DM-RS ports must be supported by the DM-RS type.
   if (static_cast<unsigned>(pdu.dmrs_ports.find_highest()) >= dmrs_max_ports_type(dmrs_config)) {
     return make_unexpected(fmt::format("The DM-RS ports (i.e., {}) exceed the maximum number of ports for DM-RS {} "
@@ -153,6 +165,31 @@ error_type<std::string> pdsch_processor_validator_impl::is_valid(const pdsch_pro
         fmt::format("The number of beams (i.e., {}) must be divisible by the number of codewords (i.e., {}).",
                     pdu.precoding_and_beamforming.get_nof_beams(),
                     pdu.codewords.size()));
+  }
+
+  // Each beam must select a different resource grid port, otherwise the mapping of a beam overwrites the other.
+  for (unsigned i_prg = 0, nof_prg = pdu.precoding_and_beamforming.get_nof_prg(); i_prg != nof_prg; ++i_prg) {
+    // Repeated beams are adjacent once sorted.
+    precoding_beam_list beams = pdu.precoding_and_beamforming.get_prg(i_prg).beams;
+    std::sort(beams.begin(), beams.end());
+    const auto* repeated = std::adjacent_find(beams.begin(), beams.end());
+    if (repeated != beams.end()) {
+      return make_unexpected(
+          fmt::format("The beam {} is repeated in PRG {}.", static_cast<unsigned>(to_underlying(*repeated)), i_prg));
+    }
+  }
+
+  // Each codeword must be carried by at least one beam.
+  for (unsigned i_cw = 0, nof_cw = pdu.codewords.size(); i_cw != nof_cw; ++i_cw) {
+    if (pdsch_get_codeword_beams(pdu.precoding_and_beamforming, i_cw).none()) {
+      return make_unexpected(
+          fmt::format("The precoding weights of codeword {} are zero for all beams and PRGs.", i_cw));
+    }
+  }
+
+  // The codewords must not share resource grid ports, since each codeword is mapped separately.
+  if (pdsch_codewords_overlap(pdu.precoding_and_beamforming, pdu.codewords.size())) {
+    return make_unexpected("The codewords share resource grid ports.");
   }
 
   // The number of CDM groups without data must not exceed the maximum supported by the DM-RS type.

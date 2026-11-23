@@ -132,6 +132,44 @@ const std::vector<test_case_t> pdsch_processor_validator_test_data = {
      R"(The number of DM-RS ports \(i\.e\., 2\) must be equal to the number of layers \(i\.e\., 1\)\.)"},
     {[] {
        pdsch_processor::pdu_t pdu = base_pdu;
+       pdu.codewords.push_back(pdu.codewords.front());
+       return pdu;
+     },
+     R"(The number of codewords \(i\.e\., 2\) does not correspond to the number of layers \(i\.e\., 1\)\.)"},
+    {[] {
+       pdsch_processor::pdu_t pdu = base_pdu;
+       pdu.precoding_and_beamforming =
+           precoding_beamforming_configuration::make_wideband(precoding_weight_matrix({cf_t()}, 1, 1));
+       return pdu;
+     },
+     R"(The precoding weights of codeword 0 are zero for all beams and PRGs\.)"},
+    {[] {
+       pdsch_processor::pdu_t pdu    = base_pdu;
+       pdu.precoding_and_beamforming = precoding_beamforming_configuration::make_wideband(
+           precoding_weight_matrix({cf_t(1.0F, 0.0F), cf_t(1.0F, 0.0F)}, 1, 2), {to_beam_id(0), to_beam_id(0)});
+       return pdu;
+     },
+     R"(The beam 0 is repeated in PRG 0\.)"},
+    {[] {
+       // Five layers split into two codewords, with every layer precoded onto every beam.
+       constexpr unsigned     nof_layers = 5;
+       constexpr unsigned     nof_beams  = 6;
+       pdsch_processor::pdu_t pdu        = base_pdu;
+       pdu.codewords.push_back(pdu.codewords.front());
+       pdu.dmrs_symbol_mask = bounded_bitset<MAX_NSYMB_PER_SLOT>(MAX_NSYMB_PER_SLOT);
+       pdu.dmrs_symbol_mask.set(2);
+       pdu.dmrs_symbol_mask.set(3);
+       pdu.nof_cdm_groups_without_data = 2;
+       pdu.dmrs_ports                  = dmrs_port_mask(DMRS_MAX_NPORTS);
+       pdu.dmrs_ports.fill(0, nof_layers);
+       std::vector<cf_t> weights(nof_layers * nof_beams, cf_t(1.0F, 0.0F));
+       pdu.precoding_and_beamforming = precoding_beamforming_configuration::make_wideband(
+           precoding_weight_matrix(span<const cf_t>(weights), nof_layers, nof_beams));
+       return pdu;
+     },
+     R"(The codewords share resource grid ports\.)"},
+    {[] {
+       pdsch_processor::pdu_t pdu = base_pdu;
        pdu.dmrs_ports             = dmrs_port_mask(DMRS_MAX_NPORTS);
        pdu.dmrs_ports.set(8);
        return pdu;
