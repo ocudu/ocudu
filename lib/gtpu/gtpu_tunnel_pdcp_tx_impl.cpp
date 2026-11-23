@@ -105,6 +105,6 @@ void gtpu_tunnel_pdcp_tx_impl::handle_forwarding_stopped()
     logger.log_error("Dropped T-PDU, error writing GTP-U header. teid={}", hdr.teid);
     return;
   }
-  logger.log_info(buf.begin(), buf.end(), "TX end marker. gpdu_len={} teid={} pdcp_pdu_num={}", buf.length(), hdr.teid);
+  logger.log_info(buf.begin(), buf.end(), "TX end marker. gpdu_len={} teid={}", buf.length(), hdr.teid);
   send_pdu(std::move(buf), peer_sockaddr);
 }

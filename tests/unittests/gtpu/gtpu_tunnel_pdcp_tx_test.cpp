@@ -77,6 +77,7 @@ protected:
 
   // GTP-U logger.
   ocudulog::basic_logger& gtpu_logger;
+  gtpu_tunnel_logger      tunnel_logger{"GTPU", {gtpu_logical_interface::xnu, {}, gtpu_teid_t{1}, "TX"}};
 
   // Timers.
   manual_task_worker worker{64};
@@ -193,6 +194,32 @@ TEST_F(gtpu_tunnel_pdcp_tx_test, tx_stop)
   }
 }
 
+/// \brief Test transmission of T-PDUs with no GTP-U SN.
+TEST_F(gtpu_tunnel_pdcp_tx_test, tx_end_marker)
+{
+  // create Tx entity.
+  gtpu_tunnel_pdcp_config::gtpu_tunnel_pdcp_tx_config tx_cfg = {};
+  tx_cfg.lif                                                 = gtpu_logical_interface::xnu;
+  tx_cfg.peer_addr                                           = "127.0.0.1";
+  tx_cfg.peer_teid                                           = gtpu_teid_t{0x2};
+  tx_cfg.pdcp_sn_len                                         = pdcp_sn_size::size12bits;
+
+  tx = std::make_unique<gtpu_tunnel_pdcp_tx_impl>(cu_up_ue_index_t::MIN_CU_UP_UE_INDEX, tx_cfg, dummy_pcap, tx_upper);
+  ASSERT_NE(tx, nullptr);
+
+  tx->handle_forwarding_stopped();
+  ASSERT_EQ(1, tx_upper.tx_ul_gpdus.size());
+  gtpu_teid_t teid_out = {};
+  ASSERT_TRUE(gtpu_read_teid(teid_out.value(), tx_upper.tx_ul_gpdus[0], gtpu_logger));
+  ASSERT_EQ(teid_out, tx_cfg.peer_teid);
+  std::string dest_addr_str;
+  ASSERT_TRUE(ocudu::sockaddr_to_ip_str(reinterpret_cast<sockaddr*>(&tx_upper.last_dest_addr), dest_addr_str, logger));
+  ASSERT_EQ(dest_addr_str, "127.0.0.1");
+
+  gtpu_dissected_pdu dissected_pdu;
+  ASSERT_TRUE(ocudu::gtpu_dissect_pdu(dissected_pdu, std::move(tx_upper.tx_ul_gpdus[0]), tunnel_logger));
+  ASSERT_EQ(GTPU_MSG_END_MARKER, dissected_pdu.hdr.message_type);
+}
 } // namespace
 
 int main(int argc, char** argv)
