@@ -16,16 +16,15 @@ namespace ocudu {
 class srs_aperiodic_rrm_policy final : public srs_cell_rrm_policy
 {
 public:
-  /// Computes the \c slotOffset of the cell from \c cell_cfg, which the policy does not keep.
-  srs_aperiodic_rrm_policy(srs_policy_common common_, const ran_cell_config& cell_cfg);
+  explicit srs_aperiodic_rrm_policy(const cell_srs_rrm_config& cell_srs);
 
   /// The SRS resources are allocated according to the following policy:
   /// - Allocate an SRS resource that has not been allocated to any UE.
   /// - If all SRS resources have been allocated to at least a UE, allocate the one that has been assigned to the
   /// smallest number of UEs.
-  bool alloc(srs_config& ue_srs_cfg) override;
+  bool alloc(ue_srs_rrm_config& ue_srs) override;
 
-  void dealloc(const srs_config& ue_srs_cfg) override;
+  void dealloc(const ue_srs_rrm_config& ue_srs) override;
 
   /// Returns the maximum number of UEs, as several UEs share each aperiodic SRS resource.
   unsigned nof_free() const override { return MAX_NOF_DU_UES; }
@@ -33,8 +32,6 @@ public:
 private:
   // Number of UEs that use each cell resource ID.
   std::vector<unsigned> res_usage;
-  // \c slotOffset of the aperiodic SRS resource set, as per TS 38.331, \c SRS-ResourceSet.
-  unsigned slot_offset = 0;
 };
 
 } // namespace ocudu

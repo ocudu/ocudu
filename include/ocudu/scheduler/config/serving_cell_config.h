@@ -72,12 +72,8 @@ struct bwp_downlink_dedicated {
 /// \remark See TS 38.331, BWP-UplinkDedicated.
 struct bwp_uplink_dedicated {
   std::optional<pusch_config> pusch_cfg;
-  std::optional<srs_config>   srs_cfg;
 
-  bool operator==(const bwp_uplink_dedicated& other) const
-  {
-    return pusch_cfg == other.pusch_cfg and srs_cfg == other.srs_cfg;
-  }
+  bool operator==(const bwp_uplink_dedicated& other) const { return pusch_cfg == other.pusch_cfg; }
 };
 
 /// Uplink configuration, as per \c UplinkConfig, in \c ServingCellConfig, TS 38.331.

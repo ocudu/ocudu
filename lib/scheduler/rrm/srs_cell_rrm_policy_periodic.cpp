@@ -32,13 +32,11 @@ static bool is_partially_ul_slot(unsigned offset, const std::optional<tdd_ul_dl_
   return is_tdd_partial_ul_slot(tdd_cfg.value(), slot_index);
 }
 
-srs_periodic_rrm_policy::srs_periodic_rrm_policy(srs_policy_common common_, const ran_cell_config& cell_cfg) :
-  srs_cell_rrm_policy(std::move(common_)),
-  srs_period(cell_cfg.init_bwp.srs_cfg->srs_period_prohib_time),
-  tdd_cfg(cell_cfg.tdd_cfg)
+srs_periodic_rrm_policy::srs_periodic_rrm_policy(const cell_srs_rrm_config& cell_srs, const ran_cell_config& cell_cfg) :
+  cell_res(cell_srs.res), srs_period(cell_srs.period_or_prohibit_time), tdd_cfg(cell_cfg.tdd_cfg)
 {
+  ocudu_assert(cell_srs.type == srs_type::periodic and cell_cfg.init_bwp.srs_cfg.has_value(), "Invalid SRS type");
   const srs_builder_params& srs_cfg = cell_cfg.init_bwp.srs_cfg.value();
-  ocudu_assert(srs_cfg.srs_type_enabled == srs_type::periodic, "Invalid SRS type");
 
   const auto srs_period_slots = static_cast<unsigned>(srs_period);
   // Set the SRS counter of each offset to 0.
@@ -62,7 +60,8 @@ srs_periodic_rrm_policy::srs_periodic_rrm_policy(srs_policy_common common_, cons
     // ordered from the last symbol interval of the slot backwards, hence the resources kept are the ones the
     // allocation policy prefers.
     unsigned nof_offset_res = 0;
-    for (const auto& res : common.cell_srs_res_list) {
+    for (unsigned cell_res_id = 0, e = cell_res.size(); cell_res_id != e; ++cell_res_id) {
+      const cell_srs_resource& res = cell_res[cell_res_id];
       if (nof_offset_res == MAX_UE_SRS_PDUS_PER_SLOT) {
         break;
       }
@@ -73,7 +72,7 @@ srs_periodic_rrm_policy::srs_periodic_rrm_policy(srs_policy_common common_, cons
         // For partially-UL slots, we need to check if the SRS can be placed in the UL symbols of the slot.
         const unsigned slot_index =
             offset % (NOF_SUBFRAMES_PER_FRAME * get_nof_slots_per_subframe(tdd_cfg.value().ref_scs));
-        const ofdm_symbol_range srs_symbols = get_srs_symbols_in_partial_ul_slot(
+        const ofdm_symbol_range srs_symbols = srs_res_mng_details::get_srs_symbols_in_partial_ul_slot(
             get_active_tdd_ul_symbols(tdd_cfg.value(), slot_index, cyclic_prefix::NORMAL), srs_cfg.nof_symbols);
         if (not srs_symbols.contains(res.symbols)) {
           continue;
@@ -84,13 +83,13 @@ srs_periodic_rrm_policy::srs_periodic_rrm_policy(srs_policy_common common_, cons
       else if (res.symbols.start() < NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - srs_cfg.max_nof_symbols.value()) {
         continue;
       }
-      res_offset_free_list.emplace_back(res.cell_res_id, offset);
+      res_offset_free_list.emplace_back(cell_res_id, offset);
       ++nof_offset_res;
     }
   }
 }
 
-bool srs_periodic_rrm_policy::alloc(srs_config& ue_srs_cfg)
+bool srs_periodic_rrm_policy::alloc(ue_srs_rrm_config& ue_srs)
 {
   // Verify whether there are SRS resources to allocate a new UE.
   if (res_offset_free_list.empty()) {
@@ -102,16 +101,8 @@ bool srs_periodic_rrm_policy::alloc(srs_config& ue_srs_cfg)
   ocudu_assert(srs_res_id_offset != res_offset_free_list.end(), "No SRS resource returned from a non-empty set");
   const auto [cell_res_id, srs_offset] = *srs_res_id_offset;
 
-  // Update the SRS configuration with the parameters that are specific to this resource and for this UE.
-  auto& only_ue_srs_res = ue_srs_cfg.srs_res_list.front();
-  fill_ue_srs_resource(only_ue_srs_res, get_du_srs_res(cell_res_id));
-  only_ue_srs_res.periodicity_and_offset.emplace(
-      srs_periodicity_and_offset{.period = srs_period, .offset = static_cast<uint16_t>(srs_offset)});
-
-  // Update the SRS resource set with the SRS id and the p0.
-  auto& srs_res_set                   = ue_srs_cfg.srs_res_set_list.front();
-  srs_res_set.srs_res_id_list.front() = only_ue_srs_res.id.ue_res_id;
-  srs_res_set.p0                      = common.p0;
+  ue_srs.cell_res_id = static_cast<uint16_t>(cell_res_id);
+  ue_srs.offset      = static_cast<uint16_t>(srs_offset);
 
   // Remove the allocated SRS resource from the free list.
   res_offset_free_list.erase(srs_res_id_offset);
@@ -122,16 +113,13 @@ bool srs_periodic_rrm_policy::alloc(srs_config& ue_srs_cfg)
   return true;
 }
 
-void srs_periodic_rrm_policy::dealloc(const srs_config& ue_srs_cfg)
+void srs_periodic_rrm_policy::dealloc(const ue_srs_rrm_config& ue_srs)
 {
-  for (const auto& srs_res : ue_srs_cfg.srs_res_list) {
-    const unsigned offset_to_deallocate = srs_res.periodicity_and_offset.value().offset;
-    res_offset_free_list.emplace_back(srs_res.id.cell_res_id, offset_to_deallocate);
+  res_offset_free_list.emplace_back(ue_srs.cell_res_id, ue_srs.offset);
 
-    // Update the used_not_full slot vector.
-    ocudu_assert(slot_resource_cnt[offset_to_deallocate] != 0, "The slot resource counter is expected to be non-zero");
-    --slot_resource_cnt[offset_to_deallocate];
-  }
+  // Update the used_not_full slot vector.
+  ocudu_assert(slot_resource_cnt[ue_srs.offset] != 0, "The slot resource counter is expected to be non-zero");
+  --slot_resource_cnt[ue_srs.offset];
 }
 
 bool srs_periodic_rrm_policy::offset_interval_used_not_full(unsigned offset) const
@@ -160,7 +148,7 @@ srs_periodic_rrm_policy::find_optimal_ue_srs_resource() const
       return 0U;
     }
 
-    const cell_srs_resource& srs_res_cfg = get_du_srs_res(srs_res.first);
+    const cell_srs_resource& srs_res_cfg = cell_res[srs_res.first];
 
     // Give priority to the last symbol intervals within a slot. This reduces the space used for the SRS in a slot.
     const unsigned symb_weight = symbol_weight_base * ((NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - srs_res_cfg.symbols.start()) /

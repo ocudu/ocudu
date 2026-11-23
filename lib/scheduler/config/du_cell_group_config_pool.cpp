@@ -166,11 +166,16 @@ static ue_bwp_config make_ue_bwp_config(const ue_bwp_config& bwp_cfg, const ue_r
   cfg.ul.pusch.tx_cfg                 = rrm_cfg.pusch.tx_cfg;
   cfg.ul.pusch.res_alloc              = rrm_cfg.pusch.res_alloc;
   cfg.ul.pusch.dci_harq_field_size    = rrm_cfg.pusch.dci_harq_field_size;
-  cfg.ul.pucch.res_set_cfg_id         = rrm_cfg.pucch.res_set_cfg_id;
-  cfg.ul.pucch.sr_res_id              = rrm_cfg.pucch.sr_res_id;
-  cfg.ul.pucch.sr_offset              = rrm_cfg.pucch.sr_offset;
-  cfg.ul.pucch.rep_f1_3_4_enabled     = rrm_cfg.pucch.rep_f1_3_4_enabled;
-  cfg.ul.pucch.rep_f0_2_enabled       = rrm_cfg.pucch.rep_f0_2_enabled;
+  cfg.ul.srs.reset();
+  if (rrm_cfg.srs.has_value()) {
+    cfg.ul.srs.emplace(ue_srs_config{
+        .cell_res_id = rrm_cfg.srs->cell_res_id, .offset = rrm_cfg.srs->offset, .nof_ports = rrm_cfg.srs->nof_ports});
+  }
+  cfg.ul.pucch.res_set_cfg_id     = rrm_cfg.pucch.res_set_cfg_id;
+  cfg.ul.pucch.sr_res_id          = rrm_cfg.pucch.sr_res_id;
+  cfg.ul.pucch.sr_offset          = rrm_cfg.pucch.sr_offset;
+  cfg.ul.pucch.rep_f1_3_4_enabled = rrm_cfg.pucch.rep_f1_3_4_enabled;
+  cfg.ul.pucch.rep_f0_2_enabled   = rrm_cfg.pucch.rep_f0_2_enabled;
   cfg.ul.cg.reset();
   if (rrm_cfg.cg.has_value()) {
     cfg.ul.cg.emplace(ue_cg_config{.cg_offset = rrm_cfg.cg->cg_offset, .vrbs = rrm_cfg.cg->vrbs});

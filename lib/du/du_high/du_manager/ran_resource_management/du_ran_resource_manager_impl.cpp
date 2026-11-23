@@ -56,15 +56,11 @@ void du_ue_ran_resource_updater_impl::clear_cs_rnti()
 
 ///////////////////////////
 
-// Helper that removes the SRS and CG configurations from the default serving cell configuration. The SRS resource
-// manager allocates the SRS configuration, and the CG resource manager allocates the CG configuration once the UE has
-// DRBs.
+// Helper that removes the SRS and CG resources from the default UE cell configuration. The SRS resource manager
+// allocates the SRS resource, and the CG resource manager allocates the CG resource once the UE has DRBs.
 static void reset_ue_cell_cfg(ue_cell_config& ue_cell_cfg)
 {
-  ocudu_assert(ue_cell_cfg.serv_cell_cfg.ul_config.has_value(),
-               "UL configuration in Serving cell config not configured");
-
-  ue_cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.reset();
+  ue_cell_cfg.rrm.srs.reset();
   ue_cell_cfg.rrm.cg.reset();
 }
 
@@ -115,7 +111,7 @@ du_ran_resource_manager_impl::du_ran_resource_manager_impl(span<const du_cell_co
     const du_cell_index_t cell_idx = to_du_cell_index(cell_idx_uint);
     cell_rrm_cfgs.push_back(make_cell_rrm_config(cell.ran));
     pucch_res_mng.add_cell(cell_idx, cell.ran, cell_rrm_cfgs.back());
-    srs_res_mng->add_cell(cell_idx, cell.ran);
+    srs_res_mng->add_cell(cell_idx, cell.ran, cell_rrm_cfgs.back().srs);
     csi_res_mng.add_cell(cell_idx, cell.ran);
     if (cell.ran.init_bwp.cg_cfg.has_value()) {
       cg_res_mng->add_cell(cell_idx, cell.ran, cell_rrm_cfgs.back().cg.value());

@@ -93,11 +93,19 @@ struct ue_cg_config {
   bool operator==(const ue_cg_config& other) const { return cg_offset == other.cg_offset and vrbs == other.vrbs; }
 };
 
+/// SRS resource of a UE. Absent if the cell has no SRS.
 struct ue_srs_config {
-  srs_resource::nof_srs_ports nof_ports;
-  /// Offset (periodicity is common).
+  /// ID of the SRS resource of the UE in the cell. See \ref cell_srs_res_config::res.
+  uint16_t cell_res_id = 0;
+  /// Slot offset of the SRS within its period. Only the periodic SRS uses it.
+  uint16_t offset = 0;
+  /// Number of SRS ports of the UE.
+  srs_resource::nof_srs_ports nof_ports = srs_resource::nof_srs_ports::port1;
 
-  bool operator==(const ue_srs_config& other) const { return nof_ports == other.nof_ports; }
+  bool operator==(const ue_srs_config& other) const
+  {
+    return cell_res_id == other.cell_res_id and offset == other.offset and nof_ports == other.nof_ports;
+  }
 };
 
 /// \brief UE-specific information of an UL BWP configuration.
@@ -107,11 +115,11 @@ struct ue_srs_config {
 ///
 /// \remark Only meaningful when associated to its \ref cell_uplink_bwp_config.
 struct ue_uplink_bwp_config {
-  ue_pucch_config             pucch;
-  ue_csi_config               csi;
-  ue_pusch_config             pusch;
-  std::optional<ue_cg_config> cg;
-  ue_srs_config               srs;
+  ue_pucch_config              pucch;
+  ue_csi_config                csi;
+  ue_pusch_config              pusch;
+  std::optional<ue_cg_config>  cg;
+  std::optional<ue_srs_config> srs;
 
   bool operator==(const ue_uplink_bwp_config& other) const
   {

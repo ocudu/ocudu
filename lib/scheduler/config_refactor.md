@@ -31,6 +31,7 @@ moved:
 - The PUCCH-Config.
 - The PDSCH-Config.
 - The PUSCH-Config, except the power control.
+- The SRS-Config.
 - The configured grant.
 - The serving cell parameters of the PDSCH and the PUSCH.
 

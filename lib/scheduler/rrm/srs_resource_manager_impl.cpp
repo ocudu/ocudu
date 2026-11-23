@@ -5,43 +5,52 @@
 
 #include "srs_resource_manager_impl.h"
 #include "srs_cell_rrm_policy.h"
-#include "ocudu/scheduler/config/serving_cell_config_factory.h"
+#include "ocudu/scheduler/scheduler_configurator.h"
 
 using namespace ocudu;
 
 srs_resource_manager_impl::srs_resource_manager_impl()  = default;
 srs_resource_manager_impl::~srs_resource_manager_impl() = default;
 
-void srs_resource_manager_impl::add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg)
+void srs_resource_manager_impl::add_cell(du_cell_index_t                           cell_idx,
+                                         const ran_cell_config&                    cell_cfg,
+                                         const std::optional<cell_srs_rrm_config>& cell_srs)
 {
   ocudu_assert(not cells.contains(cell_idx), "Cell index={} already configured", cell_idx);
-  cells.emplace(cell_idx, create_srs_cell_rrm_policy(cell_cfg));
+  cells.emplace(
+      cell_idx,
+      cell_context{.has_srs = cell_srs.has_value(), .policy = create_srs_cell_rrm_policy(cell_cfg, cell_srs)});
 }
 
 bool srs_resource_manager_impl::alloc_resources(ue_cell_config& ue_cell_cfg)
 {
-  auto& serv_cell_cfg = ue_cell_cfg.serv_cell_cfg;
-  ocudu_assert(serv_cell_cfg.ul_config.has_value() and not serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value(),
-               "UE UL config should be non-empty but with an empty SRS config");
-  srs_cell_rrm_policy& policy = *cells[serv_cell_cfg.cell_index];
+  ocudu_assert(not ue_cell_cfg.rrm.srs.has_value(), "The UE already has an SRS resource");
+  cell_context& cell = cells[ue_cell_cfg.serv_cell_cfg.cell_index];
 
-  // Every SRS policy starts from the default SRS configuration of the cell.
-  auto& ue_srs_cfg = serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg;
-  if (not policy.alloc(ue_srs_cfg.emplace(policy.get_common().default_srs_cfg))) {
-    // On failure, the UE keeps no SRS configuration.
-    ue_srs_cfg.reset();
+  // A UE of a cell without SRS gets no SRS resource.
+  if (not cell.has_srs) {
+    return true;
+  }
+
+  ue_srs_rrm_config ue_srs;
+  if (not cell.policy->alloc(ue_srs)) {
     return false;
   }
+  ue_cell_cfg.rrm.srs = ue_srs;
   return true;
 }
 
 void srs_resource_manager_impl::dealloc_resources(const ue_cell_config& ue_cell_cfg)
 {
-  const auto& serv_cell_cfg = ue_cell_cfg.serv_cell_cfg;
-  cells[serv_cell_cfg.cell_index]->dealloc(serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value());
+  cell_context& cell = cells[ue_cell_cfg.serv_cell_cfg.cell_index];
+  if (not cell.has_srs) {
+    return;
+  }
+  ocudu_assert(ue_cell_cfg.rrm.srs.has_value(), "The UE has no SRS resource to deallocate");
+  cell.policy->dealloc(ue_cell_cfg.rrm.srs.value());
 }
 
 unsigned srs_resource_manager_impl::get_nof_srs_free_res_offsets(du_cell_index_t cell_idx) const
 {
-  return cells[cell_idx]->nof_free();
+  return cells[cell_idx].policy->nof_free();
 }

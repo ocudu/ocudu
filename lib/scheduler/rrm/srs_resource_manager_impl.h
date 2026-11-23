@@ -20,7 +20,9 @@ public:
   srs_resource_manager_impl();
   ~srs_resource_manager_impl() override;
 
-  void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg) override;
+  void add_cell(du_cell_index_t                           cell_idx,
+                const ran_cell_config&                    cell_cfg,
+                const std::optional<cell_srs_rrm_config>& cell_srs) override;
 
   bool alloc_resources(ue_cell_config& ue_cell_cfg) override;
 
@@ -29,8 +31,15 @@ public:
   unsigned get_nof_srs_free_res_offsets(du_cell_index_t cell_idx) const override;
 
 private:
-  // SRS policy of each cell of the DU.
-  slotted_id_table<du_cell_index_t, std::unique_ptr<srs_cell_rrm_policy>, MAX_NOF_DU_CELLS> cells;
+  struct cell_context {
+    // Whether the cell has SRS. The UEs of a cell without SRS have no SRS resource.
+    bool has_srs;
+    // SRS policy of the cell.
+    std::unique_ptr<srs_cell_rrm_policy> policy;
+  };
+
+  // SRS of each cell of the DU.
+  slotted_id_table<du_cell_index_t, cell_context, MAX_NOF_DU_CELLS> cells;
 };
 
 } // namespace ocudu

@@ -101,8 +101,6 @@ struct ue_pusch_rrm_config {
   pusch_mcs_table mcs_table = pusch_mcs_table::qam64;
   /// Codebook-based transmission of the PUSCH, with the maximum rank and the codebook subset of the UE.
   tx_scheme_codebook tx_cfg;
-  /// Number of SRS ports of the UE. The PUSCH codebook-based transmission and its DCI depend on it.
-  srs_resource::nof_srs_ports nof_srs_ports = srs_resource::nof_srs_ports::port1;
   /// Resource allocation type of the PUSCH.
   resource_allocation res_alloc = resource_allocation::type_1;
   /// Number of bits of the HARQ process number field of the DCI formats 0_1 and 0_2.
@@ -113,7 +111,7 @@ struct ue_pusch_rrm_config {
   bool operator==(const ue_pusch_rrm_config& other) const
   {
     return nof_harqs == other.nof_harqs and harq_mode == other.harq_mode and mcs_table == other.mcs_table and
-           tx_cfg == other.tx_cfg and nof_srs_ports == other.nof_srs_ports and res_alloc == other.res_alloc and
+           tx_cfg == other.tx_cfg and res_alloc == other.res_alloc and
            dci_harq_field_size == other.dci_harq_field_size and max_nof_repetitions == other.max_nof_repetitions;
   }
 };
@@ -134,10 +132,12 @@ struct ue_srs_rrm_config {
   uint16_t cell_res_id = 0;
   /// Slot offset of the SRS within its period. Only the periodic SRS uses it.
   uint16_t offset = 0;
+  /// Number of SRS ports of the UE. The PUSCH codebook-based transmission and its DCI depend on it.
+  srs_resource::nof_srs_ports nof_ports = srs_resource::nof_srs_ports::port1;
 
   bool operator==(const ue_srs_rrm_config& other) const
   {
-    return cell_res_id == other.cell_res_id and offset == other.offset;
+    return cell_res_id == other.cell_res_id and offset == other.offset and nof_ports == other.nof_ports;
   }
 };
 

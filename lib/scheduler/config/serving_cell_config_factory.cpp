@@ -83,67 +83,7 @@ static pusch_config make_default_pusch_config(const ran_cell_config& cell_cfg)
   return cfg;
 }
 
-static srs_config make_default_srs_config(const ran_cell_config& cell_cfg, const ue_bwp_config& ue_bwp_cfg)
-{
-  srs_config cfg{};
-
-  // A cell without SRS gets the placeholder resource of the default parameters.
-  const srs_builder_params cell_srs_cfg = cell_cfg.init_bwp.srs_cfg.value_or(srs_builder_params{});
-
-  cfg.srs_res_list.emplace_back();
-  // TODO: Verify correctness of the config based on what we support.
-  srs_resource& res                = cfg.srs_res_list.back();
-  res.id                           = {0, static_cast<srs_res_id>(0)};
-  res.nof_ports                    = ue_bwp_cfg.ul.srs.nof_ports;
-  res.tx_comb.size                 = cell_srs_cfg.tx_comb;
-  res.tx_comb.tx_comb_offset       = 0;
-  res.tx_comb.tx_comb_cyclic_shift = 0;
-  res.res_mapping.start_pos        = static_cast<uint8_t>(cell_srs_cfg.nof_symbols) - 1U;
-  res.res_mapping.nof_symb         = cell_srs_cfg.nof_symbols;
-  res.res_mapping.rept_factor      = srs_nof_symbols::n1;
-  res.freq_domain_pos              = 0;
-  res.freq_domain_shift            = cell_srs_cfg.c_srs.has_value() ? cell_srs_cfg.freq_domain_shift.value() : 0;
-  // NOTE: C_SRS, B_SRS and B_hop are chosen to disable SRS frequency hopping and to monitor SRS over smallest
-  // possible BW i.e. 4 RBs. See TS 38.211, Table 6.4.1.4.3-1.
-  // This is done to cater to setups of all BWs until SRS is supported in scheduler.
-  // TODO: Support SRS in scheduler.
-  res.freq_hop.c_srs = cell_srs_cfg.c_srs.value_or(0);
-  // We assume that the frequency hopping is disabled and that the SRS occupies all possible RBs within the BWP. Refer
-  // to Section 6.4.1.4.3, TS 38.211.
-  res.freq_hop.b_srs = 0;
-  res.freq_hop.b_hop = 0;
-  res.grp_or_seq_hop = srs_group_or_sequence_hopping::neither;
-  res.sequence_id    = cell_cfg.pci;
-
-  srs_config::srs_resource_set& res_set = cfg.srs_res_set_list.emplace_back();
-  // Set the SRS resource set ID to 0, as there is only 1 SRS resource set per UE.
-  res_set.id = static_cast<srs_config::srs_res_set_id>(0);
-  res_set.srs_res_id_list.emplace_back(static_cast<srs_res_id>(0));
-  res_set.res_type =
-      srs_config::srs_resource_set::aperiodic_resource_type{.aperiodic_srs_res_trigger = 1, .slot_offset = 7};
-
-  res_set.srs_res_set_usage = srs_usage::codebook;
-  res_set.p0                = cell_srs_cfg.p0;
-  res_set.pathloss_ref_rs   = 0;
-
-  if (cell_cfg.init_bwp.srs_cfg.has_value() and cell_srs_cfg.srs_type_enabled == srs_type::periodic) {
-    res.res_type = srs_resource_type::periodic;
-    // Set offset to 0. The offset will be updated later on, when the UE is allocated the SRS resources.
-    res.periodicity_and_offset.emplace(
-        srs_periodicity_and_offset{.period = cell_srs_cfg.srs_period_prohib_time, .offset = 0});
-    res_set.res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>(
-        srs_config::srs_resource_set::periodic_resource_type{});
-  } else {
-    // In case of aperiodic or disabled, we create an aperiodic SRS resource.
-    res.res_type = srs_resource_type::aperiodic;
-    res_set.res_type =
-        srs_config::srs_resource_set::aperiodic_resource_type{.aperiodic_srs_res_trigger = 1, .slot_offset = 7};
-  }
-
-  return cfg;
-}
-
-static uplink_config make_default_ue_uplink_config(const ran_cell_config& cell_cfg, const ue_bwp_config& ue_bwp_cfg)
+static uplink_config make_default_ue_uplink_config(const ran_cell_config& cell_cfg)
 {
   // > UL Config.
   uplink_config ul_config{};
@@ -151,16 +91,12 @@ static uplink_config make_default_ue_uplink_config(const ran_cell_config& cell_c
   // > PUSCH config.
   ul_config.init_ul_bwp.pusch_cfg.emplace(make_default_pusch_config(cell_cfg));
 
-  // > SRS config.
-  ul_config.init_ul_bwp.srs_cfg.emplace(make_default_srs_config(cell_cfg, ue_bwp_cfg));
-
   return ul_config;
 }
 
 static serving_cell_config make_default_serving_cell_config(const ran_cell_config& cell_cfg,
                                                             du_cell_index_t        cell_idx,
-                                                            const ue_rrm_config&   ue_rrm_cfg,
-                                                            const ue_bwp_config&   ue_bwp_cfg)
+                                                            const ue_rrm_config&   ue_rrm_cfg)
 {
   serving_cell_config serv_cell;
   serv_cell.cell_index = cell_idx;
@@ -174,7 +110,7 @@ static serving_cell_config make_default_serving_cell_config(const ran_cell_confi
   serv_cell.init_dl_bwp.rlm_cfg = make_default_rlm_config(cell_cfg);
 
   // > UL Config.
-  serv_cell.ul_config.emplace(make_default_ue_uplink_config(cell_cfg, ue_bwp_cfg));
+  serv_cell.ul_config.emplace(make_default_ue_uplink_config(cell_cfg));
 
   // > CSI-MeasConfig.
   serv_cell.csi_meas_cfg = build_csi_meas_config(cell_cfg, generate_cell_pucch_res_list(cell_cfg), ue_rrm_cfg);
@@ -207,6 +143,10 @@ static ue_rrm_config make_default_ue_rrm_cfg(const ran_cell_config& cell_cfg)
               .tx_cfg = tx_scheme_codebook{.max_rank = 1, .codebook_subset = tx_scheme_codebook_subset::non_coherent},
           },
   };
+  // The default SRS resource of the UE is the first one of the cell, with the first slot offset.
+  if (cell_cfg.init_bwp.srs_cfg.has_value()) {
+    cfg.srs.emplace();
+  }
   if (cell_cfg.init_bwp.cg_cfg.has_value()) {
     cfg.cg.emplace();
     if (not cell_cfg.init_bwp.cg_cfg->is_type2()) {
@@ -233,13 +173,6 @@ static ue_bwp_config make_default_ue_bwp_cfg(const ran_cell_config& cell_cfg)
                       .max_nof_layers = cell_cfg.init_bwp.pdsch.max_nof_layers,
                   },
           },
-      .ul =
-          {
-              .srs =
-                  {
-                      .nof_ports = srs_resource::nof_srs_ports::port1,
-                  },
-          },
   };
 }
 
@@ -249,6 +182,6 @@ ue_cell_config ocudu::config_helpers::make_default_ue_cell_config(const ran_cell
   ue_cell_config cfg{};
   cfg.rrm = make_default_ue_rrm_cfg(cell_cfg);
   cfg.bwps.emplace_back(make_default_ue_bwp_cfg(cell_cfg));
-  cfg.serv_cell_cfg = make_default_serving_cell_config(cell_cfg, cell_idx, cfg.rrm, cfg.bwps.front());
+  cfg.serv_cell_cfg = make_default_serving_cell_config(cell_cfg, cell_idx, cfg.rrm);
   return cfg;
 }

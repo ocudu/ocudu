@@ -19,7 +19,7 @@ class srs_periodic_rrm_policy final : public srs_cell_rrm_policy
 {
 public:
   /// Builds the SRS resource and slot offset pairs of the cell from \c cell_cfg, which the policy does not keep.
-  srs_periodic_rrm_policy(srs_policy_common common_, const ran_cell_config& cell_cfg);
+  srs_periodic_rrm_policy(const cell_srs_rrm_config& cell_srs, const ran_cell_config& cell_cfg);
 
   /// The SRS resources are allocated according to the following policy:
   /// - Give priority to resources that are placed on partially-UL slots, first.
@@ -27,9 +27,9 @@ public:
   /// SRS resource) closest to the end of the slot.
   /// - If a symbol interval on a particular slot is already used and not completely full, then give priority to this
   /// symbol interval over any other symbol intervals on the same or on different slots.
-  bool alloc(srs_config& ue_srs_cfg) override;
+  bool alloc(ue_srs_rrm_config& ue_srs) override;
 
-  void dealloc(const srs_config& ue_srs_cfg) override;
+  void dealloc(const ue_srs_rrm_config& ue_srs) override;
 
   unsigned nof_free() const override { return res_offset_free_list.size(); }
 
@@ -42,6 +42,8 @@ private:
   // Checks if the SRS offset has SRS resources allocated in a symbol interval that can still host more.
   bool offset_interval_used_not_full(unsigned offset) const;
 
+  // SRS resources of the cell, indexed by cell resource ID.
+  const std::vector<cell_srs_resource> cell_res;
   // Free pairs of cell resource ID and slot offset.
   std::vector<pair_res_id_offset> res_offset_free_list;
   // Number of SRS resources allocated in each slot offset.

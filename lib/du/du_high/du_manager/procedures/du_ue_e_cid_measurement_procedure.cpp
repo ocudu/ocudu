@@ -57,8 +57,8 @@ bool du_ue_e_cid_measurement_procedure::prepare_mac_request()
                    fmt::underlying(req.ue_index));
     return false;
   }
-  const serving_cell_config& pcell_cfg = pcell_it->second.serv_cell_cfg;
-  const du_cell_config&      cell_cmn  = du_cells.get_cell_cfg(pcell_cfg.cell_index);
+  const ue_cell_config& pcell_cfg = pcell_it->second;
+  const du_cell_config& cell_cmn  = du_cells.get_cell_cfg(pcell_cfg.serv_cell_cfg.cell_index);
 
   if (cell_cmn.trp_geo_coordinates.has_value()) {
     geographical_coordinates_t coords;
@@ -71,21 +71,18 @@ bool du_ue_e_cid_measurement_procedure::prepare_mac_request()
     return true;
   }
 
-  if (not pcell_cfg.ul_config.has_value() or not pcell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value()) {
-    logger.warning("ue={}: E-CID measurement failed. Cause: No SRS configured in the serving cell",
-                   fmt::underlying(req.ue_index));
-    return false;
-  }
-
   // The request is UE-associated, so the MAC measures the SRS of this UE by its RNTI.
   mac_req.cells.resize(1);
-  mac_req.cells[0].cell_index  = pcell_cfg.cell_index;
-  mac_req.cells[0].ue_index    = ue->ue_index;
-  mac_req.cells[0].rnti        = ue->rnti;
-  mac_req.cells[0].srs_to_meas = pcell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
+  mac_req.cells[0].cell_index = pcell_cfg.serv_cell_cfg.cell_index;
+  mac_req.cells[0].ue_index   = ue->ue_index;
+  mac_req.cells[0].rnti       = ue->rnti;
   // The measurement completes on an SRS occasion, so the time that the MAC waits follows the SRS period.
-  mac_req.timeout = get_positioning_meas_timeout(pcell_cfg.ul_config->init_ul_bwp.srs_cfg.value(),
-                                                 cell_cmn.ran.ul_cfg_common.init_ul_bwp.generic_params.scs);
+  const std::optional<srs_builder_params>& cell_srs = cell_cmn.ran.init_bwp.srs_cfg;
+  const unsigned srs_period_slots = cell_srs.has_value() and cell_srs->srs_type_enabled == srs_type::periodic
+                                        ? static_cast<unsigned>(cell_srs->srs_period_prohib_time)
+                                        : 0U;
+  mac_req.timeout =
+      get_positioning_meas_timeout(srs_period_slots, cell_cmn.ran.ul_cfg_common.init_ul_bwp.generic_params.scs);
 
   return true;
 }

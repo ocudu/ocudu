@@ -865,21 +865,12 @@ static check_outcome check_srs_config(const du_cell_config& cell_cfg)
              srs_cfg.max_nof_symbols,
              max_nof_pucch_symbols);
 
-  // Aperiodic SRS uses only the UL symbols of the special slot, when the TDD pattern has one. Each SRS resource must
-  // fit in them, otherwise the cell has no aperiodic SRS resource to give to the UEs.
-  const auto& tdd_cfg = cell_cfg.ran.tdd_cfg;
-  if (srs_cfg.srs_type_enabled == srs_type::aperiodic and tdd_cfg.has_value() and
-      tdd_cfg->pattern1.nof_ul_symbols != 0) {
-    unsigned nof_special_slot_ul_symbols = tdd_cfg->pattern1.nof_ul_symbols;
-    if (tdd_cfg->pattern2.has_value() and tdd_cfg->pattern2->nof_ul_symbols != 0) {
-      nof_special_slot_ul_symbols = std::min(nof_special_slot_ul_symbols, tdd_cfg->pattern2->nof_ul_symbols);
-    }
-    CHECK_TRUE(static_cast<unsigned>(srs_cfg.nof_symbols) <= nof_special_slot_ul_symbols,
-               "With aperiodic SRS, the SRS resources of {} symbols do not fit in the {} UL symbols of the TDD special "
-               "slot. Reduce the number of SRS symbols per resource or increase the UL symbols of the special slot",
-               static_cast<unsigned>(srs_cfg.nof_symbols),
-               nof_special_slot_ul_symbols);
-  }
+  // The aperiodic SRS resources only use the UL symbols of the special slot, so a resource that is longer than them
+  // does not fit, and the cell is left without SRS resources.
+  CHECK_TRUE(srs_cfg.srs_type_enabled != srs_type::aperiodic or
+                 not make_cell_srs_rrm_config(cell_cfg.ran).value().res.empty(),
+             "The aperiodic SRS resources of {} symbols do not fit in the UL symbols of the special slot",
+             static_cast<unsigned>(srs_cfg.nof_symbols));
 
   if (not srs_cfg.c_srs.has_value()) {
     return {};

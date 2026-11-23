@@ -13,6 +13,7 @@
 #include "ocudu/ran/pusch/pusch_antenna_ports_mapping.h"
 #include "ocudu/ran/resource_allocation/resource_allocation_frequency.h"
 #include "ocudu/scheduler/config/serving_cell_config_builder.h"
+#include "ocudu/scheduler/rrm/srs_config_builder.h"
 #include "ocudu/support/enum_utils.h"
 #include "ocudu/support/error_handling.h"
 #include "ocudu/support/math/math_utils.h"
@@ -2624,14 +2625,15 @@ static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out,
   }
 }
 
-static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&              out,
-                                            const bwp_uplink_dedicated&              src,
-                                            const bwp_uplink_dedicated&              dest,
-                                            const cell_pucch_rrm_config&             cell_pucch,
-                                            const cell_pusch_rrm_config&             cell_pusch,
-                                            const std::optional<cell_cg_rrm_config>& cell_cg,
-                                            const ue_rrm_config*                     src_rrm,
-                                            const ue_rrm_config&                     dest_rrm)
+static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&               out,
+                                            const bwp_uplink_dedicated&               src,
+                                            const bwp_uplink_dedicated&               dest,
+                                            const cell_pucch_rrm_config&              cell_pucch,
+                                            const cell_pusch_rrm_config&              cell_pusch,
+                                            const std::optional<cell_cg_rrm_config>&  cell_cg,
+                                            const std::optional<cell_srs_rrm_config>& cell_srs,
+                                            const ue_rrm_config*                      src_rrm,
+                                            const ue_rrm_config&                      dest_rrm)
 {
   calculate_pucch_config_diff(out, cell_pucch, src_rrm, dest_rrm);
 
@@ -2650,14 +2652,12 @@ static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&         
     out.pusch_cfg.set_release();
   }
 
-  if ((dest.srs_cfg.has_value() && not src.srs_cfg.has_value()) ||
-      (dest.srs_cfg.has_value() && src.srs_cfg.has_value() && dest.srs_cfg != src.srs_cfg)) {
+  // The UE always has an SRS-Config, even in a cell without SRS.
+  const srs_config dest_srs = make_ue_srs_config(cell_srs, dest_rrm.srs);
+  const srs_config src_srs  = src_rrm != nullptr ? make_ue_srs_config(cell_srs, src_rrm->srs) : srs_config{};
+  if (src_rrm == nullptr or dest_srs != src_srs) {
     out.srs_cfg_present = true;
-    calculate_srs_config_diff(
-        out.srs_cfg.set_setup(), src.srs_cfg.has_value() ? src.srs_cfg.value() : srs_config{}, dest.srs_cfg.value());
-  } else if (src.srs_cfg.has_value() && not dest.srs_cfg.has_value()) {
-    out.srs_cfg_present = true;
-    out.srs_cfg.set_release();
+    calculate_srs_config_diff(out.srs_cfg.set_setup(), src_srs, dest_srs);
   }
 
   const bool src_has_cg  = cell_cg.has_value() and src_rrm != nullptr and src_rrm->cg.has_value();
@@ -2732,6 +2732,7 @@ static bool calculate_uplink_config_diff(asn1::rrc_nr::ul_cfg_s& out,
                                                             cell_rrm.pucch,
                                                             cell_rrm.pusch,
                                                             cell_rrm.cg,
+                                                            cell_rrm.srs,
                                                             src_rrm,
                                                             dest_rrm);
 

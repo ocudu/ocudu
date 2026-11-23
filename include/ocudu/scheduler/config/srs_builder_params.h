@@ -7,6 +7,7 @@
 
 #include "ocudu/adt/bounded_integer.h"
 #include "ocudu/ran/srs/srs_configuration.h"
+#include "ocudu/ran/srs/srs_constants.h"
 #include <cstdint>
 #include <optional>
 
@@ -39,7 +40,7 @@ struct srs_builder_params {
   /// the PUCCH resources do not overlap in symbols with the SRS resources.
   /// \remark The SRS resources are always placed at the end of the slot.
   /// \remark As per TS 38.211, Section 6.4.1.4.1, SRS resource can only be placed in the last 6 symbols of a slot.
-  bounded_integer<unsigned, 1, 6> max_nof_symbols = 2U;
+  bounded_integer<unsigned, 1, srs_constants::MAX_NOF_SRS_SYMBOLS_PER_SLOT> max_nof_symbols = 2U;
   /// \c Transmission comb number, as per TS 38.211, Section 6.4.1.4.2, or TS 38.331, "SRS-Resource".
   tx_comb_size tx_comb = tx_comb_size::n4;
   /// Defines the number of symbols per SRS resource.
@@ -60,7 +61,7 @@ struct srs_builder_params {
   /// Values: {1, 2, 3, 5, 6, 10, 15, 30}.
   unsigned sequence_id_reuse_factor = 1;
   /// \c p0, TS 38.331. Value in dBm. Only even values allowed within {-202,...,24}.
-  int p0 = -84;
+  int p0 = srs_constants::DEFAULT_SRS_P0;
 };
 
 /// Returns the number of cyclic shifts \f$n_{SRS}^{cs,max}\f$ for the given TX comb, as per TS 38.211, Section

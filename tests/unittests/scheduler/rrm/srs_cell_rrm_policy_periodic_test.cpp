@@ -15,6 +15,7 @@
 #include "ocudu/ran/srs/srs_configuration_helpers.h"
 #include "ocudu/scheduler/config/pucch_guardbands.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
+#include "ocudu/scheduler/rrm/srs_config_builder.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
 
@@ -215,15 +216,22 @@ protected:
                                                bool                              use_max_bw) :
     params(params_),
     cell_cfg_list({make_srs_cell_config(params_, test_optimality, use_max_bw)}),
-    srs_params(cell_cfg_list[0].init_bwp.srs_cfg.value())
+    srs_params(cell_cfg_list[0].init_bwp.srs_cfg.value()),
+    cell_srs(make_cell_srs_rrm_config(cell_cfg_list[0]))
   {
-    srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
+    srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0], cell_srs);
   }
 
+  /// Builds the SRS-Config of the UE, with the resource that the resource manager allocated to it.
+  srs_config get_srs_cfg(const ue_cell_config& ue) const { return make_ue_srs_config(cell_srs, ue.rrm.srs); }
+
   srs_periodic_rrm_policy_base_tester(const cell_config_builder_params& params_, const ran_cell_config& cell_cfg) :
-    params(params_), cell_cfg_list({cell_cfg}), srs_params(cell_cfg_list[0].init_bwp.srs_cfg.value())
+    params(params_),
+    cell_cfg_list({cell_cfg}),
+    srs_params(cell_cfg_list[0].init_bwp.srs_cfg.value()),
+    cell_srs(make_cell_srs_rrm_config(cell_cfg_list[0]))
   {
-    srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
+    srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0], cell_srs);
   }
 
   std::optional<ue_cell_config> add_ue(du_ue_index_t ue_idx)
@@ -235,8 +243,8 @@ protected:
     ues.insert(ue_idx, config_helpers::make_default_ue_cell_config(cell_cfg_list.front()));
     auto& ue = ues[ue_idx];
 
-    // Reset the SRS config before allocating resources.
-    ue.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.reset();
+    // Reset the SRS resource before allocating resources.
+    ue.rrm.srs.reset();
 
     if (srs_res_mng.alloc_resources(ue)) {
       return ue;
@@ -306,6 +314,7 @@ protected:
   std::vector<ran_cell_config> cell_cfg_list;
   // This is a reference to the first element of cell_cfg_list's SRS config.
   const srs_builder_params&                     srs_params;
+  std::optional<cell_srs_rrm_config>            cell_srs;
   srs_resource_manager_impl                     srs_res_mng;
   slotted_array<ue_cell_config, MAX_NOF_DU_UES> ues;
 };
@@ -334,7 +343,7 @@ TEST_P(srs_periodic_rrm_policy_tester, ue_are_assigned_orthogonal_srs_resources)
     }
 
     // Check if the SRS has been assigned to the UE.
-    const auto& srs_res_list = ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list;
+    const auto& srs_res_list = get_srs_cfg(ue.value()).srs_res_list;
     ASSERT_FALSE(srs_res_list.empty());
     // Check if the SRS resource collides (i.e., is not orthogonal) with any other SRS resource.
     const auto&          srs_res = srs_res_list[0];
@@ -359,7 +368,7 @@ TEST_P(srs_periodic_rrm_policy_tester, ue_are_assigned_orthogonal_srs_resources)
   const du_ue_index_t ue_idx_to_rem    = to_du_ue_index(test_rng::uniform_int<unsigned>(0, ues.size() - 1));
   auto&               ue_to_be_removed = ues[ue_idx_to_rem];
   // First, find the SRS resource of the ue to be removed and removed it from the vector of used resources.
-  srs_res_params srs_res_to_be_removed(ue_to_be_removed.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list[0]);
+  srs_res_params srs_res_to_be_removed(get_srs_cfg(ue_to_be_removed).srs_res_list[0]);
   auto res_to_remove_it = std::find(used_srs_resources.begin(), used_srs_resources.end(), srs_res_to_be_removed);
   ASSERT_FALSE(res_to_remove_it == used_srs_resources.end());
   used_srs_resources.erase(res_to_remove_it);
@@ -371,7 +380,7 @@ TEST_P(srs_periodic_rrm_policy_tester, ue_are_assigned_orthogonal_srs_resources)
   ASSERT_TRUE(ue.has_value());
 
   // Check if the SRS has been assigned to the UE.
-  const auto& srs_res_list = ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list;
+  const auto& srs_res_list = get_srs_cfg(ue.value()).srs_res_list;
   ASSERT_FALSE(srs_res_list.empty());
   // Check if the SRS resource collides (i.e., is not orthogonal) with any other SRS resource.
   const auto&          srs_res = srs_res_list[0];
@@ -393,8 +402,8 @@ TEST_P(srs_periodic_rrm_policy_tester, srs_resources_parameters_are_valid)
     }
 
     // Verify all parameters of the SRS resource are as expected.
-    ASSERT_TRUE(ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value());
-    const auto& ue_srs_config = ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
+    ASSERT_TRUE(ue.value().rrm.srs.has_value());
+    const auto& ue_srs_config = get_srs_cfg(ue.value());
     // Verify first the SRS resource set list.
     ASSERT_EQ(ue_srs_config.srs_res_set_list.size(), 1U);
     ASSERT_EQ(ue_srs_config.srs_res_set_list[0].id, 0U);
@@ -643,8 +652,8 @@ TEST_P(srs_periodic_rrm_policy_tester_optimality, srs_are_assigned_according_to_
     }
 
     // Verify all parameters of the SRS resource are as expected.
-    ASSERT_TRUE(ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value());
-    const auto& ue_srs_config = ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
+    ASSERT_TRUE(ue.value().rrm.srs.has_value());
+    const auto& ue_srs_config = get_srs_cfg(ue.value());
     const auto& srs_res       = ue_srs_config.srs_res_list[0];
 
     // Save the SRS resource allocation in the tracker.
@@ -759,8 +768,7 @@ TEST_P(srs_periodic_rrm_policy_offset_cap_tester, no_offset_hosts_more_srs_resou
     if (not ue.has_value()) {
       break;
     }
-    const auto& srs_res = ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list.front();
-    ++nof_res_per_offset[srs_res.periodicity_and_offset->offset];
+    ++nof_res_per_offset[ue.value().rrm.srs->offset];
   }
 
   // Every UL offset offers more SRS resources than the cap, so the cell serves the cap on each UL offset.

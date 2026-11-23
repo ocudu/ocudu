@@ -5,6 +5,7 @@
 
 #include "srs_scheduler_impl.h"
 #include "../cell/resource_grid.h"
+#include "srs_pdu_builder.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/sched_consts.h"
@@ -34,43 +35,6 @@ static bool has_periodic_srs_resources_in_same_slot(const srs_config& srs_cfg)
     }
   }
   return false;
-}
-
-// Helper to generate an SRS info PDU for a given SRS resource.
-static srs_info create_srs_pdu(rnti_t                   rnti,
-                               const bwp_configuration& ul_bwp_cfg,
-                               const srs_resource&      srs_res_cfg,
-                               bool                     pos_meas_requested)
-{
-  srs_info pdu;
-  pdu.crnti             = rnti;
-  pdu.bwp_cfg           = &ul_bwp_cfg;
-  pdu.nof_antenna_ports = static_cast<uint8_t>(srs_res_cfg.nof_ports);
-
-  const unsigned nof_symbs_per_slot = get_nsymb_per_slot(ul_bwp_cfg.cp);
-  const unsigned starting_symb      = nof_symbs_per_slot - srs_res_cfg.res_mapping.start_pos - 1;
-  pdu.symbols.set(starting_symb, starting_symb + static_cast<unsigned>(srs_res_cfg.res_mapping.nof_symb));
-  pdu.nof_repetitions = srs_res_cfg.res_mapping.rept_factor;
-
-  pdu.config_index         = srs_res_cfg.freq_hop.c_srs;
-  pdu.sequence_id          = srs_res_cfg.sequence_id;
-  pdu.bw_index             = srs_res_cfg.freq_hop.b_srs;
-  pdu.tx_comb              = srs_res_cfg.tx_comb.size;
-  pdu.comb_offset          = srs_res_cfg.tx_comb.tx_comb_offset;
-  pdu.cyclic_shift         = srs_res_cfg.tx_comb.tx_comb_cyclic_shift;
-  pdu.freq_position        = srs_res_cfg.freq_domain_pos;
-  pdu.freq_shift           = srs_res_cfg.freq_domain_shift;
-  pdu.freq_hopping         = srs_res_cfg.freq_hop.b_hop;
-  pdu.group_or_seq_hopping = srs_res_cfg.grp_or_seq_hop;
-  pdu.resource_type        = srs_res_cfg.res_type;
-
-  pdu.t_srs_period = srs_res_cfg.periodicity_and_offset.value().period;
-  pdu.t_offset     = srs_res_cfg.periodicity_and_offset.value().offset;
-
-  pdu.normalized_channel_iq_matrix_requested = true;
-  pdu.positioning_report_requested           = pos_meas_requested;
-
-  return pdu;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -115,46 +79,15 @@ void srs_scheduler_impl::add_ue(const ue_cell_configuration& ue_cfg)
 
 void srs_scheduler_impl::add_ue_to_grid(const ue_cell_configuration& ue_cfg, bool is_reconf)
 {
-  if (ue_cfg.init_bwp().ul.ded() == nullptr or not ue_cfg.init_bwp().ul.ded()->srs_cfg.has_value()) {
+  const cell_srs_res_config* cell_srs = ue_cfg.cell_srs();
+  const ue_srs_config*       ue_srs   = ue_cfg.srs();
+  // This scheduler is only for periodic SRS resources.
+  if (cell_srs == nullptr or ue_srs == nullptr or cell_srs->type != srs_type::periodic) {
     return;
   }
-  const srs_config& srs_cfg = ue_cfg.init_bwp().ul.ded()->srs_cfg.value();
 
-  auto get_srs_res_with_id = [&srs_cfg](unsigned srs_res_id) {
-    return std::find_if(srs_cfg.srs_res_list.begin(),
-                        srs_cfg.srs_res_list.end(),
-                        [srs_res_id](const srs_resource& srs_res) { return srs_res.id.ue_res_id == srs_res_id; });
-  };
-
-  for (const auto& srs_res_set : srs_cfg.srs_res_set_list) {
-    // This scheduler is only for periodic SRS resources.
-    if (not std::holds_alternative<srs_config::srs_resource_set::periodic_resource_type>(srs_res_set.res_type)) {
-      continue;
-    }
-
-    for (const auto& srs_res_id : srs_res_set.srs_res_id_list) {
-      const auto* srs_res = get_srs_res_with_id(srs_res_id);
-
-      if (srs_res == srs_cfg.srs_res_list.end()) {
-        logger.error("rnti={} SRS resource set id={} has an invalid SRS resource ID {}",
-                     ue_cfg.crnti,
-                     fmt::underlying(srs_res_set.id),
-                     fmt::underlying(srs_res_id));
-        continue;
-      }
-      // We assume that a periodic SRS resource set only contains periodic SRS resources. This has been checked in the
-      // scheduler configuration validator.
-      ocudu_sanity_check(srs_res->periodicity_and_offset.has_value(),
-                         "rnti={}: Periodicity and offset not set for SRS resource ID={}",
-                         ue_cfg.crnti,
-                         fmt::underlying(srs_res->id.ue_res_id));
-      // If the resource cannot be added, add_resource() logs it and the UE has no periodic SRS for this resource.
-      (void)add_resource(ue_cfg.crnti,
-                         srs_res->periodicity_and_offset.value().period,
-                         srs_res->periodicity_and_offset.value().offset,
-                         srs_res->id.ue_res_id);
-    }
-  }
+  // If the resource cannot be added, add_resource() logs it and the UE has no periodic SRS.
+  (void)add_resource(ue_cfg.crnti, cell_srs->period, ue_srs->offset, UE_SRS_RES_ID);
 
   // Register the UE in the list of recently configured UEs.
   // Note: We skip this step during RRC Reconfiguration because it would involve cancelling already scheduled SRSs
@@ -167,59 +100,22 @@ void srs_scheduler_impl::add_ue_to_grid(const ue_cell_configuration& ue_cfg, boo
 
 void srs_scheduler_impl::rem_ue(const ue_cell_configuration& ue_cfg)
 {
-  if (ue_cfg.init_bwp().ul.ded() == nullptr or not ue_cfg.init_bwp().ul.ded()->srs_cfg.has_value()) {
+  const cell_srs_res_config* cell_srs = ue_cfg.cell_srs();
+  const ue_srs_config*       ue_srs   = ue_cfg.srs();
+  if (cell_srs == nullptr or ue_srs == nullptr or cell_srs->type != srs_type::periodic) {
     return;
   }
-  const srs_config& srs_cfg = ue_cfg.init_bwp().ul.ded()->srs_cfg.value();
 
-  auto get_srs_res_with_id = [&srs_cfg](unsigned srs_res_id) {
-    return std::find_if(srs_cfg.srs_res_list.begin(),
-                        srs_cfg.srs_res_list.end(),
-                        [srs_res_id](const srs_resource& srs_res) { return srs_res.id.ue_res_id == srs_res_id; });
-  };
-
-  for (const auto& srs_res_set : srs_cfg.srs_res_set_list) {
-    if (not std::holds_alternative<srs_config::srs_resource_set::periodic_resource_type>(srs_res_set.res_type)) {
-      continue;
-    }
-
-    for (const auto& srs_res_id : srs_res_set.srs_res_id_list) {
-      const auto* srs_res = get_srs_res_with_id(srs_res_id);
-
-      if (srs_res == srs_cfg.srs_res_list.end()) {
-        logger.error("rnti={} SRS resource set id={} has an invalid SRS resource ID {}",
-                     ue_cfg.crnti,
-                     fmt::underlying(srs_res_set.id),
-                     fmt::underlying(srs_res_id));
-        continue;
-      }
-      // We assume that a periodic SRS resource set only contains periodic SRS resources. This has been checked in the
-      // scheduler configuration validator.
-      ocudu_sanity_check(srs_res->periodicity_and_offset.has_value(),
-                         "rnti={}: Periodicity and offset not set for SRS resource ID={}",
-                         ue_cfg.crnti,
-                         fmt::underlying(srs_res->id.ue_res_id));
-      rem_resource(ue_cfg.crnti,
-                   srs_res->periodicity_and_offset.value().period,
-                   srs_res->periodicity_and_offset.value().offset,
-                   srs_res->id.ue_res_id);
-    }
-  }
+  rem_resource(ue_cfg.crnti, cell_srs->period, ue_srs->offset, UE_SRS_RES_ID);
 }
 
 void srs_scheduler_impl::reconf_ue(const ue_cell_configuration& new_ue_cfg, const ue_cell_configuration& old_ue_cfg)
 {
-  if (new_ue_cfg.init_bwp().ul.ded() != nullptr and old_ue_cfg.init_bwp().ul.ded() != nullptr and
-      new_ue_cfg.init_bwp().ul.ded()->srs_cfg.has_value() and old_ue_cfg.init_bwp().ul.ded()->srs_cfg.has_value()) {
-    // Both old and new UE config have SRS config.
-    const auto& new_srs_cfg = new_ue_cfg.init_bwp().ul.ded()->srs_cfg.value();
-    const auto& old_srs_cfg = old_ue_cfg.init_bwp().ul.ded()->srs_cfg.value();
-
-    if (new_srs_cfg.srs_res_set_list == old_srs_cfg.srs_res_set_list and
-        new_srs_cfg.srs_res_list == old_srs_cfg.srs_res_list) {
-      // Nothing changed.
-      return;
-    }
+  const ue_srs_config* new_srs = new_ue_cfg.srs();
+  const ue_srs_config* old_srs = old_ue_cfg.srs();
+  if (new_srs != nullptr and old_srs != nullptr and *new_srs == *old_srs) {
+    // Nothing changed.
+    return;
   }
 
   rem_ue(old_ue_cfg);
@@ -261,9 +157,7 @@ void srs_scheduler_impl::handle_positioning_measurement_request(
       return;
     }
     ocudu_sanity_check(ue_cc->is_pcell(), "The SRS of a UE is only scheduled in its PCell");
-    const auto* ul_cfg = ue_cc->cfg().init_bwp().ul.ded();
-
-    if (ul_cfg == nullptr or not ul_cfg->srs_cfg.has_value()) {
+    if (ue_cc->cfg().init_bwp().ul.ue_cfg() == nullptr) {
       logger.warning("ue={}: Positioning measurement request discarded. Cause: UE has no configured SRS config",
                      cell_req.ue_index.value());
       return;
@@ -446,7 +340,10 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
     }
   }
 
-  span<const srs_resource> srs_res_list;
+  const bwp_configuration& ul_bwp_cfg = cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params;
+
+  // Fetch the SRS PDU, built from the SRS resource of the UE or from the positioning request.
+  srs_info pdu;
   if (is_crnti(srs_opportunity.rnti)) {
     // SRS of UE connected to the cell.
 
@@ -468,50 +365,52 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
       return false;
     }
 
-    srs_res_list = ue_cc->cfg().init_bwp().ul.ded()->srs_cfg.value().srs_res_list;
-
+    const cell_srs_res_config* cell_srs = ue_cc->cfg().cell_srs();
+    const ue_srs_config*       ue_srs   = ue_cc->cfg().srs();
+    if (cell_srs == nullptr or ue_srs == nullptr) {
+      logger.warning("cell={} c-rnti={}: SRS resource id={} cannot be allocated for slot={}. Cause: UE has no SRS "
+                     "resource",
+                     cell_cfg.cell_index,
+                     srs_opportunity.rnti,
+                     fmt::underlying(srs_opportunity.srs_res_id),
+                     sl_srs);
+      return false;
+    }
+    pdu = make_srs_pdu(srs_opportunity.rnti, ul_bwp_cfg, *cell_srs, *ue_srs, pos_req != nullptr);
   } else {
     // SRS for UE of neighbor cell.
     ocudu_assert(pos_req != nullptr, "Positioning SRS requested for invalid C-RNTI");
-    srs_res_list = pos_req->srs_to_measure.srs_res_list;
+    const span<const srs_resource> srs_res_list = pos_req->srs_to_measure.srs_res_list;
+
+    // Retrieve the SRS resource ID from the positioning request.
+    const srs_resource* pos_srs_res =
+        std::find_if(srs_res_list.begin(), srs_res_list.end(), [&srs_opportunity](const srs_resource& s) {
+          return s.id.ue_res_id == srs_opportunity.srs_res_id;
+        });
+    if (pos_srs_res == srs_res_list.end()) {
+      logger.warning("cell={} c-rnti={}: SRS resource id={} cannot be allocated for slot={}. Cause: SRS resource not "
+                     "found in the positioning request",
+                     cell_cfg.cell_index,
+                     srs_opportunity.rnti,
+                     fmt::underlying(srs_opportunity.srs_res_id),
+                     sl_srs);
+      return false;
+    }
+    pdu = make_srs_pdu(srs_opportunity.rnti, ul_bwp_cfg, *pos_srs_res, pos_req != nullptr);
   }
 
-  // Retrieve the SRS resource ID from the UE dedicated config.
-  const srs_resource* srs_res =
-      std::find_if(srs_res_list.begin(), srs_res_list.end(), [&srs_opportunity](const srs_resource& s) {
-        return s.id.ue_res_id == srs_opportunity.srs_res_id;
-      });
-
-  if (srs_res == srs_res_list.end()) {
-    logger.warning("cell={} c-rnti={}: SRS resource id={} cannot be allocated for slot={}. Cause: SRS resource not "
-                   "found in UE ded. config",
-                   cell_cfg.cell_index,
-                   srs_opportunity.rnti,
-                   fmt::underlying(srs_opportunity.srs_res_id),
-                   sl_srs);
-    return false;
-  }
-
-  const bwp_configuration& ul_bwp_cfg         = cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params;
-  const unsigned           nof_symbs_per_slot = get_nsymb_per_slot(ul_bwp_cfg.cp);
-  const unsigned           starting_symb      = nof_symbs_per_slot - srs_res->res_mapping.start_pos - 1;
   // Fill only the RBs actually used by the SRS resource; this avoids the SRS symbols spuriously colliding with the
   // common PUCCH resources located at the edges of the UL BWP.
   // Note: We do not check for collisions because SRSs of multiple UEs can use the same RBs and symbols.
-  const std::optional<srs_configuration> srs_bw_cfg =
-      srs_configuration_get(srs_res->freq_hop.c_srs, srs_res->freq_hop.b_srs);
+  const std::optional<srs_configuration> srs_bw_cfg = srs_configuration_get(pdu.config_index, pdu.bw_index);
   ocudu_assert(srs_bw_cfg.has_value(), "Invalid SRS bandwidth configuration");
-  const crb_interval srs_crbs{srs_res->freq_domain_shift, srs_res->freq_domain_shift + srs_bw_cfg.value().m_srs};
-  const grant_info   srs_grant{
-      ul_bwp_cfg.scs,
-      ofdm_symbol_range{starting_symb, starting_symb + static_cast<unsigned>(srs_res->res_mapping.nof_symb)},
-      srs_crbs};
+  const crb_interval srs_crbs{pdu.freq_shift, pdu.freq_shift + srs_bw_cfg.value().m_srs};
+  const grant_info   srs_grant{ul_bwp_cfg.scs, pdu.symbols, srs_crbs};
   slot_alloc.ul_res_grid.fill(srs_grant);
 
   // Add SRS PDU into results.
-  [[maybe_unused]] const srs_info* pdu = slot_alloc.result_builder().ul().srss().emplace_back(
-      create_srs_pdu(srs_opportunity.rnti, ul_bwp_cfg, *srs_res, pos_req != nullptr));
-  ocudu_assert(pdu != nullptr, "c-rnti={}: Failed to allocate SRS PDU", srs_opportunity.rnti);
+  [[maybe_unused]] const srs_info* pdu_ptr = slot_alloc.result_builder().ul().srss().emplace_back(pdu);
+  ocudu_assert(pdu_ptr != nullptr, "c-rnti={}: Failed to allocate SRS PDU", srs_opportunity.rnti);
 
   return true;
 }

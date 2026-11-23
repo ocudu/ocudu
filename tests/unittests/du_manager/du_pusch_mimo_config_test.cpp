@@ -12,20 +12,23 @@ using namespace odu;
 
 namespace {
 
-/// Builds a cell whose PUSCH supports up to the given number of layers.
-du_cell_config make_cell_config(unsigned pusch_max_rank)
+/// Builds a cell with periodic SRS, whose PUSCH supports up to the given number of layers.
+du_cell_config make_cell_config(unsigned pusch_max_rank, bool with_srs = true)
 {
   du_cell_config cell_cfg                    = config_helpers::make_default_du_cell_config();
   cell_cfg.ran.init_bwp.pusch.max_nof_layers = pusch_max_rank;
+  if (with_srs) {
+    cell_cfg.ran.init_bwp.srs_cfg.emplace();
+  }
   return cell_cfg;
 }
 
 class du_pusch_mimo_config_tester : public ::testing::TestWithParam<unsigned>
 {
 protected:
-  explicit du_pusch_mimo_config_tester(du_test_mode_config test_mode_cfg_ = {}) :
+  explicit du_pusch_mimo_config_tester(du_test_mode_config test_mode_cfg_ = {}, bool with_srs = true) :
     test_mode_cfg(test_mode_cfg_),
-    cell_cfg_list({make_cell_config(GetParam())}),
+    cell_cfg_list({make_cell_config(GetParam(), with_srs)}),
     qos_cfg_list(config_helpers::make_default_du_qos_config_list(/* warn_on_drop */ true, 1000)),
     res_mng(cell_cfg_list,
             scheduler_expert_config{.ue = {.max_pucchs_per_slot = 31}},
@@ -62,14 +65,10 @@ protected:
   /// Returns the maximum PUSCH rank of the UE.
   unsigned max_rank() const { return pcell_cfg().rrm.pusch.tx_cfg.max_rank.value(); }
 
-  /// Returns the number of SRS ports of the UE, checking that every SRS resource has the same number.
+  /// Returns the number of SRS ports of the UE.
   unsigned nof_srs_ports() const
   {
-    const auto nof_ports = pcell_cfg().bwps.front().ul.srs.nof_ports;
-    for (const auto& srs_res : pcell_cfg().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list) {
-      report_fatal_error_if_not(srs_res.nof_ports == nof_ports, "The SRS resource ports differ from the scheduler");
-    }
-    return static_cast<unsigned>(nof_ports);
+    return pcell_cfg().rrm.srs.has_value() ? static_cast<unsigned>(pcell_cfg().rrm.srs->nof_ports) : 1U;
   }
 
   static constexpr du_ue_index_t ue_idx = to_du_ue_index(0);
@@ -92,7 +91,24 @@ protected:
   }
 };
 
+class du_pusch_mimo_config_no_srs_tester : public du_pusch_mimo_config_tester
+{
+protected:
+  du_pusch_mimo_config_no_srs_tester() :
+    du_pusch_mimo_config_tester(du_test_mode_config{.test_ue = du_test_mode_config::test_mode_ue_config{}},
+                                /* with_srs */ false)
+  {
+  }
+};
+
 } // namespace
+
+TEST_P(du_pusch_mimo_config_no_srs_tester, a_cell_without_srs_has_a_single_layer_and_srs_port)
+{
+  ASSERT_FALSE(pcell_cfg().rrm.srs.has_value());
+  ASSERT_EQ(max_rank(), 1);
+  ASSERT_EQ(nof_srs_ports(), 1);
+}
 
 TEST_P(du_pusch_mimo_config_tester, a_single_layer_and_srs_port_are_configured_before_the_capabilities_are_decoded)
 {
@@ -129,4 +145,5 @@ TEST_P(du_pusch_mimo_config_tester, when_ue_reports_partial_coherence_with_two_s
 }
 
 INSTANTIATE_TEST_SUITE_P(pusch_max_rank, du_pusch_mimo_config_tester, ::testing::Values(1U, 2U, 4U));
+INSTANTIATE_TEST_SUITE_P(pusch_max_rank, du_pusch_mimo_config_no_srs_tester, ::testing::Values(1U, 2U, 4U));
 INSTANTIATE_TEST_SUITE_P(pusch_max_rank, du_pusch_mimo_config_test_mode_tester, ::testing::Values(1U, 2U, 3U, 4U));

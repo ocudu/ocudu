@@ -40,10 +40,20 @@ inline std::chrono::milliseconds get_response_time_deadline(std::chrono::millise
   return response_time - POSITIONING_MEAS_RESPONSE_MARGIN;
 }
 
-/// \brief Returns the time that the MAC waits for the SRS measurements of the given SRS configuration.
+/// \brief Returns the time that the MAC waits for the SRS measurements of SRS with the given maximum period.
 ///
 /// The measurement completes on an SRS occasion, so the time follows the SRS period. A value below one period makes
 /// the measurement fail before the UE transmits.
+inline std::chrono::milliseconds get_positioning_meas_timeout(unsigned max_period_slots, subcarrier_spacing scs)
+{
+  // Slots per millisecond, as per TS 38.211 section 4.3.1.
+  const unsigned slots_per_ms = get_nof_slots_per_subframe(scs);
+  const unsigned periods_ms   = (max_period_slots * NOF_SRS_PERIODS_PER_POSITIONING_MEAS) / slots_per_ms;
+
+  return std::chrono::milliseconds{periods_ms} + POSITIONING_MEAS_TIMEOUT_MARGIN;
+}
+
+/// Returns the time that the MAC waits for the SRS measurements of the given SRS configuration.
 inline std::chrono::milliseconds get_positioning_meas_timeout(const srs_config& srs_cfg, subcarrier_spacing scs)
 {
   unsigned max_period_slots = 0;
@@ -52,12 +62,7 @@ inline std::chrono::milliseconds get_positioning_meas_timeout(const srs_config& 
       max_period_slots = std::max(max_period_slots, static_cast<unsigned>(srs_res.periodicity_and_offset->period));
     }
   }
-
-  // Slots per millisecond, as per TS 38.211 section 4.3.1.
-  const unsigned slots_per_ms = get_nof_slots_per_subframe(scs);
-  const unsigned periods_ms   = (max_period_slots * NOF_SRS_PERIODS_PER_POSITIONING_MEAS) / slots_per_ms;
-
-  return std::chrono::milliseconds{periods_ms} + POSITIONING_MEAS_TIMEOUT_MARGIN;
+  return get_positioning_meas_timeout(max_period_slots, scs);
 }
 
 } // namespace ocudu::odu

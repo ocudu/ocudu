@@ -147,7 +147,7 @@ protected:
     pucch_builder.add_cell(to_du_cell_index(0), cell_cfg().params, cell_rrm);
     if (srs_enabled) {
       srs_builder = create_srs_resource_manager();
-      srs_builder->add_cell(to_du_cell_index(0), cell_cfg().params);
+      srs_builder->add_cell(to_du_cell_index(0), cell_cfg().params, cell_rrm.srs);
     }
   }
 
@@ -164,9 +164,9 @@ protected:
     report_fatal_error_if_not(
         pucch_builder.alloc_resources(pcell), "Failed to allocate PUCCH resources for UE {}", idx);
     if (srs_builder != nullptr) {
-      // The SRS resource manager expects the SRS config to be unset before allocating, mirroring the DU manager's own
-      // reset_serv_cell_cfg() call ahead of its own srs_res_mng->alloc_resources() call.
-      pcell.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.reset();
+      // The SRS resource manager expects the SRS resource to be unset before allocating, mirroring the DU manager's own
+      // reset_ue_cell_cfg() call ahead of its own srs_res_mng->alloc_resources() call.
+      pcell.rrm.srs.reset();
       report_fatal_error_if_not(srs_builder->alloc_resources(pcell), "Failed to allocate SRS resources for UE {}", idx);
     }
     return ue_cfg;

@@ -1087,9 +1087,7 @@ TEST_P(du_ran_res_mng_pucch_srs_tester, when_alloc_fails_then_ue_has_no_pcell_cf
       ASSERT_FALSE(ue_res->value()
                        .cell_group.cells.at(SERVING_PCELL_IDX)
                        .serv_cell_cfg.csi_meas_cfg->csi_report_cfg_list.empty());
-      ASSERT_TRUE(ue_res->value()
-                      .cell_group.cells.at(SERVING_PCELL_IDX)
-                      .serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value());
+      ASSERT_TRUE(ue_res->value().cell_group.cells.at(SERVING_PCELL_IDX).rrm.srs.has_value());
     }
   }
 }

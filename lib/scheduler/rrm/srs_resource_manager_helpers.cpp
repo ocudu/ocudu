@@ -73,11 +73,11 @@ srs_freq_params srs_res_mng_details::compute_srs_freq_params(const ran_cell_conf
   // If the C_SRS is not set as an input parameter, then we compute C_SRS so that the SRS uses the maximum allowed
   // number of RBs and is located at the center of the RB interval available for the SRS.
   if (srs_cfg.c_srs.has_value()) {
-    return {srs_cfg.c_srs.value(), srs_cfg.freq_domain_shift.value()};
+    return {static_cast<uint8_t>(srs_cfg.c_srs.value()), static_cast<uint16_t>(srs_cfg.freq_domain_shift.value())};
   }
 
-  // The SRS is restricted to the RBs in between the 2 common PUCCH resource blocks, so that it doesn't starve the common
-  // PUCCH resources of RBs.
+  // The SRS is restricted to the RBs in between the 2 common PUCCH resource blocks, so that it doesn't starve the
+  // common PUCCH resources of RBs.
   const crb_interval srs_avail_crbs = compute_available_crbs_without_common_pucch(
       cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs,
       cell_cfg.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common);
@@ -91,7 +91,8 @@ srs_freq_params srs_res_mng_details::compute_srs_freq_params(const ran_cell_conf
   // interval. As per TS 38.211, Section 6.4.1.4.3, if \f$n_{shift} >= BWP_RB_start\f$, the reference point for the SRS
   // subcarriers is the CRB idx 0, else it's the BWP_RB_start; in here, we implicitly assume \f$n_{shift} >=
   // BWP_RB_start\f$.
-  return {c_srs.value(), compute_srs_rb_start(c_srs.value(), srs_avail_crbs.length()) + srs_avail_crbs.start()};
+  return {static_cast<uint8_t>(c_srs.value()),
+          static_cast<uint16_t>(compute_srs_rb_start(c_srs.value(), srs_avail_crbs.length()) + srs_avail_crbs.start())};
 }
 
 // Helper that computes the slot offset that can be used for the activation of the SRS resource sets (ref. to
@@ -189,4 +190,15 @@ unsigned srs_res_mng_details::compute_aperiodic_slot_offset(const ran_cell_confi
   ocudu_assert(min_it != candidate_slot_offsets.end(), "A min is expected from a non-empty set");
 
   return *min_it;
+}
+
+ofdm_symbol_range ocudu::srs_res_mng_details::get_srs_symbols_in_partial_ul_slot(ofdm_symbol_range ul_symbols,
+                                                                                 srs_nof_symbols   nof_symbols)
+{
+  // The SRS resources are placed back to back from the end of the slot.
+  const unsigned nof_res_symbols = static_cast<unsigned>(nof_symbols);
+  const unsigned nof_srs_symbols =
+      std::min<unsigned>(ul_symbols.length(), srs_constants::MAX_NOF_SRS_SYMBOLS_PER_SLOT) / nof_res_symbols *
+      nof_res_symbols;
+  return {ul_symbols.stop() - nof_srs_symbols, ul_symbols.stop()};
 }

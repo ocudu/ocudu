@@ -24,8 +24,8 @@ std::vector<cell_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_conf
 
   // Cyclic Shifts values, depending on the TX comb value, as per TS 38.331, \c cyclicShift, \c SRS-Resource,
   // \c SRS-Config.
-  const unsigned max_cs  = get_srs_max_nof_cyclic_shifts(srs_cfg.tx_comb);
-  const unsigned cs_step = get_srs_cyclic_shift_step(srs_cfg.tx_comb, srs_cfg.cyclic_shift_reuse_factor);
+  const unsigned        max_cs  = get_srs_max_nof_cyclic_shifts(srs_cfg.tx_comb);
+  const unsigned        cs_step = get_srs_cyclic_shift_step(srs_cfg.tx_comb, srs_cfg.cyclic_shift_reuse_factor);
   std::vector<unsigned> cs_values;
   for (unsigned cs = 0; cs < max_cs; cs += cs_step) {
     cs_values.push_back(cs);
@@ -36,8 +36,8 @@ std::vector<cell_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_conf
   // Section 6.4.1.4.2, which is 30.
   // NOTE: Contiguous PCIs will be assigned different (sequence ID % 30) values, which means that their
   // SRS resources will be orthogonal.
-  constexpr unsigned nof_sequence_ids = 1024;
-  const unsigned     seq_id_step      = get_srs_sequence_id_step(srs_cfg.sequence_id_reuse_factor);
+  constexpr unsigned    nof_sequence_ids = 1024;
+  const unsigned        seq_id_step      = get_srs_sequence_id_step(srs_cfg.sequence_id_reuse_factor);
   std::vector<unsigned> seq_id_values;
   for (unsigned seq_id = 0; seq_id < SRS_MAX_NOF_ORTHOGONAL_SEQUENCE_IDS; seq_id += seq_id_step) {
     seq_id_values.push_back((static_cast<unsigned>(cell_cfg.pci) + seq_id) % nof_sequence_ids);
@@ -73,7 +73,6 @@ std::vector<cell_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_conf
   // TS 38.211, Section 6.4.1.4.1.
   starting_sym = std::max(starting_sym, NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - srs_cfg.max_nof_symbols.max());
   // We use the counter to define the cell resource ID.
-  unsigned srs_res_cnt = 0;
   for (unsigned sym_start = NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - static_cast<unsigned>(srs_cfg.nof_symbols);
        sym_start >= starting_sym;
        sym_start -= static_cast<unsigned>(srs_cfg.nof_symbols)) {
@@ -82,13 +81,11 @@ std::vector<cell_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_conf
       for (auto cs : cs_values) {
         for (auto seq_id : seq_id_values) {
           cell_srs_resource srs_res;
-          srs_res.cell_res_id    = srs_res_cnt;
           srs_res.tx_comb_offset = tx_comb_offset;
           srs_res.symbols        = srs_res_symbols;
           srs_res.sequence_id    = seq_id;
           srs_res.cs             = cs;
           srs_res_list.push_back(srs_res);
-          ++srs_res_cnt;
         }
       }
     }

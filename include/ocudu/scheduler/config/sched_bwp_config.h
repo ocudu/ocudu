@@ -99,11 +99,6 @@ public:
     return bwp_ul_common->pucch_cfg_common.has_value() ? &*bwp_ul_common->pucch_cfg_common : nullptr;
   }
 
-  const srs_config* srs() const
-  {
-    return bwp_ul_ded.has_value() and bwp_ul_ded->srs_cfg.has_value() ? &*bwp_ul_ded->srs_cfg : nullptr;
-  }
-
   const ue_uplink_bwp_config* ue_cfg() const { return ue_ul_bwp_cfg.has_value() ? &*ue_ul_bwp_cfg : nullptr; }
 
   const ul_time_domain_mapper& td_mapper() const { return *ul_td_mapper_ptr; }

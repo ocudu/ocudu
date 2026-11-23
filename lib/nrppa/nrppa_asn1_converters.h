@@ -1122,7 +1122,7 @@ inline spatial_relation_info_t::reference_signal asn1_to_ref_sig(const asn1::nrp
   } else if (asn1_ref_sig.type() == asn1::nrppa::ref_sig_c::types_opts::options::srs) {
     ref_sig = srs_res_id(asn1_ref_sig.srs());
   } else if (asn1_ref_sig.type() == asn1::nrppa::ref_sig_c::types_opts::options::positioning_srs) {
-    ref_sig = srs_config::srs_pos_res_id(asn1_ref_sig.positioning_srs());
+    ref_sig = srs_pos_res_id(asn1_ref_sig.positioning_srs());
   } else {
     const asn1::nrppa::dl_prs_s& asn1_dl_prs = asn1_ref_sig.dl_prs();
     dl_prs_t                     dl_prs;

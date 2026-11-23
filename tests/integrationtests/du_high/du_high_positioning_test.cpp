@@ -16,13 +16,15 @@ using namespace ocudu;
 using namespace odu;
 using namespace asn1::f1ap;
 
-class du_high_tester : public du_high_env_simulator, public testing::Test
+/// \remark This fixture has its own name on purpose. Another test file in this binary defines a \c du_high_tester at
+/// global scope, and the linker merges the two, so a test that needs SRS must not rely on that name.
+class du_high_positioning_tester : public du_high_env_simulator, public testing::Test
 {
 public:
-  du_high_tester() : du_high_env_simulator(du_high_env_sim_params{.srs_period = srs_periodicity::sl80}) {}
+  du_high_positioning_tester() : du_high_env_simulator(du_high_env_sim_params{.srs_period = srs_periodicity::sl80}) {}
 };
 
-TEST_F(du_high_tester, when_trp_information_request_is_received_then_response_is_sent_to_cu)
+TEST_F(du_high_positioning_tester, when_trp_information_request_is_received_then_response_is_sent_to_cu)
 {
   // DU receives TRP INFORMATION REQUEST.
   cu_notifier.f1ap_ul_msgs.clear();
@@ -35,7 +37,7 @@ TEST_F(du_high_tester, when_trp_information_request_is_received_then_response_is
   ASSERT_TRUE(ocudu::test_helpers::is_valid_f1ap_trp_information_response(cu_notifier.f1ap_ul_msgs.rbegin()->second));
 }
 
-TEST_F(du_high_tester, when_positioning_information_request_is_received_then_response_is_sent_to_cu)
+TEST_F(du_high_positioning_tester, when_positioning_information_request_is_received_then_response_is_sent_to_cu)
 {
   // DU receives TRP INFORMATION REQUEST.
   cu_notifier.f1ap_ul_msgs.clear();

@@ -57,7 +57,7 @@ struct special_slot_params {
 void PrintTo(const special_slot_params& params, std::ostream* os)
 {
   *os << fmt::format("type={} nof_ul_symbols={} nof_srs_symbols={}",
-                     params.type.has_value() ? static_cast<int>(fmt::underlying(*params.type)) : -1,
+                     params.type.has_value() ? static_cast<int>(params.type.value()) : -1,
                      params.nof_ul_symbols,
                      static_cast<unsigned>(params.nof_srs_symbols));
 }

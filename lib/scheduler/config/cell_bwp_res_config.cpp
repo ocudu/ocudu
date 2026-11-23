@@ -71,6 +71,23 @@ static std::optional<cell_cg_res_config> make_cell_cg_res_config(const std::opti
   return cfg;
 }
 
+static std::optional<cell_srs_res_config> make_cell_srs_res_config(const std::optional<cell_srs_rrm_config>& srs)
+{
+  if (not srs.has_value()) {
+    return std::nullopt;
+  }
+
+  cell_srs_res_config cfg;
+  cfg.type                  = srs->type;
+  cfg.period                = srs->period_or_prohibit_time;
+  cfg.tx_comb               = srs->tx_comb;
+  cfg.c_srs                 = srs->c_srs;
+  cfg.freq_domain_shift     = srs->freq_domain_shift;
+  cfg.aperiodic_slot_offset = srs->aperiodic_slot_offset;
+  cfg.res                   = srs->res;
+  return cfg;
+}
+
 cell_bwp_res_config ocudu::make_cell_bwp_res_config(const ran_cell_config& cell_cfg, const cell_rrm_config& rrm_cfg)
 {
   const unsigned bwp_size_rbs     = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length();
@@ -88,16 +105,13 @@ cell_bwp_res_config ocudu::make_cell_bwp_res_config(const ran_cell_config& cell_
                        .dmrs_max_len                = rrm_cfg.pusch.dmrs_max_len,
                        .uci_beta_offsets            = rrm_cfg.pusch.uci_beta_offsets,
                        .rep_td_alloc_list           = rrm_cfg.pusch.rep_td_alloc_list},
-             .cg    = make_cell_cg_res_config(rrm_cfg.cg)}};
+             .cg    = make_cell_cg_res_config(rrm_cfg.cg),
+             .srs   = make_cell_srs_res_config(rrm_cfg.srs)}};
   res.dl.pdsch = {.x_ov_head         = rrm_cfg.pdsch.x_ov_head,
                   .dmrs_add_pos      = rrm_cfg.pdsch.dmrs_add_pos,
                   .dmrs_max_len      = rrm_cfg.pdsch.dmrs_max_len,
                   .rbg_sz            = rrm_cfg.pdsch.rbg_sz,
                   .rep_td_alloc_list = rrm_cfg.pdsch.rep_td_alloc_list};
 
-  const std::optional<srs_builder_params>& srs_cfg = cell_cfg.init_bwp.srs_cfg;
-  if (srs_cfg.has_value() and srs_cfg->srs_type_enabled == srs_type::aperiodic) {
-    res.ul.aperiodic_srs_prohibit_time = srs_cfg->srs_period_prohib_time;
-  }
   return res;
 }

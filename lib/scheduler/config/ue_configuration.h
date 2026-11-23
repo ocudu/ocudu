@@ -274,8 +274,26 @@ public:
   /// The codebook subset selection procedure is described in TS 38.214 Section 6.1.1.1.
   const tx_scheme_codebook& get_pusch_codebook_config() const { return init_bwp().ul.ue_cfg()->pusch.tx_cfg; }
 
-  /// \brief Gets the SRS transmit number of ports.
-  const auto& get_srs_nof_ports() const { return init_bwp().ul.ue_cfg()->srs.nof_ports; }
+  /// \brief Gets the SRS transmit number of ports. It is 1 if the cell has no SRS.
+  srs_resource::nof_srs_ports get_srs_nof_ports() const
+  {
+    const ue_srs_config* ue_srs = srs();
+    return ue_srs != nullptr ? ue_srs->nof_ports : srs_resource::nof_srs_ports::port1;
+  }
+
+  /// Gets the SRS of the cell. Null if the cell has no SRS.
+  const cell_srs_res_config* cell_srs() const
+  {
+    const auto& srs = cell_cfg_common.bwp_res[init_bwp().id].ul().srs;
+    return srs.has_value() ? &*srs : nullptr;
+  }
+
+  /// Gets the SRS resource of the UE. Null if the UE has no dedicated configuration, or if the cell has no SRS.
+  const ue_srs_config* srs() const
+  {
+    const ue_uplink_bwp_config* ue_ul = init_bwp().ul.ue_cfg();
+    return ue_ul != nullptr and ue_ul->srs.has_value() ? &*ue_ul->srs : nullptr;
+  }
 
 private:
   void configure_bwp_cfg(bwp_id_t bwpid, const sched_bwp_config& bwp);

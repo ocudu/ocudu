@@ -6,52 +6,25 @@
 #include "srs_allocator_impl.h"
 #include "../cell/resource_grid.h"
 #include "../config/ue_configuration.h"
+#include "srs_pdu_builder.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/ran/srs/srs_configuration_helpers.h"
+#include "ocudu/ran/srs/srs_constants.h"
 
 using namespace ocudu;
 
-// Helper to generate an SRS info PDU for a given SRS resource.
-static srs_info create_srs_pdu(rnti_t rnti, const bwp_configuration& ul_bwp_cfg, const srs_resource& srs_res_cfg)
+static grant_info get_srs_res_grid_grant(const bwp_configuration& ul_bwp_cfg, const srs_info& pdu)
 {
-  srs_info pdu;
-  pdu.crnti             = rnti;
-  pdu.bwp_cfg           = &ul_bwp_cfg;
-  pdu.nof_antenna_ports = static_cast<uint8_t>(srs_res_cfg.nof_ports);
-  pdu.symbols           = get_srs_symbol_range(srs_res_cfg, ul_bwp_cfg.cp);
-  pdu.nof_repetitions   = srs_res_cfg.res_mapping.rept_factor;
-
-  pdu.config_index         = srs_res_cfg.freq_hop.c_srs;
-  pdu.sequence_id          = srs_res_cfg.sequence_id;
-  pdu.bw_index             = srs_res_cfg.freq_hop.b_srs;
-  pdu.tx_comb              = srs_res_cfg.tx_comb.size;
-  pdu.comb_offset          = srs_res_cfg.tx_comb.tx_comb_offset;
-  pdu.cyclic_shift         = srs_res_cfg.tx_comb.tx_comb_cyclic_shift;
-  pdu.freq_position        = srs_res_cfg.freq_domain_pos;
-  pdu.freq_shift           = srs_res_cfg.freq_domain_shift;
-  pdu.freq_hopping         = srs_res_cfg.freq_hop.b_hop;
-  pdu.group_or_seq_hopping = srs_res_cfg.grp_or_seq_hop;
-  pdu.resource_type        = srs_res_cfg.res_type;
-
-  pdu.normalized_channel_iq_matrix_requested = true;
-
-  // NOTE: t_srs_period, t_offset and positioning_report_requested are not set for aperiodic SRS.
-
-  return pdu;
-}
-
-static grant_info get_srs_res_grid_grant(const bwp_configuration& ul_bwp_cfg, const srs_resource& srs_res_cfg)
-{
-  // NOTE: the validator ensures that B_SRS = 0 (or srs_res_cfg.freq_hop.b_srs == 0); under this assumption, the only
-  // possible value for b_SRS is 0 (as per TS 38.211, Section 6.4.1.4.3).
+  // NOTE: the SRS resources of the cell have B_SRS = 0; under this assumption, the only possible value for b_SRS is 0
+  // (as per TS 38.211, Section 6.4.1.4.3).
   constexpr uint8_t                      b_srs_0        = 0;
   const unsigned                         nof_ul_bwp_rbs = ul_bwp_cfg.crbs.length();
-  const std::optional<srs_configuration> srs_params     = srs_configuration_get(srs_res_cfg.freq_hop.c_srs, b_srs_0);
+  const std::optional<srs_configuration> srs_params     = srs_configuration_get(pdu.config_index, b_srs_0);
   ocudu_sanity_check(srs_params.has_value() and nof_ul_bwp_rbs >= srs_params.value().m_srs,
                      "The SRS configuration is not valid");
   const unsigned     starting_crb = (nof_ul_bwp_rbs - srs_params.value().m_srs) / 2;
-  const crb_interval srs_crbs{starting_crb, starting_crb + srs_res_cfg.freq_hop.b_srs};
-  return {ul_bwp_cfg.scs, get_srs_symbol_range(srs_res_cfg, ul_bwp_cfg.cp), srs_crbs};
+  const crb_interval srs_crbs{starting_crb, starting_crb + pdu.bw_index};
+  return {ul_bwp_cfg.scs, pdu.symbols, srs_crbs};
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -59,7 +32,7 @@ static grant_info get_srs_res_grid_grant(const bwp_configuration& ul_bwp_cfg, co
 srs_allocator_impl::srs_allocator_impl(const cell_configuration& cell_cfg_) :
   cell_cfg(cell_cfg_),
   srs_prohibit_time([&cell_cfg_]() -> std::optional<unsigned> {
-    const auto& prohibit_time = cell_cfg_.bwp_res[to_bwp_id(0)].ul().aperiodic_srs_prohibit_time;
+    const auto& prohibit_time = cell_cfg_.bwp_res[to_bwp_id(0)].ul().aperiodic_srs_prohibit_time();
     return prohibit_time.has_value() ? std::optional<unsigned>(static_cast<unsigned>(*prohibit_time)) : std::nullopt;
   }()),
   srs_allocation_ring(
@@ -129,13 +102,13 @@ aperiodic_srs_alloc_info srs_allocator_impl::allocate_aperiodic_srs(cell_resourc
     return {};
   }
 
-  const srs_config& srs_cfg     = ue_cfg.init_bwp().ul.ded()->srs_cfg.value();
-  const slot_point  pdcch_slot  = res_alloc[0].slot;
-  const auto&       srs_res     = srs_cfg.srs_res_list.front();
-  const auto&       srs_set     = srs_cfg.srs_res_set_list.front();
-  const auto& aperiodic_srs_set = std::get<srs_config::srs_resource_set::aperiodic_resource_type>(srs_set.res_type);
-  // NOTE: the presence of the optional slot_offset must have been validated at the moment the cfg is created.
-  const unsigned   sl_offset          = aperiodic_srs_set.slot_offset.value();
+  const cell_srs_res_config* cell_srs = ue_cfg.cell_srs();
+  const ue_srs_config*       ue_srs   = ue_cfg.srs();
+  if (cell_srs == nullptr or ue_srs == nullptr or cell_srs->type != srs_type::aperiodic) {
+    return {};
+  }
+  const slot_point pdcch_slot         = res_alloc[0].slot;
+  const unsigned   sl_offset          = cell_srs->aperiodic_slot_offset;
   const slot_point candidate_srs_slot = pdcch_slot + cell_cfg.ul_delay(sl_offset + ntn_koffset);
   const unsigned   srs_slot_idx       = get_slot_idx(candidate_srs_slot);
   ocudu_assert(srs_slot_idx < srs_slots.size(), "SRS slot index");
@@ -155,19 +128,19 @@ aperiodic_srs_alloc_info srs_allocator_impl::allocate_aperiodic_srs(cell_resourc
     return {};
   }
 
-  if (not alloc_srs_resource(candidate_srs_slot, srs_res.id.cell_res_id)) {
+  if (not alloc_srs_resource(candidate_srs_slot, ue_srs->cell_res_id)) {
     return {};
   }
 
   // At this point, the SRS allocation has been successful, we proceed with adding the results (SRS PDU and marking the
   // resource grid).
-  [[maybe_unused]] const srs_info* pdu = srs_slot_res_alloc.result_builder().ul().srss().emplace_back(
-      create_srs_pdu(ue_cfg.crnti, ue_cfg.cell_cfg_common.params.ul_cfg_common.init_ul_bwp.generic_params, srs_res));
-  ocudu_assert(pdu != nullptr, "c-rnti={}: Failed to allocate SRS PDU", ue_cfg.crnti);
-  srs_slot_res_alloc.ul_res_grid.fill(
-      get_srs_res_grid_grant(ue_cfg.cell_cfg_common.params.ul_cfg_common.init_ul_bwp.generic_params, srs_res));
+  const bwp_configuration&         ul_bwp_cfg = ue_cfg.cell_cfg_common.params.ul_cfg_common.init_ul_bwp.generic_params;
+  const srs_info                   pdu        = make_srs_pdu(ue_cfg.crnti, ul_bwp_cfg, *cell_srs, *ue_srs, false);
+  [[maybe_unused]] const srs_info* pdu_ptr    = srs_slot_res_alloc.result_builder().ul().srss().emplace_back(pdu);
+  ocudu_assert(pdu_ptr != nullptr, "c-rnti={}: Failed to allocate SRS PDU", ue_cfg.crnti);
+  srs_slot_res_alloc.ul_res_grid.fill(get_srs_res_grid_grant(ul_bwp_cfg, pdu));
 
-  return {.aperiodic_srs_res_trigger = aperiodic_srs_set.aperiodic_srs_res_trigger, .slot_offset = sl_offset};
+  return {.aperiodic_srs_res_trigger = srs_constants::APERIODIC_SRS_RES_TRIGGER, .slot_offset = sl_offset};
 }
 
 bool srs_allocator_impl::alloc_srs_resource(slot_point srs_slot, unsigned cell_res_id)

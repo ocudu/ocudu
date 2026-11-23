@@ -150,8 +150,8 @@ static inline asn1::f1ap::ref_sig_c ref_sig_to_asn1(const spatial_relation_info_
     }
   } else if (std::holds_alternative<srs_res_id>(ref_sig)) {
     asn1_ref_sig.set_srs() = std::get<srs_res_id>(ref_sig);
-  } else if (std::holds_alternative<srs_config::srs_pos_res_id>(ref_sig)) {
-    asn1_ref_sig.set_positioning_srs() = std::get<srs_config::srs_pos_res_id>(ref_sig);
+  } else if (std::holds_alternative<srs_pos_res_id>(ref_sig)) {
+    asn1_ref_sig.set_positioning_srs() = std::get<srs_pos_res_id>(ref_sig);
   } else {
     dl_prs_t              dl_prs      = std::get<dl_prs_t>(ref_sig);
     asn1::f1ap::dl_prs_s& asn1_dl_prs = asn1_ref_sig.set_dl_prs();

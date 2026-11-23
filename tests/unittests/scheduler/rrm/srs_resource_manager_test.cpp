@@ -6,6 +6,7 @@
 #include "tests/test_doubles/scheduler/cell_config_builder_profiles.h"
 #include "ocudu/du/du_cell_config_helpers.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
+#include "ocudu/scheduler/rrm/cell_rrm_config.h"
 #include "ocudu/scheduler/rrm/srs_resource_manager_factory.h"
 #include <gtest/gtest.h>
 
@@ -23,14 +24,15 @@ protected:
     for (const std::optional<srs_type> type : GetParam()) {
       ran_cell_config cell_cfg = config_helpers::make_default_du_cell_config(params).ran;
       if (type.has_value()) {
-        cell_cfg.init_bwp.srs_cfg->srs_type_enabled = type.value();
+        cell_cfg.init_bwp.srs_cfg.emplace().srs_type_enabled = type.value();
       } else {
         cell_cfg.init_bwp.srs_cfg.reset();
       }
       cell_cfg_list.push_back(cell_cfg);
+      cell_srs_list.push_back(make_cell_srs_rrm_config(cell_cfg));
     }
     for (unsigned cell_idx = 0; cell_idx != cell_cfg_list.size(); ++cell_idx) {
-      srs_res_mng->add_cell(to_du_cell_index(cell_idx), cell_cfg_list[cell_idx]);
+      srs_res_mng->add_cell(to_du_cell_index(cell_idx), cell_cfg_list[cell_idx], cell_srs_list[cell_idx]);
     }
   }
 
@@ -39,7 +41,7 @@ protected:
   {
     ue_cell_config ue_cfg           = config_helpers::make_default_ue_cell_config(cell_cfg_list[cell_idx]);
     ue_cfg.serv_cell_cfg.cell_index = to_du_cell_index(cell_idx);
-    ue_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.reset();
+    ue_cfg.rrm.srs.reset();
     EXPECT_TRUE(srs_res_mng->alloc_resources(ue_cfg));
     return ue_cfg;
   }
@@ -50,43 +52,27 @@ protected:
     return static_cast<unsigned>(std::distance(types.begin(), std::find(types.begin(), types.end(), type)));
   }
 
-  std::vector<ran_cell_config>          cell_cfg_list;
-  std::unique_ptr<srs_resource_manager> srs_res_mng = create_srs_resource_manager();
+  std::vector<ran_cell_config>                    cell_cfg_list;
+  std::vector<std::optional<cell_srs_rrm_config>> cell_srs_list;
+  std::unique_ptr<srs_resource_manager>           srs_res_mng = create_srs_resource_manager();
 };
 
 } // namespace
 
-TEST_P(srs_resource_manager_mixed_types_test, each_ue_gets_the_srs_config_of_its_cell_srs_type)
+TEST_P(srs_resource_manager_mixed_types_test, each_ue_gets_the_srs_resource_of_its_cell_srs_type)
 {
   for (unsigned cell_idx = 0; cell_idx != cell_cfg_list.size(); ++cell_idx) {
     const ue_cell_config ue_cfg = alloc_ue(cell_idx);
-    ASSERT_TRUE(ue_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value());
-    const srs_config& srs_cfg = ue_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
+    const auto&          cell   = cell_srs_list[cell_idx];
 
-    if (not GetParam()[cell_idx].has_value()) {
-      // The UE keeps the default SRS configuration of the cell.
-      const srs_config default_srs_cfg = config_helpers::make_default_ue_cell_config(cell_cfg_list[cell_idx])
-                                             .serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
-      ASSERT_EQ(srs_cfg, default_srs_cfg);
+    // The UE of a cell without SRS has no SRS resource.
+    ASSERT_EQ(ue_cfg.rrm.srs.has_value(), cell.has_value());
+    if (not cell.has_value()) {
       continue;
     }
-
-    switch (GetParam()[cell_idx].value()) {
-      case srs_type::periodic:
-        ASSERT_EQ(srs_cfg.srs_res_list.size(), 1);
-        ASSERT_TRUE(srs_cfg.srs_res_list.front().periodicity_and_offset.has_value());
-        ASSERT_EQ(srs_cfg.srs_res_list.front().periodicity_and_offset->period,
-                  cell_cfg_list[cell_idx].init_bwp.srs_cfg->srs_period_prohib_time);
-        break;
-      case srs_type::aperiodic: {
-        ASSERT_EQ(srs_cfg.srs_res_list.size(), 1);
-        ASSERT_FALSE(srs_cfg.srs_res_list.front().periodicity_and_offset.has_value());
-        ASSERT_EQ(srs_cfg.srs_res_set_list.size(), 1);
-        const auto* aperiodic_set = std::get_if<srs_config::srs_resource_set::aperiodic_resource_type>(
-            &srs_cfg.srs_res_set_list.front().res_type);
-        ASSERT_NE(aperiodic_set, nullptr);
-        ASSERT_TRUE(aperiodic_set->slot_offset.has_value());
-      } break;
+    ASSERT_LT(ue_cfg.rrm.srs->cell_res_id, cell->res.size());
+    if (cell->type == srs_type::periodic) {
+      ASSERT_LT(ue_cfg.rrm.srs->offset, static_cast<unsigned>(cell->period_or_prohibit_time));
     }
   }
 }

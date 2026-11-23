@@ -15,6 +15,7 @@
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
+#include "ocudu/scheduler/rrm/srs_config_builder.h"
 #include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/support/test_utils.h"
 #include <algorithm>
@@ -61,22 +62,42 @@ static bool is_ul_slot(unsigned offset, const tdd_ul_dl_config_common& tdd_cfg)
   return ocudu::get_active_tdd_ul_symbols(tdd_cfg, slot_index, cyclic_prefix::NORMAL).length() != 0;
 }
 
+/// Makes the SRS of a cell, with a single periodic SRS resource that is placed in the last symbol of the slot.
+static cell_srs_rrm_config make_cell_srs(srs_periodicity srs_period, unsigned nof_ul_crbs)
+{
+  cell_srs_rrm_config cell_srs;
+  cell_srs.type                    = srs_type::periodic;
+  cell_srs.period_or_prohibit_time = srs_period;
+  cell_srs.tx_comb                 = ocudu::tx_comb_size::n4;
+  // Frequency hopping is disabled.
+  cell_srs.c_srs = static_cast<uint8_t>(compute_c_srs(nof_ul_crbs));
+  // SRS placed in the middle of the BW.
+  std::optional<srs_configuration> srs_bw_cfg = srs_configuration_get(cell_srs.c_srs, 0U);
+  ocudu_assert(srs_bw_cfg.has_value(), "C_SRS is required for this unittest");
+  cell_srs.freq_domain_shift = (nof_ul_crbs - srs_bw_cfg->m_srs) / 2U;
+
+  // This is for 1 UE only. If more UEs are added, this should be updated.
+  cell_srs_resource& res = cell_srs.res.emplace_back();
+  res.tx_comb_offset     = 0U;
+  res.cs                 = 0U;
+  // Set SRS in symbols [13, 14).
+  res.symbols           = {NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - 1, NOF_OFDM_SYM_PER_SLOT_NORMAL_CP};
+  res.freq_dom_position = 0U;
+  // Select a non-zero sequence identifier that requires more than 8 bits.
+  res.sequence_id = 667U;
+
+  return cell_srs;
+}
+
+/// Gives to the UE of the request the SRS resource of the cell, with a random offset in the period.
 static sched_ue_creation_request_message
 create_sched_ue_creation_request_for_srs_cfg(const sched_ue_creation_request_message&      base_ue_req,
                                              srs_periodicity                               srs_period,
-                                             unsigned                                      nof_ul_crbs,
                                              const std::optional<tdd_ul_dl_config_common>& tdd_cfg)
 {
   sched_ue_creation_request_message ue_req = base_ue_req;
-  auto& ue_srs_cfg = ue_req.cfg.cells.value().front().ded->serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.value();
 
-  // Set SRS resource set periodic.
-  ue_srs_cfg.srs_res_set_list.front().res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
-
-  // Set SRS resource periodic.
-  srs_resource& srs_res = ue_srs_cfg.srs_res_list.front();
-  srs_res.res_type      = srs_resource_type::periodic;
-  uint16_t srs_offset   = 0U;
+  uint16_t srs_offset = 0U;
   // The offset needs to be an UL slot.
   if (tdd_cfg.has_value()) {
     ocudu_assert(static_cast<unsigned>(srs_period) >= tdd_cfg.value().pattern1.dl_ul_tx_period_nof_slots,
@@ -89,31 +110,7 @@ create_sched_ue_creation_request_for_srs_cfg(const sched_ue_creation_request_mes
   } else {
     srs_offset = test_rng::uniform_int<uint16_t>(0, static_cast<uint16_t>(srs_period) - 1);
   }
-  srs_res.periodicity_and_offset.emplace(srs_periodicity_and_offset{srs_period, srs_offset});
-
-  // This is for 1 UE only. If more UEs are added, this should be updated.
-  srs_res.tx_comb.size                 = ocudu::tx_comb_size::n4;
-  srs_res.tx_comb.tx_comb_offset       = 0U;
-  srs_res.tx_comb.tx_comb_cyclic_shift = 0U;
-
-  // Set SRS in symbols [13, 14).
-  srs_res.res_mapping.start_pos   = 0U;
-  srs_res.res_mapping.nof_symb    = n1;
-  srs_res.res_mapping.rept_factor = n1;
-
-  // Frequency hopping is disabled.
-  srs_res.freq_domain_pos = 0U;
-  srs_res.freq_hop.b_hop  = 0U;
-  srs_res.freq_hop.b_srs  = 0U;
-  srs_res.freq_hop.c_srs  = compute_c_srs(nof_ul_crbs);
-
-  // SRS placed in the middle of the BW.
-  std::optional<srs_configuration> srs_bw_cfg = srs_configuration_get(srs_res.freq_hop.c_srs, srs_res.freq_hop.b_srs);
-  ocudu_assert(srs_bw_cfg.has_value(), "C_SRS is required for this unittest");
-  srs_res.freq_domain_shift = (nof_ul_crbs - srs_bw_cfg->m_srs) / 2U;
-
-  // Select a non-zero sequence identifier that requires more than 8 bits.
-  srs_res.sequence_id = 667U;
+  ue_req.cfg.cells.value().front().ded->rrm.srs = ue_srs_rrm_config{.cell_res_id = 0, .offset = srs_offset};
 
   return ue_req;
 }
@@ -151,9 +148,13 @@ std::ostream& operator<<(std::ostream& os, const srs_test_params& params)
 using namespace srs_periodicity_test;
 
 static sched_cell_configuration_request_message
-make_srs_cell_request(test_helpers::test_sched_config_manager& cfg_mng, unsigned k_mac_ms, unsigned cs_koffset_ms)
+make_srs_cell_request(test_helpers::test_sched_config_manager&  cfg_mng,
+                      const std::optional<cell_srs_rrm_config>& cell_srs,
+                      unsigned                                  k_mac_ms,
+                      unsigned                                  cs_koffset_ms)
 {
-  auto req = cfg_mng.get_default_cell_config_request();
+  auto req    = cfg_mng.get_default_cell_config_request();
+  req.rrm.srs = cell_srs;
   if (k_mac_ms != 0 or cs_koffset_ms != 0) {
     req.ran.ntn_params.emplace();
     if (k_mac_ms != 0) {
@@ -172,7 +173,10 @@ public:
   srs_sched_test_bench(const srs_test_params& params, unsigned k_mac_ms = 0, unsigned cs_koffset_ms = 0) :
     expert_cfg{config_helpers::make_default_scheduler_expert_config()},
     cfg_mng{cell_config_builder_profiles::create(params.is_tdd ? duplex_mode::TDD : duplex_mode::FDD), expert_cfg},
-    cell_cfg(*cfg_mng.add_cell(make_srs_cell_request(cfg_mng, k_mac_ms, cs_koffset_ms))),
+    cell_srs{make_cell_srs(
+        params.period,
+        cfg_mng.get_default_cell_config_request().ran.ul_cfg_common.init_ul_bwp.generic_params.crbs.length())},
+    cell_cfg(*cfg_mng.add_cell(make_srs_cell_request(cfg_mng, cell_srs, k_mac_ms, cs_koffset_ms))),
     cell_ues(cell_cfg, nullptr),
     ues(expert_cfg.ue),
     srs_sched(cell_cfg, cell_ues),
@@ -188,10 +192,12 @@ public:
   // Class members.
   scheduler_expert_config                 expert_cfg;
   test_helpers::test_sched_config_manager cfg_mng;
+  std::optional<cell_srs_rrm_config>      cell_srs;
   const cell_configuration&               cell_cfg;
   ue_cell_repository                      cell_ues;
   ue_repository                           ues;
   std::vector<const ue_configuration*>    ue_ded_cfgs;
+  std::vector<ue_rrm_config>              ue_rrm_cfgs;
   cell_resource_allocator                 res_grid{cell_cfg};
   srs_scheduler_impl                      srs_sched;
   slot_point                              current_sl_tx;
@@ -206,24 +212,24 @@ public:
               std::optional<uint16_t> srs_offset = std::nullopt)
   {
     sched_ue_creation_request_message ue_req = create_sched_ue_creation_request_for_srs_cfg(
-        cfg_mng.get_default_ue_config_request(),
-        srs_period,
-        cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs.length(),
-        cell_cfg.params.tdd_cfg);
+        cfg_mng.get_default_ue_config_request(), srs_period, cell_cfg.params.tdd_cfg);
     if (srs_offset.has_value()) {
-      ue_req.cfg.cells.value()
-          .front()
-          .ded->serv_cell_cfg.ul_config.value()
-          .init_ul_bwp.srs_cfg.value()
-          .srs_res_list.front()
-          .periodicity_and_offset->offset = srs_offset.value();
+      ue_req.cfg.cells.value().front().ded->rrm.srs->offset = srs_offset.value();
     }
     ue_req.ue_index = ue_index;
     ue_req.crnti    = crnti;
     ue_ded_cfgs.emplace_back(cfg_mng.add_ue(ue_req));
+    ue_rrm_cfgs.push_back(ue_req.cfg.cells.value().front().ded->rrm);
     report_error_if_not(ue_ded_cfgs.back() != nullptr, "Failed to create UE configuration");
     ues.add_ue(*ue_ded_cfgs.back(), {sched_config_helper::to_ue_creation_mode(ue_req), ue_req.ul_ccch_slot_rx});
     srs_sched.add_ue(ues[ue_req.ue_index].get_pcell().cfg());
+  }
+
+  /// Builds the SRS-Config of a UE of the test.
+  srs_config get_ue_srs_cfg(unsigned ue_idx) const
+  {
+    const ue_rrm_config& rrm = ue_rrm_cfgs[ue_idx];
+    return make_ue_srs_config(cell_srs, rrm.srs);
   }
 
   void slot_indication(slot_point slot_tx)
@@ -235,8 +241,10 @@ public:
 
   expected<bool, std::string> test_srs_pdu(const srs_info& srs_pdu) const
   {
-    const auto& srs_cfg     = ues[to_du_ue_index(0)].get_pcell().cfg().init_bwp().ul.ded()->srs_cfg.value();
-    const auto& srs_res_cfg = srs_cfg.srs_res_list.front();
+    const ue_cell_configuration& ue_cfg       = ues[to_du_ue_index(0)].get_pcell().cfg();
+    const cell_srs_res_config&   cell_srs_cfg = *ue_cfg.cell_srs();
+    const ue_srs_config&         ue_srs       = *ue_cfg.srs();
+    const auto&                  res          = cell_srs_cfg.res[ue_srs.cell_res_id];
 
     if (srs_pdu.crnti != ues[to_du_ue_index(0)].crnti) {
       return make_unexpected(std::string("RNTI mismatch"));
@@ -247,55 +255,50 @@ public:
     if (srs_pdu.nof_antenna_ports != cell_cfg.params.ul_carrier.nof_ant) {
       return make_unexpected(std::string("Nof antenna ports mismatch"));
     }
-    if (srs_pdu.symbols != ofdm_symbol_range{NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - 1 - srs_res_cfg.res_mapping.start_pos,
-                                             NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - 1 - srs_res_cfg.res_mapping.start_pos +
-                                                 static_cast<uint8_t>(srs_res_cfg.res_mapping.nof_symb)}) {
+    if (srs_pdu.symbols != res.symbols) {
       return make_unexpected(std::string("Symbols mismatch"));
     }
-    if (srs_pdu.nof_repetitions != srs_res_cfg.res_mapping.rept_factor) {
+    if (srs_pdu.nof_repetitions != srs_nof_symbols::n1) {
       return make_unexpected(std::string("Repetition factor mismatch"));
     }
-    if (srs_pdu.config_index != srs_res_cfg.freq_hop.c_srs) {
-      return make_unexpected(std::string("Frequency domain shift mismatch"));
+    if (srs_pdu.config_index != cell_srs_cfg.c_srs) {
+      return make_unexpected(std::string("C_SRS mismatch"));
     }
-    if (srs_pdu.sequence_id != static_cast<unsigned>(srs_res_cfg.sequence_id)) {
+    if (srs_pdu.sequence_id != res.sequence_id) {
       return make_unexpected(std::string("Sequence ID mismatch"));
     }
-    if (srs_pdu.bw_index != srs_res_cfg.freq_hop.b_srs) {
+    if (srs_pdu.bw_index != 0) {
       return make_unexpected(std::string("B_srs mismatch"));
     }
-    if (srs_pdu.tx_comb != srs_res_cfg.tx_comb.size) {
+    if (srs_pdu.tx_comb != cell_srs_cfg.tx_comb) {
       return make_unexpected(std::string("TX comb size mismatch"));
     }
-    if (srs_pdu.comb_offset != srs_res_cfg.tx_comb.tx_comb_offset) {
+    if (srs_pdu.comb_offset != res.tx_comb_offset.value()) {
       return make_unexpected(std::string("TX comb offset mismatch"));
     }
-    if (srs_pdu.cyclic_shift != srs_res_cfg.tx_comb.tx_comb_cyclic_shift) {
+    if (srs_pdu.cyclic_shift != res.cs) {
       return make_unexpected(std::string("TX comb cyclic shift mismatch"));
     }
-    if (srs_pdu.freq_position != srs_res_cfg.freq_domain_pos) {
+    if (srs_pdu.freq_position != res.freq_dom_position) {
       return make_unexpected(std::string("Freq. domain position mismatch"));
     }
-    if (srs_pdu.freq_shift != static_cast<unsigned>(srs_res_cfg.freq_domain_shift)) {
-      return make_unexpected(std::string("Freq. domain position mismatch"));
+    if (srs_pdu.freq_shift != cell_srs_cfg.freq_domain_shift) {
+      return make_unexpected(std::string("Freq. domain shift mismatch"));
     }
-    if (srs_pdu.freq_hopping != srs_res_cfg.freq_hop.b_hop) {
+    if (srs_pdu.freq_hopping != 0) {
       return make_unexpected(std::string("b_hop mismatch"));
     }
-    if (srs_pdu.group_or_seq_hopping != srs_res_cfg.grp_or_seq_hop) {
+    if (srs_pdu.group_or_seq_hopping != srs_group_or_sequence_hopping::neither) {
       return make_unexpected(std::string("group_or_seq_hopping mismatch"));
     }
-    if (srs_pdu.resource_type != srs_res_cfg.res_type) {
-      return make_unexpected(std::string("group_or_seq_hopping mismatch"));
+    if (srs_pdu.resource_type != srs_resource_type::periodic) {
+      return make_unexpected(std::string("Resource type mismatch"));
     }
-    if (srs_res_cfg.res_type != ocudu::srs_resource_type::aperiodic) {
-      ocudu_assert(srs_res_cfg.periodicity_and_offset.has_value(), "Periodicity and offset is required for this test");
-      if (srs_pdu.t_srs_period != srs_res_cfg.periodicity_and_offset.value().period) {
-        return make_unexpected(std::string("Periodicity mismatch"));
-      }
-      if (srs_pdu.t_offset != static_cast<unsigned>(srs_res_cfg.periodicity_and_offset.value().offset)) {
-        return make_unexpected(std::string("Offset mismatch"));
-      }
+    if (srs_pdu.t_srs_period != cell_srs_cfg.period) {
+      return make_unexpected(std::string("Periodicity mismatch"));
+    }
+    if (srs_pdu.t_offset != ue_srs.offset) {
+      return make_unexpected(std::string("Offset mismatch"));
     }
 
     return true;
@@ -306,13 +309,7 @@ public:
     if (ues.empty()) {
       return 0;
     }
-    return ues[to_du_ue_index(0U)]
-        .get_pcell()
-        .cfg()
-        .init_bwp()
-        .ul.srs()
-        ->srs_res_list.front()
-        .periodicity_and_offset->offset;
+    return ues[to_du_ue_index(0U)].get_pcell().cfg().srs()->offset;
   }
 };
 
@@ -380,13 +377,12 @@ protected:
   srs_config make_neighbor_ue_srs_cfg(srs_periodicity period, uint16_t offset)
   {
     sched_ue_creation_request_message req = create_sched_ue_creation_request_for_srs_cfg(
-        cfg_mng.get_default_ue_config_request(),
-        period,
-        cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs.length(),
-        cell_cfg.params.tdd_cfg);
-    srs_config srs_cfg = req.cfg.cells.value().front().ded->serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.value();
-    srs_cfg.srs_res_list.front().periodicity_and_offset->offset = offset;
-    return srs_cfg;
+        cfg_mng.get_default_ue_config_request(), period, cell_cfg.params.tdd_cfg);
+    ue_srs_rrm_config ue_srs                  = req.cfg.cells.value().front().ded->rrm.srs.value();
+    ue_srs.offset                             = offset;
+    cell_srs_rrm_config neighbor_cell_srs     = cell_srs.value();
+    neighbor_cell_srs.period_or_prohibit_time = period;
+    return make_ue_srs_config(neighbor_cell_srs, ue_srs);
   }
 
   /// Number of SRS PDUs in the current slot with the given RNTI.
@@ -775,7 +771,7 @@ TEST_F(srs_positioning_scheduler_test, when_connected_ue_positioning_is_requeste
   ASSERT_FALSE(is_positioning_being_requested());
 
   // Positioning requested.
-  const auto& ue_srs_cfg = ues[to_du_ue_index(0)].ue_cfg_dedicated()->pcell_cfg().init_bwp().ul.ded()->srs_cfg.value();
+  const srs_config ue_srs_cfg = get_ue_srs_cfg(0);
   this->srs_sched.handle_positioning_measurement_request(
       make_positioning_cell_request(rnti, to_du_ue_index(0), to_du_cell_index(0), ue_srs_cfg));
   ASSERT_TRUE(is_positioning_being_requested());
@@ -791,12 +787,9 @@ TEST_F(srs_positioning_scheduler_test, when_neighbor_cell_ue_positioning_is_requ
 
   // Initiate Positioning measurement.
   sched_ue_creation_request_message dummy_ue_req = create_sched_ue_creation_request_for_srs_cfg(
-      cfg_mng.get_default_ue_config_request(),
-      srs_period,
-      cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs.length(),
-      cell_cfg.params.tdd_cfg);
-  auto& ue_srs_cfg =
-      dummy_ue_req.cfg.cells.value().front().ded->serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.value();
+      cfg_mng.get_default_ue_config_request(), srs_period, cell_cfg.params.tdd_cfg);
+  const ue_rrm_config& dummy_rrm  = dummy_ue_req.cfg.cells.value().front().ded->rrm;
+  const srs_config     ue_srs_cfg = make_ue_srs_config(cell_srs, dummy_rrm.srs);
   this->srs_sched.handle_positioning_measurement_request(
       make_positioning_cell_request(pos_rnti, std::nullopt, to_du_cell_index(0), ue_srs_cfg));
 
@@ -831,8 +824,8 @@ TEST_F(srs_positioning_scheduler_test,
   constexpr rnti_t rnti_b = to_rnti(0x4602);
   add_ue(srs_period, to_du_ue_index(0), rnti_a);
   add_ue(srs_period, to_du_ue_index(1), rnti_b);
-  const auto& srs_cfg_a = ues[to_du_ue_index(0)].ue_cfg_dedicated()->pcell_cfg().init_bwp().ul.ded()->srs_cfg.value();
-  const auto& srs_cfg_b = ues[to_du_ue_index(1)].ue_cfg_dedicated()->pcell_cfg().init_bwp().ul.ded()->srs_cfg.value();
+  const srs_config srs_cfg_a = get_ue_srs_cfg(0);
+  const srs_config srs_cfg_b = get_ue_srs_cfg(1);
 
   // Runs the scheduler and returns the positioning flags seen on the SRS PDUs of each UE.
   auto run_slots = [this](unsigned nof_slots) {

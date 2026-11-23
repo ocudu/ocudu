@@ -11,6 +11,7 @@
 #include "ocudu/ran/pusch/pusch_antenna_ports_mapping.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/config/bwp_configuration.h"
+#include "ocudu/scheduler/config/cell_bwp_res_config.h"
 #include "ocudu/scheduler/config/sched_cell_config_helpers.h"
 #include "ocudu/scheduler/config/serving_cell_config.h"
 #include "ocudu/scheduler/rrm/cell_rrm_config.h"
@@ -131,92 +132,48 @@ config_validators::validate_pusch_cfg(const uplink_config& ul_config, const beta
   return {};
 }
 
-validator_result config_validators::validate_srs_cfg(const serving_cell_config& ue_cell_cfg,
+validator_result config_validators::validate_srs_cfg(const cell_srs_res_config& cell_srs,
+                                                     const ue_srs_config&       ue_srs,
                                                      crb_interval               ul_bwp_crbs,
                                                      span<const uint8_t>        dl_data_to_ul_ack)
 {
-  VERIFY(ue_cell_cfg.ul_config.has_value() and ue_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.has_value(),
-         "Missing configuration for uplinkConfig or srs-Config in spCellConfig");
-
-  const auto& srs_cfg = ue_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.value();
-
-  VERIFY(srs_cfg.srs_res_set_list.size() == 1 and srs_cfg.srs_res_set_list.front().id == srs_config::MIN_SRS_RES_SET_ID,
-         "The SRS resource set list is expected to have size 1 and its only set is expected to have ID 0");
-  const auto& srs_res_set = srs_cfg.srs_res_set_list.front();
-  if (std::holds_alternative<srs_config::srs_resource_set::aperiodic_resource_type>(srs_res_set.res_type)) {
-    const auto& aperiodic_set = std::get<srs_config::srs_resource_set::aperiodic_resource_type>(srs_res_set.res_type);
-    const auto  min_k1_it     = std::min_element(dl_data_to_ul_ack.begin(), dl_data_to_ul_ack.end());
+  if (cell_srs.type == srs_type::aperiodic) {
+    const auto min_k1_it = std::min_element(dl_data_to_ul_ack.begin(), dl_data_to_ul_ack.end());
     VERIFY(min_k1_it != dl_data_to_ul_ack.end(), "Expected min k1 from a list");
     const unsigned min_k1 = *min_k1_it;
-    VERIFY(aperiodic_set.slot_offset.has_value() and aperiodic_set.slot_offset.value() > min_k1,
-           "The SRS resource set ID {}'s slot_offset should be greater than the max between min_k1 and max k2",
-           fmt::underlying(srs_res_set.id));
-    VERIFY(aperiodic_set.aperiodic_srs_res_trigger == static_cast<uint8_t>(srs_res_set.id) + 1U,
-           "The SRS resource set ID {}'s aperiodic_srs_res_trigger should be equal its ID + 1",
-           fmt::underlying(srs_res_set.id));
+    VERIFY(cell_srs.aperiodic_slot_offset > min_k1,
+           "The SRS slot_offset should be greater than the max between min_k1 and max k2");
   }
-  VERIFY(srs_cfg.srs_res_list.size() == 1 and srs_cfg.srs_res_list.front().id.ue_res_id == MIN_SRS_RES_ID,
-         "The SRS resource list is expected to have size 1 and its only resource is expected to have ID 0");
-  VERIFY(srs_res_set.srs_res_id_list.size() == 1,
-         "The SRS resource list of the SRS resource set ID {} is expected to have size 1",
-         fmt::underlying(srs_res_set.id));
-  VERIFY(srs_res_set.srs_res_id_list.front() == srs_cfg.srs_res_list.front().id.ue_res_id,
-         "The SRS resource set ID {}'s resource should point to the SRS resource ID 0",
-         fmt::underlying(srs_res_set.id));
-  VERIFY(srs_res_set.srs_res_set_usage == srs_usage::codebook, "Only SRS resource set usage \"codebook\" is supported");
-
-  const auto& srs_res = srs_cfg.srs_res_list.front();
-  VERIFY(
-      (std::holds_alternative<srs_config::srs_resource_set::aperiodic_resource_type>(srs_res_set.res_type) and
-       srs_res.res_type == srs_resource_type::aperiodic) or
-          (std::holds_alternative<srs_config::srs_resource_set::periodic_resource_type>(srs_res_set.res_type) and
-           srs_res.res_type == srs_resource_type::periodic) or
-          (std::holds_alternative<srs_config::srs_resource_set::semi_persistent_resource_type>(srs_res_set.res_type) and
-           srs_res.res_type == srs_resource_type::semi_persistent),
-      "The SRS resource set and its resource should be of the same type");
-  if (srs_res.res_type == srs_resource_type::periodic) {
-    VERIFY(srs_res.periodicity_and_offset.has_value(),
-           "The SRS resource should have a periodicity and offset when the resource type is periodic");
-    VERIFY(srs_res.periodicity_and_offset.value().offset <
-               static_cast<unsigned>(srs_res.periodicity_and_offset.value().period),
+  VERIFY(ue_srs.cell_res_id < cell_srs.res.size(),
+         "The SRS cell resource ID={} exceeds the number of SRS resources of the cell={}",
+         ue_srs.cell_res_id,
+         cell_srs.res.size());
+  if (cell_srs.type == srs_type::periodic) {
+    VERIFY(ue_srs.offset < static_cast<unsigned>(cell_srs.period),
            "The SRS resource offset should be less than the periodicity");
   }
-  VERIFY(srs_res.tx_comb.tx_comb_offset < static_cast<uint8_t>(srs_res.tx_comb.size),
+
+  const cell_srs_resource& srs_res = cell_srs.res[ue_srs.cell_res_id];
+  VERIFY(srs_res.tx_comb_offset.value() < static_cast<uint8_t>(cell_srs.tx_comb),
          "The SRS resource txCombOffset should be less than the TX comb size");
-  const uint8_t max_tx_comb_cs = srs_res.tx_comb.size == tx_comb_size::n2 ? 7U : 11U;
-  VERIFY(srs_res.tx_comb.tx_comb_cyclic_shift <= max_tx_comb_cs,
+  const uint8_t max_tx_comb_cs = cell_srs.tx_comb == tx_comb_size::n2 ? 7U : 11U;
+  VERIFY(srs_res.cs <= max_tx_comb_cs,
          "The SRS resource tx_comb_cyclic_shift should be less than or equal to 7 for TX comb size n2 and TX comb size "
          "11 for n4");
-  VERIFY(srs_res.res_mapping.rept_factor <= srs_res.res_mapping.nof_symb,
-         "The SRS resource repetition factor should be less than or equal to the number of symbols");
-  // NOTE: The parameter \c start_pos indicates the distance from the last symbol of the slot. The actual starting
-  // OFDM symbol is NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - (srs_res.res_mapping.start_pos + 1).
-  // The final symbol =
-  //         NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - (srs_res.res_mapping.start_pos + 1) + srs_res.res_mapping.nof_symb
-  // needs to be less than or equal to NOF_OFDM_SYM_PER_SLOT_NORMAL_CP.
-  VERIFY(static_cast<uint8_t>(srs_res.res_mapping.nof_symb) <= srs_res.res_mapping.start_pos + 1,
-         "The SRS resource number of symbols and start position should be such that the SRS resource fits within the "
-         "slot symbols");
+  VERIFY(srs_res.symbols.stop() <= NOF_OFDM_SYM_PER_SLOT_NORMAL_CP,
+         "The SRS resource symbols should fit within the slot symbols");
 
-  VERIFY(srs_res.freq_hop.b_srs == 0,
-         "SRS res_id={} invalid configuration: Only B_SRS == 0 is currently supported",
-         fmt::underlying(srs_res.id.ue_res_id));
   constexpr unsigned                     B_srs_0    = 0;
-  const std::optional<srs_configuration> srs_params = srs_configuration_get(srs_res.freq_hop.c_srs, B_srs_0);
-  VERIFY(srs_params.has_value(),
-         "No valid configuration found for the SRS res_id={}",
-         fmt::underlying(srs_res.id.ue_res_id));
+  const std::optional<srs_configuration> srs_params = srs_configuration_get(cell_srs.c_srs, B_srs_0);
+  VERIFY(srs_params.has_value(), "No valid configuration found for the SRS with C_SRS={}", cell_srs.c_srs);
   // [Implementation-defined constraint] We construct the UE configuration with this constraint to simplify the
   // scheduler implementation.
-  VERIFY(srs_res.freq_domain_shift >= ul_bwp_crbs.start(),
-         "SRS res_id={} invalid configuration: frequency shift smaller than BWP lower RB",
-         fmt::underlying(srs_res.id.ue_res_id));
+  VERIFY(cell_srs.freq_domain_shift >= ul_bwp_crbs.start(),
+         "SRS invalid configuration: frequency shift smaller than BWP lower RB");
   VERIFY(srs_params.value().m_srs <= ul_bwp_crbs.length(),
-         "SRS res_id={} invalid configuration: SRS BW exceeding the BWP number or RBs",
-         fmt::underlying(srs_res.id.ue_res_id));
-  VERIFY(srs_res.freq_domain_shift + srs_params.value().m_srs <= ul_bwp_crbs.stop(),
-         "SRS res_id={} invalid configuration: SRS falls outside the BWP upper RB",
-         fmt::underlying(srs_res.id.ue_res_id));
+         "SRS invalid configuration: SRS BW exceeding the BWP number or RBs");
+  VERIFY(cell_srs.freq_domain_shift + srs_params.value().m_srs <= ul_bwp_crbs.stop(),
+         "SRS invalid configuration: SRS falls outside the BWP upper RB");
 
   return {};
 }

@@ -71,6 +71,7 @@ add_executable(du_manager_procedure_test
         procedures/du_cell_stop_procedure_test.cpp
         procedures/du_positioning_measurement_procedure_test.cpp
         procedures/du_ue_e_cid_measurement_procedure_test.cpp
+        procedures/du_ue_positioning_info_procedure_test.cpp
 )
 target_include_directories(du_manager_procedure_test PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(du_manager_procedure_test du_manager_test_helpers gtest ocudu_gtest_main)
@@ -127,7 +128,8 @@ target_link_libraries(du_cell_config_pucch_validation_test ocudu_du_manager ocud
 gtest_discover_tests(du_cell_config_pucch_validation_test)
 
 add_executable(du_cell_config_srs_validation_test du_cell_config_srs_validation_test.cpp)
-target_link_libraries(du_cell_config_srs_validation_test ocudu_du_manager ocudu_support ocudulog gtest gtest_main)
+target_include_directories(du_cell_config_srs_validation_test PRIVATE ${CMAKE_SOURCE_DIR})
+target_link_libraries(du_cell_config_srs_validation_test ocudu_du_manager sched_test_doubles ocudu_support ocudulog gtest gtest_main)
 gtest_discover_tests(du_cell_config_srs_validation_test)
 
 add_executable(du_cell_config_prach_validation_test du_cell_config_prach_validation_test.cpp)

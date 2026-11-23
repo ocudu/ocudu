@@ -17,20 +17,6 @@
 using namespace ocudu;
 using namespace odu;
 
-/// Sets the SRS ports of the UE, which depend on the UL MIMO capabilities.
-static void set_srs_nof_ports(ue_cell_config& cell_cfg, unsigned nof_srs_ports)
-{
-  if (OCUDU_UNLIKELY(!cell_cfg.serv_cell_cfg.ul_config.has_value() ||
-                     !cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg)) {
-    return;
-  }
-
-  cell_cfg.init_bwp().ul.srs.nof_ports = static_cast<srs_resource::nof_srs_ports>(nof_srs_ports);
-  for (auto& srs_res : cell_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list) {
-    srs_res.nof_ports = static_cast<srs_resource::nof_srs_ports>(nof_srs_ports);
-  }
-}
-
 du_pusch_resource_manager::du_pusch_resource_manager(span<const du_cell_config> cell_cfg_list_,
                                                      const du_test_mode_config& test_cfg_) :
   cell_cfg_list(cell_cfg_list_), test_cfg(test_cfg_)
@@ -60,13 +46,16 @@ void du_pusch_resource_manager::apply_config(cell_group_config&                 
 
   ue_pusch_rrm_config& pusch = pcell_cfg.rrm.pusch;
 
-  pusch.mcs_table = select_mcs_table(cell_idx, ue_caps);
-  pusch.tx_cfg    = select_tx_cfg(cell_idx, ue_caps);
-  set_srs_nof_ports(pcell_cfg, select_srs_nof_ports(cell_idx, ue_caps));
+  pusch.mcs_table           = select_mcs_table(cell_idx, ue_caps);
+  pusch.tx_cfg              = select_tx_cfg(cell_idx, ue_caps);
   pusch.nof_harqs           = static_cast<uint8_t>(select_max_nof_harqs(cell_idx, ue_caps));
   pusch.dci_harq_field_size = select_dci_harq_field_size(cell_idx, ue_caps);
   pusch.harq_mode           = select_harq_mode(cell_idx, ue_caps);
   pusch.max_nof_repetitions = static_cast<uint8_t>(select_max_nof_repetitions(cell_idx, ue_caps));
+
+  if (pcell_cfg.rrm.srs.has_value()) {
+    pcell_cfg.rrm.srs->nof_ports = static_cast<srs_resource::nof_srs_ports>(select_srs_nof_ports(cell_idx, ue_caps));
+  }
 }
 
 pusch_mcs_table du_pusch_resource_manager::select_mcs_table(du_cell_index_t                             cell_idx,
@@ -152,6 +141,12 @@ unsigned du_pusch_resource_manager::select_max_rank(du_cell_index_t             
 {
   nr_band  band           = cell_cfg_list[cell_idx].ran.ul_carrier.band;
   unsigned pusch_max_rank = cell_cfg_list[cell_idx].ran.init_bwp.pusch.max_nof_layers;
+
+  // [Implementation-defined] Without SRS, the scheduler cannot select a TPMI nor more than one layer. The UE then has a
+  // placeholder SRS resource with one port, and the maximum rank cannot exceed the number of SRS ports.
+  if (not cell_cfg_list[cell_idx].ran.init_bwp.srs_cfg.has_value()) {
+    return 1U;
+  }
 
   if (test_cfg.test_ue.has_value() and test_cfg.test_ue->rnti != rnti_t::INVALID_RNTI) {
     return pusch_max_rank;

@@ -205,36 +205,12 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
     dci_sz_cfg.ul_harq_process_number_field_size = static_cast<unsigned>(ue_pusch->dci_harq_field_size);
   }
   if (init_bwp.ul.ded() != nullptr) {
-    const std::optional<srs_config>& opt_srs_cfg = init_bwp.ul.ded()->srs_cfg;
-    if (opt_srs_cfg.has_value()) {
-      // Deduce the SRS usage from the selected PUSCH transmission scheme.
-      const srs_usage usage = (dci_sz_cfg.pusch_tx_scheme.has_value() &&
-                               std::holds_alternative<tx_scheme_non_codebook>(dci_sz_cfg.pusch_tx_scheme.value()))
-                                  ? srs_usage::non_codebook
-                                  : srs_usage::codebook;
-
-      // See TS 38.214, clause 6.1.1.1 and 6.1.1.2.
-      const auto* srs_res_set = std::find_if(
-          opt_srs_cfg.value().srs_res_set_list.begin(),
-          opt_srs_cfg.value().srs_res_set_list.end(),
-          [usage](const srs_config::srs_resource_set& res_set) { return res_set.srs_res_set_usage == usage; });
-      ocudu_assert(srs_res_set != opt_srs_cfg.value().srs_res_set_list.end(), "No valid SRS resource set found");
-      ocudu_assert(not srs_res_set->srs_res_id_list.empty(), "No SRS resource configured in SRS resource set");
-      // As per TS 38.214, clause 6.1.1.1, When multiple SRS resources are configured by SRS-ResourceSet with usage set
-      // to 'codebook', the UE shall expect that higher layer parameters nrofSRS-Ports in SRS-Resource in
-      // SRS-ResourceSet shall be configured with the same value for all these SRS resources.
-      const auto  srs_resource_id = srs_res_set->srs_res_id_list.front();
-      const auto* srs_res =
-          std::find_if(opt_srs_cfg.value().srs_res_list.begin(),
-                       opt_srs_cfg.value().srs_res_list.end(),
-                       [srs_resource_id](const srs_resource& res) { return res.id.ue_res_id == srs_resource_id; });
-      ocudu_assert(srs_res != opt_srs_cfg.value().srs_res_list.end(), "No valid SRS resource found");
-      if (usage == srs_usage::codebook) {
-        dci_sz_cfg.nof_srs_ports = static_cast<unsigned>(srs_res->nof_ports);
-      }
-      dci_sz_cfg.nof_srs_resources = srs_res_set->srs_res_id_list.size();
-    }
-    dci_sz_cfg.pusch_max_layers = ue_pusch != nullptr ? ue_pusch->tx_cfg.max_rank.value() : 1;
+    // The UE has one SRS resource set with the usage "codebook", with one SRS resource. The set exists even if the cell
+    // has no SRS, because the codebook-based PUSCH needs it. See TS 38.214, clause 6.1.1.1 and 6.1.1.2. In both cases
+    // the SRS resource list of the UE has exactly one resource.
+    dci_sz_cfg.nof_srs_ports     = static_cast<unsigned>(ue_cell_cfg.get_srs_nof_ports());
+    dci_sz_cfg.nof_srs_resources = 1;
+    dci_sz_cfg.pusch_max_layers  = ue_pusch != nullptr ? ue_pusch->tx_cfg.max_rank.value() : 1;
   }
   if (dci_sz_cfg.pdsch_harq_ack_cb == pdsch_harq_ack_codebook::dynamic) {
     // TODO: Set value based on config.

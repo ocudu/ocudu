@@ -7,6 +7,7 @@
 #include "du_positioning_aoa.h"
 #include "du_positioning_meas_timeout.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/scheduler/rrm/srs_config_builder.h"
 #include <algorithm>
 
 using namespace ocudu;
@@ -259,13 +260,14 @@ positioning_measurement_procedure::prepare_mac_cell_positioning_request(du_cell_
   ret.srs_to_meas = carrier.srs_cfg;
 
   // Matches SRS resources that need to be measured to existing UEs' resources.
+  const std::optional<cell_srs_rrm_config> cell_srs = make_cell_srs_rrm_config(du_cells.get_cell_cfg(cell_index).ran);
   for (const auto& u : ue_mng.get_du_ues()) {
     for (const auto& cell_entry : u.resources->cell_group.cells) {
       const auto& c = cell_entry.second;
-      if (c.serv_cell_cfg.cell_index != cell_index or not c.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value()) {
+      if (c.serv_cell_cfg.cell_index != cell_index) {
         continue;
       }
-      const srs_config& ue_srs_cfg = c.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
+      const srs_config ue_srs_cfg = make_ue_srs_config(cell_srs, c.rrm.srs);
 
       if (srs_config_matches(ue_srs_cfg, carrier.srs_cfg)) {
         // Found a UE with matching SRSConfig

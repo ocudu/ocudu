@@ -5,6 +5,7 @@
 
 #include "test_utils/scheduler_test_simulator.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
+#include "ocudu/scheduler/rrm/srs_config_builder.h"
 #include "ocudu/scheduler/scheduler_positioning_handler.h"
 #include <gtest/gtest.h>
 #include <set>
@@ -19,11 +20,7 @@ protected:
   /// Builds the SRS configuration of a UE of another cell, with a periodic SRS at the given offset.
   srs_config make_neighbor_srs_config(srs_periodicity period, unsigned offset) const
   {
-    srs_config cfg = bench.cfg_mng.get_default_ue_config_request()
-                         .cfg.cells.value()
-                         .front()
-                         .ded->serv_cell_cfg.ul_config.value()
-                         .init_ul_bwp.srs_cfg.value();
+    srs_config cfg = make_ue_srs_config(std::nullopt, std::nullopt);
     cfg.srs_res_set_list.front().res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
     srs_resource& res = cfg.srs_res_list.front();
     res.res_type      = srs_resource_type::periodic;

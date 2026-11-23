@@ -38,6 +38,9 @@ public:
   void handle_positioning_measurement_stop(rnti_t pos_rnti) override;
 
 private:
+  /// The UE has one SRS resource, with the resource ID 0.
+  static constexpr srs_res_id UE_SRS_RES_ID = static_cast<srs_res_id>(0);
+
   /// Information on currently configured SRS resources and corresponding UEs to be scheduled periodically.
   struct periodic_srs_info {
     rnti_t            rnti       = rnti_t::INVALID_RNTI;

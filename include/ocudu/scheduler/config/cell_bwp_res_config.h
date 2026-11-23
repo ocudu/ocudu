@@ -13,7 +13,7 @@
 #include "ocudu/ran/pucch/pucch_configuration.h"
 #include "ocudu/ran/pucch/pucch_constants.h"
 #include "ocudu/ran/pusch/pusch_time_domain_resource.h"
-#include "ocudu/ran/srs/srs_properties.h"
+#include "ocudu/ran/srs/cell_srs_resource.h"
 #include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
 #include "ocudu/scheduler/config/ue_bwp_config.h"
@@ -174,19 +174,50 @@ struct cell_cg_res_config {
   }
 };
 
+/// SRS parameters and resources that are the same for all the UEs of a BWP.
+struct cell_srs_res_config {
+  /// Type of SRS of the UEs.
+  srs_type type = srs_type::periodic;
+  /// Period of the periodic SRS.
+  srs_periodicity period = srs_periodicity::sl40;
+  /// Size of the transmission comb of the SRS resources.
+  tx_comb_size tx_comb = tx_comb_size::n4;
+  /// \c c-SRS of the SRS resources.
+  uint8_t c_srs = 0;
+  /// \c freqDomainShift of the SRS resources, in CRBs.
+  uint16_t freq_domain_shift = 0;
+  /// Slot offset between the DCI and the aperiodic SRS.
+  uint8_t aperiodic_slot_offset = 0;
+  /// SRS resources of the cell, indexed by the cell resource ID (\c cell_res_id) that the RRM allocates to a UE.
+  std::vector<cell_srs_resource> res;
+
+  bool operator==(const cell_srs_res_config& other) const
+  {
+    return type == other.type and period == other.period and tx_comb == other.tx_comb and c_srs == other.c_srs and
+           freq_domain_shift == other.freq_domain_shift and aperiodic_slot_offset == other.aperiodic_slot_offset and
+           res == other.res;
+  }
+};
+
 /// \brief Cell-wide UL resources available in a given BWP.
 struct cell_ul_bwp_res_config {
   cell_pucch_res_config pucch;
   cell_pusch_res_config pusch;
   /// Configured grant of the cell. Absent if the cell has none.
   std::optional<cell_cg_res_config> cg;
-  /// Minimum time between 2 aperiodic SRS of a UE. Present only if the BWP uses aperiodic SRS.
-  std::optional<srs_periodicity> aperiodic_srs_prohibit_time;
+  /// SRS of the cell. Absent if the cell has no SRS configured.
+  std::optional<cell_srs_res_config> srs;
+
+  /// Minimum time between 2 aperiodic SRS of a UE. Absent if the BWP does not use aperiodic SRS.
+  std::optional<srs_periodicity> aperiodic_srs_prohibit_time() const
+  {
+    return srs.has_value() and srs->type == srs_type::aperiodic ? std::optional<srs_periodicity>{srs->period}
+                                                                : std::nullopt;
+  }
 
   bool operator==(const cell_ul_bwp_res_config& other) const
   {
-    return pucch == other.pucch and pusch == other.pusch and cg == other.cg and
-           aperiodic_srs_prohibit_time == other.aperiodic_srs_prohibit_time;
+    return pucch == other.pucch and pusch == other.pusch and cg == other.cg and srs == other.srs;
   }
 };
 

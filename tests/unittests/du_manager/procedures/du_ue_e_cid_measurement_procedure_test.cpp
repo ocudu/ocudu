@@ -6,6 +6,7 @@
 #include "du_manager_procedure_test_helpers.h"
 #include "lib/du/du_high/du_manager/procedures/du_ue_e_cid_measurement_procedure.h"
 #include "ocudu/du/du_cell_config_helpers.h"
+#include "ocudu/du/du_update_config_helpers.h"
 #include "ocudu/support/async/async_test_utils.h"
 #include <gtest/gtest.h>
 
@@ -36,6 +37,13 @@ std::vector<du_cell_config> make_test_cells()
   position.latitude                = test_latitude;
   cells[0].trp_geo_coordinates     = position;
   cells[0].trp_antenna_orientation = test_orientation;
+  // The cell has periodic SRS, with the longest period that a UE can use. It delays the first SRS occasion.
+  srs_builder_params& srs_cfg    = cells[0].ran.init_bwp.srs_cfg.emplace();
+  srs_cfg.srs_type_enabled       = srs_type::periodic;
+  srs_cfg.srs_period_prohib_time = srs_periodicity::sl2560;
+  // The PUCCH resources do not overlap the SRS symbols.
+  pucch_helper::cap_pucch_symbols(cells[0].ran.init_bwp.pucch.resources,
+                                  config_helpers::compute_max_nof_pucch_symbols(cells[0].ran.init_bwp.srs_cfg).value());
 
   return cells;
 }
@@ -88,19 +96,6 @@ TEST_F(du_ue_e_cid_measurement_procedure_test, when_ue_does_not_exist_then_measu
   ASSERT_FALSE(mac.last_positioning_meas_request.has_value());
 }
 
-TEST_F(du_ue_e_cid_measurement_procedure_test, when_ue_has_no_srs_config_then_measurement_fails)
-{
-  // Remove the SRS configuration from the UE resources before the UE is created.
-  cell_res_alloc.next_context_update_result.cell_group.cells[SERVING_PCELL_IDX]
-      .serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.reset();
-  create_ue(test_ue_index);
-
-  du_e_cid_meas_response resp = run_procedure(make_request(test_ue_index, {e_cid_meas_quantity::nr_angle_of_arrival}));
-
-  ASSERT_FALSE(resp.success);
-  ASSERT_FALSE(mac.last_positioning_meas_request.has_value());
-}
-
 TEST_F(du_ue_e_cid_measurement_procedure_test, when_only_the_default_quantity_is_requested_then_no_mac_request_is_sent)
 {
   create_ue(test_ue_index);
@@ -112,8 +107,7 @@ TEST_F(du_ue_e_cid_measurement_procedure_test, when_only_the_default_quantity_is
   ASSERT_FALSE(mac.last_positioning_meas_request.has_value());
 }
 
-TEST_F(du_ue_e_cid_measurement_procedure_test,
-       when_aoa_is_requested_then_mac_request_carries_the_ue_rnti_and_srs_config)
+TEST_F(du_ue_e_cid_measurement_procedure_test, when_aoa_is_requested_then_mac_request_carries_the_ue_rnti)
 {
   du_ue& ue = create_ue(test_ue_index);
   mac_reports_aoa(test_azimuth_deg, test_zenith_deg);
@@ -127,17 +121,11 @@ TEST_F(du_ue_e_cid_measurement_procedure_test,
   ASSERT_EQ(mac_req.cells.size(), 1);
   ASSERT_EQ(mac_req.cells[0].ue_index, test_ue_index);
   ASSERT_EQ(mac_req.cells[0].rnti, ue.rnti);
-  ASSERT_EQ(mac_req.cells[0].srs_to_meas,
-            ue.resources->cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value());
 }
 
 TEST_F(du_ue_e_cid_measurement_procedure_test, when_srs_period_is_long_then_mac_timeout_follows_the_srs_period)
 {
-  // A long SRS period delays the first SRS occasion. Set the longest period that the UE can use.
-  auto& srs_cfg = cell_res_alloc.next_context_update_result.cell_group.cells[SERVING_PCELL_IDX]
-                      .serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
-  srs_cfg.srs_res_list[0].periodicity_and_offset.emplace();
-  srs_cfg.srs_res_list[0].periodicity_and_offset->period = srs_periodicity::sl2560;
+  // The cell has the longest SRS period.
   create_ue(test_ue_index);
   mac_reports_aoa(test_azimuth_deg, test_zenith_deg);
 

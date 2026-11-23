@@ -29,6 +29,7 @@
 #include "ocudu/scheduler/config/csi_helper.h"
 #include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
+#include "ocudu/scheduler/rrm/srs_config_builder.h"
 #include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/support/config/validator_helpers.h"
 #include "ocudu/support/enum_utils.h"
@@ -512,8 +513,6 @@ error_type<std::string> check_occasion_collisions(const std::vector<periodic_occ
 
 error_type<std::string> ocudu::check_periodic_resource_collisions(const ran_cell_config& ran)
 {
-  const serving_cell_config serv_cell_cfg = config_helpers::make_default_ue_cell_config(ran).serv_cell_cfg;
-
   const crb_interval& dl_bwp_crbs = ran.dl_cfg_common.init_dl_bwp.generic_params.crbs;
 
   std::vector<periodic_occasion> dl_occasions = get_ssb_occasions(ran);
@@ -525,10 +524,11 @@ error_type<std::string> ocudu::check_periodic_resource_collisions(const ran_cell
   append(dl_occasions, get_prs_occasions(ran.prs_cfg));
 
   std::vector<periodic_occasion> ul_occasions = get_prach_occasions(ran);
-  if (serv_cell_cfg.ul_config.has_value() and serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value()) {
-    append(ul_occasions,
-           get_srs_occasions(*serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg,
-                             ran.ul_cfg_common.init_ul_bwp.generic_params.crbs));
+  // The SRS occasions are those of the first SRS resource of the cell, with the first slot offset.
+  const std::optional<cell_srs_rrm_config> cell_srs = make_cell_srs_rrm_config(ran);
+  if (cell_srs.has_value() and not cell_srs->res.empty()) {
+    const srs_config srs_cfg = make_ue_srs_config(cell_srs, ue_srs_rrm_config{});
+    append(ul_occasions, get_srs_occasions(srs_cfg, ran.ul_cfg_common.init_ul_bwp.generic_params.crbs));
   }
 
   if (ran.tdd_cfg.has_value()) {

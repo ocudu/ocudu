@@ -75,37 +75,6 @@ static pusch_config make_initial_pusch_config()
   return cfg;
 }
 
-static srs_config make_initial_srs_config()
-{
-  srs_config cfg{};
-
-  cfg.srs_res_set_list.push_back(srs_config::srs_resource_set{
-      .id              = static_cast<srs_config::srs_res_set_id>(0),
-      .srs_res_id_list = {static_cast<srs_res_id>(0)},
-      .res_type =
-          srs_config::srs_resource_set::aperiodic_resource_type{.aperiodic_srs_res_trigger = 1, .slot_offset = 2},
-      .srs_res_set_usage  = srs_usage::codebook,
-      .srs_pwr_ctrl_alpha = alpha::alpha1,
-      .p0                 = -80});
-  srs_resource::tx_comb_params tx_comb{.size = tx_comb_size::n2, .tx_comb_offset = 0, .tx_comb_cyclic_shift = 0};
-  cfg.srs_res_list.push_back(srs_resource{
-      .id        = srs_res_id_t{0U, static_cast<srs_res_id>(0)},
-      .nof_ports = srs_resource::nof_srs_ports::port1,
-      .tx_comb   = tx_comb,
-      .res_mapping =
-          resource_mapping{.start_pos = 2, .nof_symb = srs_nof_symbols::n1, .rept_factor = srs_nof_symbols::n1},
-      .freq_domain_pos   = 0,
-      .freq_domain_shift = 0,
-      .freq_hop          = srs_resource::frequency_hopping{.c_srs = 0, .b_srs = 0, .b_hop = 0},
-      .grp_or_seq_hop    = srs_group_or_sequence_hopping::neither,
-      .res_type          = srs_resource_type::aperiodic,
-      .sequence_id       = 40,
-      .spatial_relation_info =
-          srs_resource::srs_spatial_relation_info{.reference_signal = static_cast<nzp_csi_rs_res_id_t>(0)}});
-
-  return cfg;
-}
-
 TEST(serving_cell_config_converter_test, test_default_initial_ue_pdcch_cfg_conversion)
 {
   auto                           dest_cfg = make_initial_du_ue_resource_config();
@@ -804,131 +773,54 @@ TEST(serving_cell_config_converter_test, test_ue_pusch_cfg_release_conversion)
 
 TEST(serving_cell_config_converter_test, test_initial_srs_cfg_conversion)
 {
+  // A cell without SRS gives the UE the placeholder SRS resource set with one SRS resource.
   auto dest_cfg = make_initial_du_ue_resource_config();
-  dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg =
-      make_initial_srs_config();
 
   asn1::rrc_nr::cell_group_cfg_s rrc_cell_grp_cfg;
   odu::calculate_cell_group_config_diff(rrc_cell_grp_cfg, {}, dest_cfg, default_cell_rrm());
 
   ASSERT_TRUE(rrc_cell_grp_cfg.sp_cell_cfg_present);
   ASSERT_TRUE(rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded_present);
-
-  auto& rrc_sp_cell_cfg_ded  = rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded;
-  auto& dest_sp_cell_cfg_ded = dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg;
-
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg_present);
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp_present);
-  ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg_present, dest_sp_cell_cfg_ded.ul_config.has_value());
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg_present);
+  const auto& rrc_ul = rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded.ul_cfg;
+  ASSERT_TRUE(rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded.ul_cfg_present);
+  ASSERT_TRUE(rrc_ul.init_ul_bwp_present);
+  ASSERT_TRUE(rrc_ul.init_ul_bwp.srs_cfg_present);
   // Since its initial setup and no source cell group config was provided srs config must be of setup type.
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.is_setup());
+  ASSERT_TRUE(rrc_ul.init_ul_bwp.srs_cfg.is_setup());
 
-  if (dest_sp_cell_cfg_ded.ul_config.value().init_ul_bwp.srs_cfg.has_value()) {
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_set_to_add_mod_list.size(),
-              dest_sp_cell_cfg_ded.ul_config.value().init_ul_bwp.srs_cfg.value().srs_res_set_list.size());
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_set_to_release_list.size(), 0);
-
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_to_add_mod_list.size(),
-              dest_sp_cell_cfg_ded.ul_config.value().init_ul_bwp.srs_cfg.value().srs_res_set_list.size());
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_to_release_list.size(), 0);
-  }
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_set_to_add_mod_list.size(), 1);
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_set_to_release_list.size(), 0);
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_to_add_mod_list.size(), 1);
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_to_release_list.size(), 0);
 }
 
-TEST(serving_cell_config_converter_test, test_ue_custom_srs_cfg_conversion)
+TEST(serving_cell_config_converter_test, test_ue_new_srs_resource_modifies_only_the_srs_resource)
 {
-  auto src_cfg = make_initial_du_ue_resource_config();
-  src_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg =
-      make_initial_srs_config();
+  // The cell has periodic SRS, thus its UEs get resources of its SRS resource list.
+  odu::du_cell_config cell          = default_cell_cfg();
+  srs_builder_params& srs_params    = cell.ran.init_bwp.srs_cfg.emplace();
+  srs_params.srs_type_enabled       = srs_type::periodic;
+  srs_params.srs_period_prohib_time = srs_periodicity::sl20;
+  const cell_rrm_config cell_rrm    = make_cell_rrm_config(cell.ran);
+  ASSERT_TRUE(cell_rrm.srs.has_value());
+  ASSERT_GT(cell_rrm.srs->res.size(), 1U);
 
+  auto src_cfg                                           = make_initial_du_ue_resource_config();
+  src_cfg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.srs = ue_srs_rrm_config{.cell_res_id = 0, .offset = 0};
   odu::du_ue_resource_config dest_cfg{src_cfg};
-  auto&                      dest_pusch_cfg =
-      dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.value();
-  // Add new/remove configurations.
-  srs_config::srs_resource_set::semi_persistent_resource_type semi_persistent_resource;
-  semi_persistent_resource.associated_csi_rs = static_cast<nzp_csi_rs_res_id_t>(1);
-  dest_pusch_cfg.srs_res_set_list.push_back(
-      srs_config::srs_resource_set{.id                 = static_cast<srs_config::srs_res_set_id>(1),
-                                   .srs_res_id_list    = {static_cast<srs_res_id>(1)},
-                                   .res_type           = semi_persistent_resource,
-                                   .srs_res_set_usage  = srs_usage::non_codebook,
-                                   .srs_pwr_ctrl_alpha = alpha::alpha07,
-                                   .p0                 = -70});
-  // Release.
-  dest_pusch_cfg.srs_res_set_list.erase(dest_pusch_cfg.srs_res_set_list.begin());
-
-  srs_resource::tx_comb_params tx_comb = {
-      .size = ocudu::tx_comb_size::n4, .tx_comb_offset = 0, .tx_comb_cyclic_shift = 0};
-  dest_pusch_cfg.srs_res_list.push_back(srs_resource{
-      .id        = srs_res_id_t{0U, static_cast<srs_res_id>(1)},
-      .nof_ports = srs_resource::nof_srs_ports::port1,
-      .tx_comb   = tx_comb,
-      .res_mapping =
-          resource_mapping{.start_pos = 50, .nof_symb = srs_nof_symbols::n1, .rept_factor = srs_nof_symbols::n1},
-      .freq_domain_pos       = 0,
-      .freq_domain_shift     = 0,
-      .freq_hop              = srs_resource::frequency_hopping{.c_srs = 0, .b_srs = 0, .b_hop = 0},
-      .grp_or_seq_hop        = srs_group_or_sequence_hopping::group_hopping,
-      .res_type              = srs_resource_type::semi_persistent,
-      .sequence_id           = 41,
-      .spatial_relation_info = srs_resource::srs_spatial_relation_info{
-          .reference_signal = srs_resource::srs_spatial_relation_info::srs_ref_signal{
-              .res_id = static_cast<srs_res_id>(1), .ul_bwp = static_cast<bwp_id_t>(1)}}});
-
-  dest_pusch_cfg.srs_res_list.back().periodicity_and_offset.emplace(
-      srs_periodicity_and_offset{.period = ocudu::srs_periodicity::sl10, .offset = 5});
-
-  // Release.
-  dest_pusch_cfg.srs_res_list.erase(dest_pusch_cfg.srs_res_list.begin());
+  dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.srs = ue_srs_rrm_config{.cell_res_id = 1, .offset = 5};
 
   asn1::rrc_nr::cell_group_cfg_s rrc_cell_grp_cfg;
-  odu::calculate_cell_group_config_diff(rrc_cell_grp_cfg, src_cfg, dest_cfg, default_cell_rrm());
+  odu::calculate_cell_group_config_diff(rrc_cell_grp_cfg, src_cfg, dest_cfg, cell_rrm);
 
-  ASSERT_TRUE(rrc_cell_grp_cfg.sp_cell_cfg_present);
-  ASSERT_TRUE(rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded_present);
-
-  auto& rrc_sp_cell_cfg_ded  = rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded;
-  auto& dest_sp_cell_cfg_ded = dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg;
-
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg_present);
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp_present);
-  ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg_present, dest_sp_cell_cfg_ded.ul_config.has_value());
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg_present);
-  // Since its initial setup and no source cell group config was provided srs config must be of setup type.
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.is_setup());
-
-  if (dest_sp_cell_cfg_ded.ul_config.value().init_ul_bwp.srs_cfg.has_value()) {
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_set_to_add_mod_list.size(), 1);
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_set_to_release_list.size(), 1);
-
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_to_add_mod_list.size(), 1);
-    ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup().srs_res_to_release_list.size(), 1);
-  }
-}
-
-TEST(serving_cell_config_converter_test, test_ue_srs_cfg_release_conversion)
-{
-  auto src_cfg = make_initial_du_ue_resource_config();
-  src_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg =
-      make_initial_srs_config();
-  odu::du_ue_resource_config dest_cfg{src_cfg};
-  dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.reset();
-
-  asn1::rrc_nr::cell_group_cfg_s rrc_cell_grp_cfg;
-  odu::calculate_cell_group_config_diff(rrc_cell_grp_cfg, src_cfg, dest_cfg, default_cell_rrm());
-
-  ASSERT_TRUE(rrc_cell_grp_cfg.sp_cell_cfg_present);
-  ASSERT_TRUE(rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded_present);
-
-  auto& rrc_sp_cell_cfg_ded  = rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded;
-  auto& dest_sp_cell_cfg_ded = dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg;
-
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg_present);
-  ASSERT_TRUE(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp_present);
-  ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg_present,
-            not dest_sp_cell_cfg_ded.ul_config.value().init_ul_bwp.srs_cfg.has_value());
-  // SRS Config is released due to absence in dest cell group config.
-  ASSERT_EQ(rrc_sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.type(), asn1::setup_release_opts::release);
+  const auto& rrc_ul = rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded.ul_cfg;
+  ASSERT_TRUE(rrc_ul.init_ul_bwp.srs_cfg_present);
+  ASSERT_TRUE(rrc_ul.init_ul_bwp.srs_cfg.is_setup());
+  // The SRS resource set does not change, but the SRS resource does.
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_set_to_add_mod_list.size(), 0);
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_set_to_release_list.size(), 0);
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_to_add_mod_list.size(), 1);
+  ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_to_release_list.size(), 0);
 }
 
 TEST(serving_cell_config_converter_test, test_initial_pdsch_serving_cell_cfg_conversion)

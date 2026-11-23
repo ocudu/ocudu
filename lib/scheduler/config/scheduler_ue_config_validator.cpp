@@ -187,11 +187,18 @@ static validator_result validate_ue_cells(span<const sched_ue_cell_config> cells
     HANDLE_ERROR(validate_bwp_ded_cfg(serv_cell_cfg, cell.ded->rrm, cell_cfg));
 
     if (serv_cell_cfg.ul_config.has_value()) {
-      if (serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value()) {
-        const auto k1_list = time_domain_resource_helper::generate_k1_candidates(cell_cfg.params.tdd_cfg,
+      const std::optional<cell_srs_res_config>& cell_srs = cell_cfg.bwp_res[to_bwp_id(0)].ul().srs;
+      VERIFY(cell_srs.has_value() == cell.ded->rrm.srs.has_value(),
+             "cell={}: The UE has an SRS resource if and only if the cell has SRS",
+             cell.cell_index);
+      if (cell_srs.has_value()) {
+        const auto          k1_list = time_domain_resource_helper::generate_k1_candidates(cell_cfg.params.tdd_cfg,
                                                                                  cell_cfg.params.init_bwp.pucch.min_k1);
-        HANDLE_ERROR(
-            validate_srs_cfg(serv_cell_cfg, cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs, k1_list));
+        const ue_srs_config ue_srs{.cell_res_id = cell.ded->rrm.srs->cell_res_id,
+                                   .offset      = cell.ded->rrm.srs->offset,
+                                   .nof_ports   = cell.ded->rrm.srs->nof_ports};
+        HANDLE_ERROR(validate_srs_cfg(
+            *cell_srs, ue_srs, cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs, k1_list));
       }
 
       HANDLE_ERROR(validate_pusch_cfg(serv_cell_cfg.ul_config.value(),

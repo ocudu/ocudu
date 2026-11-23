@@ -16,6 +16,7 @@
 #include "ocudu/ran/sch/tbs_calculator.h"
 #include "ocudu/ran/sr_configuration.h"
 #include "ocudu/ran/srs/cell_srs_resource.h"
+#include "ocudu/ran/srs/srs_constants.h"
 #include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/srs_builder_params.h"
 #include "ocudu/scheduler/result/resource_block_group.h"
@@ -56,12 +57,19 @@ struct cell_srs_rrm_config {
   /// \c freqDomainShift of the SRS resources, in CRBs. See TS 38.331, \c SRS-Resource.
   uint16_t freq_domain_shift = 0;
   /// \c p0 of the SRS resource sets, in dBm. See TS 38.331, \c SRS-ResourceSet.
-  int16_t p0 = -84;
+  int16_t p0 = srs_constants::DEFAULT_SRS_P0;
   /// Slot offset between the DCI and the SRS. Only the aperiodic SRS uses it. See TS 38.331, \c slotOffset, \c
   /// SRS-ResourceSet.
-  unsigned aperiodic_slot_offset = 0;
+  uint8_t aperiodic_slot_offset = 0;
   /// SRS resources of the cell. The UEs share them.
   std::vector<cell_srs_resource> res;
+
+  bool operator==(const cell_srs_rrm_config& other) const
+  {
+    return type == other.type and period_or_prohibit_time == other.period_or_prohibit_time and
+           tx_comb == other.tx_comb and c_srs == other.c_srs and freq_domain_shift == other.freq_domain_shift and
+           p0 == other.p0 and aperiodic_slot_offset == other.aperiodic_slot_offset and res == other.res;
+  }
 };
 
 /// PDSCH parameters of the UEs of a cell.

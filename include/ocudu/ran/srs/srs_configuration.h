@@ -18,6 +18,14 @@
 
 namespace ocudu {
 
+/// Positioning SRS resource ID.
+enum srs_pos_res_id : uint8_t {
+  MIN_SRS_POS_RES_ID          = 0,
+  MAX_SRS_POS_RES_ID          = 63,
+  MAX_NOF_SRS_POS_RES         = 64,
+  MAX_NOF_SRS_POS_RES_PER_SET = 16
+};
+
 /// Used to configure Sounding Reference Signal transmissions or to configure Sounding Reference Signal
 /// measurements for CLI.
 /// \remark See TS 38.331, "SRS-Config".
@@ -31,13 +39,6 @@ struct srs_config {
     MIN_SRS_RES_SET_ID   = 0,
     MAX_SRS_RES_SET_ID   = 15,
     MAX_NOF_SRS_RES_SETS = 16,
-  };
-
-  enum srs_pos_res_id : uint8_t {
-    MIN_SRS_POS_RES_ID          = 0,
-    MAX_SRS_POS_RES_ID          = 63,
-    MAX_NOF_SRS_POS_RES         = 64,
-    MAX_NOF_SRS_POS_RES_PER_SET = 16
   };
 
   struct srs_resource_set {

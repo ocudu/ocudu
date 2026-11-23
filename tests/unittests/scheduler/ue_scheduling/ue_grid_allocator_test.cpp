@@ -62,6 +62,8 @@ struct test_params {
   rbg_size pdsch_rbg_size = rbg_size::config1;
   /// Maximum number of front-loaded DM-RS symbols that the cell configures for the PUSCH.
   dmrs_max_length pusch_dmrs_max_length = dmrs_max_length::len1;
+  /// Whether the cell has SRS, which the UEs need to have more than one SRS port.
+  bool srs = false;
 };
 
 class ue_grid_allocator_test : public ::testing::TestWithParam<duplex_mode>
@@ -86,6 +88,10 @@ class ue_grid_allocator_test : public ::testing::TestWithParam<duplex_mode>
     req.rrm.pdsch.dmrs_max_len = params.pdsch_dmrs_max_length;
     req.rrm.pusch.dmrs_max_len = params.pusch_dmrs_max_length;
     req.rrm.pdsch.rbg_sz       = params.pdsch_rbg_size;
+    if (params.srs) {
+      req.ran.init_bwp.srs_cfg.emplace();
+      req.rrm.srs = make_cell_srs_rrm_config(req.ran);
+    }
     if (params.pusch_repetitions) {
       // The cell has a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.
       const auto& common_list = req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
@@ -1409,7 +1415,8 @@ class ue_grid_allocator_ul_dmrs_ports_test : public ue_grid_allocator_test
 protected:
   explicit ue_grid_allocator_ul_dmrs_ports_test(dmrs_max_length dmrs_len = dmrs_max_length::len1) :
     ue_grid_allocator_test(test_params{.sched_cfg             = config_helpers::make_default_scheduler_expert_config(),
-                                       .pusch_dmrs_max_length = dmrs_len})
+                                       .pusch_dmrs_max_length = dmrs_len,
+                                       .srs                   = true})
   {
   }
 
@@ -1516,11 +1523,8 @@ protected:
     ue_cell.serv_cell_cfg.init_dl_bwp.pdcch_cfg = cell_cfg.bwp_res[to_bwp_id(0)].dl().ded_pdcchs[0];
 
     const tx_scheme_codebook tx_cfg{.max_rank = 2, .codebook_subset = tx_scheme_codebook_subset::non_coherent};
-    ue_cell.rrm.pusch.tx_cfg            = tx_cfg;
-    ue_cell.init_bwp().ul.srs.nof_ports = srs_resource::nof_srs_ports::ports2;
-    for (auto& srs_res : ue_cell.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list) {
-      srs_res.nof_ports = srs_resource::nof_srs_ports::ports2;
-    }
+    ue_cell.rrm.pusch.tx_cfg   = tx_cfg;
+    ue_cell.rrm.srs->nof_ports = srs_resource::nof_srs_ports::ports2;
     return add_ue(req);
   }
 
