@@ -5,6 +5,7 @@
 
 #include "cell_meas_manager_helpers.h"
 #include "ocudu/adt/format.h"
+#include <algorithm>
 #include <unordered_set>
 
 using namespace ocudu;
@@ -543,6 +544,15 @@ bool ocudu::ocucp::generate_cho_meas_ids(rrc_meas_cfg&                          
                                          const std::map<nr_cell_identity, cell_meas_config>& cells)
 {
   for (const auto& meas_obj : meas_cfg.meas_obj_to_add_mod_list) {
+    // Skip MOs without CHO candidates.
+    const bool has_candidate = std::any_of(
+        ue_meas_context.nci_to_meas_obj_id.begin(),
+        ue_meas_context.nci_to_meas_obj_id.end(),
+        [&meas_obj](const auto& nci_and_meas_obj) { return nci_and_meas_obj.second == meas_obj.meas_obj_id; });
+    if (!has_candidate) {
+      continue;
+    }
+
     for (const auto& report_cfg_id : cond_trigger_ids) {
       meas_id_t meas_id = ue_meas_context.allocate_meas_id();
       if (meas_id == meas_id_t::invalid) {
