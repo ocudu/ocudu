@@ -534,9 +534,10 @@ bool cu_cp_test_environment::reconnect_amf(unsigned amf_idx)
     return false;
   }
 
-  it->second.amf_stub->allow_reconnection();
-
+  // Queue the response before allowing the reconnection. The reconnection timer of the CU-CP may fire at any time,
+  // and a connection accepted before the response is queued leaves the NG Setup unanswered.
   it->second.amf_stub->enqueue_next_tx_pdu(generate_amf_ng_setup_response(amf_idx));
+  it->second.amf_stub->allow_reconnection();
 
   tick_until(cu_cp_cfg.ngap.amf_reconnection_retry_time, [&]() { return false; }, false);
 
