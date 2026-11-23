@@ -361,7 +361,7 @@ TEST_F(data_flow_cplane_scheduling_commands_impl_fixture, calling_enqueue_sectio
 
   // Check common section 0/1/3/5 fields.
   const cplane_common_section_0_1_3_5_fields& common_fields = cplane_params.section_fields.common_fields;
-  ASSERT_EQ(common_fields.section_id, 0);
+  ASSERT_EQ(common_fields.section_id, context.section_id);
   // Always start at PRB 0.
   ASSERT_EQ(common_fields.prb_start, 0);
   ASSERT_EQ(common_fields.nof_prb, context.prach_nof_rb);
@@ -431,7 +431,8 @@ TEST_F(data_flow_cplane_scheduling_commands_impl_fixture,
                                                        .prach_start_re  = 0,
                                                        .prach_nof_rb    = 12,
                                                        .time_offset     = 4,
-                                                       .uplane_symbols  = {3, 9}};
+                                                       .uplane_symbols  = {3, 9},
+                                                       .section_id      = 5};
 
   data_flow.enqueue_section_type_3_prach_message(context);
 
@@ -440,8 +441,7 @@ TEST_F(data_flow_cplane_scheduling_commands_impl_fixture,
   const cplane_section_type3_parameters& cplane_params = cplane_builder->get_type3_param();
   ASSERT_EQ(cplane_params.radio_hdr.start_symbol, 7);
   ASSERT_EQ(cplane_params.section_fields.common_fields.nof_symbols, 2);
-  // Every PRACH message uses the same section identifier, the occasions differ in their start symbol.
-  ASSERT_EQ(cplane_params.section_fields.common_fields.section_id, 0);
+  ASSERT_EQ(cplane_params.section_fields.common_fields.section_id, 5);
 
   // The repository entry covers every occasion of the slot.
   auto repo_context = prach_cplane_context_repo->get(context.slot, context.eaxc);

@@ -536,6 +536,8 @@ TEST_F(ofh_uplink_request_handler_impl_fixture, one_cplane_message_is_sent_per_t
     EXPECT_EQ(message.prach_start_re, expected_start_re);
     // Every message carries the same U-Plane symbols, spanning every occasion.
     EXPECT_EQ(message.uplane_symbols, ofdm_symbol_range(0, 6));
+    // Every occasion has its own section identifier.
+    EXPECT_EQ(message.section_id, i_occasion);
   }
   // Time offsets increase strictly with the occasion.
   EXPECT_LT(messages[0].time_offset, messages[1].time_offset);

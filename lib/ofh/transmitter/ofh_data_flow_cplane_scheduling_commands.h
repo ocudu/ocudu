@@ -43,6 +43,8 @@ struct data_flow_cplane_scheduling_prach_context {
   /// It spans all requested time-domain occasions and is stored in the PRACH Control-Plane context repo to validate the
   /// received U-Plane symbols.
   ofdm_symbol_range uplane_symbols;
+  /// Section identifier of the PRACH message.
+  uint8_t section_id;
 };
 
 /// Open Fronthaul Control-Plane type 1 context parameters.

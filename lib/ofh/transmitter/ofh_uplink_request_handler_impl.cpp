@@ -299,6 +299,8 @@ void uplink_request_handler_impl::handle_prach_occasion(const prach_buffer_conte
     // Each message requests the PRACH Symbols of its occasion.
     cp_prach_context.start_symbol    = occasion.ofh_symbols.start();
     cp_prach_context.nof_repetitions = occasion.ofh_symbols.length();
+    // The sectionId is unique within a slot per eAxC (O-RAN.WG4.CUS clause 7.8.1.2).
+    cp_prach_context.section_id = i_td_occasion;
     cp_prach_context.time_offset =
         get_prach_time_offset(occasion_context, occasion_preamble_info, cp).to_samples(ref_srate_Hz);
 
