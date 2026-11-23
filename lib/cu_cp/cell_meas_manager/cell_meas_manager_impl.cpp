@@ -74,7 +74,11 @@ cell_meas_manager::get_measurement_config(cu_cp_ue_index_t                   ue_
     return remove_current_meas_config(ue_index, current_meas_config);
   }
 
-  auto& ue_meas_context = ue_mng.get_measurement_context(ue_index);
+  // The UE reports only on the measIds of the regular config (TS 38.331 section 5.5.4.1). Keep these ids in the stored
+  // UE context, and build the ids of a CHO config on a local context.
+  cell_meas_manager_ue_context  cho_meas_context;
+  cell_meas_manager_ue_context& ue_meas_context =
+      cond_meas ? cho_meas_context : ue_mng.get_measurement_context(ue_index);
 
   // Build ssb_freqs vector.
   // For regular: serving cell (if periodic report configured) plus neighbors with report configs.

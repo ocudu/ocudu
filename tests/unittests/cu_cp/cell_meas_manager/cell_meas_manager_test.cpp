@@ -655,6 +655,21 @@ rrc_meas_obj_to_add_mod make_meas_obj(meas_obj_id_t meas_obj_id, uint32_t ssb_ar
   return meas_obj;
 }
 
+/// Checks that \c ctx holds the same measurement object ids and measurement ids as \c expected.
+void expect_same_meas_ids(const cell_meas_manager_ue_context& ctx, const cell_meas_manager_ue_context& expected)
+{
+  EXPECT_EQ(ctx.meas_obj_ids.size(), expected.meas_obj_ids.size());
+  EXPECT_EQ(ctx.nci_to_meas_obj_id, expected.nci_to_meas_obj_id);
+  ASSERT_EQ(ctx.meas_id_to_meas_context.size(), expected.meas_id_to_meas_context.size());
+  for (const auto& [meas_id, meas_ctx] : expected.meas_id_to_meas_context) {
+    auto it = ctx.meas_id_to_meas_context.find(meas_id);
+    ASSERT_NE(it, ctx.meas_id_to_meas_context.end());
+    EXPECT_EQ(it->second.nci, meas_ctx.nci);
+    EXPECT_EQ(it->second.meas_obj_id, meas_ctx.meas_obj_id);
+    EXPECT_EQ(it->second.report_cfg_id, meas_ctx.report_cfg_id);
+  }
+}
+
 } // namespace
 
 TEST_F(cell_meas_manager_test, when_cho_meas_config_is_generated_then_serving_frequency_is_first_meas_object)
@@ -741,6 +756,7 @@ TEST_F(cell_meas_manager_test, when_cho_replaces_regular_config_with_reports_the
   ASSERT_FALSE(regular_cfg->meas_id_to_add_mod_list.empty());
   ASSERT_EQ(regular_cfg->report_cfg_to_add_mod_list.size(), 1);
   ASSERT_EQ(regular_cfg->report_cfg_to_add_mod_list[0].report_cfg_id, regular_report_id);
+  const cell_meas_manager_ue_context regular_ctx = ue_mng.get_measurement_context(ue_index);
 
   // CHO towards the inter-frequency (PCI 3) and intra-frequency (PCI 4) candidates.
   std::vector<pci_t> candidate_pcis = {3, 4};
@@ -812,11 +828,8 @@ TEST_F(cell_meas_manager_test, when_cho_replaces_regular_config_with_reports_the
     EXPECT_NE(removed, reused) << "meas_id=" << static_cast<unsigned>(old_meas_id.meas_id);
   }
 
-  // The UE context only knows the candidates, each on the measurement object of its frequency.
-  const cell_meas_manager_ue_context& ue_meas_context = ue_mng.get_measurement_context(ue_index);
-  EXPECT_EQ(ue_meas_context.nci_to_meas_obj_id.size(), 2);
-  EXPECT_EQ(ue_meas_context.nci_to_meas_obj_id.at(nr_cell_identity::create(gnb_id, 2).value()), uint_to_meas_obj_id(2));
-  EXPECT_EQ(ue_meas_context.nci_to_meas_obj_id.at(nr_cell_identity::create(gnb_id, 3).value()), uint_to_meas_obj_id(1));
+  // The UE reports only on the measIds of the regular config, so these ids stay in the UE context.
+  expect_same_meas_ids(ue_mng.get_measurement_context(ue_index), regular_ctx);
 }
 
 TEST_F(cell_meas_manager_test,
@@ -836,11 +849,8 @@ TEST_F(cell_meas_manager_test,
 
   // Fill the measurement context of the UE with a regular config.
   ASSERT_TRUE(manager->get_measurement_config(ue_index, nci_serving).has_value());
-  const cell_meas_manager_ue_context& ue_meas_context     = ue_mng.get_measurement_context(ue_index);
-  const size_t                        nof_meas_obj_ids    = ue_meas_context.meas_obj_ids.size();
-  const auto                          meas_id_to_meas_ctx = ue_meas_context.meas_id_to_meas_context;
-  const auto                          nci_to_meas_obj_id  = ue_meas_context.nci_to_meas_obj_id;
-  ASSERT_GT(nof_meas_obj_ids, 1U);
+  const cell_meas_manager_ue_context regular_ctx = ue_mng.get_measurement_context(ue_index);
+  ASSERT_GT(regular_ctx.meas_obj_ids.size(), 1U);
 
   // Current config with the target frequency on the first measurement object and the serving frequency on the third.
   rrc_meas_cfg current_cfg;
@@ -853,9 +863,7 @@ TEST_F(cell_meas_manager_test,
   EXPECT_FALSE(manager->get_measurement_config(ue_index, nci_serving, current_cfg, true, candidate_pcis).has_value());
 
   // The measurement context of the UE is untouched, so that the reports of its current config are still handled.
-  EXPECT_EQ(ue_meas_context.meas_obj_ids.size(), nof_meas_obj_ids);
-  EXPECT_EQ(ue_meas_context.meas_id_to_meas_context.size(), meas_id_to_meas_ctx.size());
-  EXPECT_EQ(ue_meas_context.nci_to_meas_obj_id, nci_to_meas_obj_id);
+  expect_same_meas_ids(ue_mng.get_measurement_context(ue_index), regular_ctx);
 }
 
 TEST_F(cell_meas_manager_test, when_cho_meas_config_is_regenerated_then_layout_is_unchanged)
@@ -977,7 +985,6 @@ TEST_F(cell_meas_manager_test, when_non_candidate_cell_is_on_serving_frequency_t
   gnb_id_t         gnb_id{0x19b, 32};
   nr_cell_identity nci_serving    = nr_cell_identity::create(gnb_id, 0).value();
   nr_cell_identity nci_inter_freq = nr_cell_identity::create(gnb_id, 2).value();
-  nr_cell_identity nci_intra_freq = nr_cell_identity::create(gnb_id, 3).value();
 
   // Only the inter-frequency neighbor is a candidate.
   std::vector<pci_t> candidate_pcis = {3};
@@ -999,13 +1006,36 @@ TEST_F(cell_meas_manager_test, when_non_candidate_cell_is_on_serving_frequency_t
   EXPECT_FALSE(has_meas_id_on_meas_obj(cho_result.value(), serving_meas_obj_id));
   EXPECT_TRUE(has_meas_id_on_meas_obj(cho_result.value(), target_meas_obj_id));
 
-  // Only the candidate is in the lookups.
-  const auto& nci_to_meas_obj_id = ue_mng.get_measurement_context(ue_index).nci_to_meas_obj_id;
-  EXPECT_EQ(nci_to_meas_obj_id.size(), 1);
-  EXPECT_EQ(nci_to_meas_obj_id.count(nci_intra_freq), 0);
+  // Only the candidate gets measIds.
   ASSERT_EQ(cho_result->nci_to_meas_ids.size(), 1);
   ASSERT_NE(cho_result->nci_to_meas_ids.find(nci_inter_freq), cho_result->nci_to_meas_ids.end());
   EXPECT_EQ(cho_result->nci_to_meas_ids.at(nci_inter_freq).size(), cho_result->meas_id_to_add_mod_list.size());
+}
+
+TEST_F(cell_meas_manager_test, when_cho_meas_config_fails_then_ue_meas_context_keeps_regular_ids)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-MOB-15");
+
+  // The default config has no conditional trigger report config, so the CHO config fails.
+  create_default_manager();
+
+  cu_cp_ue_index_t ue_index = ue_mng.add_ue(uint_to_cu_cp_du_index(0));
+  ASSERT_NE(ue_index, cu_cp_ue_index_t::invalid);
+  ASSERT_TRUE(ue_mng.set_plmn(ue_index, plmn_identity::test_value()));
+  attach_rrc_ue(ue_index);
+
+  gnb_id_t         gnb_id{0x19b, 32};
+  nr_cell_identity nci_serving = nr_cell_identity::create(gnb_id, 0).value();
+
+  std::optional<rrc_meas_cfg> regular_cfg = manager->get_measurement_config(ue_index, nci_serving);
+  ASSERT_TRUE(regular_cfg.has_value());
+  const cell_meas_manager_ue_context regular_ctx = ue_mng.get_measurement_context(ue_index);
+  ASSERT_FALSE(regular_ctx.meas_id_to_meas_context.empty());
+
+  std::vector<pci_t> candidate_pcis = {1};
+  ASSERT_FALSE(manager->get_measurement_config(ue_index, nci_serving, regular_cfg, true, candidate_pcis).has_value());
+
+  expect_same_meas_ids(ue_mng.get_measurement_context(ue_index), regular_ctx);
 }
 
 // ===================== NTN Neighbour Cell Info Tests =====================
