@@ -75,7 +75,7 @@ static ran_cell_config make_srs_base_cell_config(const cell_config_builder_param
 {
   // This function generates a configuration which potentially allows for a very large number of SRS resources.
   ran_cell_config cell_cfg = config_helpers::make_default_du_cell_config(params).ran;
-  auto&           srs_cfg  = cell_cfg.init_bwp.srs_cfg;
+  auto&           srs_cfg  = cell_cfg.init_bwp.srs_cfg.emplace();
 
   srs_cfg.srs_type_enabled = srs_type::periodic;
 
@@ -165,7 +165,7 @@ make_srs_cell_config(const cell_config_builder_params& params, bool limit_srs_re
   // given SRS parameters.
   auto tot_num_srs_res = [&cell_cfg]() {
     const auto& tdd_cfg = cell_cfg.tdd_cfg;
-    const auto& srs_cfg = cell_cfg.init_bwp.srs_cfg;
+    const auto& srs_cfg = *cell_cfg.init_bwp.srs_cfg;
     // This is the number of SRS resources per symbol interval. A symbol interval is an interval where the SRS resource
     // can be placed within a slot and its width (or length) is given by the corresponding SRS parameter \c nof_symb in
     // the SRS configuration.
@@ -215,13 +215,13 @@ protected:
                                                bool                              use_max_bw) :
     params(params_),
     cell_cfg_list({make_srs_cell_config(params_, test_optimality, use_max_bw)}),
-    srs_params(cell_cfg_list[0].init_bwp.srs_cfg)
+    srs_params(cell_cfg_list[0].init_bwp.srs_cfg.value())
   {
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
   }
 
   srs_periodic_rrm_policy_base_tester(const cell_config_builder_params& params_, const ran_cell_config& cell_cfg) :
-    params(params_), cell_cfg_list({cell_cfg}), srs_params(cell_cfg_list[0].init_bwp.srs_cfg)
+    params(params_), cell_cfg_list({cell_cfg}), srs_params(cell_cfg_list[0].init_bwp.srs_cfg.value())
   {
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
   }
@@ -724,7 +724,7 @@ static ran_cell_config make_srs_offset_cap_cell_config(const cell_config_builder
                                                        const srs_offset_cap_params&      cap_params)
 {
   ran_cell_config cell_cfg = config_helpers::make_default_du_cell_config(params).ran;
-  auto&           srs_cfg  = cell_cfg.init_bwp.srs_cfg;
+  auto&           srs_cfg  = cell_cfg.init_bwp.srs_cfg.emplace();
 
   srs_cfg.srs_type_enabled          = srs_type::periodic;
   srs_cfg.tx_comb                   = tx_comb_size::n4;

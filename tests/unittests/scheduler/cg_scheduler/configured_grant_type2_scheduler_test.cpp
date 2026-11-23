@@ -701,7 +701,7 @@ TEST_F(configured_grant_type2_srs_test, activation_picks_a_td_allocation_that_av
 
   // SRS resources always sit at the end of the slot, as per TS 38.211, Section 6.4.1.4.1.
   const unsigned first_srs_symbol =
-      NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - cell_cfg().params.init_bwp.srs_cfg.max_nof_symbols.value();
+      NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - cell_cfg().params.init_bwp.srs_cfg->max_nof_symbols.value();
   EXPECT_LE(grant->pusch_cfg.symbols.stop(), first_srs_symbol)
       << "the CG PUSCH reaches into the symbols reserved for SRS";
 

@@ -20,8 +20,9 @@ const scheduler_expert_config default_sched_cfg = config_helpers::make_default_s
 constexpr const char* special_slot_error = "do not fit in the";
 
 /// Builds a TDD cell with the given TDD pattern and SRS parameters.
-odu::du_cell_config
-make_tdd_srs_cell_config(const tdd_ul_dl_config_common& tdd_cfg, srs_type type, srs_nof_symbols nof_srs_symbols)
+odu::du_cell_config make_tdd_srs_cell_config(const tdd_ul_dl_config_common& tdd_cfg,
+                                             std::optional<srs_type>        type,
+                                             srs_nof_symbols                nof_srs_symbols)
 {
   cell_config_builder_params params;
   params.scs_common             = subcarrier_spacing::kHz30;
@@ -31,8 +32,12 @@ make_tdd_srs_cell_config(const tdd_ul_dl_config_common& tdd_cfg, srs_type type, 
   params.tdd_ul_dl_cfg_common   = tdd_cfg;
   odu::du_cell_config cell_cfg  = config_helpers::make_default_du_cell_config(params);
 
-  auto& srs_cfg                  = cell_cfg.ran.init_bwp.srs_cfg;
-  srs_cfg.srs_type_enabled       = type;
+  if (not type.has_value()) {
+    cell_cfg.ran.init_bwp.srs_cfg.reset();
+    return cell_cfg;
+  }
+  auto& srs_cfg                  = cell_cfg.ran.init_bwp.srs_cfg.emplace();
+  srs_cfg.srs_type_enabled       = type.value();
   srs_cfg.nof_symbols            = nof_srs_symbols;
   srs_cfg.max_nof_symbols        = 4U;
   srs_cfg.srs_period_prohib_time = srs_periodicity::sl20;
@@ -43,16 +48,16 @@ make_tdd_srs_cell_config(const tdd_ul_dl_config_common& tdd_cfg, srs_type type, 
 }
 
 struct special_slot_params {
-  srs_type        type;
-  unsigned        nof_ul_symbols;
-  srs_nof_symbols nof_srs_symbols;
-  bool            is_valid;
+  std::optional<srs_type> type;
+  unsigned                nof_ul_symbols;
+  srs_nof_symbols         nof_srs_symbols;
+  bool                    is_valid;
 };
 
 void PrintTo(const special_slot_params& params, std::ostream* os)
 {
   *os << fmt::format("type={} nof_ul_symbols={} nof_srs_symbols={}",
-                     fmt::underlying(params.type),
+                     params.type.has_value() ? static_cast<int>(fmt::underlying(*params.type)) : -1,
                      params.nof_ul_symbols,
                      static_cast<unsigned>(params.nof_srs_symbols));
 }
@@ -104,9 +109,9 @@ TEST(du_cell_config_srs_validation_test, aperiodic_srs_with_ul_symbols_only_in_t
   // slots.
   const tdd_ul_dl_config_common tdd_cfg{
       .ref_scs = subcarrier_spacing::kHz30, .pattern1 = {5, 3, 0, 2, 0}, .pattern2 = tdd_ul_dl_pattern{5, 2, 8, 2, 2}};
-  ASSERT_TRUE(is_du_cell_config_valid(make_tdd_srs_cell_config(tdd_cfg, srs_type::disabled, srs_nof_symbols::n1),
-                                      default_sched_cfg)
-                  .has_value())
+  ASSERT_TRUE(
+      is_du_cell_config_valid(make_tdd_srs_cell_config(tdd_cfg, std::nullopt, srs_nof_symbols::n1), default_sched_cfg)
+          .has_value())
       << "the TDD pattern is expected to be valid without SRS";
 
   const auto result = is_du_cell_config_valid(

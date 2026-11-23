@@ -66,9 +66,9 @@ du_high_configuration odu::create_du_high_configuration(const du_high_env_sim_pa
     cfg.ran.cells.back().nr_cgi.nci = nr_cell_identity::create(i).value();
     cfg.ran.mac_cfg.configs.push_back({10000, 10000, 10000});
     if (params.srs_period.has_value()) {
-      auto& cell_ran_cfg                                   = cfg.ran.cells.back().ran;
-      cell_ran_cfg.init_bwp.srs_cfg.srs_type_enabled       = srs_type::periodic;
-      cell_ran_cfg.init_bwp.srs_cfg.srs_period_prohib_time = params.srs_period.value();
+      auto& cell_ran_cfg                                       = cfg.ran.cells.back().ran;
+      cell_ran_cfg.init_bwp.srs_cfg.emplace().srs_type_enabled = srs_type::periodic;
+      cell_ran_cfg.init_bwp.srs_cfg->srs_period_prohib_time    = params.srs_period.value();
       pucch_helper::cap_pucch_symbols(
           cell_ran_cfg.init_bwp.pucch.resources,
           config_helpers::compute_max_nof_pucch_symbols(cell_ran_cfg.init_bwp.srs_cfg).value());

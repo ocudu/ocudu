@@ -110,7 +110,8 @@ static unsigned compute_slot_offset(const ran_cell_config& cell_cfg)
 srs_aperiodic_rrm_policy::srs_aperiodic_rrm_policy(srs_policy_common common_, const ran_cell_config& cell_cfg) :
   srs_cell_rrm_policy(std::move(common_)), res_usage(common.cell_srs_res_list.size(), 0U)
 {
-  ocudu_assert(cell_cfg.init_bwp.srs_cfg.srs_type_enabled == srs_type::aperiodic, "Invalid SRS type");
+  ocudu_assert(cell_cfg.init_bwp.srs_cfg.has_value() and cell_cfg.init_bwp.srs_cfg->srs_type_enabled == srs_type::aperiodic,
+               "Invalid SRS type");
   ocudu_assert(cell_cfg.ul_cfg_common.init_ul_bwp.pusch_cfg_common.has_value(),
                "The SRS aperiodic configuration generation requires PUSCH Config Common and PUCCH parameters");
   ocudu_assert(not res_usage.empty(), "No aperiodic SRS resource fits in the cell");

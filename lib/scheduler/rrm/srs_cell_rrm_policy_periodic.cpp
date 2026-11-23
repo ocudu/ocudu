@@ -34,10 +34,10 @@ static bool is_partially_ul_slot(unsigned offset, const std::optional<tdd_ul_dl_
 
 srs_periodic_rrm_policy::srs_periodic_rrm_policy(srs_policy_common common_, const ran_cell_config& cell_cfg) :
   srs_cell_rrm_policy(std::move(common_)),
-  srs_period(cell_cfg.init_bwp.srs_cfg.srs_period_prohib_time),
+  srs_period(cell_cfg.init_bwp.srs_cfg->srs_period_prohib_time),
   tdd_cfg(cell_cfg.tdd_cfg)
 {
-  const srs_builder_params& srs_cfg = cell_cfg.init_bwp.srs_cfg;
+  const srs_builder_params& srs_cfg = cell_cfg.init_bwp.srs_cfg.value();
   ocudu_assert(srs_cfg.srs_type_enabled == srs_type::periodic, "Invalid SRS type");
 
   const auto srs_period_slots = static_cast<unsigned>(srs_period);

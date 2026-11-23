@@ -177,7 +177,7 @@ TEST_F(pucch_resource_manager_tester, sr_and_csi_do_not_overlap_the_srs_in_the_s
   builder_params.tdd_ul_dl_cfg_common       = tdd_ul_dl_config_common{builder_params.scs_common, {10, 6, 8, 3, 4}};
   const unsigned  special_slot_idx          = 6;
   ran_cell_config cell_params = sched_config_helper::make_default_sched_cell_configuration_request(builder_params).ran;
-  cell_params.init_bwp.srs_cfg.srs_type_enabled = srs_type::periodic;
+  cell_params.init_bwp.srs_cfg.emplace().srs_type_enabled = srs_type::periodic;
 
   // 2-symbol PUCCH resources in symbols 0 to 11. The resources in symbols 10 and 11 fit the special slot.
   auto& pucch_res                  = cell_params.init_bwp.pucch.resources;

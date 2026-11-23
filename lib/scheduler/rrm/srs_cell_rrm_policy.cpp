@@ -36,13 +36,13 @@ srs_policy_common ocudu::make_srs_policy_common(const ran_cell_config& cell_cfg)
 {
   srs_policy_common common{.default_srs_cfg = config_helpers::make_default_ue_cell_config(cell_cfg)
                                                   .serv_cell_cfg.ul_config.value()
-                                                  .init_ul_bwp.srs_cfg.value(),
-                           .tx_comb = cell_cfg.init_bwp.srs_cfg.tx_comb};
+                                                  .init_ul_bwp.srs_cfg.value()};
 
-  const srs_builder_params& srs_cfg = cell_cfg.init_bwp.srs_cfg;
-  if (srs_cfg.srs_type_enabled == srs_type::disabled) {
+  if (not cell_cfg.init_bwp.srs_cfg.has_value()) {
     return common;
   }
+  const srs_builder_params& srs_cfg = *cell_cfg.init_bwp.srs_cfg;
+  common.tx_comb                    = srs_cfg.tx_comb;
 
   // If the C_SRS is not set as an input parameter, then we compute C_SRS so that the SRS uses the maximum allowed
   // number of RBs and is located at the center of the RB interval available for the SRS.
@@ -112,9 +112,10 @@ void srs_cell_rrm_policy::fill_ue_srs_resource(srs_config::srs_resource& res_out
 std::unique_ptr<srs_cell_rrm_policy> ocudu::create_srs_cell_rrm_policy(const ran_cell_config& cell_cfg)
 {
   srs_policy_common common = make_srs_policy_common(cell_cfg);
-  switch (cell_cfg.init_bwp.srs_cfg.srs_type_enabled) {
-    case srs_type::disabled:
-      return std::make_unique<srs_disabled_rrm_policy>(std::move(common));
+  if (not cell_cfg.init_bwp.srs_cfg.has_value()) {
+    return std::make_unique<srs_disabled_rrm_policy>(std::move(common));
+  }
+  switch (cell_cfg.init_bwp.srs_cfg->srs_type_enabled) {
     case srs_type::periodic:
       return std::make_unique<srs_periodic_rrm_policy>(std::move(common), cell_cfg);
     case srs_type::aperiodic:

@@ -145,7 +145,7 @@ static ran_cell_config make_srs_base_cell_config(const cell_config_builder_param
 {
   // This function generates a configuration which potentially allows for a very large number of SRS resources.
   ran_cell_config cell_cfg = config_helpers::make_default_du_cell_config(params).ran;
-  auto&           srs_cfg  = cell_cfg.init_bwp.srs_cfg;
+  auto&           srs_cfg  = cell_cfg.init_bwp.srs_cfg.emplace();
 
   srs_cfg.srs_type_enabled = srs_type::aperiodic;
 
@@ -193,7 +193,9 @@ class srs_aperiodic_rrm_policy_base_tester
 {
 protected:
   explicit srs_aperiodic_rrm_policy_base_tester(const cell_config_builder_params& params_) :
-    params(params_), cell_cfg_list({make_srs_base_cell_config(params_)}), srs_params(cell_cfg_list[0].init_bwp.srs_cfg)
+    params(params_),
+    cell_cfg_list({make_srs_base_cell_config(params_)}),
+    srs_params(cell_cfg_list[0].init_bwp.srs_cfg.value())
   {
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
 

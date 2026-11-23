@@ -105,12 +105,11 @@ void config_helpers::compute_nof_sr_csi_pucch_res(pucch_resource_builder_params&
 }
 
 bounded_integer<unsigned, 1, 14>
-config_helpers::compute_max_nof_pucch_symbols(const srs_builder_params& user_srs_params)
+config_helpers::compute_max_nof_pucch_symbols(const std::optional<srs_builder_params>& user_srs_params)
 {
   // [Implementation-defined] In the following, we compute the maximum number of PUCCH symbols that can be used in a
   // slot based on the PUCCH and SRS configurations. The maximum number of PUCCH symbols is computed so that PUCCH and
   // SRS resources occupy all symbols in a slot and in such a way that they do not overlap each other.
-  return user_srs_params.srs_type_enabled != srs_type::disabled
-             ? NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - user_srs_params.max_nof_symbols.value()
-             : NOF_OFDM_SYM_PER_SLOT_NORMAL_CP;
+  return user_srs_params.has_value() ? NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - user_srs_params->max_nof_symbols.value()
+                                     : NOF_OFDM_SYM_PER_SLOT_NORMAL_CP;
 }

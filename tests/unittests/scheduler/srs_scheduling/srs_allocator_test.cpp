@@ -92,8 +92,8 @@ make_srs_alloc_cell_request(test_helpers::test_sched_config_manager& cfg_mng,
                             unsigned                                 k_mac_ms)
 {
   auto req                                        = cfg_mng.get_default_cell_config_request();
-  req.ran.init_bwp.srs_cfg.srs_type_enabled       = srs_type::aperiodic;
-  req.ran.init_bwp.srs_cfg.srs_period_prohib_time = srs_prohib_time;
+  req.ran.init_bwp.srs_cfg->srs_type_enabled       = srs_type::aperiodic;
+  req.ran.init_bwp.srs_cfg->srs_period_prohib_time = srs_prohib_time;
   if (cs_koffset_ms != 0 or k_mac_ms != 0) {
     req.ran.ntn_params.emplace();
     if (cs_koffset_ms != 0) {

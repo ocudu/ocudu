@@ -127,7 +127,8 @@ du_ran_resource_manager_impl::du_ran_resource_manager_impl(span<const du_cell_co
 
     const bool is_periodic_csi_report =
         cell.ran.init_bwp.csi.has_value() and cell.ran.init_bwp.csi->csi_report_slot_offset.has_value();
-    const bool is_periodic_srs = cell.ran.init_bwp.srs_cfg.srs_type_enabled == srs_type::periodic;
+    const bool is_periodic_srs =
+        cell.ran.init_bwp.srs_cfg.has_value() and cell.ran.init_bwp.srs_cfg->srs_type_enabled == srs_type::periodic;
 
     auto& config_logger = ocudulog::fetch_basic_logger("CONFIG");
     config_logger.info(
@@ -227,7 +228,7 @@ unsigned du_ran_resource_manager_impl::compute_max_nof_established_ue_ctxts(du_c
   if (cell.ran.init_bwp.csi.has_value() and cell.ran.init_bwp.csi->csi_report_slot_offset.has_value()) {
     max_nof_ues = std::min(max_nof_ues, pucch_res_mng.get_nof_free_csi_configs(cell_index));
   }
-  if (cell.ran.init_bwp.srs_cfg.srs_type_enabled == srs_type::periodic) {
+  if (cell.ran.init_bwp.srs_cfg.has_value() and cell.ran.init_bwp.srs_cfg->srs_type_enabled == srs_type::periodic) {
     max_nof_ues = std::min(max_nof_ues, srs_res_mng->get_nof_srs_free_res_offsets(cell_index));
   }
 

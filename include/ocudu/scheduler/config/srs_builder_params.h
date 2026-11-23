@@ -7,6 +7,7 @@
 
 #include "ocudu/adt/bounded_integer.h"
 #include "ocudu/ran/srs/srs_configuration.h"
+#include <cstdint>
 #include <optional>
 
 namespace ocudu {
@@ -18,11 +19,11 @@ namespace ocudu {
 /// possible cyclic shifts.
 enum class nof_cyclic_shifts { no_cyclic_shift = 1, two = 2, three = 3, four = 4, six = 6, twelve = 12 };
 
-enum class srs_type { disabled = 0, periodic, aperiodic };
+enum class srs_type : uint8_t { periodic, aperiodic };
 
 struct srs_builder_params {
   /// Enables and sets the Sounding Reference Signals (SRS) type to be used.
-  srs_type srs_type_enabled = srs_type::disabled;
+  srs_type srs_type_enabled = srs_type::periodic;
   /// For periodic SRS, defines the SRS period for SRS periodic resources, in slots.
   /// For aperiodic SRS, defines the prohibit time for SRS, in slots (the SRS is not transmitted more often than the
   /// prohibit time).

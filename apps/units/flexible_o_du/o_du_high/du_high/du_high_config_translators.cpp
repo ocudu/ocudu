@@ -409,6 +409,18 @@ static sib19_info create_sib19_info(const du_high_unit_cell_ntn_config& config)
   return sib19;
 }
 
+/// Converts the user SRS type to \c srs_type. Returns nullopt if SRS is disabled.
+static std::optional<srs_type> to_srs_type(std::string_view type)
+{
+  if (type == "periodic") {
+    return srs_type::periodic;
+  }
+  if (type == "aperiodic") {
+    return srs_type::aperiodic;
+  }
+  return std::nullopt;
+}
+
 static void fill_csi_resources(odu::du_cell_config& out_cell, const du_high_unit_base_cell_config& cell_cfg)
 {
   const auto& csi_cfg = cell_cfg.csi_cfg;
@@ -1282,27 +1294,24 @@ std::vector<odu::du_cell_config> ocudu::generate_du_cell_config(const du_high_un
       }
     }
 
-    // Parameters for SRS-Config.
-    srs_builder_params&            du_srs_cfg   = out_cell.ran.init_bwp.srs_cfg;
-    const du_high_unit_srs_config& user_srs_cfg = base_cell.srs_cfg;
-    if (user_srs_cfg.srs_type_enabled == "periodic") {
-      du_srs_cfg.srs_type_enabled = srs_type::periodic;
-    } else if (user_srs_cfg.srs_type_enabled == "aperiodic") {
-      du_srs_cfg.srs_type_enabled = srs_type::aperiodic;
-    } else {
-      du_srs_cfg.srs_type_enabled = srs_type::disabled;
+    // Parameters for SRS-Config. The cell has no SRS when they are absent.
+    std::optional<srs_builder_params>& du_srs_cfg   = out_cell.ran.init_bwp.srs_cfg;
+    const du_high_unit_srs_config&     user_srs_cfg = base_cell.srs_cfg;
+    if (const std::optional<srs_type> type = to_srs_type(user_srs_cfg.srs_type_enabled)) {
+      const auto srs_period_slots = static_cast<unsigned>(
+          std::round(get_nof_slots_per_subframe(base_cell.common_scs) * user_srs_cfg.srs_period_prohibit_time_ms));
+      du_srs_cfg = srs_builder_params{.srs_type_enabled       = *type,
+                                      .srs_period_prohib_time = static_cast<srs_periodicity>(srs_period_slots),
+                                      .c_srs                  = user_srs_cfg.c_srs,
+                                      .max_nof_symbols        = user_srs_cfg.max_nof_symbols_per_slot,
+                                      .tx_comb     = user_srs_cfg.tx_comb == 2 ? tx_comb_size::n2 : tx_comb_size::n4,
+                                      .nof_symbols = static_cast<srs_nof_symbols>(user_srs_cfg.nof_symbols),
+                                      .freq_domain_shift = user_srs_cfg.freq_domain_shift,
+                                      .cyclic_shift_reuse_factor =
+                                          static_cast<nof_cyclic_shifts>(user_srs_cfg.cyclic_shift_reuse_factor),
+                                      .sequence_id_reuse_factor = user_srs_cfg.sequence_id_reuse_factor,
+                                      .p0                       = user_srs_cfg.p0};
     }
-    const auto srs_period_slots = static_cast<unsigned>(
-        std::round(get_nof_slots_per_subframe(base_cell.common_scs) * user_srs_cfg.srs_period_prohibit_time_ms));
-    du_srs_cfg.srs_period_prohib_time    = static_cast<srs_periodicity>(srs_period_slots);
-    du_srs_cfg.c_srs                     = user_srs_cfg.c_srs;
-    du_srs_cfg.max_nof_symbols           = user_srs_cfg.max_nof_symbols_per_slot;
-    du_srs_cfg.tx_comb                   = user_srs_cfg.tx_comb == 2 ? tx_comb_size::n2 : tx_comb_size::n4;
-    du_srs_cfg.nof_symbols               = static_cast<srs_nof_symbols>(user_srs_cfg.nof_symbols);
-    du_srs_cfg.freq_domain_shift         = user_srs_cfg.freq_domain_shift;
-    du_srs_cfg.cyclic_shift_reuse_factor = static_cast<nof_cyclic_shifts>(user_srs_cfg.cyclic_shift_reuse_factor);
-    du_srs_cfg.sequence_id_reuse_factor  = user_srs_cfg.sequence_id_reuse_factor;
-    du_srs_cfg.p0                        = user_srs_cfg.p0;
 
     // Parameters for Configured Grant.
     const du_high_configured_grants& user_cg_cfg = base_cell.cg_cfg;
@@ -1341,15 +1350,15 @@ std::vector<odu::du_cell_config> ocudu::generate_du_cell_config(const du_high_un
                                                      ? std::optional<unsigned>{base_cell.csi_cfg.csi_rs_period_msec}
                                                      : std::nullopt);
     pucch_helper::cap_pucch_symbols(du_pucch_cfg, config_helpers::compute_max_nof_pucch_symbols(du_srs_cfg).value());
-    if (du_srs_cfg.srs_type_enabled != srs_type::disabled) {
+    if (du_srs_cfg.has_value()) {
       // Regenerate the PUSCH time-domain resources, adding extra ones to enable PUSCH on symbols not used by the SRS.
       out_cell.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list =
           time_domain_resource_helper::generate_dedicated_pusch_td_res_list(
               out_cell.ran.tdd_cfg,
               out_cell.ran.ul_cfg_common.init_ul_bwp.generic_params.cp,
               base_cell.pusch_cfg.min_k2,
-              du_srs_cfg.max_nof_symbols.value(),
-              static_cast<uint8_t>(du_srs_cfg.nof_symbols));
+              du_srs_cfg->max_nof_symbols.value(),
+              static_cast<uint8_t>(du_srs_cfg->nof_symbols));
     }
 
     // Parameters for csiMeasConfig.

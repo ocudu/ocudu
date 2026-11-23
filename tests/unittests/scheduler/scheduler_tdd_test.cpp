@@ -82,8 +82,8 @@ protected:
     auto       cell_req    = sched_config_helper::make_default_sched_cell_configuration_request(params);
     const bool srs_enabled = testparams.srs_period.has_value();
     if (srs_enabled) {
-      cell_req.ran.init_bwp.srs_cfg.srs_type_enabled       = srs_type::periodic;
-      cell_req.ran.init_bwp.srs_cfg.srs_period_prohib_time = *testparams.srs_period;
+      cell_req.ran.init_bwp.srs_cfg.emplace().srs_type_enabled = srs_type::periodic;
+      cell_req.ran.init_bwp.srs_cfg->srs_period_prohib_time    = *testparams.srs_period;
     }
     pucch_resource_builder_params pucch_params;
     pucch_params.res_set_size             = 8;
@@ -136,8 +136,8 @@ protected:
               cell_req.ran.tdd_cfg,
               cell_req.ran.ul_cfg_common.init_ul_bwp.generic_params.cp,
               params.min_k2,
-              cell_req.ran.init_bwp.srs_cfg.max_nof_symbols.value(),
-              cell_req.ran.init_bwp.srs_cfg.nof_symbols);
+              cell_req.ran.init_bwp.srs_cfg->max_nof_symbols.value(),
+              cell_req.ran.init_bwp.srs_cfg->nof_symbols);
     }
     cell_req.rrm = make_cell_rrm_config(cell_req.ran);
     this->add_cell(cell_req);

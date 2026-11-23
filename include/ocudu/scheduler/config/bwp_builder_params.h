@@ -134,8 +134,10 @@ struct bwp_builder_params {
   pucch_builder_params pucch;
   /// Parameters relative to the generation of the CSI Meas Config.
   std::optional<du_csi_params> csi;
-  /// Parameters for SRS-Config generation.
-  srs_builder_params srs_cfg;
+  /// Parameters for SRS-Config generation. When absent, SRS is disabled.
+  /// \remark Even when absent, each UE gets a default aperiodic SRS resource, which the scheduler ignores. It is
+  /// mandatory for codebook-based PUSCH.
+  std::optional<srs_builder_params> srs_cfg;
   /// Parameters for Configured Grant (CG) PUSCH generation. When absent, no CG is configured.
   std::optional<cg_builder_params> cg_cfg;
   /// Parameters for Random Access in this BWP.

@@ -14,15 +14,19 @@ using namespace ocudu;
 namespace {
 
 /// Tests a DU whose cells use different SRS types.
-class srs_resource_manager_mixed_types_test : public ::testing::TestWithParam<std::vector<srs_type>>
+class srs_resource_manager_mixed_types_test : public ::testing::TestWithParam<std::vector<std::optional<srs_type>>>
 {
 protected:
   srs_resource_manager_mixed_types_test()
   {
     const cell_config_builder_params params = cell_config_builder_profiles::create(duplex_mode::TDD);
-    for (const srs_type type : GetParam()) {
-      ran_cell_config cell_cfg                   = config_helpers::make_default_du_cell_config(params).ran;
-      cell_cfg.init_bwp.srs_cfg.srs_type_enabled = type;
+    for (const std::optional<srs_type> type : GetParam()) {
+      ran_cell_config cell_cfg = config_helpers::make_default_du_cell_config(params).ran;
+      if (type.has_value()) {
+        cell_cfg.init_bwp.srs_cfg->srs_type_enabled = type.value();
+      } else {
+        cell_cfg.init_bwp.srs_cfg.reset();
+      }
       cell_cfg_list.push_back(cell_cfg);
     }
     for (unsigned cell_idx = 0; cell_idx != cell_cfg_list.size(); ++cell_idx) {
@@ -40,7 +44,7 @@ protected:
     return ue_cfg;
   }
 
-  unsigned find_cell(srs_type type) const
+  unsigned find_cell(std::optional<srs_type> type) const
   {
     const auto& types = GetParam();
     return static_cast<unsigned>(std::distance(types.begin(), std::find(types.begin(), types.end(), type)));
@@ -59,18 +63,20 @@ TEST_P(srs_resource_manager_mixed_types_test, each_ue_gets_the_srs_config_of_its
     ASSERT_TRUE(ue_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.has_value());
     const srs_config& srs_cfg = ue_cfg.serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
 
-    switch (GetParam()[cell_idx]) {
-      case srs_type::disabled: {
-        // The UE keeps the default SRS configuration of the cell.
-        const srs_config default_srs_cfg = config_helpers::make_default_ue_cell_config(cell_cfg_list[cell_idx])
-                                               .serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
-        ASSERT_EQ(srs_cfg, default_srs_cfg);
-      } break;
+    if (not GetParam()[cell_idx].has_value()) {
+      // The UE keeps the default SRS configuration of the cell.
+      const srs_config default_srs_cfg = config_helpers::make_default_ue_cell_config(cell_cfg_list[cell_idx])
+                                             .serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg.value();
+      ASSERT_EQ(srs_cfg, default_srs_cfg);
+      continue;
+    }
+
+    switch (GetParam()[cell_idx].value()) {
       case srs_type::periodic:
         ASSERT_EQ(srs_cfg.srs_res_list.size(), 1);
         ASSERT_TRUE(srs_cfg.srs_res_list.front().periodicity_and_offset.has_value());
         ASSERT_EQ(srs_cfg.srs_res_list.front().periodicity_and_offset->period,
-                  cell_cfg_list[cell_idx].init_bwp.srs_cfg.srs_period_prohib_time);
+                  cell_cfg_list[cell_idx].init_bwp.srs_cfg->srs_period_prohib_time);
         break;
       case srs_type::aperiodic: {
         ASSERT_EQ(srs_cfg.srs_res_list.size(), 1);
@@ -115,6 +121,6 @@ TEST_P(srs_resource_manager_mixed_types_test, alloc_and_dealloc_change_only_the_
 INSTANTIATE_TEST_SUITE_P(
     srs_resource_manager_test,
     srs_resource_manager_mixed_types_test,
-    ::testing::Values(std::vector<srs_type>{srs_type::disabled, srs_type::periodic, srs_type::aperiodic},
-                      std::vector<srs_type>{srs_type::aperiodic, srs_type::disabled, srs_type::periodic},
-                      std::vector<srs_type>{srs_type::periodic, srs_type::aperiodic, srs_type::disabled}));
+    ::testing::Values(std::vector<std::optional<srs_type>>{std::nullopt, srs_type::periodic, srs_type::aperiodic},
+                      std::vector<std::optional<srs_type>>{srs_type::aperiodic, std::nullopt, srs_type::periodic},
+                      std::vector<std::optional<srs_type>>{srs_type::periodic, srs_type::aperiodic, std::nullopt}));

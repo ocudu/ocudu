@@ -56,7 +56,7 @@ protected:
       cell_cfg.tdd_cfg.emplace(tdd_cfg);
     }
 
-    auto& srs_cfg                     = cell_cfg.init_bwp.srs_cfg;
+    auto& srs_cfg                     = cell_cfg.init_bwp.srs_cfg.emplace();
     srs_cfg.srs_period_prohib_time    = srs_periodicity::sl20;
     srs_cfg.tx_comb                   = GetParam().tx_comb;
     srs_cfg.nof_symbols               = GetParam().nof_symbols;
@@ -64,7 +64,7 @@ protected:
     srs_cfg.sequence_id_reuse_factor  = GetParam().sequence_id_reuse_factor;
     srs_cfg.max_nof_symbols           = GetParam().max_nof_symbols;
 
-    nof_symbols_srs_area = cell_cfg.init_bwp.srs_cfg.max_nof_symbols.value();
+    nof_symbols_srs_area = cell_cfg.init_bwp.srs_cfg->max_nof_symbols.value();
     if (cell_cfg.tdd_cfg.has_value()) {
       const auto& tdd_cfg  = cell_cfg.tdd_cfg.value();
       nof_symbols_srs_area = std::max(nof_symbols_srs_area, tdd_cfg.pattern1.nof_ul_symbols);
@@ -74,22 +74,22 @@ protected:
       // The number of SRS symbols cannot be larger than 6.
       nof_symbols_srs_area = std::min(nof_symbols_srs_area, 6U);
     }
-    nof_symbol_intervals = nof_symbols_srs_area / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.nof_symbols);
+    nof_symbol_intervals = nof_symbols_srs_area / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg->nof_symbols);
   }
 
   unsigned compute_expected_srs_list_size() const
   {
     return nof_symbol_intervals *
-           get_srs_nof_res_per_symbol_interval(cell_cfg.init_bwp.srs_cfg.tx_comb,
-                                               cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor,
-                                               cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
+           get_srs_nof_res_per_symbol_interval(cell_cfg.init_bwp.srs_cfg->tx_comb,
+                                               cell_cfg.init_bwp.srs_cfg->cyclic_shift_reuse_factor,
+                                               cell_cfg.init_bwp.srs_cfg->sequence_id_reuse_factor);
   }
 
   bool check_res_list_elements(span<const du_srs_resource> srs_res_list) const
   {
-    const unsigned max_cs = cell_cfg.init_bwp.srs_cfg.tx_comb == ocudu::tx_comb_size::n2 ? 8U : 12U;
+    const unsigned max_cs = cell_cfg.init_bwp.srs_cfg->tx_comb == ocudu::tx_comb_size::n2 ? 8U : 12U;
     for (const auto& srs_res : srs_res_list) {
-      if (srs_res.tx_comb_offset >= static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.tx_comb)) {
+      if (srs_res.tx_comb_offset >= static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg->tx_comb)) {
         return false;
       }
       if (srs_res.cs >= max_cs) {
@@ -98,7 +98,7 @@ protected:
     }
 
     // Count the number of SRS resources for each TX comb offset.
-    const std::vector<unsigned> tx_comb_offsets = cell_cfg.init_bwp.srs_cfg.tx_comb == ocudu::tx_comb_size::n2
+    const std::vector<unsigned> tx_comb_offsets = cell_cfg.init_bwp.srs_cfg->tx_comb == ocudu::tx_comb_size::n2
                                                       ? std::vector<unsigned>{0U, 1U}
                                                       : std::vector<unsigned>{0U, 1U, 2U, 3U};
     for (const auto& comb_offset : tx_comb_offsets) {
@@ -113,7 +113,7 @@ protected:
     }
 
     // Count the number of SRS resources for each cyclic shift value.
-    const unsigned        cs_step = max_cs / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor);
+    const unsigned cs_step = max_cs / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg->cyclic_shift_reuse_factor);
     std::vector<unsigned> cs_values;
     for (unsigned cs = 0; cs < max_cs; cs += cs_step) {
       cs_values.push_back(cs);
@@ -129,7 +129,7 @@ protected:
     // Count the number of SRS resources for each Sequence Index.
     constexpr unsigned max_seq_id_values = 30U;
     const unsigned     seq_id_step =
-        max_seq_id_values / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
+        max_seq_id_values / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg->sequence_id_reuse_factor);
     std::vector<unsigned> seq_id_values;
     for (unsigned seq_id = 0; seq_id < max_seq_id_values; seq_id += seq_id_step) {
       seq_id_values.push_back(static_cast<unsigned>(cell_cfg.pci) + seq_id);
@@ -146,13 +146,13 @@ protected:
 
     // Count the number of SRS resources for each symbol interval.
     for (unsigned sym_start =
-             NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.nof_symbols);
+             NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg->nof_symbols);
          sym_start >= NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - nof_symbols_srs_area;
-         sym_start -= static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.nof_symbols)) {
+         sym_start -= static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg->nof_symbols)) {
       const auto nof_elements = static_cast<unsigned>(std::count_if(
           srs_res_list.begin(),
           srs_res_list.end(),
-          [sym_start, srs_sym_length = cell_cfg.init_bwp.srs_cfg.nof_symbols](const du_srs_resource& res) {
+          [sym_start, srs_sym_length = cell_cfg.init_bwp.srs_cfg->nof_symbols](const du_srs_resource& res) {
             return res.symbols == ofdm_symbol_range{sym_start, sym_start + static_cast<unsigned>(srs_sym_length)};
           }));
       if (nof_elements != compute_expected_srs_list_size() / nof_symbol_intervals) {

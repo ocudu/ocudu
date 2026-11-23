@@ -87,7 +87,8 @@ static srs_config make_default_srs_config(const ran_cell_config& cell_cfg, const
 {
   srs_config cfg{};
 
-  const auto& cell_srs_cfg = cell_cfg.init_bwp.srs_cfg;
+  // A cell without SRS gets the placeholder resource of the default parameters.
+  const srs_builder_params cell_srs_cfg = cell_cfg.init_bwp.srs_cfg.value_or(srs_builder_params{});
 
   cfg.srs_res_list.emplace_back();
   // TODO: Verify correctness of the config based on what we support.
@@ -125,7 +126,7 @@ static srs_config make_default_srs_config(const ran_cell_config& cell_cfg, const
   res_set.p0                = cell_srs_cfg.p0;
   res_set.pathloss_ref_rs   = 0;
 
-  if (cell_srs_cfg.srs_type_enabled == srs_type::periodic) {
+  if (cell_cfg.init_bwp.srs_cfg.has_value() and cell_srs_cfg.srs_type_enabled == srs_type::periodic) {
     res.res_type = srs_resource_type::periodic;
     // Set offset to 0. The offset will be updated later on, when the UE is allocated the SRS resources.
     res.periodicity_and_offset.emplace(

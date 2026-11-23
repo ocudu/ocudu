@@ -1041,7 +1041,7 @@ static du_cell_config make_custom_pucch_srs_cell_config(bool pucch_has_more_res_
 
   du_cfg.ran.init_bwp.pucch.sr_period = ocudu::sr_periodicity::sl_10;
 
-  auto& srs_cfg = du_cfg.ran.init_bwp.srs_cfg;
+  auto& srs_cfg = du_cfg.ran.init_bwp.srs_cfg.emplace();
 
   // Generates a random SRS configuration.
   srs_cfg.srs_type_enabled          = srs_type::periodic;

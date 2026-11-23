@@ -126,12 +126,12 @@ protected:
     if (cg_params.srs_enabled) {
       // Set before the CG configuration below: the number of PRBs a CG grant needs is derived from the PUSCH symbols
       // left free by SRS.
-      cell_req.ran.init_bwp.srs_cfg.srs_type_enabled = srs_type::periodic;
+      cell_req.ran.init_bwp.srs_cfg.emplace().srs_type_enabled = srs_type::periodic;
       // SRS sits at the end of the slot, so the PUCCH resources are capped to the symbols SRS leaves free, as the DU
       // does through config_helpers::compute_max_nof_pucch_symbols().
       pucch_helper::cap_pucch_symbols(cell_req.ran.init_bwp.pucch.resources,
                                       NOF_OFDM_SYM_PER_SLOT_NORMAL_CP -
-                                          cell_req.ran.init_bwp.srs_cfg.max_nof_symbols.value());
+                                          cell_req.ran.init_bwp.srs_cfg->max_nof_symbols.value());
     }
     // Set before the CG configuration and the cell RRM resources, which are derived from the PUSCH time domain list.
     if (cg_params.extra_pusch_td_alloc) {
