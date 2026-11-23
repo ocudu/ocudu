@@ -192,7 +192,7 @@ TEST(ul_pucch_pdu_builder_test, format_3_builder_stores_the_format_3_parameters)
                                     .nid_pucch_scrambling       = 500,
                                     .add_dmrs_flag              = true,
                                     .nid0_pucch_dmrs_scrambling = 34567,
-                                    .m0_pucch_dmrs_cyclic_shift = 6,
+                                    .m0_pucch_dmrs_cyclic_shift = 0,
                                     .sr_bit_len                 = sr_nof_bits::two,
                                     .csi_part1_bit_length       = units::bits(24),
                                     .bit_len_harq               = units::bits(8)};

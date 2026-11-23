@@ -68,7 +68,14 @@ TEST(tx_precoding_and_beamforming_pdu_builder_test, set_precoding_weights_copies
 
   const auto* stored = std::get_if<prg_precoding_weights>(&pdu.prg.precoding);
   ASSERT_NE(stored, nullptr);
-  EXPECT_EQ(prg_precoding_weights(weights), *stored);
+  ASSERT_EQ(nof_layers, stored->get_nof_layers());
+  ASSERT_EQ(nof_ports, stored->get_nof_ports());
+  for (unsigned i_layer = 0; i_layer != nof_layers; ++i_layer) {
+    for (unsigned i_port = 0; i_port != nof_ports; ++i_port) {
+      EXPECT_EQ(weights.get_coefficient(i_layer, i_port), stored->get_coefficient(i_layer, i_port))
+          << "layer=" << i_layer << " port=" << i_port;
+    }
+  }
 }
 
 TEST(tx_precoding_and_beamforming_pdu_builder_test, set_beams_stores_one_beam_per_virtual_port)

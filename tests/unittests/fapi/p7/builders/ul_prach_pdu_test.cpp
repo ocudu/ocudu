@@ -28,9 +28,9 @@ TEST(ul_prach_pdu_builder_test, preamble_parameters_are_stored)
 
 TEST(ul_prach_pdu_builder_test, prach_parameters_are_stored)
 {
-  static constexpr unsigned          num_prach_ocas = 4;
+  static constexpr unsigned          num_prach_ocas = 6;
   static constexpr unsigned          num_cs         = 15;
-  static constexpr prach_format_type format         = prach_format_type::B4;
+  static constexpr prach_format_type format         = prach_format_type::A1;
 
   ul_prach_pdu         pdu;
   ul_prach_pdu_builder builder(pdu);

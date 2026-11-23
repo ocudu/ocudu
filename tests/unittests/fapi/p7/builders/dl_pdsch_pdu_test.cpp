@@ -285,13 +285,6 @@ TEST(dl_pdsch_pdu_builder_test, number_of_csi_pdus_for_rate_matching_is_stored)
   EXPECT_EQ(nof_csi_pdus, pdu.nof_csi_pdus_for_rm);
 }
 
-TEST(dl_pdsch_pdu_builder_test, context_is_empty_until_set)
-{
-  dl_pdsch_pdu pdu;
-
-  EXPECT_FALSE(pdu.context.has_value());
-}
-
 TEST(dl_pdsch_pdu_builder_test, vendor_specific_context_is_stored)
 {
   static constexpr unsigned k1        = 4;

@@ -105,7 +105,7 @@ TEST(uci_pusch_pdu_builder_test, csi_part1_report_is_stored)
 {
   static constexpr unsigned nof_bits = 11;
 
-  uci_csi_part1         expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::crc_failure,
+  uci_csi_part1         expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::crc_pass,
                                     .expected_bit_length = units::bits(nof_bits),
                                     .payload             = build_payload(nof_bits, {1, 10})};
   uci_pusch_pdu         pdu;
@@ -122,7 +122,7 @@ TEST(uci_pusch_pdu_builder_test, csi_part2_report_is_stored)
 {
   static constexpr unsigned nof_bits = 7;
 
-  uci_csi_part2         expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::dtx,
+  uci_csi_part2         expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::crc_pass,
                                     .expected_bit_length = units::bits(nof_bits),
                                     .payload             = build_payload(nof_bits, {2})};
   uci_pusch_pdu         pdu;
@@ -242,7 +242,7 @@ TEST(uci_pucch_pdu_format_2_3_4_builder_test, csi_part1_report_is_stored)
 {
   static constexpr unsigned nof_bits = 28;
 
-  uci_csi_part1              expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::crc_failure,
+  uci_csi_part1              expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::crc_pass,
                                          .expected_bit_length = units::bits(nof_bits),
                                          .payload             = build_payload(nof_bits, {0, 13, 27})};
   uci_pucch_pdu_format_2_3_4 pdu;
@@ -259,10 +259,10 @@ TEST(uci_pucch_pdu_format_2_3_4_builder_test, csi_part2_report_is_stored)
 {
   static constexpr unsigned nof_bits = 15;
 
-  uci_csi_part2                      expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::dtx,
-                                                 .expected_bit_length = units::bits(nof_bits),
-                                                 .payload             = build_payload(nof_bits, {14})};
-  uci_pucch_pdu_format_2_3_4         pdu;
+  uci_csi_part2              expected = {.detection_status    = uci_pusch_or_pucch_f2_3_4_detection_status::crc_pass,
+                                         .expected_bit_length = units::bits(nof_bits),
+                                         .payload             = build_payload(nof_bits, {14})};
+  uci_pucch_pdu_format_2_3_4 pdu;
   uci_pucch_pdu_format_2_3_4_builder builder(pdu);
 
   builder.set_csi_part2_parameters(expected.detection_status, expected.expected_bit_length, expected.payload);

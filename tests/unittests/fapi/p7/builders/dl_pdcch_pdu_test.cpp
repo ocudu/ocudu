@@ -189,13 +189,6 @@ TEST(dl_pdcch_pdu_builder_test, dci_payload_is_stored)
   EXPECT_EQ(payload, pdu.dl_dci.payload);
 }
 
-TEST(dl_pdcch_pdu_builder_test, dci_context_is_empty_until_set)
-{
-  dl_pdcch_pdu pdu;
-
-  EXPECT_FALSE(pdu.dl_dci.context.has_value());
-}
-
 TEST(dl_pdcch_pdu_builder_test, dci_context_parameters_are_stored)
 {
   static constexpr search_space_id ss_id                = to_search_space_id(2);

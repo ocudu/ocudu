@@ -24,13 +24,16 @@ TEST(ul_pusch_pdu_builder_test, new_pdu_has_handle_zero_and_no_optional_parts)
 
 TEST(ul_pusch_pdu_builder_test, constructor_clears_the_dmrs_symbol_positions)
 {
+  static constexpr unsigned nof_symbols = 14;
+
   ul_pusch_pdu pdu;
-  pdu.ul_dmrs_symb_pos = dmrs_symbol_mask(14);
+  pdu.ul_dmrs_symb_pos = dmrs_symbol_mask(nof_symbols);
   pdu.ul_dmrs_symb_pos.set(2);
   pdu.ul_dmrs_symb_pos.set(11);
 
   ul_pusch_pdu_builder builder(pdu);
 
+  EXPECT_EQ(nof_symbols, pdu.ul_dmrs_symb_pos.size());
   EXPECT_TRUE(pdu.ul_dmrs_symb_pos.none());
 }
 
