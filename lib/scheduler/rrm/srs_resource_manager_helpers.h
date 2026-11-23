@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "ocudu/scheduler/config/ran_cell_config.h"
 #include <optional>
 
 namespace ocudu {
@@ -23,6 +24,25 @@ std::optional<unsigned> compute_c_srs(unsigned nof_avail_rbs);
 /// \return The PRB start value for the SRS, relative to the start of the RB interval available for the SRS; this
 ///         value is computed in such a way that the SRS resources are placed at the center of that RB interval.
 unsigned compute_srs_rb_start(unsigned c_srs, unsigned nof_avail_rbs);
+
+/// Cell-wide frequency parameters of the SRS resources.
+struct srs_freq_params {
+  /// \c c-SRS of the SRS resources.
+  unsigned c_srs;
+  /// \c freqDomainShift of the SRS resources, in CRBs.
+  unsigned freq_shift;
+};
+
+/// \brief Computes the cell-wide frequency parameters of the SRS resources.
+///
+/// If the user does not set the C_SRS, the SRS uses the maximum allowed number of RBs and is located at the center of
+/// the RBs available for the SRS, which exclude the RBs of the common PUCCH resources.
+/// \remark The cell must have SRS.
+srs_freq_params compute_srs_freq_params(const ran_cell_config& cell_cfg);
+
+/// \brief Computes the slot offset between the DCI and the aperiodic SRS of the cell.
+/// \remark The cell must have aperiodic SRS.
+unsigned compute_aperiodic_slot_offset(const ran_cell_config& cell_cfg);
 
 } // namespace srs_res_mng_details
 } // namespace ocudu
