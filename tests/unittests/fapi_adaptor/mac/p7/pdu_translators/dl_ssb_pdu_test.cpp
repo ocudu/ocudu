@@ -23,7 +23,7 @@ static fapi::dl_ssb_pdu convert_ssb(const ocudu::dl_ssb_pdu& mac_pdu, slot_point
   return fapi_pdu;
 }
 
-TEST(mac_fapi_ssb_pdu_conversor_test, valid_pdu_should_pass)
+TEST(mac_fapi_ssb_pdu_conversor_test, pdu_fields_are_converted)
 {
   ocudu::dl_ssb_pdu pdu = build_valid_dl_ssb_pdu();
   slot_point        slot(1, 0);

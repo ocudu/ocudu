@@ -166,7 +166,7 @@ TEST_F(mac_to_fapi_translator_fixture, last_message_is_notified)
   EXPECT_EQ(slot, notifier_spy.notified_slot);
 }
 
-TEST_F(mac_to_fapi_translator_fixture, dl_tti_message_with_all_pdus_passes)
+TEST_F(mac_to_fapi_translator_fixture, full_dl_results_fill_every_dl_tti_and_ul_dci_pdu_list)
 {
   mac_dl_sched_result_test_helper result_test = build_valid_mac_dl_sched_result_with_all_supported_pdus();
   translator.on_new_downlink_scheduler_results(result_test.result);
@@ -183,7 +183,7 @@ TEST_F(mac_to_fapi_translator_fixture, dl_tti_message_with_all_pdus_passes)
             msg.pdsch_pdus.size());
 }
 
-TEST_F(mac_to_fapi_translator_fixture, tx_data_message_with_all_pdus_passes)
+TEST_F(mac_to_fapi_translator_fixture, full_dl_data_fills_one_tx_data_pdu_per_pdsch)
 {
   mac_dl_sched_result_test_helper result_test = build_valid_mac_dl_sched_result_with_all_supported_pdus();
   translator.on_new_downlink_scheduler_results(result_test.result);
@@ -195,7 +195,7 @@ TEST_F(mac_to_fapi_translator_fixture, tx_data_message_with_all_pdus_passes)
             gateway_spy.tx_data_msg->pdus.size());
 }
 
-TEST_F(mac_to_fapi_translator_fixture, ul_tti_message_with_all_pdus_passes)
+TEST_F(mac_to_fapi_translator_fixture, full_ul_results_fill_every_ul_tti_pdu_list)
 {
   mac_ul_sched_result_test_helper result_test = build_valid_mac_ul_sched_result_with_all_supported_pdus();
   translator.on_new_uplink_scheduler_results(result_test.result);

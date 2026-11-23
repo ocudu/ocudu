@@ -20,7 +20,7 @@ static fapi::ul_srs_pdu convert_srs(const srs_info& mac_pdu)
   return fapi_pdu;
 }
 
-TEST(mac_to_fapi_srs_pdu_test, valid_srs_pdu_should_pass)
+TEST(mac_to_fapi_srs_pdu_test, pdu_fields_are_converted)
 {
   srs_info_helper pdu_test = build_valid_srs_pdu();
   const srs_info& mac_pdu  = pdu_test.pdu;

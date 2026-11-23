@@ -51,7 +51,7 @@ static void validate_f3_f4_identifiers(const MacFormat& mac_format, const FapiFo
   EXPECT_EQ(mac_format.n_id_hopping, fapi_format.nid_pucch_hopping);
 }
 
-TEST(mac_fapi_ul_pucch_format0_pdu_conversor_test, ul_pucch_format0_pdu_valid_should_pass)
+TEST(mac_fapi_ul_pucch_format0_pdu_conversor_test, pdu_fields_are_converted)
 {
   pucch_info_test_helper pdu_test = build_valid_pucch_format_0_pdu();
   const pucch_info&      mac_pdu  = pdu_test.info;
@@ -72,7 +72,7 @@ TEST(mac_fapi_ul_pucch_format0_pdu_conversor_test, ul_pucch_format0_pdu_valid_sh
   EXPECT_EQ(mac_pdu.uci_bits.harq_ack_nof_bits, format0->bit_len_harq.value());
 }
 
-TEST(mac_fapi_ul_pucch_format1_pdu_conversor_test, ul_pucch_format1_pdu_valid_should_pass)
+TEST(mac_fapi_ul_pucch_format1_pdu_conversor_test, pdu_fields_are_converted)
 {
   pucch_info_test_helper pdu_test = build_valid_pucch_format_1_pdu();
   const pucch_info&      mac_pdu  = pdu_test.info;
@@ -93,7 +93,7 @@ TEST(mac_fapi_ul_pucch_format1_pdu_conversor_test, ul_pucch_format1_pdu_valid_sh
   EXPECT_EQ(mac_pdu.uci_bits.harq_ack_nof_bits, format1->bit_len_harq.value());
 }
 
-TEST(mac_fapi_ul_pucch_format2_pdu_conversor_test, ul_pucch_format2_pdu_valid_should_pass)
+TEST(mac_fapi_ul_pucch_format2_pdu_conversor_test, pdu_fields_are_converted)
 {
   pucch_info_test_helper pdu_test = build_valid_pucch_format_2_pdu();
   const pucch_info&      mac_pdu  = pdu_test.info;
@@ -110,7 +110,7 @@ TEST(mac_fapi_ul_pucch_format2_pdu_conversor_test, ul_pucch_format2_pdu_valid_sh
   validate_f2_f3_f4_uci_bits(mac_pdu, *format2);
 }
 
-TEST(mac_fapi_ul_pucch_format3_pdu_conversor_test, ul_pucch_format3_pdu_valid_should_pass)
+TEST(mac_fapi_ul_pucch_format3_pdu_conversor_test, pdu_fields_are_converted)
 {
   pucch_info_test_helper pdu_test = build_valid_pucch_format_3_pdu();
   const pucch_info&      mac_pdu  = pdu_test.info;
@@ -128,7 +128,7 @@ TEST(mac_fapi_ul_pucch_format3_pdu_conversor_test, ul_pucch_format3_pdu_valid_sh
   validate_f2_f3_f4_uci_bits(mac_pdu, *format3);
 }
 
-TEST(mac_fapi_ul_pucch_format4_pdu_conversor_test, ul_pucch_format4_pdu_valid_should_pass)
+TEST(mac_fapi_ul_pucch_format4_pdu_conversor_test, pdu_fields_are_converted)
 {
   pucch_info_test_helper pdu_test = build_valid_pucch_format_4_pdu();
   const pucch_info&      mac_pdu  = pdu_test.info;

@@ -36,7 +36,7 @@ protected:
 
 } // namespace
 
-TEST_F(mac_to_fapi_pusch_fixture, valid_pusch_pdu_should_pass)
+TEST_F(mac_to_fapi_pusch_fixture, pdu_fields_are_converted)
 {
   fapi::ul_pusch_pdu fapi_pdu = convert();
 

@@ -20,7 +20,7 @@ static fapi::ul_prach_pdu convert_prach(const prach_occasion_info& mac_pdu)
   return fapi_pdu;
 }
 
-TEST(mac_fapi_ul_prach_pdu_conversor_test, valid_prach_pdu_should_pass)
+TEST(mac_fapi_ul_prach_pdu_conversor_test, pdu_fields_are_converted)
 {
   prach_occasion_info mac_pdu = build_valid_prach_occasion();
 

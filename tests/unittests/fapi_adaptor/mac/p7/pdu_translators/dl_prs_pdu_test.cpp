@@ -13,7 +13,7 @@ using namespace ocudu;
 using namespace fapi_adaptor;
 using namespace unittests;
 
-TEST(mac_fapi_prs_pdu_conversor_test, valid_pdu_should_pass)
+TEST(mac_fapi_prs_pdu_conversor_test, pdu_fields_are_converted)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
 

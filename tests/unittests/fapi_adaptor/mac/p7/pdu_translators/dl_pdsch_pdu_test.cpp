@@ -139,7 +139,7 @@ static void validate_precoding_matrix(const fapi::dl_pdsch_pdu& fapi_pdu,
   EXPECT_EQ(pdsch_cfg.nof_layers, pm_tools.second->get_precoding_config(*pmi).mimo.get_nof_layers());
 }
 
-TEST(mac_fapi_pdsch_pdu_conversor_test, valid_sib1_pdu_should_pass)
+TEST(mac_fapi_pdsch_pdu_conversor_test, sib1_pdu_fields_are_converted)
 {
   static constexpr unsigned nof_csi_pdus = 2;
 
@@ -153,7 +153,7 @@ TEST(mac_fapi_pdsch_pdu_conversor_test, valid_sib1_pdu_should_pass)
   validate_precoding_matrix(fapi_pdu, pm_tools, pdu_test.pdu.pdsch_cfg);
 }
 
-TEST(mac_fapi_pdsch_pdu_conversor_test, valid_rar_pdu_should_pass)
+TEST(mac_fapi_pdsch_pdu_conversor_test, rar_pdu_fields_are_converted)
 {
   static constexpr unsigned nof_csi_pdus = 2;
 
@@ -167,7 +167,7 @@ TEST(mac_fapi_pdsch_pdu_conversor_test, valid_rar_pdu_should_pass)
   validate_precoding_matrix(fapi_pdu, pm_tools, pdu_test.pdu.pdsch_cfg);
 }
 
-TEST(mac_fapi_pdsch_pdu_conversor_test, valid_dl_paging_pdu_should_pass)
+TEST(mac_fapi_pdsch_pdu_conversor_test, paging_pdu_fields_are_converted)
 {
   static constexpr unsigned nof_csi_pdus = 2;
 
@@ -181,7 +181,7 @@ TEST(mac_fapi_pdsch_pdu_conversor_test, valid_dl_paging_pdu_should_pass)
   validate_precoding_matrix(fapi_pdu, pm_tools, pdu_test.pdu.pdsch_cfg);
 }
 
-TEST(mac_fapi_pdsch_pdu_conversor_test, valid_dl_msg_alloc_pdu_should_pass)
+TEST(mac_fapi_pdsch_pdu_conversor_test, ue_pdu_fields_are_converted)
 {
   static constexpr unsigned nof_csi_pdus = 2;
 
