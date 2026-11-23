@@ -9,108 +9,147 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(dl_csi_pdu_builder, valid_resource_config_parameters_passes)
+TEST(dl_csi_rs_pdu_builder_test, resource_config_parameters_are_stored)
 {
+  static constexpr csi_rs_type     type          = csi_rs_type::CSI_RS_ZP;
+  static constexpr csi_rs_cdm_type cdm_type      = csi_rs_cdm_type::cdm8_FD2_TD4;
+  static constexpr unsigned        row           = 18;
+  static constexpr unsigned        scrambling_id = 523;
+
   dl_csi_rs_pdu         pdu;
   dl_csi_rs_pdu_builder builder(pdu);
 
-  csi_rs_type     type     = csi_rs_type::CSI_RS_ZP;
-  unsigned        row      = 10;
-  csi_rs_cdm_type cdm      = csi_rs_cdm_type::cdm8_FD2_TD4;
-  unsigned        scram_id = 523;
+  builder.set_csi_resource_config_parameters(type, row, cdm_type, scrambling_id);
 
-  builder.set_csi_resource_config_parameters(type, row, cdm, scram_id);
-
-  ASSERT_EQ(type, pdu.type);
-  ASSERT_EQ(row, pdu.row);
-  ASSERT_EQ(cdm, pdu.cdm_type);
-  ASSERT_EQ(scram_id, pdu.scramb_id);
+  EXPECT_EQ(type, pdu.type);
+  EXPECT_EQ(row, pdu.row);
+  EXPECT_EQ(cdm_type, pdu.cdm_type);
+  EXPECT_EQ(scrambling_id, pdu.scramb_id);
 }
 
-TEST(dl_csi_pdu_builder, valid_frequency_domain_parameters_passes)
+TEST(dl_csi_rs_pdu_builder_test, frequency_domain_parameters_are_stored)
 {
-  dl_csi_rs_pdu         pdu;
-  dl_csi_rs_pdu_builder builder(pdu);
+  static constexpr csi_rs_freq_density_type freq_density = csi_rs_freq_density_type::three;
 
-  bounded_bitset<12, false> freq_domain  = {0, 0, 1};
-  csi_rs_freq_density_type  freq_density = csi_rs_freq_density_type::one;
+  // Row 1 of TS 38.211 Table 7.4.1.5.3-1 (TRS) uses a 4-bit bitmap with a single bit set and density 3.
+  csi_rs::freq_allocation_mask_type freq_domain = {false, true, false, false};
+  dl_csi_rs_pdu                     pdu;
+  dl_csi_rs_pdu_builder             builder(pdu);
 
   builder.set_frequency_domain_parameters(freq_domain, freq_density);
 
-  ASSERT_EQ(freq_domain, pdu.freq_domain);
-  ASSERT_EQ(freq_density, pdu.freq_density);
+  EXPECT_EQ(freq_domain, pdu.freq_domain);
+  EXPECT_EQ(freq_density, pdu.freq_density);
 }
 
-TEST(dl_csi_pdu_builder, valid_time_domain_parameters_passes)
+TEST(dl_csi_rs_pdu_builder_test, time_domain_parameters_are_stored)
 {
+  static constexpr unsigned symb_l0 = 4;
+  static constexpr unsigned symb_l1 = 9;
+
   dl_csi_rs_pdu         pdu;
   dl_csi_rs_pdu_builder builder(pdu);
 
-  unsigned sym_l0 = 2;
-  unsigned sym_l1 = 3;
+  builder.set_time_domain_parameters(symb_l0, symb_l1);
 
-  builder.set_time_domain_parameters(sym_l0, sym_l1);
-
-  ASSERT_EQ(sym_l0, pdu.symb_L0);
-  ASSERT_EQ(sym_l1, pdu.symb_L1);
+  EXPECT_EQ(symb_l0, pdu.symb_L0);
+  EXPECT_EQ(symb_l1, pdu.symb_L1);
 }
 
-TEST(dl_csi_pdu_builder, valid_resource_block_parameters_passes)
+TEST(dl_csi_rs_pdu_builder_test, resource_block_parameters_are_stored)
 {
+  crb_interval          crbs = {12, 48};
   dl_csi_rs_pdu         pdu;
   dl_csi_rs_pdu_builder builder(pdu);
-
-  crb_interval crbs = {150, 200};
 
   builder.set_resource_block_parameters(crbs);
 
-  ASSERT_EQ(crbs, pdu.crbs);
+  EXPECT_EQ(crbs, pdu.crbs);
 }
 
-TEST(dl_csi_pdu_builder, valid_bwp_parameters_passes)
+TEST(dl_csi_rs_pdu_builder_test, bwp_parameters_are_stored)
 {
+  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
+  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+
+  crb_interval          bwp = {10, 60};
   dl_csi_rs_pdu         pdu;
   dl_csi_rs_pdu_builder builder(pdu);
 
-  subcarrier_spacing scs      = subcarrier_spacing::kHz60;
-  cyclic_prefix      cyclic_p = cyclic_prefix::NORMAL;
+  builder.set_bwp_parameters(scs, cp, bwp);
 
-  crb_interval bwp = {56U, 60U};
-
-  builder.set_bwp_parameters(scs, cyclic_p, bwp);
-
-  ASSERT_EQ(scs, pdu.scs);
-  ASSERT_EQ(cyclic_p, pdu.cp);
-  ASSERT_EQ(bwp, pdu.bwp);
+  EXPECT_EQ(scs, pdu.scs);
+  EXPECT_EQ(cp, pdu.cp);
+  EXPECT_EQ(bwp, pdu.bwp);
 }
 
-TEST(dl_csi_pdu_builder, valid_nr_tx_power_info_parameters_passes)
+TEST(dl_csi_rs_pdu_builder_test, nr_power_parameters_select_the_nr_power_profile)
 {
-  for (auto power : {0, -8}) {
-    dl_csi_rs_pdu         pdu;
-    dl_csi_rs_pdu_builder builder(pdu);
-
-    power_control_offset_ss ss = power_control_offset_ss::dB3;
-
-    builder.set_profile_nr_tx_power_info_parameters(power, ss);
-
-    const auto* profile_nr = std::get_if<fapi::dl_csi_rs_pdu::power_profile_nr>(&pdu.power_config);
-    ASSERT_TRUE(profile_nr != nullptr);
-    ASSERT_EQ(ss, profile_nr->pwr_control_offset_ss);
-    ASSERT_EQ(power, profile_nr->pwr_control_offset_db);
-  }
-}
-
-TEST(dl_csi_pdu_builder, valid_sss_tx_power_info_parameters_passes)
-{
-  const float power_offset_db = 10;
+  static constexpr power_control_offset_ss power_control_offset_ss_dB = power_control_offset_ss::dB3;
+  static constexpr int                     power_control_offset_dB    = -8;
 
   dl_csi_rs_pdu         pdu;
   dl_csi_rs_pdu_builder builder(pdu);
 
-  builder.set_profile_sss_tx_power_info_parameters(power_offset_db);
+  builder.set_profile_nr_tx_power_info_parameters(power_control_offset_dB, power_control_offset_ss_dB);
 
-  const auto* profile_sss = std::get_if<fapi::dl_csi_rs_pdu::power_profile_sss>(&pdu.power_config);
-  ASSERT_TRUE(profile_sss != nullptr);
-  ASSERT_EQ(power_offset_db, profile_sss->pwr_offset_db);
+  const auto* profile = std::get_if<dl_csi_rs_pdu::power_profile_nr>(&pdu.power_config);
+  ASSERT_NE(profile, nullptr);
+  EXPECT_EQ(power_control_offset_dB, profile->pwr_control_offset_db);
+  EXPECT_EQ(power_control_offset_ss_dB, profile->pwr_control_offset_ss);
 }
+
+TEST(dl_csi_rs_pdu_builder_test, sss_power_parameters_select_the_sss_power_profile)
+{
+  static constexpr float power_offset_dB = -4.5F;
+
+  dl_csi_rs_pdu         pdu;
+  dl_csi_rs_pdu_builder builder(pdu);
+
+  builder.set_profile_nr_tx_power_info_parameters(0, power_control_offset_ss::dB0)
+      .set_profile_sss_tx_power_info_parameters(power_offset_dB);
+
+  const auto* profile = std::get_if<dl_csi_rs_pdu::power_profile_sss>(&pdu.power_config);
+  ASSERT_NE(profile, nullptr);
+  EXPECT_FLOAT_EQ(power_offset_dB, profile->pwr_offset_db);
+}
+
+namespace {
+
+/// Power control offset SS value in dB with its FAPI enumeration.
+struct power_control_offset_ss_param {
+  int                     value_dB;
+  power_control_offset_ss value;
+};
+
+/// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
+void PrintTo(const power_control_offset_ss_param& param, std::ostream* os)
+{
+  *os << fmt::format("{}dB", param.value_dB);
+}
+
+class power_control_offset_ss_fixture : public ::testing::TestWithParam<power_control_offset_ss_param>
+{};
+
+} // namespace
+
+TEST_P(power_control_offset_ss_fixture, conversion_from_dB_returns_the_enumeration)
+{
+  EXPECT_EQ(GetParam().value, to_power_control_offset_ss(GetParam().value_dB));
+}
+
+TEST_P(power_control_offset_ss_fixture, conversion_to_int_returns_the_dB_value)
+{
+  EXPECT_EQ(GetParam().value_dB, to_int(GetParam().value));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    power_control_offset_ss_values,
+    power_control_offset_ss_fixture,
+    ::testing::Values(power_control_offset_ss_param{.value_dB = -3, .value = power_control_offset_ss::dB_minus_3},
+                      power_control_offset_ss_param{.value_dB = 0, .value = power_control_offset_ss::dB0},
+                      power_control_offset_ss_param{.value_dB = 3, .value = power_control_offset_ss::dB3},
+                      power_control_offset_ss_param{.value_dB = 6, .value = power_control_offset_ss::dB6}),
+    [](const ::testing::TestParamInfo<power_control_offset_ss_param>& param_info) {
+      return fmt::format("{}{}dB", param_info.param.value_dB < 0 ? "minus_" : "", std::abs(param_info.param.value_dB));
+    });

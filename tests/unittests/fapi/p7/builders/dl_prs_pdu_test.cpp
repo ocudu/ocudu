@@ -10,86 +10,119 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(dl_prs_pdu_builder, valid_basic_parameters_passes)
+TEST(dl_prs_pdu_builder_test, bwp_parameters_are_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
+
+  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
+  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
 
-  subcarrier_spacing scs = subcarrier_spacing::kHz30;
-  cyclic_prefix      cp  = cyclic_prefix::NORMAL;
   builder.set_bwp_parameters(scs, cp);
 
-  ASSERT_EQ(scs, pdu.scs);
-  ASSERT_EQ(cp, pdu.cp);
+  EXPECT_EQ(scs, pdu.scs);
+  EXPECT_EQ(cp, pdu.cp);
 }
 
-TEST(dl_prs_pdu_builder, valid_n_id_parameter_passes)
+TEST(dl_prs_pdu_builder_test, sequence_identifier_is_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
+
+  static constexpr unsigned n_id = 4095;
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
 
-  unsigned nid = 10;
-  builder.set_n_id(nid);
+  builder.set_n_id(n_id);
 
-  ASSERT_EQ(nid, pdu.nid_prs);
+  EXPECT_EQ(n_id, pdu.nid_prs);
 }
 
-TEST(dl_prs_pdu_builder, valid_symbol_parameters_passes)
+TEST(dl_prs_pdu_builder_test, symbol_parameters_are_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
+
+  static constexpr prs_num_symbols nof_symbols  = prs_num_symbols::six;
+  static constexpr unsigned        first_symbol = 2;
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
 
-  prs_num_symbols nof_symbols  = prs_num_symbols::six;
-  unsigned        first_symbol = 2;
   builder.set_symbol_parameters(nof_symbols, first_symbol);
 
-  ASSERT_EQ(nof_symbols, pdu.num_symbols);
-  ASSERT_EQ(first_symbol, pdu.first_symbol);
+  EXPECT_EQ(nof_symbols, pdu.num_symbols);
+  EXPECT_EQ(first_symbol, pdu.first_symbol);
 }
 
-TEST(dl_prs_pdu_builder, valid_rb_parameters_passes)
+TEST(dl_prs_pdu_builder_test, resource_block_parameters_are_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
 
+  crb_interval       crbs = {24, 72};
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
 
-  crb_interval crbs = {2, 10};
   builder.set_rb_parameters(crbs);
 
-  ASSERT_EQ(crbs, pdu.crbs);
+  EXPECT_EQ(crbs, pdu.crbs);
 }
 
-TEST(dl_prs_pdu_builder, valid_power_offset_parameter_passes)
+TEST(dl_prs_pdu_builder_test, power_offset_is_stored)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
+
+  static constexpr float power_offset_dB = -10.5F;
+
+  dl_prs_pdu         pdu;
+  dl_prs_pdu_builder builder(pdu);
+
+  builder.set_power_offset(power_offset_dB);
+
+  EXPECT_EQ(power_offset_dB, pdu.prs_power_offset_db);
+}
+
+TEST(dl_prs_pdu_builder_test, missing_power_offset_leaves_it_empty)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
 
-  std::optional<float> power = -10;
-  builder.set_power_offset(power);
+  builder.set_power_offset(std::nullopt);
 
-  ASSERT_EQ(power, pdu.prs_power_offset_db);
+  EXPECT_FALSE(pdu.prs_power_offset_db.has_value());
 }
 
-TEST(dl_prs_pdu_builder, valid_comb_parameters_passes)
+TEST(dl_prs_pdu_builder_test, comb_parameters_are_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
+
+  static constexpr prs_comb_size comb_size   = prs_comb_size::twelve;
+  static constexpr unsigned      comb_offset = 11;
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
 
-  prs_comb_size comb_size   = prs_comb_size::twelve;
-  unsigned      comb_offset = 2;
   builder.set_comb_parameters(comb_size, comb_offset);
 
-  ASSERT_EQ(comb_size, pdu.comb_size);
-  ASSERT_EQ(comb_offset, pdu.comb_offset);
+  EXPECT_EQ(comb_size, pdu.comb_size);
+  EXPECT_EQ(comb_offset, pdu.comb_offset);
+}
+
+TEST(dl_prs_pdu_builder_test, precoding_builder_writes_the_pdu_precoding)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
+
+  static constexpr unsigned prg_size = 52;
+
+  beam_identifier    beam_id = to_beam_id(3);
+  dl_prs_pdu         pdu;
+  dl_prs_pdu_builder builder(pdu);
+
+  builder.get_tx_precoding_and_beamforming_pdu_builder().set_prg_parameters(prg_size).set_beams({beam_id});
+
+  EXPECT_EQ(prg_size, pdu.precoding_and_beamforming.prg_size);
+  EXPECT_EQ(precoding_beam_list({beam_id}), pdu.precoding_and_beamforming.prg.beams);
 }
