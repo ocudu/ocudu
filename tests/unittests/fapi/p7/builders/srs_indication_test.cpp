@@ -9,74 +9,99 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(srs_indication_builder, valid_srs_indication_passes)
+/// RNTI of the UE that transmitted the SRS.
+static constexpr rnti_t test_rnti = to_rnti(0x4601);
+
+TEST(srs_indication_builder_test, set_slot_stores_the_slot)
 {
+  slot_point             slot(subcarrier_spacing::kHz30, 13, 12);
   srs_indication         msg;
   srs_indication_builder builder(msg);
 
-  auto     scs        = subcarrier_spacing::kHz30;
-  unsigned sfn        = 13;
-  unsigned slot_index = 12;
-  auto     slot       = slot_point(scs, sfn, slot_index);
   builder.set_slot(slot);
 
-  rnti_t rnti        = to_rnti(3);
-  auto   pdu_builder = builder.set_pdu(rnti);
-
-  std::optional<phy_time_unit> timing = phy_time_unit::from_seconds(0);
-
-  pdu_builder.set_metrics_parameters(timing);
-
-  std::array<cf_t, 4> values = {0, 0, 0, 0};
-  srs_channel_matrix  matrix(values, 2, 2);
-  pdu_builder.set_codebook_report_matrix(matrix);
-
-  ASSERT_EQ(slot, msg.slot);
-
-  ASSERT_EQ(0U, msg.pdu.handle);
-  ASSERT_EQ(rnti, msg.pdu.rnti);
-
-  ASSERT_EQ(timing ? timing.value() : phy_time_unit(), msg.pdu.timing_advance_offset);
-  ASSERT_NE(msg.pdu.matrix, std::nullopt);
-  ASSERT_EQ(matrix.get_nof_rx_ports(), msg.pdu.matrix->get_nof_rx_ports());
-  ASSERT_EQ(matrix.get_nof_tx_ports(), msg.pdu.matrix->get_nof_tx_ports());
+  EXPECT_EQ(slot, msg.slot);
 }
 
-TEST(srs_indication_builder, valid_srs_indication_with_positioning_report_passes)
+TEST(srs_indication_builder_test, set_pdu_stores_the_rnti_and_no_report)
 {
   srs_indication         msg;
   srs_indication_builder builder(msg);
 
-  auto     scs        = subcarrier_spacing::kHz30;
-  unsigned sfn        = 13;
-  unsigned slot_index = 12;
-  auto     slot       = slot_point(scs, sfn, slot_index);
-  builder.set_slot(slot);
+  builder.set_pdu(test_rnti);
 
-  rnti_t rnti        = to_rnti(3);
-  auto   pdu_builder = builder.set_pdu(rnti);
+  EXPECT_EQ(0, msg.pdu.handle);
+  EXPECT_EQ(test_rnti, msg.pdu.rnti);
+  EXPECT_FALSE(msg.pdu.timing_advance_offset.has_value());
+  EXPECT_FALSE(msg.pdu.matrix.has_value());
+  EXPECT_FALSE(msg.pdu.positioning.has_value());
+}
 
-  std::optional<phy_time_unit> timing = phy_time_unit::from_seconds(0);
+TEST(srs_indication_builder_test, set_metrics_parameters_stores_the_timing_advance_offset)
+{
+  phy_time_unit          timing_advance_offset = phy_time_unit::from_units_of_Tc(128);
+  srs_indication         msg;
+  srs_indication_builder builder(msg);
 
-  pdu_builder.set_metrics_parameters(timing);
+  builder.set_pdu(test_rnti).set_metrics_parameters(timing_advance_offset);
 
-  std::optional<phy_time_unit>   ul_relative_toa = phy_time_unit::from_units_of_Tc(28);
-  std::optional<fapi_power_unit> rsrp            = fapi_power_unit(-50, 0, 0);
-  std::optional<float>           azimuth_aoa_deg = -45.5F;
-  std::optional<float>           zenith_aoa_deg  = 90.1F;
+  EXPECT_EQ(timing_advance_offset, msg.pdu.timing_advance_offset);
+}
 
-  pdu_builder.set_positioning_report_parameters(ul_relative_toa, rsrp, azimuth_aoa_deg, zenith_aoa_deg);
+TEST(srs_indication_builder_test, codebook_report_copies_every_matrix_coefficient)
+{
+  static constexpr unsigned nof_rx_ports = 2;
+  static constexpr unsigned nof_tx_ports = 2;
 
-  ASSERT_EQ(slot, msg.slot);
+  srs_channel_matrix     matrix({{1, 2}, {3, -4}, {-5, 6}, {7, 0}}, nof_rx_ports, nof_tx_ports);
+  srs_indication         msg;
+  srs_indication_builder builder(msg);
 
-  ASSERT_EQ(0U, msg.pdu.handle);
-  ASSERT_EQ(rnti, msg.pdu.rnti);
+  builder.set_pdu(test_rnti).set_codebook_report_matrix(matrix);
 
-  ASSERT_EQ(timing ? timing.value() : phy_time_unit(), msg.pdu.timing_advance_offset);
-  ASSERT_NE(msg.pdu.positioning, std::nullopt);
+  EXPECT_FALSE(msg.pdu.positioning.has_value());
+  ASSERT_TRUE(msg.pdu.matrix.has_value());
+  const srs_channel_matrix& reported = *msg.pdu.matrix;
+  ASSERT_EQ(nof_rx_ports, reported.get_nof_rx_ports());
+  ASSERT_EQ(nof_tx_ports, reported.get_nof_tx_ports());
+  for (unsigned i_rx = 0; i_rx != nof_rx_ports; ++i_rx) {
+    for (unsigned i_tx = 0; i_tx != nof_tx_ports; ++i_tx) {
+      SCOPED_TRACE(fmt::format("rx_port={} tx_port={}", i_rx, i_tx));
+      EXPECT_EQ(matrix.get_coefficient(i_rx, i_tx), reported.get_coefficient(i_rx, i_tx));
+    }
+  }
+}
 
-  ASSERT_EQ(ul_relative_toa, msg.pdu.positioning->ul_relative_toa);
-  ASSERT_EQ(rsrp, msg.pdu.positioning->rsrp);
-  ASSERT_EQ(azimuth_aoa_deg, msg.pdu.positioning->azimuth_aoa_deg);
-  ASSERT_EQ(zenith_aoa_deg, msg.pdu.positioning->zenith_aoa_deg);
+TEST(srs_indication_builder_test, positioning_report_stores_every_measurement)
+{
+  srs_positioning_report report = {.ul_relative_toa = phy_time_unit::from_units_of_Tc(28),
+                                   .rsrp            = fapi_power_unit(-50.F, 0.F, 0.F),
+                                   .azimuth_aoa_deg = -45.5F,
+                                   .zenith_aoa_deg  = 90.25F};
+  srs_indication         msg;
+  srs_indication_builder builder(msg);
+
+  builder.set_pdu(test_rnti).set_positioning_report_parameters(
+      report.ul_relative_toa, report.rsrp, report.azimuth_aoa_deg, report.zenith_aoa_deg);
+
+  EXPECT_FALSE(msg.pdu.matrix.has_value());
+  ASSERT_TRUE(msg.pdu.positioning.has_value());
+  EXPECT_EQ(report.ul_relative_toa, msg.pdu.positioning->ul_relative_toa);
+  EXPECT_EQ(report.rsrp, msg.pdu.positioning->rsrp);
+  EXPECT_EQ(report.azimuth_aoa_deg, msg.pdu.positioning->azimuth_aoa_deg);
+  EXPECT_EQ(report.zenith_aoa_deg, msg.pdu.positioning->zenith_aoa_deg);
+}
+
+TEST(srs_indication_builder_test, positioning_report_without_measurements_is_present_but_empty)
+{
+  srs_indication         msg;
+  srs_indication_builder builder(msg);
+
+  builder.set_pdu(test_rnti).set_positioning_report_parameters(std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+
+  ASSERT_TRUE(msg.pdu.positioning.has_value());
+  EXPECT_FALSE(msg.pdu.positioning->ul_relative_toa.has_value());
+  EXPECT_FALSE(msg.pdu.positioning->rsrp.has_value());
+  EXPECT_FALSE(msg.pdu.positioning->azimuth_aoa_deg.has_value());
+  EXPECT_FALSE(msg.pdu.positioning->zenith_aoa_deg.has_value());
 }

@@ -8,50 +8,45 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(rx_data_indication_builder, valid_basic_parameters_passes)
+TEST(rx_data_indication_builder_test, set_slot_stores_the_slot)
 {
-  auto     scs        = subcarrier_spacing::kHz240;
-  unsigned sfn        = 600;
-  unsigned slot_index = 40;
-  auto     slot       = slot_point(scs, sfn, slot_index);
-
+  slot_point                 slot(subcarrier_spacing::kHz120, 600, 40);
   rx_data_indication         msg;
   rx_data_indication_builder builder(msg);
 
   builder.set_slot(slot);
 
-  ASSERT_EQ(slot, msg.slot);
+  EXPECT_EQ(slot, msg.slot);
 }
 
-TEST(rx_data_indication_builder, add_custom_pdu_passes)
+TEST(rx_data_indication_builder_test, set_pdu_references_the_transport_block)
 {
-  static_vector<uint8_t, 18> transport_block = {1, 2, 3, 4, 5};
-
-  rnti_t    rnti = to_rnti(29);
-  harq_id_t harq = to_harq_id(14);
-
+  std::array<uint8_t, 5>     transport_block = {1, 2, 3, 4, 5};
+  rnti_t                     rnti            = to_rnti(0x4601);
+  harq_id_t                  harq_id         = to_harq_id(14);
   rx_data_indication         msg;
   rx_data_indication_builder builder(msg);
 
-  builder.set_pdu(rnti, harq, {transport_block});
+  builder.set_pdu(rnti, harq_id, transport_block);
 
-  ASSERT_EQ(0, msg.pdu.handle);
-  ASSERT_EQ(rnti, msg.pdu.rnti);
-  ASSERT_EQ(harq, msg.pdu.harq_id);
-  ASSERT_EQ(transport_block.size(), msg.pdu.transport_block.size());
-  ASSERT_EQ(transport_block.data(), msg.pdu.transport_block.data());
+  const rx_data_indication_pdu& pdu = msg.pdu;
+  EXPECT_EQ(0, pdu.handle);
+  EXPECT_EQ(rnti, pdu.rnti);
+  EXPECT_EQ(harq_id, pdu.harq_id);
+  EXPECT_FALSE(pdu.rapid.has_value());
+  // The PDU points to the given buffer, it does not copy it.
+  EXPECT_EQ(transport_block.data(), pdu.transport_block.data());
+  EXPECT_EQ(transport_block.size(), pdu.transport_block.size());
 }
 
-TEST(rx_data_indication_builder, valid_rapid_passes)
+TEST(rx_data_indication_builder_test, set_rapid_parameter_stores_the_rapid)
 {
+  static constexpr uint8_t rapid = 42;
+
   rx_data_indication         msg;
   rx_data_indication_builder builder(msg);
-
-  ASSERT_FALSE(msg.pdu.rapid.has_value());
-
-  uint8_t rapid = 10;
 
   builder.set_rapid_parameter(rapid);
 
-  ASSERT_EQ(msg.pdu.rapid, rapid);
+  EXPECT_EQ(rapid, msg.pdu.rapid);
 }

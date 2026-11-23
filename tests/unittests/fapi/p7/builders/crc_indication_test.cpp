@@ -8,95 +8,118 @@
 using namespace ocudu;
 using namespace fapi;
 
-TEST(crc_indication_builder, valid_indication_passes)
-{
-  for (unsigned i = 0; i != 2; ++i) {
-    crc_indication         msg;
-    crc_indication_builder builder(msg);
+namespace {
 
-    auto     scs        = subcarrier_spacing::kHz30;
-    unsigned sfn        = 100;
-    unsigned slot_index = 15;
-    auto     slot       = slot_point(scs, sfn, slot_index);
-
-    builder.set_slot(slot);
-
-    rnti_t    rnti          = to_rnti(10);
-    harq_id_t harq_id       = to_harq_id(0);
-    uint8_t   tb_crc_status = 0;
-
-    std::optional<float> ul_sinr_dB;
-    ul_sinr_dB.emplace(-65);
-
-    std::optional<phy_time_unit> timing_advance_offset;
-    timing_advance_offset.emplace(phy_time_unit::from_seconds(30));
-
-    std::optional<fapi_power_unit> rssi;
-    rssi.emplace(fapi_power_unit{-64, 0, 0});
-
-    std::optional<fapi_power_unit> rsrp;
-    rsrp.emplace(fapi_power_unit{-100, 0, 0});
-
-    builder.set_pdu(rnti, harq_id, tb_crc_status, ul_sinr_dB, timing_advance_offset, rssi, rsrp);
-
-    ASSERT_EQ(slot, msg.slot);
-
-    ASSERT_EQ(0, msg.pdu.handle);
-    ASSERT_EQ(harq_id, msg.pdu.harq_id);
-    ASSERT_EQ(rnti, msg.pdu.rnti);
-    ASSERT_EQ(tb_crc_status, msg.pdu.tb_crc_status_ok);
-    ASSERT_EQ(ul_sinr_dB, msg.pdu.ul_sinr_metric_dB);
-    ASSERT_EQ(timing_advance_offset ? timing_advance_offset.value() : phy_time_unit(), msg.pdu.timing_advance_offset);
-    ASSERT_EQ(rssi, msg.pdu.rssi);
-    ASSERT_EQ(rsrp, msg.pdu.rsrp);
-  }
-}
-
-TEST(crc_indication_builder, valid_indication_with_no_metrics_passes)
-{
-  crc_indication         msg;
-  crc_indication_builder builder(msg);
-
-  auto     scs        = subcarrier_spacing::kHz30;
-  unsigned sfn        = 100;
-  unsigned slot_index = 15;
-  auto     slot       = slot_point(scs, sfn, slot_index);
-
-  builder.set_slot(slot);
-
-  rnti_t    rnti          = to_rnti(10);
-  harq_id_t harq_id       = to_harq_id(0);
-  uint8_t   tb_crc_status = 0;
-
-  std::optional<float>           ul_sinr_dB;
+/// Inputs of the CRC.indication PDU builder.
+struct crc_pdu_inputs {
+  rnti_t                         rnti;
+  harq_id_t                      harq_id;
+  bool                           tb_crc_status_ok;
+  std::optional<float>           ul_sinr_metric_dB;
   std::optional<phy_time_unit>   timing_advance_offset;
   std::optional<fapi_power_unit> rssi;
   std::optional<fapi_power_unit> rsrp;
+};
 
-  builder.set_pdu(rnti, harq_id, tb_crc_status, ul_sinr_dB, timing_advance_offset, rssi, rsrp);
+} // namespace
 
-  ASSERT_EQ(slot, msg.slot);
+/// RNTI of the UE that transmitted the transport block.
+static constexpr rnti_t test_rnti = to_rnti(0x4601);
+/// HARQ process of the transport block.
+static constexpr harq_id_t test_harq_id = to_harq_id(5);
 
-  ASSERT_EQ(0, msg.pdu.handle);
-  ASSERT_EQ(harq_id, msg.pdu.harq_id);
-  ASSERT_EQ(rnti, msg.pdu.rnti);
-  ASSERT_EQ(tb_crc_status, msg.pdu.tb_crc_status_ok);
-  ASSERT_EQ(ul_sinr_dB, msg.pdu.ul_sinr_metric_dB);
-  ASSERT_EQ(timing_advance_offset, msg.pdu.timing_advance_offset);
-  ASSERT_FALSE(msg.pdu.rssi.has_value());
-  ASSERT_FALSE(msg.pdu.rsrp.has_value());
+/// Returns PDU inputs of a transport block that passed the CRC, with every optional metric present.
+static crc_pdu_inputs build_inputs_with_metrics()
+{
+  return crc_pdu_inputs{.rnti                  = test_rnti,
+                        .harq_id               = test_harq_id,
+                        .tb_crc_status_ok      = true,
+                        .ul_sinr_metric_dB     = 18.5F,
+                        .timing_advance_offset = phy_time_unit::from_seconds(1e-6),
+                        .rssi                  = fapi_power_unit(-64.F, 0.F, 0.F),
+                        .rsrp                  = fapi_power_unit(-100.F, 0.F, 0.F)};
 }
 
-TEST(crc_indication_builder, valid_rapid_passes)
+/// Returns PDU inputs of a transport block that failed the CRC, without any optional metric.
+static crc_pdu_inputs build_inputs_without_metrics()
+{
+  return crc_pdu_inputs{.rnti                  = test_rnti,
+                        .harq_id               = test_harq_id,
+                        .tb_crc_status_ok      = false,
+                        .ul_sinr_metric_dB     = std::nullopt,
+                        .timing_advance_offset = std::nullopt,
+                        .rssi                  = std::nullopt,
+                        .rsrp                  = std::nullopt};
+}
+
+/// Builds a CRC.indication message containing a PDU built from the given inputs.
+static crc_indication build_crc_indication(const crc_pdu_inputs& inputs)
 {
   crc_indication         msg;
   crc_indication_builder builder(msg);
+  builder.set_pdu(inputs.rnti,
+                  inputs.harq_id,
+                  inputs.tb_crc_status_ok,
+                  inputs.ul_sinr_metric_dB,
+                  inputs.timing_advance_offset,
+                  inputs.rssi,
+                  inputs.rsrp);
+  return msg;
+}
 
-  ASSERT_FALSE(msg.pdu.rapid.has_value());
+TEST(crc_indication_builder_test, set_slot_stores_the_slot)
+{
+  slot_point             slot(subcarrier_spacing::kHz30, 100, 15);
+  crc_indication         msg;
+  crc_indication_builder builder(msg);
 
-  uint8_t rapid = 10;
+  builder.set_slot(slot);
+
+  EXPECT_EQ(slot, msg.slot);
+}
+
+TEST(crc_indication_builder_test, pdu_with_all_metrics_stores_every_field)
+{
+  crc_pdu_inputs inputs = build_inputs_with_metrics();
+
+  crc_indication msg = build_crc_indication(inputs);
+
+  const crc_ind_pdu& pdu = msg.pdu;
+  EXPECT_EQ(0, pdu.handle);
+  EXPECT_EQ(inputs.rnti, pdu.rnti);
+  EXPECT_EQ(inputs.harq_id, pdu.harq_id);
+  EXPECT_EQ(inputs.tb_crc_status_ok, pdu.tb_crc_status_ok);
+  EXPECT_EQ(inputs.ul_sinr_metric_dB, pdu.ul_sinr_metric_dB);
+  EXPECT_EQ(inputs.timing_advance_offset, pdu.timing_advance_offset);
+  EXPECT_EQ(inputs.rssi, pdu.rssi);
+  EXPECT_EQ(inputs.rsrp, pdu.rsrp);
+  EXPECT_FALSE(pdu.rapid.has_value());
+}
+
+TEST(crc_indication_builder_test, pdu_without_metrics_leaves_the_metrics_empty)
+{
+  crc_pdu_inputs inputs = build_inputs_without_metrics();
+
+  crc_indication msg = build_crc_indication(inputs);
+
+  const crc_ind_pdu& pdu = msg.pdu;
+  EXPECT_EQ(inputs.rnti, pdu.rnti);
+  EXPECT_EQ(inputs.harq_id, pdu.harq_id);
+  EXPECT_EQ(inputs.tb_crc_status_ok, pdu.tb_crc_status_ok);
+  EXPECT_FALSE(pdu.ul_sinr_metric_dB.has_value());
+  EXPECT_FALSE(pdu.timing_advance_offset.has_value());
+  EXPECT_FALSE(pdu.rssi.has_value());
+  EXPECT_FALSE(pdu.rsrp.has_value());
+}
+
+TEST(crc_indication_builder_test, set_rapid_parameter_stores_the_rapid)
+{
+  static constexpr uint8_t rapid = 42;
+
+  crc_indication         msg;
+  crc_indication_builder builder(msg);
 
   builder.set_rapid_parameter(rapid);
 
-  ASSERT_EQ(msg.pdu.rapid, rapid);
+  EXPECT_EQ(rapid, msg.pdu.rapid);
 }
