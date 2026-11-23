@@ -409,7 +409,6 @@ int main(int argc, char** argv)
     pusch_decoder::configuration dec_cfg = {};
 
     // Prepare decoder configuration.
-    dec_cfg.new_data            = true;
     dec_cfg.nof_ldpc_iterations = nof_ldpc_iterations;
     dec_cfg.use_early_stop      = use_early_stop;
     dec_cfg.base_graph          = cfg.base_graph;
@@ -450,7 +449,6 @@ int main(int argc, char** argv)
 
     // Prepare decoder configuration.
     dec_cfg                     = {};
-    dec_cfg.new_data            = true;
     dec_cfg.nof_ldpc_iterations = nof_ldpc_iterations;
     dec_cfg.use_early_stop      = use_early_stop;
     dec_cfg.base_graph          = cfg.base_graph;

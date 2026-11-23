@@ -22,8 +22,8 @@ public:
   ///
   /// Public interface to access the buffer pool for sequenced decoding, locking, and unlocking the underlying buffer.
   ///
-  /// The implementation must be thread safe. In other words, unlock() and release() might be called from different
-  /// threads.
+  /// The implementation must be thread safe. In other words, on_discard(), on_complete_decode() and
+  /// on_successful_decode() might be called from different threads.
   class buffer_management : public rx_buffer
   {
   public:
@@ -37,13 +37,27 @@ public:
                                        unsigned                    codeblock_id,
                                        rx_buffer_decoder_callback& decoder_callback) = 0;
 
-    /// \brief Unlocks the buffer.
+    /// \brief Unlocks the buffer without decoding it.
+    ///
+    /// The buffer contents are untouched. If the reservation was for new data, the next reservation sees the buffer as
+    /// new data too.
+    ///
     /// \param[in] retransmission Retransmission identifier.
-    virtual void unlock(unsigned retransmission) = 0;
+    virtual void on_discard(unsigned retransmission) = 0;
 
-    /// \brief Releases (after unlocking) the buffer resources.
+    /// \brief Unlocks the buffer after decoding it without completing the transport block.
+    ///
+    /// The transport block CRC failed or more repetitions are expected. The buffer is no longer new data.
+    ///
     /// \param[in] retransmission Retransmission identifier.
-    virtual void release(unsigned retransmission) = 0;
+    virtual void on_complete_decode(unsigned retransmission) = 0;
+
+    /// \brief Unlocks and releases the buffer after decoding the transport block successfully.
+    ///
+    /// The transport block CRC passed and there are no more repetitions.
+    ///
+    /// \param[in] retransmission Retransmission identifier.
+    virtual void on_successful_decode(unsigned retransmission) = 0;
   };
 
   /// Builds an invalid buffer.
@@ -57,11 +71,11 @@ public:
   {
   }
 
-  /// Destructor - it unlocks the buffer.
+  /// Destructor - it discards the buffer.
   ~unique_rx_buffer()
   {
     if (ptr != nullptr) {
-      ptr->unlock(retransmission);
+      ptr->on_discard(retransmission);
       ptr = nullptr;
     }
   }
@@ -80,9 +94,9 @@ public:
   /// Move assignment operator.
   unique_rx_buffer& operator=(unique_rx_buffer&& other) noexcept
   {
-    // Unlock current soft buffer if it is actually not unlocked.
+    // Discard the current buffer if it is still locked.
     if (ptr != nullptr) {
-      ptr->unlock(retransmission);
+      ptr->on_discard(retransmission);
     }
 
     // Move the other soft buffer ownership to the current soft buffer.
@@ -120,19 +134,27 @@ public:
   /// Overload conversion to bool.
   explicit operator bool() const noexcept { return is_valid(); }
 
-  /// Unlock and releases the buffer resources.
-  void release()
+  /// Unlocks the buffer without decoding it. See \ref buffer_management::on_discard.
+  void on_discard()
   {
-    ocudu_assert(ptr != nullptr, "Invalid buffer for releasing.");
-    ptr->release(retransmission);
+    ocudu_assert(ptr != nullptr, "Invalid buffer for discarding.");
+    ptr->on_discard(retransmission);
     ptr = nullptr;
   }
 
-  /// Unlocks the buffer resources.
-  void unlock()
+  /// Unlocks the buffer after an incomplete decode. See \ref buffer_management::on_complete_decode.
+  void on_complete_decode()
   {
-    ocudu_assert(ptr != nullptr, "Invalid buffer for unlocking.");
-    ptr->unlock(retransmission);
+    ocudu_assert(ptr != nullptr, "Invalid buffer for completing the decode.");
+    ptr->on_complete_decode(retransmission);
+    ptr = nullptr;
+  }
+
+  /// Unlocks and releases the buffer after a successful decode. See \ref buffer_management::on_successful_decode.
+  void on_successful_decode()
+  {
+    ocudu_assert(ptr != nullptr, "Invalid buffer for a successful decode.");
+    ptr->on_successful_decode(retransmission);
     ptr = nullptr;
   }
 

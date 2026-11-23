@@ -29,10 +29,10 @@ void pusch_decoder_empty_impl::set_nof_softbits(units::bits /* nof_softbits */)
   // Do nothing.
 }
 
-void pusch_decoder_empty_impl::decoder_buffer_impl::new_data(span<uint8_t>                       transport_block,
-                                                             ocudu::unique_rx_buffer             rm_buffer_,
-                                                             ocudu::pusch_decoder_notifier&      notifier_,
-                                                             const pusch_decoder::configuration& cfg)
+void pusch_decoder_empty_impl::decoder_buffer_impl::new_data(span<uint8_t>                  transport_block,
+                                                             ocudu::unique_rx_buffer        rm_buffer_,
+                                                             ocudu::pusch_decoder_notifier& notifier_,
+                                                             const pusch_decoder::configuration& /* cfg */)
 {
   // Erase transport block contents from a previous transmission.
   ocuduvec::zero(transport_block);
@@ -41,7 +41,6 @@ void pusch_decoder_empty_impl::decoder_buffer_impl::new_data(span<uint8_t>      
   rm_buffer = std::move(rm_buffer_);
   ocudu_assert(rm_buffer, "Invalid buffer.");
   notifier       = &notifier_;
-  is_new_data    = cfg.new_data;
   softbits_count = 0;
 }
 
@@ -68,13 +67,8 @@ void pusch_decoder_empty_impl::decoder_buffer_impl::on_end_softbits()
   result.nof_codeblocks_total = 0;
   result.tb_crc_ok            = false;
 
-  // Reset rate matching data if it a new transmission.
-  if (is_new_data) {
-    rm_buffer->zero_all_cb_soft_bits();
-  }
-
-  // Unlock buffer for a retransmissions.
-  rm_buffer.unlock();
+  // Discard the buffer - nothing has been decoded.
+  rm_buffer.on_discard();
 
   // Notify completion.
   notifier->on_sch_data(result);

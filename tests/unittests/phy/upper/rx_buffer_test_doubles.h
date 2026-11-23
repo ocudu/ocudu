@@ -6,7 +6,6 @@
 #pragma once
 
 #include "ocudu/adt/tensor.h"
-#include "ocudu/ocuduvec/zero.h"
 #include "ocudu/phy/upper/rx_buffer_decoder_callback.h"
 #include "ocudu/phy/upper/unique_rx_buffer.h"
 
@@ -57,11 +56,10 @@ public:
     return hard_bits[codeblock_id].first(data_size);
   }
 
-  void zero_all_cb_soft_bits() override
+  bool is_new_data() const override
   {
-    for (unsigned i_cb = 0, i_cb_end = soft_bits.get_dimensions_size().back(); i_cb != i_cb_end; ++i_cb) {
-      ocuduvec::zero(soft_bits.get_view<1>({i_cb}));
-    }
+    ++const_count;
+    return new_data;
   }
 
   void decode_cb_in_sequence(unsigned                    retransmission,
@@ -77,9 +75,22 @@ public:
     return true;
   }
 
-  void unlock(unsigned) override { locked = false; }
+  void on_discard(unsigned) override { locked = false; }
 
-  void release(unsigned) override { locked = false; }
+  void on_complete_decode(unsigned) override
+  {
+    locked   = false;
+    new_data = false;
+  }
+
+  void on_successful_decode(unsigned) override
+  {
+    locked   = false;
+    new_data = false;
+  }
+
+  /// Sets the new data flag.
+  void set_new_data(bool new_data_) { new_data = new_data_; }
 
   /// Clears all counters.
   void clear()
@@ -98,6 +109,7 @@ private:
   unsigned         count       = 0;
   mutable unsigned const_count = 0;
   bool             locked      = false;
+  bool             new_data    = true;
 
   dynamic_tensor<2, log_likelihood_ratio> soft_bits;
   std::vector<dynamic_bit_buffer>         hard_bits;

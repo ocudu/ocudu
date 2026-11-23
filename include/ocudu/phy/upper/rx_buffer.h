@@ -18,11 +18,11 @@ class bit_buffer;
 /// The aim is to provide the physical layer shared channel FEC with a persistent storage of CRC and soft bits buffer
 /// among transmissions for a given user and HARQ process.
 ///
-/// The CRCs are set to \c true if the codeblocks have been successfully decoded.  By looking at these flags, codeblocks
+/// The CRCs are set to \c true if the codeblocks have been successfully decoded. By looking at these flags, codeblocks
 /// decoded on a prior transmission do not require decoding.
 ///
-/// It is the responsibility of the shared channel receiver to reset CRCs and set to zero the soft bits when new data is
-/// indicated.
+/// A new data reservation resets the CRCs and marks the buffer as new data. The shared channel decoder overwrites the
+/// soft bits of new data instead of combining them.
 class rx_buffer
 {
 public:
@@ -63,10 +63,8 @@ public:
   /// \note Data bits do not include filler bits, codeblock-specific CRC bits or zero-padding bits.
   virtual bit_buffer get_codeblock_data_bits(unsigned codeblock_id, unsigned data_size) = 0;
 
-  /// \brief Clears the soft bits of all the reserved codeblocks.
-  /// \note When a new-data transmission is discarded without decoding, the soft bits must be zeroed so that a later
-  /// retransmission does not combine with soft bits from a previous transport block.
-  virtual void zero_all_cb_soft_bits() = 0;
+  /// Determines whether the buffer holds new data.
+  virtual bool is_new_data() const = 0;
 };
 
 } // namespace ocudu

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <limits>
+#include <optional>
 
 using namespace ocudu;
 
@@ -190,7 +191,7 @@ TEST(rx_buffer_pool, buffer_free)
   std::fill(crc.begin(), crc.end(), true);
 
   // Unlock buffer. It is still reserved.
-  buffer.unlock();
+  buffer.on_complete_decode();
 
   // Reserve buffer with the same identifier. It shall not fail.
   buffer = pool->get_pool().reserve(slot, buffer_id0, pool_config.nof_codeblocks, false);
@@ -207,7 +208,7 @@ TEST(rx_buffer_pool, buffer_free)
   ASSERT_TRUE(std::find(crc.begin(), crc.end(), false) == crc.end());
 
   // Free the first buffer identifier.
-  buffer.release();
+  buffer.on_successful_decode();
 
   // Run slot for clearing the buffer.
   pool->get_pool().run_slot(slot);
@@ -297,7 +298,7 @@ TEST(rx_buffer_pool, buffer_renew_expire)
   ASSERT_FALSE(locked_buffer);
 
   // Unlock buffer.
-  buffer.unlock();
+  buffer.on_complete_decode();
 
   // Run for each slot until it expires.
   do {
@@ -347,7 +348,7 @@ TEST(rx_buffer_pool, buffer_resize)
   std::fill(crc.begin(), crc.end(), true);
 
   // Unlock the buffer.
-  buffer.unlock();
+  buffer.on_complete_decode();
 
   // Reserve the same buffer with more codeblocks.
   buffer = pool->get_pool().reserve(slot, buffer_id0, max_nof_codeblocks - 1, true);
@@ -393,7 +394,7 @@ TEST(rx_buffer_pool, buffer_resize_false_retransmission)
   ASSERT_EQ(buffer.get().get_nof_codeblocks(), nof_codeblocks);
 
   // Unlock the buffer.
-  buffer.unlock();
+  buffer.on_complete_decode();
 
   // Reserve the same buffer with fewer codeblocks on retransmission. For TTI bundling the codeblock count must remain
   // the same between repetitions, so this should fail.
@@ -433,8 +434,13 @@ TEST(rx_buffer_pool, buffer_reserve_release_contention)
 
     // Release buffer asynchronously.
     unique_task task = [local_buffer = std::move(buffer)]() mutable {
+      // Wait for the previous repetitions to complete, as a decoder does.
+      test_decoder_callback callback;
+      local_buffer.decode_cb_in_sequence(0, callback.get_callback());
+      callback.wait_callback();
+
       // Release buffer.
-      local_buffer.release();
+      local_buffer.on_successful_decode();
     };
 
     // Create asynchronous thread.
@@ -663,7 +669,7 @@ TEST(rx_buffer_pool, wait_to_stop)
   // Create asynchronous task for unlocking the buffer.
   std::thread async_unlock([&buffer] {
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    buffer.unlock();
+    buffer.on_complete_decode();
   });
 
   // Stop the pool operation.
@@ -714,9 +720,11 @@ TEST(rx_buffer_pool, concurrent)
       // Release or unlock buffer asynchronously in the worker pool.
       if (buffer) {
         if (i_repetition & 1) {
-          ASSERT_TRUE(release_worker_pool.push_task([buffer2 = std::move(buffer)]() mutable { buffer2.unlock(); }));
+          ASSERT_TRUE(
+              release_worker_pool.push_task([buffer2 = std::move(buffer)]() mutable { buffer2.on_complete_decode(); }));
         } else {
-          ASSERT_TRUE(release_worker_pool.push_task([buffer2 = std::move(buffer)]() mutable { buffer2.release(); }));
+          ASSERT_TRUE(release_worker_pool.push_task(
+              [buffer2 = std::move(buffer)]() mutable { buffer2.on_successful_decode(); }));
         }
       }
     }
@@ -770,7 +778,7 @@ TEST(rx_buffer_pool, decode_cb_in_sequence_ordered)
     ASSERT_EQ(codeblock_id, callback.get_last_codeblock_id());
 
     // Unlock buffer, it shall execute the next repetition.
-    buffer.unlock();
+    buffer.on_complete_decode();
   }
 }
 
@@ -834,7 +842,7 @@ TEST(rx_buffer_pool, decode_cb_in_sequence_concurrent)
           decode_sequence.push_back(i_rep);
 
           // Unlock buffer, it shall execute the next repetition.
-          local_buffer.unlock();
+          local_buffer.on_complete_decode();
         };
 
     // Create asynchronous thread.
@@ -868,7 +876,7 @@ TEST(rx_buffer_pool, sequenced_decode_chained_callbacks)
     void codeblock_decode(unsigned) override
     {
       unique_rx_buffer local_buffer = std::move(buffer);
-      local_buffer.unlock();
+      local_buffer.on_complete_decode();
     }
 
     unique_rx_buffer buffer;
@@ -955,68 +963,177 @@ TEST(rx_buffer_pool, multi_scope_release)
   ASSERT_TRUE(buffer2);
 
   // Release buffer1.
-  buffer1.release();
+  buffer1.on_successful_decode();
 
   // Release buffer2.
-  buffer2.release();
+  buffer2.on_successful_decode();
 
   // Run slot to process the release and free codeblocks.
   pool->get_pool().run_slot(slot);
 }
 
-// Tests that resetting the soft bits clears the entire codeblock buffers and that a later retransmission reads the
-// cleared soft bits.
-TEST(rx_buffer_pool, reset_codeblocks_soft_bits)
-{
-  static constexpr unsigned nof_codeblocks = 2;
-  static constexpr unsigned cb_size        = 16;
-  static constexpr unsigned data_size      = 5;
+namespace {
 
+/// Creates a receive buffer pool with a single buffer for the new data flag tests.
+std::unique_ptr<rx_buffer_pool_controller> create_single_buffer_pool(unsigned nof_codeblocks, unsigned cb_size)
+{
   rx_buffer_pool_config pool_config;
   pool_config.max_codeblock_size   = cb_size;
   pool_config.nof_buffers          = 1;
   pool_config.nof_codeblocks       = nof_codeblocks;
   pool_config.expire_timeout_slots = 10;
   pool_config.external_soft_bits   = false;
+  return create_rx_buffer_pool(pool_config);
+}
 
-  slot_point slot(0, 0);
+/// Decoder callback that records the new data flag of a buffer when the codeblock is decoded.
+class new_data_flag_callback : private rx_buffer_decoder_callback
+{
+public:
+  explicit new_data_flag_callback(const rx_buffer& buffer_) : buffer(buffer_) {}
 
-  std::unique_ptr<rx_buffer_pool_controller> pool = create_rx_buffer_pool(pool_config);
+  /// Gets the reference of the callback interface.
+  rx_buffer_decoder_callback& get_callback() { return *this; }
+
+  /// Gets the new data flag recorded in the callback, if the callback was called.
+  std::optional<bool> get_new_data() const { return new_data; }
+
+private:
+  // See the rx_buffer_decoder_callback interface for documentation.
+  void codeblock_decode(unsigned /* codeblock_id */) override { new_data = buffer.is_new_data(); }
+
+  const rx_buffer&    buffer;
+  std::optional<bool> new_data;
+};
+
+/// \brief Reads the new data flag of a buffer from the in-sequence decode callback, as the receive buffer requires.
+///
+/// The buffer must hold the current repetition, so that the callback is called immediately.
+std::optional<bool> read_new_data(unique_rx_buffer& buffer)
+{
+  new_data_flag_callback callback(*buffer);
+  buffer.decode_cb_in_sequence(0, callback.get_callback());
+  return callback.get_new_data();
+}
+
+} // namespace
+
+// Tests that a discarded new-data reservation keeps the buffer as new data, so that the retransmission does not combine
+// with a previous transport block.
+TEST(rx_buffer_pool, new_data_flag_discard)
+{
+  static constexpr unsigned nof_codeblocks = 2;
+  static constexpr unsigned cb_size        = 16;
+  static constexpr unsigned data_size      = 5;
+
+  std::unique_ptr<rx_buffer_pool_controller> pool = create_single_buffer_pool(nof_codeblocks, cb_size);
   ASSERT_TRUE(pool);
 
+  slot_point            slot(0, 0);
   trx_buffer_identifier buffer_id(to_rnti(0x1234), 0);
 
-  // Fill the soft and data bits of a new-data transmission.
+  // Decode a first transport block, leaving data bits in the buffer.
   {
     unique_rx_buffer buffer = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, true);
     ASSERT_TRUE(buffer);
-
+    ASSERT_EQ(read_new_data(buffer), true);
     for (unsigned cb_id = 0; cb_id != nof_codeblocks; ++cb_id) {
-      span<log_likelihood_ratio> soft_bits = buffer->get_codeblock_soft_bits(cb_id, cb_size);
-      std::fill(soft_bits.begin(), soft_bits.end(), log_likelihood_ratio(static_cast<int>(cb_id + 1)));
       buffer->get_codeblock_data_bits(cb_id, data_size).insert(0b10101U, 0, data_size);
     }
+    buffer.on_complete_decode();
   }
 
-  // Discard a new-data transmission: reset the soft bits before unlocking. The reservation clears the data bits.
+  // Discard a new-data transmission of the next transport block. The destructor discards the buffer.
   {
     unique_rx_buffer buffer = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, true);
     ASSERT_TRUE(buffer);
-    buffer->zero_all_cb_soft_bits();
+    ASSERT_EQ(read_new_data(buffer), true);
   }
 
-  // The retransmission must not see the soft bits from the previous transport block.
+  // The retransmission must see the buffer as new data.
   unique_rx_buffer buffer = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, false);
   ASSERT_TRUE(buffer);
-  for (unsigned cb_id = 0; cb_id != nof_codeblocks; ++cb_id) {
-    span<const log_likelihood_ratio> soft_bits = buffer->get_codeblock_soft_bits(cb_id, cb_size);
-    ASSERT_TRUE(std::all_of(
-        soft_bits.begin(), soft_bits.end(), [](log_likelihood_ratio llr) { return llr == log_likelihood_ratio(0); }))
-        << "Codeblock " << cb_id << " soft bits were not cleared.";
+  ASSERT_EQ(read_new_data(buffer), true);
 
-    // The data bits were cleared by the new-data reservation.
+  // The data bits were cleared by the new-data reservation.
+  for (unsigned cb_id = 0; cb_id != nof_codeblocks; ++cb_id) {
     ASSERT_EQ(buffer->get_codeblock_data_bits(cb_id, data_size).extract(0, data_size), 0U);
   }
+
+  // An explicit discard keeps the new data flag too.
+  buffer.on_discard();
+  buffer = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, false);
+  ASSERT_TRUE(buffer);
+  ASSERT_EQ(read_new_data(buffer), true);
+}
+
+// Tests that a completed decode clears the new data flag and that a new-data reservation sets it again.
+TEST(rx_buffer_pool, new_data_flag_complete_decode)
+{
+  static constexpr unsigned nof_codeblocks = 2;
+  static constexpr unsigned cb_size        = 16;
+
+  std::unique_ptr<rx_buffer_pool_controller> pool = create_single_buffer_pool(nof_codeblocks, cb_size);
+  ASSERT_TRUE(pool);
+
+  slot_point            slot(0, 0);
+  trx_buffer_identifier buffer_id(to_rnti(0x1234), 0);
+
+  unique_rx_buffer buffer = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, true);
+  ASSERT_TRUE(buffer);
+  ASSERT_EQ(read_new_data(buffer), true);
+  buffer.on_complete_decode();
+
+  // The retransmission combines with the previous one.
+  buffer = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, false);
+  ASSERT_TRUE(buffer);
+  ASSERT_EQ(read_new_data(buffer), false);
+  buffer.on_complete_decode();
+
+  // A new transport block sets the flag again.
+  buffer = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, true);
+  ASSERT_TRUE(buffer);
+  ASSERT_EQ(read_new_data(buffer), true);
+  buffer.on_successful_decode();
+}
+
+// Tests that a repetition reads the new data flag updated by the previous repetition.
+TEST(rx_buffer_pool, new_data_flag_repetitions)
+{
+  static constexpr unsigned nof_codeblocks = 1;
+  static constexpr unsigned cb_size        = 16;
+
+  std::unique_ptr<rx_buffer_pool_controller> pool = create_single_buffer_pool(nof_codeblocks, cb_size);
+  ASSERT_TRUE(pool);
+
+  slot_point            slot(0, 0);
+  trx_buffer_identifier buffer_id(to_rnti(0x1234), 0);
+
+  // Reserve two repetitions of the same transport block.
+  unique_rx_buffer rep0 = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, true);
+  ASSERT_TRUE(rep0);
+  unique_rx_buffer rep1 = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, false);
+  ASSERT_TRUE(rep1);
+  unique_rx_buffer rep2 = pool->get_pool().reserve(slot, buffer_id, nof_codeblocks, false);
+  ASSERT_TRUE(rep2);
+
+  // Each repetition decodes after the previous one unlocks the buffer.
+  new_data_flag_callback callback1(*rep1);
+  rep1.decode_cb_in_sequence(0, callback1.get_callback());
+  new_data_flag_callback callback2(*rep2);
+  rep2.decode_cb_in_sequence(0, callback2.get_callback());
+  ASSERT_FALSE(callback1.get_new_data().has_value());
+  ASSERT_FALSE(callback2.get_new_data().has_value());
+
+  // Discarding the first repetition keeps the second repetition as new data.
+  rep0.on_discard();
+  ASSERT_EQ(callback1.get_new_data(), true);
+  ASSERT_FALSE(callback2.get_new_data().has_value());
+
+  // Completing the second repetition makes the third repetition combine.
+  rep1.on_complete_decode();
+  ASSERT_EQ(callback2.get_new_data(), false);
+  rep2.on_successful_decode();
 }
 
 int main(int argc, char** argv)

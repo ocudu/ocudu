@@ -122,12 +122,6 @@ pusch_decoder_buffer& pusch_decoder_impl::new_data(span<uint8_t>                
   // Select CRC calculator for inner codeblock checks.
   block_crc = select_crc(crc_set, tb_size, nof_codeblocks);
 
-  // Reset CRCs if new data is flagged.
-  span<bool> cb_crcs = unique_rm_buffer->get_codeblocks_crc();
-  if (current_config.new_data) {
-    ocuduvec::zero(cb_crcs);
-  }
-
   return *this;
 }
 
@@ -320,17 +314,23 @@ void pusch_decoder_impl::codeblock_decode(unsigned cb_id)
 
     span<bool> cb_crcs = unique_rm_buffer->get_codeblocks_crc();
 
+    // The buffer holds new data until a previous decode completes. It is safe to read the flag here because this task
+    // runs from the in-sequence decode callback, so the previous repetition has already updated it.
+    bool new_data = unique_rm_buffer->is_new_data();
+
     // Code block processing task.
     trace_point tp = l1_ul_tracer.now();
 
     // Check current CRC status.
     if (cb_crcs[cb_id]) {
+      ocudu_assert(!new_data, "New data reservations reset the CRCs, so a valid CRC implies a retransmission.");
+
       // Dematch the new LLRs and combine them with the ones from previous transmissions. We do this everytime,
       // including when the CRC for the codeblock is OK (from previous retransmissions), because we may need to
       // decode it again if, eventually, we find out that the CRC of the entire transport block is KO.
       auto decoder_ptr = decoder_pool->get();
       if (decoder_ptr) {
-        decoder_ptr->rate_match(rm_buffer, cb_llrs, current_config.new_data, cb_meta);
+        decoder_ptr->rate_match(rm_buffer, cb_llrs, new_data, cb_meta);
       } else {
         logger.error("Not enough codeblock decoder instances (RM only).");
       }
@@ -348,12 +348,18 @@ void pusch_decoder_impl::codeblock_decode(unsigned cb_id)
       nof_iters = decoder_ptr->decode(message,
                                       rm_buffer,
                                       cb_llrs,
-                                      current_config.new_data,
+                                      new_data,
                                       block_crc->get_generator_poly(),
                                       current_config.use_early_stop,
                                       current_config.nof_ldpc_iterations,
                                       cb_meta);
     } else {
+      // This codeblock was not rate matched, so zero its new data soft bits to avoid combining a retransmission with a
+      // previous transport block.
+      if (new_data) {
+        ocuduvec::zero(rm_buffer);
+      }
+
       logger.error("Not enough codeblock decoder instances.");
     }
 
@@ -453,9 +459,9 @@ void pusch_decoder_impl::join_and_notify()
 
   // Release soft buffer if the CRC is OK and it is the last repetition, otherwise unlock.
   if (stats.tb_crc_ok && last_repetition) {
-    current_rm_buffer.release();
+    current_rm_buffer.on_successful_decode();
   } else {
-    current_rm_buffer.unlock();
+    current_rm_buffer.on_complete_decode();
   }
 }
 

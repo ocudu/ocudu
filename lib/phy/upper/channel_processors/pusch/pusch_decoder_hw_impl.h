@@ -124,6 +124,8 @@ private:
   pusch_decoder_notifier* result_notifier = nullptr;
   /// Current PUSCH decoder configuration.
   pusch_decoder::configuration current_config;
+  /// New data flag of the current transmission, read from the soft bits buffer when decoding starts.
+  bool is_new_data = true;
   /// Set of unique IDs associated to the CBs in the soft-buffer and HARQ ACK context entries.
   static_vector<unsigned, MAX_NOF_SEGMENTS> absolute_cb_ids;
   /// Temporary buffer to store the rate-matched codeblocks (represented by LLRs) and their metadata.

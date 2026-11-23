@@ -43,7 +43,7 @@ public:
     static static_bit_buffer<8> buffer = {};
     return buffer;
   }
-  void zero_all_cb_soft_bits() override {}
+  bool is_new_data() const override { return true; }
   void decode_cb_in_sequence(unsigned                    retransmission,
                              unsigned                    codeblock_id,
                              rx_buffer_decoder_callback& decoder_callback) override
@@ -56,8 +56,9 @@ public:
     is_buffer_locked = true;
     return true;
   }
-  void unlock(unsigned) override { is_buffer_locked = false; }
-  void release(unsigned) override { is_buffer_locked = false; }
+  void on_discard(unsigned) override { is_buffer_locked = false; }
+  void on_complete_decode(unsigned) override { is_buffer_locked = false; }
+  void on_successful_decode(unsigned) override { is_buffer_locked = false; }
 
   void clear()
   {

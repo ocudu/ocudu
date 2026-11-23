@@ -69,9 +69,6 @@ private:
     unique_rx_buffer rm_buffer;
     /// Current notifier.
     pusch_decoder_notifier* notifier = nullptr;
-    /// Set to true if the current transmission is the first transmission and requires to reset the rate matching
-    /// buffer.
-    bool is_new_data = false;
     /// Counts the number of soft bits in the buffer.
     unsigned softbits_count = 0;
   };

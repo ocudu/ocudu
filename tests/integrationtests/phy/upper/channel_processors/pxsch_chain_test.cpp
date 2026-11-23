@@ -244,7 +244,6 @@ TEST_P(PxschChainFixture, Ideal)
   decoder_config.nof_layers          = nof_layers;
   decoder_config.nof_ldpc_iterations = nof_ldpc_iterations;
   decoder_config.use_early_stop      = use_early_stop;
-  decoder_config.new_data            = true;
 
   // Prepare transmit and receive buffers.
   dynamic_bit_buffer   tx_data(tbs.value());

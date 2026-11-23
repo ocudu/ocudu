@@ -464,7 +464,6 @@ TEST_P(PuschProcessorFixture, PuschProcessorUnittest)
     ASSERT_EQ(ue.dmrs_ports.count(), decoder_entry.config.nof_layers);
     ASSERT_EQ(10, decoder_entry.config.nof_ldpc_iterations);
     ASSERT_EQ(true, decoder_entry.config.use_early_stop);
-    ASSERT_EQ(ue.codeword.value().new_data, decoder_entry.config.new_data);
     ASSERT_EQ(ue.codeword.value().last_repetition, decoder_entry.config.last_repetition);
 
     ASSERT_EQ(sch_entries.size(), 1);

@@ -146,7 +146,7 @@ public:
                        "PUSCH processing queue is full. Dropping PUSCH {:s} for UE {:s}.",
                        common,
                        ue.grant);
-        unlock_rm_buffer_and_notify_discarded_sch(notifier, ue);
+        discard_rm_buffer_and_notify_discarded_sch(notifier, ue);
       }
       return;
     }
@@ -178,22 +178,17 @@ public:
              .csi       = {}});
       }
 
-      unlock_rm_buffer_and_notify_discarded_sch(notifier, ue);
+      discard_rm_buffer_and_notify_discarded_sch(notifier, ue);
     }
   }
 
 private:
-  /// Unlocks rate matching buffer and reports discarded data results for the UEs that carry shared channel data.
-  static void unlock_rm_buffer_and_notify_discarded_sch(pusch_processor_result_notifier& notifier,
-                                                        ue_specific_parameters&          ue)
+  /// Discards rate matching buffer and reports discarded data results for the UEs that carry shared channel data.
+  static void discard_rm_buffer_and_notify_discarded_sch(pusch_processor_result_notifier& notifier,
+                                                         ue_specific_parameters&          ue)
   {
     if (ue.rm_buffer.is_valid()) {
-      // A discarded new data transmission must clear the buffer soft bits - otherwise, subsequent retransmissions will
-      // combine with a previous transport block.
-      if (ue.grant.codeword.has_value() && ue.grant.codeword->new_data) {
-        ue.rm_buffer->zero_all_cb_soft_bits();
-      }
-      ue.rm_buffer.unlock();
+      ue.rm_buffer.on_discard();
     }
     if (ue.grant.codeword.has_value()) {
       notifier.on_sch({.context = ue.grant.context,

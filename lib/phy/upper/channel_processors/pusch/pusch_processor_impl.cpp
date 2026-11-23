@@ -135,14 +135,8 @@ void pusch_processor_impl::process(pusch_processor_result_notifier& notifier,
     for (ue_specific_parameters& ue_params : ues) {
       const ue_grant& ue = ue_params.grant;
 
-      // A discarded new data transmission must clear the buffer soft bits - otherwise, subsequent retransmissions will
-      // combine with a previous transport block.
-      if (ue.codeword.has_value() && ue.codeword->new_data) {
-        ue_params.rm_buffer->zero_all_cb_soft_bits();
-      }
-
-      // Unlock RM buffer.
-      ue_params.rm_buffer.unlock();
+      // Discard RM buffer.
+      ue_params.rm_buffer.on_discard();
 
       // Notify UCI.
       if (ue.uci.nof_harq_ack != 0) {
@@ -331,7 +325,6 @@ void pusch_processor_impl::process_data(span<uint8_t>                          d
     decoder_config.nof_layers          = ue.dmrs_ports.count();
     decoder_config.nof_ldpc_iterations = dec_nof_iterations;
     decoder_config.use_early_stop      = dec_enable_early_stop;
-    decoder_config.new_data            = ue.codeword->new_data;
     decoder_config.last_repetition     = ue.codeword->last_repetition;
 
     // Setup decoder.

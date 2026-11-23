@@ -6,7 +6,6 @@
 #include "pusch_decoder_hw_impl.h"
 #include "ocudu/ocuduvec/bit.h"
 #include "ocudu/ocuduvec/copy.h"
-#include "ocudu/ocuduvec/zero.h"
 #include "ocudu/phy/upper/channel_processors/pusch/pusch_decoder_notifier.h"
 #include "ocudu/phy/upper/channel_processors/pusch/pusch_decoder_result.h"
 #include "ocudu/phy/upper/rx_buffer.h"
@@ -136,7 +135,7 @@ void pusch_decoder_hw_impl::run_asynch_hw_decoder()
   auto decoder = decoder_pool->get();
   if (!decoder) {
     logger.error("Failed to retrieve HW decoder instance.");
-    softbuffer.unlock();
+    softbuffer.on_discard();
     result_notifier->on_sch_data({});
     return;
   }
@@ -180,11 +179,10 @@ void pusch_decoder_hw_impl::run_asynch_hw_decoder()
   hal::hw_dec_cb_crc_type crc_type;
   std::tie(crc_len, crc_type) = set_crc_type(nof_cbs, tb_size.to_bits().value());
 
-  // Reset CRCs if new data is flagged.
+  // The buffer holds new data until a previous decode completes. It is safe to read the flag here because this method
+  // runs from the in-sequence decode callback. The buffer reservation resets the CRCs of new data.
+  is_new_data        = softbuffer->is_new_data();
   span<bool> cb_crcs = softbuffer->get_codeblocks_crc();
-  if (current_config.new_data) {
-    ocuduvec::zero(cb_crcs);
-  }
 
   // Decode the CBs.
   unsigned last_enqueued_cb_id = 0, last_dequeued_cb_id = 0, enq_tb_offset = 0, deq_tb_offset = 0;
@@ -430,9 +428,9 @@ void pusch_decoder_hw_impl::copy_tb_and_notify(hw_decoder_pool::ptr decoder, spa
 
   // Release soft buffer if the CRC is OK and it is the last repetition, otherwise unlock.
   if (stats.tb_crc_ok && last_repetition) {
-    current_softbuffer.release();
+    current_softbuffer.on_successful_decode();
   } else {
-    current_softbuffer.unlock();
+    current_softbuffer.on_complete_decode();
   }
 }
 
@@ -487,7 +485,7 @@ void pusch_decoder_hw_impl::set_hw_dec_configuration(hal::hw_accelerator_pusch_d
   hw_cfg.use_early_stop = current_config.use_early_stop;
 
   // Flag to denote new data (first HARQ transmission).
-  hw_cfg.new_data = current_config.new_data;
+  hw_cfg.new_data = is_new_data;
 
   // CB CRC length and type.
   hw_cfg.cb_crc_len  = crc_len;
