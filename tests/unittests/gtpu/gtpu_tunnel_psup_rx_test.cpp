@@ -114,7 +114,7 @@ class gtpu_tunnel_rx_lower_dummy final : public gtpu_tunnel_psup_rx_lower_layer_
     rx_qfis.push_back(qos_flow_id);
   }
 
-  void on_end_marker_received(qos_flow_id_t qos_flow_id) override {}
+  void on_end_marker_received(qos_flow_id_t qos_flow_id) override { rx_end_marker_qfis.push_back(qos_flow_id); }
 
 public:
   void clear()
@@ -125,6 +125,7 @@ public:
 
   std::vector<byte_buffer>   rx_sdus;
   std::vector<qos_flow_id_t> rx_qfis;
+  std::vector<qos_flow_id_t> rx_end_marker_qfis;
 };
 
 class gtpu_tunnel_rx_upper_dummy : public gtpu_tunnel_common_rx_upper_layer_interface
@@ -675,6 +676,30 @@ TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_stop)
   // Check warnings or errors
   unsigned warnings = warn_on_drop && start_sn != 0 ? 1 : 0;
   EXPECT_EQ(test_spy.get_warning_counter(), warnings);
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
+
+/// \brief Test in-order reception of PDUs
+TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_end_marker)
+{
+  bool warn_on_drop = std::get<bool>(GetParam());
+  create_gtpu_rx_entity(warn_on_drop);
+  ASSERT_NE(rx, nullptr);
+
+  std::array<uint8_t, 16> bytes = {0x34, 0xfe, 0x0, 0x8, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x85, 0x1, 0x0, 0x1, 0x0};
+  byte_buffer             sdu;
+  sockaddr_storage        src_addr = {};
+
+  EXPECT_TRUE(sdu.append(bytes));
+  gtpu_tunnel_base_rx* rx_base = rx.get();
+  rx_base->handle_pdu(std::move(sdu), src_addr);
+
+  EXPECT_EQ(rx_lower.rx_sdus.size(), 0);
+  EXPECT_EQ(rx_lower.rx_end_marker_qfis.size(), 1);
+  EXPECT_FALSE(rx->is_reordering_timer_running());
+
+  // Check warnings or errors
+  EXPECT_EQ(test_spy.get_warning_counter(), 0);
   EXPECT_EQ(test_spy.get_error_counter(), 0);
 }
 
