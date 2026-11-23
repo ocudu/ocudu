@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "../slicing/ran_slice_id.h"
 #include "scheduler_metrics_ue_configurator.h"
 #include "ocudu/adt/flat_map.h"
 #include "ocudu/adt/slotted_vector.h"
@@ -119,6 +120,14 @@ class cell_metrics_handler final : public sched_metrics_ue_configurator
     void                 reset();
   };
 
+  /// Metrics of a RAN slice, which get reset on every report.
+  struct slice_metric_context {
+    ran_slice_id_t                   slice_id;
+    std::optional<rrm_policy_member> member;
+    unsigned                         tot_pdsch_prbs_used = 0;
+    unsigned                         tot_pusch_prbs_used = 0;
+  };
+
   /// Counters for scheduler cell metrics that get reset on every report.
   struct non_persistent_data {
     // Counter for detected PRACH preambles.
@@ -196,6 +205,11 @@ class cell_metrics_handler final : public sched_metrics_ue_configurator
   std::vector<unsigned>                               ul_prbs_used_per_tdd_slot_idx;
   std::vector<unsigned>                               dl_prbs_used_per_tdd_slot_idx;
 
+  /// RAN slices of the cell.
+  slotted_id_vector<ran_slice_id_t, slice_metric_context> slices;
+  /// Metrics of the slices removed since the last report, which are reported with the next one.
+  std::vector<scheduler_slice_metrics> removed_slices;
+
   /// Metrics tracked that are reset on every report.
   non_persistent_data data;
 
@@ -209,6 +223,13 @@ public:
 
   /// \brief Register creation of a UE.
   void handle_ue_creation(du_ue_index_t ue_index, rnti_t rnti, pci_t pcell_pci) override;
+
+  /// \brief Register the creation of a RAN slice. The PRBs used by its grants are reported from now on.
+  /// \param[in] member PLMN and S-NSSAI of the slice. Unset for the slices that the scheduler creates itself.
+  void handle_slice_creation(ran_slice_id_t slice_id, const std::optional<rrm_policy_member>& member);
+
+  /// \brief Register the removal of a RAN slice. Its metrics since the last report are reported with the next one.
+  void handle_slice_removal(ran_slice_id_t slice_id);
 
   /// \brief Register UE reconfiguration.
   void handle_ue_reconfiguration(du_ue_index_t ue_index) override;
@@ -286,6 +307,9 @@ public:
   void handle_cell_deactivation();
 
 private:
+  /// Returns the metrics of the RAN slice a grant was scheduled for, or nullptr if the grant belongs to no known slice.
+  slice_metric_context* find_slice(std::optional<uint8_t> ran_slice_id);
+
   void handle_pucch_sinr(ue_metric_context& u, float sinr);
   void handle_csi_report(ue_metric_context& u, const csi_report_data& csi);
   void report_metrics();

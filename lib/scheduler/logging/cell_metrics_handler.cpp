@@ -55,6 +55,8 @@ cell_metrics_handler::cell_metrics_handler(
   // cell, so the range of indexes is reserved separately.
   ues.reserve(cell_cfg.max_nof_ue_contexts, MAX_NOF_DU_UES);
   rnti_to_ue_index_lookup.reserve(cell_cfg.max_nof_ue_contexts);
+  slices.reserve(MAX_NOF_RAN_SLICE_IDS, MAX_NOF_RAN_SLICE_IDS);
+  removed_slices.reserve(MAX_NOF_RAN_SLICE_IDS);
   const unsigned pre_reserved_event_capacity =
       std::min(3U * cell_cfg.max_nof_ue_contexts, metrics_cfg->max_ue_events_per_report);
   pending_events.reserve(pre_reserved_event_capacity);
@@ -68,6 +70,41 @@ cell_metrics_handler::~cell_metrics_handler() {}
 bool cell_metrics_handler::enabled() const
 {
   return &notifier != &null_notifier;
+}
+
+void cell_metrics_handler::handle_slice_creation(ran_slice_id_t                          slice_id,
+                                                 const std::optional<rrm_policy_member>& member)
+{
+  if (not enabled()) {
+    return;
+  }
+
+  slice_metric_context ctx;
+  ctx.slice_id = slice_id;
+  ctx.member   = member;
+  slices.emplace(slice_id, ctx);
+}
+
+void cell_metrics_handler::handle_slice_removal(ran_slice_id_t slice_id)
+{
+  if (not enabled() or not slices.contains(slice_id)) {
+    return;
+  }
+
+  // The capacity of the list is reserved, so slices removed beyond it in a report period are not reported.
+  const slice_metric_context& s = slices[slice_id];
+  if (removed_slices.size() < removed_slices.capacity()) {
+    removed_slices.push_back({slice_id.value(), s.member, s.tot_pdsch_prbs_used, s.tot_pusch_prbs_used});
+  }
+  slices.erase(slice_id);
+}
+
+cell_metrics_handler::slice_metric_context* cell_metrics_handler::find_slice(std::optional<uint8_t> ran_slice_id)
+{
+  if (not ran_slice_id.has_value() or not slices.contains(ran_slice_id_t{*ran_slice_id})) {
+    return nullptr;
+  }
+  return &slices[ran_slice_id_t{*ran_slice_id}];
 }
 
 void cell_metrics_handler::handle_ue_creation(du_ue_index_t ue_index, rnti_t rnti, pci_t pcell_pci)
@@ -451,6 +488,13 @@ void cell_metrics_handler::report_metrics()
     }
   }
   next_report->events.swap(pending_events);
+  for (slice_metric_context& s : slices) {
+    next_report->slice_metrics.push_back({s.slice_id.value(), s.member, s.tot_pdsch_prbs_used, s.tot_pusch_prbs_used});
+    s.tot_pdsch_prbs_used = 0;
+    s.tot_pusch_prbs_used = 0;
+  }
+  next_report->slice_metrics.insert(next_report->slice_metrics.end(), removed_slices.begin(), removed_slices.end());
+  removed_slices.clear();
 
   next_report->pci = cell_cfg.params.pci;
   // The window of slots for a report should be [start, stop) = [last_slot_tx + 1 - period, last_slot_tx + 1).
@@ -554,6 +598,9 @@ void cell_metrics_handler::handle_slot_result(slot_point_extended       sl_tx,
 
     const unsigned grant_prbs = dl_grant.pdsch_cfg.rbs.nof_vrbs();
     u.data.tot_dl_prbs_used += grant_prbs;
+    if (slice_metric_context* s = find_slice(dl_grant.context.ran_slice_id); s != nullptr) {
+      s->tot_pdsch_prbs_used += grant_prbs;
+    }
     if (not dl_prbs_used_per_tdd_slot_idx.empty()) {
       dl_prbs_used_per_tdd_slot_idx[last_slot_tx.count() % dl_prbs_used_per_tdd_slot_idx.size()] += grant_prbs;
     }
@@ -575,6 +622,9 @@ void cell_metrics_handler::handle_slot_result(slot_point_extended       sl_tx,
     }
     const unsigned grant_prbs = ul_grant.pusch_cfg.rbs.nof_vrbs();
     ues[it->second].data.tot_ul_prbs_used += grant_prbs;
+    if (slice_metric_context* s = find_slice(ul_grant.context.ran_slice_id); s != nullptr) {
+      s->tot_pusch_prbs_used += grant_prbs;
+    }
     if (not ul_prbs_used_per_tdd_slot_idx.empty()) {
       ul_prbs_used_per_tdd_slot_idx[last_slot_tx.count() % ul_prbs_used_per_tdd_slot_idx.size()] += grant_prbs;
     }

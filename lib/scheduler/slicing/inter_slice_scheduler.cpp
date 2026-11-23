@@ -5,6 +5,7 @@
 
 #include "inter_slice_scheduler.h"
 #include "../config/time_domain_mapper.h"
+#include "../logging/cell_metrics_handler.h"
 #include "../policy/scheduler_policy_factory.h"
 #include "../ue_scheduling/ue_cell_grid_allocator.h"
 #include "ocudu/adt/static_vector.h"
@@ -13,8 +14,10 @@
 
 using namespace ocudu;
 
-inter_slice_scheduler::inter_slice_scheduler(const cell_configuration& cell_cfg_, ue_repository& ues_) :
-  cell_cfg(cell_cfg_), logger(ocudulog::fetch_basic_logger("SCHED")), ues(ues_)
+inter_slice_scheduler::inter_slice_scheduler(const cell_configuration& cell_cfg_,
+                                             ue_repository&            ues_,
+                                             cell_metrics_handler&     metrics_) :
+  cell_cfg(cell_cfg_), logger(ocudulog::fetch_basic_logger("SCHED")), ues(ues_), metrics(metrics_)
 {
   // The capacity is the maximum number of slices, so that creating a slice at runtime does not grow the containers in
   // the slot processing.
@@ -44,6 +47,7 @@ inter_slice_scheduler::inter_slice_scheduler(const cell_configuration& cell_cfg_
                                              .priority = slice_rrm_policy_config::max_priority},
                      create_scheduler_strategy(cell_cfg.expert_cfg.ue.policy_cfg, cell_cfg),
                      ues));
+  metrics.handle_slice_creation(SRB_RAN_SLICE_ID, std::nullopt);
   // > Default DRB slice.
   slices.emplace(
       DEFAULT_DRB_RAN_SLICE_ID,
@@ -52,6 +56,7 @@ inter_slice_scheduler::inter_slice_scheduler(const cell_configuration& cell_cfg_
                                                 slice_rrm_policy_config{.rbs = {0, cell_max_rbs}},
                                                 create_scheduler_strategy(cell_cfg.expert_cfg.ue.policy_cfg, cell_cfg),
                                                 ues));
+  metrics.handle_slice_creation(DEFAULT_DRB_RAN_SLICE_ID, std::nullopt);
   // NOTE: RAN slice IDs 0 and 1 are reserved for default SRB and default DRB slice respectively.
   ran_slice_id_t id_count{2};
   // Configured RRM policy members.
@@ -67,6 +72,7 @@ inter_slice_scheduler::inter_slice_scheduler(const cell_configuration& cell_cfg_
         id_count,
         std::make_unique<ran_slice_sched_context>(
             id_count, cell_cfg, rrm_adjusted, create_scheduler_strategy(rrm.policy_sched_cfg, cell_cfg), ues));
+    metrics.handle_slice_creation(id_count, rrm.rrc_member);
     ++id_count;
   }
   slice_id_range = id_count.value();
@@ -570,6 +576,7 @@ void inter_slice_scheduler::create_slice(const du_cell_slice_reconfig_request::r
                  std::make_unique<ran_slice_sched_context>(
                      id, cell_cfg, cfg, create_scheduler_strategy(cfg.policy_sched_cfg, cell_cfg), ues, true));
   slice_id_range = std::max<size_t>(slice_id_range, id.value() + 1);
+  metrics.handle_slice_creation(id, cfg.rrc_member);
   logger.info("Slice {} created in cell {} with id={}", cfg.rrc_member, cell_cfg.cell_index, id.value());
 }
 
@@ -599,6 +606,7 @@ void inter_slice_scheduler::remove_slice(const rrm_policy_member& member)
   }
 
   slices.erase(id);
+  metrics.handle_slice_removal(id);
   while (slice_id_range > 0 and not slices.contains(ran_slice_id_t{static_cast<uint8_t>(slice_id_range - 1)})) {
     --slice_id_range;
   }

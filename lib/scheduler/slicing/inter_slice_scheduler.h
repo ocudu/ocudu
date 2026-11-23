@@ -19,6 +19,7 @@ namespace ocudu {
 /// UEs on other Koffsets are only scheduled in slots that a listed Koffset reaches.
 constexpr unsigned MAX_NOF_NTN_KOFFSETS_PER_SLICE = 4;
 
+class cell_metrics_handler;
 struct cell_resource_allocator;
 
 /// Inter-slice Scheduler.
@@ -32,7 +33,7 @@ class inter_slice_scheduler
   static constexpr unsigned MAX_NOF_RAN_SLICES = MAX_NOF_RAN_SLICE_IDS - 1;
 
 public:
-  inter_slice_scheduler(const cell_configuration& cell_cfg_, ue_repository& ues_);
+  inter_slice_scheduler(const cell_configuration& cell_cfg_, ue_repository& ues_, cell_metrics_handler& metrics_);
 
   /// Reset the state of the slices.
   void slot_indication(slot_point slot_tx, const cell_resource_allocator& res_grid);
@@ -191,7 +192,8 @@ private:
   // Represents current slot in the scheduler. This is updated on each slot indication.
   slot_point current_slot;
 
-  ue_repository& ues;
+  ue_repository&        ues;
+  cell_metrics_handler& metrics;
 
   // The slices are indexed by RAN slice ID. The ID of a slice does not change while it exists, as the HARQ processes
   // keep the ID they were sent for.

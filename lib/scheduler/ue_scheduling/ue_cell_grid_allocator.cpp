@@ -540,6 +540,7 @@ ue_cell_grid_allocator::set_pdsch_params(dl_grant_info& grant, const vrb_alloc& 
   msg.context.nof_repetitions           = grant.reps.has_value() ? grant.reps->nof_occasions : uint8_t{1};
   msg.context.nof_remaining_repetitions = grant.reps.has_value() ? grant.reps->tx_offsets.size() : uint8_t{0};
   msg.context.buffer_occupancy          = 0; // We fill this value later, after the TB is built.
+  msg.context.ran_slice_id              = grant.user->ran_slice_id().value();
   if (not is_retx and ue_cc.link_adaptation_controller().is_dl_olla_enabled()) {
     msg.context.olla_offset = ue_cc.link_adaptation_controller().dl_cqi_offset();
   }
@@ -1315,12 +1316,13 @@ ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_interva
   }
 
   // Fill PUSCH PDU.
-  ul_sched_info& msg     = *grant.pusch;
-  msg.context.ue_index   = u.ue_index;
-  msg.context.ss_id      = grant.cfg.ss_id;
-  msg.context.k2         = final_k2;
-  msg.context.nof_retxs  = grant.h_ul.nof_retxs();
-  msg.context.nof_oh_prb = pusch_cfg.nof_oh_prb;
+  ul_sched_info& msg       = *grant.pusch;
+  msg.context.ue_index     = u.ue_index;
+  msg.context.ss_id        = grant.cfg.ss_id;
+  msg.context.k2           = final_k2;
+  msg.context.nof_retxs    = grant.h_ul.nof_retxs();
+  msg.context.nof_oh_prb   = pusch_cfg.nof_oh_prb;
+  msg.context.ran_slice_id = grant.user->ran_slice_id().value();
   if (grant.reps.has_value()) {
     msg.pusch_cfg.repetitions = pusch_information::repetition_info{grant.reps->nof_occasions,
                                                                    static_cast<uint8_t>(grant.reps->nof_occasions - 1)};

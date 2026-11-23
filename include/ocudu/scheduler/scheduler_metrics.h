@@ -8,9 +8,11 @@
 #include "ocudu/ran/du_types.h"
 #include "ocudu/ran/pci.h"
 #include "ocudu/ran/rnti.h"
+#include "ocudu/ran/rrm.h"
 #include "ocudu/ran/sch/sch_mcs.h"
 #include "ocudu/ran/slot_point.h"
 #include "ocudu/ran/slot_point_extended.h"
+#include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/support/math/stats.h"
 #include "ocudu/support/zero_copy_notifier.h"
 #include <array>
@@ -103,6 +105,18 @@ struct scheduler_ue_metrics {
   sample_statistics<unsigned> ul_ri_stats;
 };
 
+/// \brief Snapshot of the metrics for a RAN slice of a cell.
+struct scheduler_slice_metrics {
+  /// RAN slice identifier, unique in the cell while the slice exists. It can be reused once the slice is removed.
+  unsigned slice_id = 0;
+  /// PLMN and S-NSSAI of the slice. Unset for the slices that the scheduler creates itself (SRBs and default DRBs).
+  std::optional<rrm_policy_member> member;
+  /// Total number of PRBs used by the UE PDSCH grants of the slice in the report period.
+  unsigned tot_pdsch_prbs_used = 0;
+  /// Total number of PRBs used by the UE PUSCH grants of the slice in the report period.
+  unsigned tot_pusch_prbs_used = 0;
+};
+
 /// \brief Event that occurred in the cell of the scheduler.
 struct scheduler_cell_event {
   enum class event_type { ue_add, ue_reconf, ue_rem };
@@ -124,6 +138,8 @@ struct scheduler_cell_metrics {
   static constexpr unsigned latency_hist_bins = 10;
   /// Distance between histogram bins.
   static constexpr unsigned nof_usec_per_bin = 50;
+  /// Maximum number of entries of \c slice_metrics: the RAN slices of the cell and those removed in the report period.
+  static constexpr unsigned max_nof_slice_metrics = 2 * MAX_NOF_RAN_SLICE_IDS;
 
   /// Cell PCI for which the metrics are reported.
   pci_t pci;
@@ -188,6 +204,8 @@ struct scheduler_cell_metrics {
   std::vector<unsigned>             pdsch_prbs_used_per_tdd_slot_idx;
   std::vector<scheduler_cell_event> events;
   std::vector<scheduler_ue_metrics> ue_metrics;
+  /// Metrics of the RAN slices of the cell, including the ones removed in the report period.
+  std::vector<scheduler_slice_metrics> slice_metrics;
   /// Whether the per-UE metrics in this report should be consumed/printed by consumers.
   bool report_ue_metrics = true;
 };

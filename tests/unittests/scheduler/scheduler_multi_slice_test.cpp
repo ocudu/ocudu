@@ -352,6 +352,66 @@ protected:
   }
 };
 
+// Tests that the PRBs used are reported per slice for the slices of the RRM policy config, which the scheduler
+// registers when it is constructed and which the grants refer to through their RAN slice ID, for DL and UL.
+TEST_F(multi_slice_dedicated_ul_rbs_test, prbs_used_are_reported_for_each_configured_slice)
+{
+  // UE0 in the 75% slice (sst=1,sd=1), UE1 in the 25% slice (sst=2,sd=42).
+  rnti_t rnti_75 = this->add_ue_to_slice(0, nssai_75());
+  rnti_t rnti_25 = this->add_ue_to_slice(1, nssai_25());
+  push_bsr_for_ue(to_du_ue_index(0), rnti_75);
+  push_bsr_for_ue(to_du_ue_index(1), rnti_25);
+  this->push_dl_buffer_state(dl_buffer_state_indication_message{to_du_ue_index(0), LCID_MIN_DRB, 10000000});
+  this->push_dl_buffer_state(dl_buffer_state_indication_message{to_du_ue_index(1), LCID_MIN_DRB, 10000000});
+
+  for (unsigned i = 0; i != 500; ++i) {
+    run_slot();
+  }
+  this->request_metrics_on_next_slot();
+  run_slot();
+  ASSERT_TRUE(this->last_metrics().has_value());
+  const scheduler_cell_metrics& metrics = *this->last_metrics();
+
+  auto find_ue = [&metrics](rnti_t rnti) {
+    return std::find_if(metrics.ue_metrics.begin(), metrics.ue_metrics.end(), [rnti](const scheduler_ue_metrics& u) {
+      return u.rnti == rnti;
+    });
+  };
+  auto find_slice = [&metrics](const rrm_policy_member& member) {
+    return std::find_if(metrics.slice_metrics.begin(),
+                        metrics.slice_metrics.end(),
+                        [&member](const scheduler_slice_metrics& s) { return s.member == member; });
+  };
+  auto ue_75    = find_ue(rnti_75);
+  auto ue_25    = find_ue(rnti_25);
+  auto slice_75 = find_slice(get_rrm_policy(1, 1));
+  auto slice_25 = find_slice(get_rrm_policy(2, 42));
+  ASSERT_NE(ue_75, metrics.ue_metrics.end());
+  ASSERT_NE(ue_25, metrics.ue_metrics.end());
+  ASSERT_NE(slice_75, metrics.slice_metrics.end()) << "Configured slice sst=1,sd=1 is not reported";
+  ASSERT_NE(slice_25, metrics.slice_metrics.end()) << "Configured slice sst=2,sd=42 is not reported";
+
+  // Each UE has traffic of its slice only, so the PRBs of a slice are the PRBs of its UE.
+  ASSERT_GT(ue_75->tot_pdsch_prbs_used, 0U);
+  ASSERT_GT(ue_75->tot_pusch_prbs_used, 0U);
+  ASSERT_GT(ue_25->tot_pdsch_prbs_used, 0U);
+  ASSERT_GT(ue_25->tot_pusch_prbs_used, 0U);
+  ASSERT_EQ(slice_75->tot_pdsch_prbs_used, ue_75->tot_pdsch_prbs_used);
+  ASSERT_EQ(slice_75->tot_pusch_prbs_used, ue_75->tot_pusch_prbs_used);
+  ASSERT_EQ(slice_25->tot_pdsch_prbs_used, ue_25->tot_pdsch_prbs_used);
+  ASSERT_EQ(slice_25->tot_pusch_prbs_used, ue_25->tot_pusch_prbs_used);
+
+  // The sum over the slices is the sum over the UEs.
+  unsigned slices_dl = 0;
+  unsigned slices_ul = 0;
+  for (const scheduler_slice_metrics& s : metrics.slice_metrics) {
+    slices_dl += s.tot_pdsch_prbs_used;
+    slices_ul += s.tot_pusch_prbs_used;
+  }
+  ASSERT_EQ(slices_dl, ue_75->tot_pdsch_prbs_used + ue_25->tot_pdsch_prbs_used);
+  ASSERT_EQ(slices_ul, ue_75->tot_pusch_prbs_used + ue_25->tot_pusch_prbs_used);
+}
+
 // Tests that UL dedicated PRB ratios are respected when two slices together cover 100% of the cell bandwidth.
 // Regression test for: slicing: dedicated UL proportion not following config and DL (issue #383).
 // Slice config mirrors the original bug report:

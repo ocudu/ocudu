@@ -37,6 +37,7 @@ full_cell_report report_preinit(unsigned max_ue_events = 64U, unsigned tdd_perio
   // Note: there can be more than one event per UE.
   const unsigned ue_event_capacity = std::min(max_ue_events, MAX_NOF_DU_UES * 3U);
   report.sched.events.reserve(ue_event_capacity);
+  report.sched.slice_metrics.reserve(scheduler_cell_metrics::max_nof_slice_metrics);
   report.sched.pusch_prbs_used_per_tdd_slot_idx.reserve(tdd_period_slots);
   report.sched.pdsch_prbs_used_per_tdd_slot_idx.reserve(tdd_period_slots);
   return report;
@@ -162,6 +163,7 @@ private:
       // Keep the capacity.
       report.sched.ue_metrics.clear();
       report.sched.events.clear();
+      report.sched.slice_metrics.clear();
       report.sched.pusch_prbs_used_per_tdd_slot_idx.clear();
       report.sched.pdsch_prbs_used_per_tdd_slot_idx.clear();
       report.mac.reset();

@@ -4,9 +4,11 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "lib/scheduler/config/time_domain_mapper.h"
+#include "lib/scheduler/logging/cell_metrics_handler.h"
 #include "lib/scheduler/slicing/inter_slice_scheduler.h"
 #include "lib/scheduler/ue_context/ue_cell_repository.h"
 #include "tests/ocudu_test_requirements.h"
+#include "tests/test_doubles/scheduler/dummy_scheduler_ue_metric_notifier.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
 #include "tests/unittests/scheduler/test_utils/config_generators.h"
 #include "tests/unittests/scheduler/test_utils/dummy_test_components.h"
@@ -110,8 +112,11 @@ protected:
   ue_cell_repository cell_ues{cell_cfg, nullptr};
   ue_repository      ues;
 
-  cell_resource_allocator dummy_alloc{cell_cfg};
-  inter_slice_scheduler   slice_sched{cell_cfg, ues};
+  cell_resource_allocator               dummy_alloc{cell_cfg};
+  dummy_scheduler_cell_metrics_notifier metrics_notifier;
+  cell_metrics_handler                  cell_metrics{cell_cfg,
+                                    sched_cell_configuration_request_message::metrics_config{&metrics_notifier}};
+  inter_slice_scheduler                 slice_sched{cell_cfg, ues, cell_metrics};
 
 public:
   slot_point next_slot{to_numerology_value(cell_cfg.params.dl_cfg_common.freq_info_dl.scs_carrier_list.back().scs), 0};
@@ -1314,6 +1319,36 @@ TEST_F(dynamic_slice_scheduler_test, when_a_slice_is_created_then_ues_of_its_pol
 
   ASSERT_EQ(drb_slice_of(to_du_ue_index(0)), ran_slice_id_t{2});
   ASSERT_EQ(drb_slice_of(to_du_ue_index(1)), DEFAULT_DRB_RAN_SLICE_ID);
+}
+
+TEST_F(dynamic_slice_scheduler_test, when_slices_are_created_and_removed_then_the_metrics_handler_reports_them)
+{
+  create_slice(1);
+  create_slice(2);
+  remove_slice(1);
+
+  metrics_notifier.request_metrics();
+  cell_metrics.handle_skipped_slot(slot_point_extended{subcarrier_spacing::kHz30, 0});
+  ASSERT_TRUE(metrics_notifier.last().has_value());
+
+  // The SRB and default DRB slices have no policy member, and the slice removed in the report period is reported.
+  const auto& slices = metrics_notifier.last()->slice_metrics;
+  ASSERT_EQ(slices.size(), 4);
+  ASSERT_EQ(std::count_if(slices.begin(), slices.end(), [](const auto& s) { return not s.member.has_value(); }), 2);
+  for (const scheduler_slice_metrics& s : slices) {
+    if (s.member == make_member(1)) {
+      ASSERT_EQ(s.slice_id, 2);
+    } else if (s.member == make_member(2)) {
+      ASSERT_EQ(s.slice_id, 3);
+    }
+  }
+  ASSERT_TRUE(std::any_of(slices.begin(), slices.end(), [](const auto& s) { return s.member == make_member(1); }));
+  ASSERT_TRUE(std::any_of(slices.begin(), slices.end(), [](const auto& s) { return s.member == make_member(2); }));
+
+  // The removed slice is not reported again.
+  metrics_notifier.request_metrics();
+  cell_metrics.handle_skipped_slot(slot_point_extended{subcarrier_spacing::kHz30, 1});
+  ASSERT_EQ(metrics_notifier.last()->slice_metrics.size(), 3);
 }
 
 TEST_F(dynamic_slice_scheduler_test, when_the_slice_of_a_policy_member_exists_then_its_creation_is_ignored)

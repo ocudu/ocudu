@@ -294,6 +294,123 @@ TEST_F(scheduler_metrics_handler_tester, compute_mcs)
   ASSERT_EQ(ue_metrics.ul_mcs, 0) << "UL MCS not reset";
 }
 
+namespace {
+
+/// RAN slices and PRBs of a DL and an UL grant of the test UE.
+struct slice_grants {
+  std::optional<uint8_t> dl_slice;
+  unsigned               dl_prbs;
+  std::optional<uint8_t> ul_slice;
+  unsigned               ul_prbs;
+};
+
+} // namespace
+
+TEST_F(scheduler_metrics_handler_tester, prbs_used_are_reported_per_slice)
+{
+  const rrm_policy_member member{plmn_identity::test_value(), s_nssai_t{slice_service_type{2}}};
+  metrics.handle_slice_creation(ran_slice_id_t{1}, std::nullopt);
+  metrics.handle_slice_creation(ran_slice_id_t{2}, member);
+
+  // Discard first report, as it may have not enough slots.
+  get_next_metric();
+  metrics_notif.last_report = {};
+
+  // Grants of the slice 2, of the slice 1, of no slice, and of a slice the handler does not know.
+  const std::array<slice_grants, 4> grants    = {slice_grants{2, 10, 1, 4},
+                                                 slice_grants{1, 3, 2, 5},
+                                                 slice_grants{std::nullopt, 7, std::nullopt, 7},
+                                                 slice_grants{9, 20, 9, 20}};
+  unsigned                          nof_slots = 0;
+  while (metrics_notif.last_report.nof_slots == 0) {
+    ASSERT_LT(nof_slots, 1000U);
+    sched_result_grid results{sched_result_grid_config{1}};
+    results.reset_slot(0, 14, 14);
+    for (const slice_grants& g : grants) {
+      dl_msg_alloc* dl_msg = results.get_builder(0).dl().ue_grants().emplace_back();
+      ASSERT_NE(dl_msg, nullptr);
+      dl_msg->pdsch_cfg.rnti       = to_rnti(0x4601);
+      dl_msg->pdsch_cfg.rbs        = vrb_interval{0, g.dl_prbs};
+      dl_msg->context.ran_slice_id = g.dl_slice;
+      ul_sched_info* ul_msg        = results.get_builder(0).ul().puschs().emplace_back();
+      ASSERT_NE(ul_msg, nullptr);
+      ul_msg->pusch_cfg.rnti       = to_rnti(0x4601);
+      ul_msg->pusch_cfg.rbs        = vrb_interval{0, g.ul_prbs};
+      ul_msg->context.ran_slice_id = g.ul_slice;
+    }
+    run_slot(results.get_reader(0));
+    ++nof_slots;
+  }
+
+  const auto& slice_metrics = metrics_notif.last_report.slice_metrics;
+  ASSERT_EQ(slice_metrics.size(), 2);
+  auto find = [&](unsigned id) {
+    return std::find_if(slice_metrics.begin(), slice_metrics.end(), [id](const scheduler_slice_metrics& m) {
+      return m.slice_id == id;
+    });
+  };
+  ASSERT_NE(find(1), slice_metrics.end());
+  ASSERT_NE(find(2), slice_metrics.end());
+  ASSERT_FALSE(find(1)->member.has_value());
+  ASSERT_EQ(find(1)->tot_pdsch_prbs_used, 3 * nof_slots);
+  ASSERT_EQ(find(1)->tot_pusch_prbs_used, 4 * nof_slots);
+  ASSERT_EQ(find(2)->member, member);
+  ASSERT_EQ(find(2)->tot_pdsch_prbs_used, 10 * nof_slots);
+  ASSERT_EQ(find(2)->tot_pusch_prbs_used, 5 * nof_slots);
+
+  // The counters are reset in every report.
+  this->get_next_metric();
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics.size(), 2);
+  for (const scheduler_slice_metrics& m : metrics_notif.last_report.slice_metrics) {
+    ASSERT_EQ(m.tot_pdsch_prbs_used, 0);
+    ASSERT_EQ(m.tot_pusch_prbs_used, 0);
+  }
+}
+
+TEST_F(scheduler_metrics_handler_tester, when_a_slice_is_removed_then_it_is_reported_once_with_its_usage)
+{
+  const rrm_policy_member member{plmn_identity::test_value(), s_nssai_t{slice_service_type{2}}};
+  metrics.handle_slice_creation(ran_slice_id_t{2}, member);
+
+  // Discard first report, as it may have not enough slots.
+  get_next_metric();
+  metrics_notif.last_report = {};
+
+  sched_result_grid results{sched_result_grid_config{1}};
+  results.reset_slot(0, 14, 14);
+  dl_msg_alloc* dl_msg = results.get_builder(0).dl().ue_grants().emplace_back();
+  ASSERT_NE(dl_msg, nullptr);
+  dl_msg->pdsch_cfg.rnti       = to_rnti(0x4601);
+  dl_msg->pdsch_cfg.rbs        = vrb_interval{0, 6};
+  dl_msg->context.ran_slice_id = 2;
+  run_slot(results.get_reader(0));
+
+  // The slice is removed, and another one takes its ID in the same report period.
+  metrics.handle_slice_removal(ran_slice_id_t{2});
+  const rrm_policy_member other_member{plmn_identity::test_value(), s_nssai_t{slice_service_type{3}}};
+  metrics.handle_slice_creation(ran_slice_id_t{2}, other_member);
+
+  this->get_next_metric();
+  const auto& slice_metrics = metrics_notif.last_report.slice_metrics;
+  ASSERT_EQ(slice_metrics.size(), 2);
+  const auto removed = std::find_if(
+      slice_metrics.begin(), slice_metrics.end(), [&](const scheduler_slice_metrics& m) { return m.member == member; });
+  ASSERT_NE(removed, slice_metrics.end());
+  ASSERT_EQ(removed->slice_id, 2);
+  ASSERT_EQ(removed->tot_pdsch_prbs_used, 6);
+  const auto created = std::find_if(slice_metrics.begin(), slice_metrics.end(), [&](const scheduler_slice_metrics& m) {
+    return m.member == other_member;
+  });
+  ASSERT_NE(created, slice_metrics.end());
+  ASSERT_EQ(created->slice_id, 2);
+  ASSERT_EQ(created->tot_pdsch_prbs_used, 0);
+
+  // The removed slice is not reported again.
+  this->get_next_metric();
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics.size(), 1);
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics[0].member, other_member);
+}
+
 TEST_F(scheduler_metrics_handler_tester, compute_bitrate)
 {
   units::bytes dl_tbs{test_rng::uniform_int<unsigned>(1, 1000)};

@@ -33,6 +33,7 @@ public:
     last_metrics = current_metrics;
     current_metrics.ue_metrics.clear();
     current_metrics.events.clear();
+    current_metrics.slice_metrics.clear();
   }
 
   bool is_sched_report_required(slot_point_extended sl_tx) const override

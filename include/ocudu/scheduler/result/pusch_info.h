@@ -141,6 +141,8 @@ struct ul_sched_info {
     std::optional<float> olla_offset;
     /// Number of overhead PRBs.
     unsigned nof_oh_prb;
+    /// RAN slice the grant was scheduled for. Unset for the grants that belong to no slice.
+    std::optional<uint8_t> ran_slice_id;
   } context;
 };
 

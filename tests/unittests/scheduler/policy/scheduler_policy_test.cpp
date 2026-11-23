@@ -62,7 +62,7 @@ protected:
     cell_metrics(cell_cfg, cell_cfg_req.metrics),
     cell_ues(cell_cfg, &cell_metrics),
     ues(cell_cfg.expert_cfg.ue),
-    slice_sched(cell_cfg, ues),
+    slice_sched(cell_cfg, ues, cell_metrics),
     intra_slice_sched(cell_cfg.expert_cfg.ue,
                       ues,
                       cell_ues,

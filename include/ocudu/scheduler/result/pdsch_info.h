@@ -154,6 +154,8 @@ struct dl_msg_alloc {
     unsigned buffer_occupancy;
     /// Offset that the OLLA algorithm applied to the DL MCS candidate to account for channel impairments.
     std::optional<float> olla_offset;
+    /// RAN slice the grant was scheduled for. Unset for the grants that belong to no slice.
+    std::optional<uint8_t> ran_slice_id;
   } context;
 };
 
