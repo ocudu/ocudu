@@ -5,8 +5,8 @@
 
 #pragma once
 
+#include "ocudu/ran/srs/cell_srs_resource.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
-#include "ocudu/scheduler/rrm/du_srs_resource.h"
 
 namespace ocudu {
 
@@ -18,7 +18,7 @@ namespace ocudu {
 /// \param[in] use_special_slot_only If true, use the special slot only to derive the symbols for SRS resources. Only
 /// applicable for aperiodic SRS.
 /// \return List of orthogonal SRS resources.
-std::vector<du_srs_resource> generate_cell_srs_list(const ran_cell_config& cell_cfg,
-                                                    bool                   use_special_slot_only = false);
+std::vector<cell_srs_resource> generate_cell_srs_list(const ran_cell_config& cell_cfg,
+                                                      bool                   use_special_slot_only = false);
 
 } // namespace ocudu

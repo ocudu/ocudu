@@ -326,7 +326,7 @@ TEST(find_cg_pusch_td_res_idx_test, every_fdd_srs_configuration_leaves_a_resourc
       // lower than the largest multiple of a resource length that fits in the budget.
       const unsigned first_srs_symbol  = NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - (max_nof_symbols / res_syms) * res_syms;
       unsigned       lowest_srs_symbol = NOF_OFDM_SYM_PER_SLOT_NORMAL_CP;
-      for (const du_srs_resource& srs_res : generate_cell_srs_list(cell_cfg)) {
+      for (const cell_srs_resource& srs_res : generate_cell_srs_list(cell_cfg)) {
         lowest_srs_symbol = std::min<unsigned>(lowest_srs_symbol, srs_res.symbols.start());
       }
       ASSERT_EQ(lowest_srs_symbol, first_srs_symbol)

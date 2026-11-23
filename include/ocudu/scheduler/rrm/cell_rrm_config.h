@@ -15,11 +15,11 @@
 #include "ocudu/ran/pusch/pusch_time_domain_resource.h"
 #include "ocudu/ran/sch/tbs_calculator.h"
 #include "ocudu/ran/sr_configuration.h"
+#include "ocudu/ran/srs/cell_srs_resource.h"
 #include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/srs_builder_params.h"
 #include "ocudu/scheduler/result/resource_block_group.h"
 #include "ocudu/scheduler/rrm/cell_pucch_resources.h"
-#include "ocudu/scheduler/rrm/du_srs_resource.h"
 #include <optional>
 #include <vector>
 
@@ -61,7 +61,7 @@ struct cell_srs_rrm_config {
   /// SRS-ResourceSet.
   unsigned aperiodic_slot_offset = 0;
   /// SRS resources of the cell. The UEs share them.
-  std::vector<du_srs_resource> res;
+  std::vector<cell_srs_resource> res;
 };
 
 /// PDSCH parameters of the UEs of a cell.

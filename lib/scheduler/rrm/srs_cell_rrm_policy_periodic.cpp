@@ -160,7 +160,7 @@ srs_periodic_rrm_policy::find_optimal_ue_srs_resource() const
       return 0U;
     }
 
-    const du_srs_resource& srs_res_cfg = get_du_srs_res(srs_res.first);
+    const cell_srs_resource& srs_res_cfg = get_du_srs_res(srs_res.first);
 
     // Give priority to the last symbol intervals within a slot. This reduces the space used for the SRS in a slot.
     const unsigned symb_weight = symbol_weight_base * ((NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - srs_res_cfg.symbols.start()) /

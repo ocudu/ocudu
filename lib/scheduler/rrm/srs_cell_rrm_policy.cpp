@@ -60,7 +60,7 @@ srs_policy_common ocudu::make_srs_policy_common(const ran_cell_config& cell_cfg)
   return common;
 }
 
-const du_srs_resource& srs_cell_rrm_policy::get_du_srs_res(unsigned cell_res_id) const
+const cell_srs_resource& srs_cell_rrm_policy::get_du_srs_res(unsigned cell_res_id) const
 {
   ocudu_assert(cell_res_id < common.cell_srs_res_list.size() and
                    common.cell_srs_res_list[cell_res_id].cell_res_id == cell_res_id,
@@ -69,7 +69,7 @@ const du_srs_resource& srs_cell_rrm_policy::get_du_srs_res(unsigned cell_res_id)
   return common.cell_srs_res_list[cell_res_id];
 }
 
-void srs_cell_rrm_policy::fill_ue_srs_resource(srs_resource& res_out, const du_srs_resource& du_res) const
+void srs_cell_rrm_policy::fill_ue_srs_resource(srs_resource& res_out, const cell_srs_resource& du_res) const
 {
   // Each UE has 1 SRS resource, with UE resource ID 0.
   res_out.id.cell_res_id               = du_res.cell_res_id;

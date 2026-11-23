@@ -13,7 +13,7 @@
 namespace ocudu {
 
 /// Contains the parameters for the SRS resources of a cell.
-struct du_srs_resource {
+struct cell_srs_resource {
   /// Id of the cell SRS resource.
   unsigned cell_res_id;
   /// Comb offset, as per \c transmissionComb, \c SRS-Resource, \c SRS-Config, TS 38.331.

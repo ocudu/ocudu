@@ -85,7 +85,7 @@ protected:
                                                cell_cfg.init_bwp.srs_cfg->sequence_id_reuse_factor);
   }
 
-  bool check_res_list_elements(span<const du_srs_resource> srs_res_list) const
+  bool check_res_list_elements(span<const cell_srs_resource> srs_res_list) const
   {
     const unsigned max_cs = cell_cfg.init_bwp.srs_cfg->tx_comb == ocudu::tx_comb_size::n2 ? 8U : 12U;
     for (const auto& srs_res : srs_res_list) {
@@ -103,7 +103,7 @@ protected:
                                                       : std::vector<unsigned>{0U, 1U, 2U, 3U};
     for (const auto& comb_offset : tx_comb_offsets) {
       const auto nof_elements = static_cast<unsigned>(
-          std::count_if(srs_res_list.begin(), srs_res_list.end(), [comb_offset](const du_srs_resource& res) {
+          std::count_if(srs_res_list.begin(), srs_res_list.end(), [comb_offset](const cell_srs_resource& res) {
             return res.tx_comb_offset.value() == comb_offset;
           }));
 
@@ -120,7 +120,7 @@ protected:
     }
     for (auto cs : cs_values) {
       const auto nof_elements = static_cast<unsigned>(std::count_if(
-          srs_res_list.begin(), srs_res_list.end(), [cs](const du_srs_resource& res) { return res.cs == cs; }));
+          srs_res_list.begin(), srs_res_list.end(), [cs](const cell_srs_resource& res) { return res.cs == cs; }));
       if (nof_elements != compute_expected_srs_list_size() / cs_values.size()) {
         return false;
       }
@@ -136,7 +136,7 @@ protected:
     }
     for (auto seq_id : seq_id_values) {
       const auto nof_elements = static_cast<unsigned>(
-          std::count_if(srs_res_list.begin(), srs_res_list.end(), [seq_id](const du_srs_resource& res) {
+          std::count_if(srs_res_list.begin(), srs_res_list.end(), [seq_id](const cell_srs_resource& res) {
             return res.sequence_id == seq_id;
           }));
       if (nof_elements != compute_expected_srs_list_size() / seq_id_values.size()) {
@@ -152,7 +152,7 @@ protected:
       const auto nof_elements = static_cast<unsigned>(std::count_if(
           srs_res_list.begin(),
           srs_res_list.end(),
-          [sym_start, srs_sym_length = cell_cfg.init_bwp.srs_cfg->nof_symbols](const du_srs_resource& res) {
+          [sym_start, srs_sym_length = cell_cfg.init_bwp.srs_cfg->nof_symbols](const cell_srs_resource& res) {
             return res.symbols == ofdm_symbol_range{sym_start, sym_start + static_cast<unsigned>(srs_sym_length)};
           }));
       if (nof_elements != compute_expected_srs_list_size() / nof_symbol_intervals) {

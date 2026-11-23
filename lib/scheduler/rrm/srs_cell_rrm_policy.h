@@ -7,7 +7,7 @@
 
 #include "ocudu/scheduler/config/ran_cell_config.h"
 #include "ocudu/scheduler/config/serving_cell_config.h"
-#include "ocudu/scheduler/rrm/du_srs_resource.h"
+#include "ocudu/ran/srs/cell_srs_resource.h"
 #include <memory>
 #include <vector>
 
@@ -26,7 +26,7 @@ struct srs_policy_common {
   /// \c p0, as per TS 38.331, \c SRS-ResourceSet.
   int p0 = 0;
   /// SRS resources of the cell, indexed by cell resource ID.
-  std::vector<du_srs_resource> cell_srs_res_list;
+  std::vector<cell_srs_resource> cell_srs_res_list;
 };
 
 /// Builds the SRS parameters of a cell that do not depend on the SRS policy.
@@ -59,10 +59,10 @@ public:
 
 protected:
   /// Returns the DU SRS resource with the given cell resource ID.
-  const du_srs_resource& get_du_srs_res(unsigned cell_res_id) const;
+  const cell_srs_resource& get_du_srs_res(unsigned cell_res_id) const;
 
   /// Fills the parameters of a UE SRS resource that do not depend on the SRS policy.
-  void fill_ue_srs_resource(srs_resource& res_out, const du_srs_resource& du_res) const;
+  void fill_ue_srs_resource(srs_resource& res_out, const cell_srs_resource& du_res) const;
 
   /// SRS parameters of the cell.
   const srs_policy_common common;

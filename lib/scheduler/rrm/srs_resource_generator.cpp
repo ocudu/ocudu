@@ -9,12 +9,13 @@
 
 using namespace ocudu;
 
-std::vector<du_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_config& cell_cfg, bool use_special_slot_only)
+std::vector<cell_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_config& cell_cfg,
+                                                             bool                   use_special_slot_only)
 {
   ocudu_assert(cell_cfg.init_bwp.srs_cfg.has_value(), "SRS resources requested for a cell without SRS");
   const srs_builder_params& srs_cfg = *cell_cfg.init_bwp.srs_cfg;
 
-  std::vector<du_srs_resource> srs_res_list;
+  std::vector<cell_srs_resource> srs_res_list;
   // TX comb offsets values, depending on the TX comb value, as per TS 38.331, \c transmissionComb, \c SRS-Resource,
   // \c SRS-Config.
   std::vector<unsigned> tx_comb_offsets = srs_cfg.tx_comb == ocudu::tx_comb_size::n2
@@ -80,7 +81,7 @@ std::vector<du_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_config
     for (auto tx_comb_offset : tx_comb_offsets) {
       for (auto cs : cs_values) {
         for (auto seq_id : seq_id_values) {
-          du_srs_resource srs_res;
+          cell_srs_resource srs_res;
           srs_res.cell_res_id    = srs_res_cnt;
           srs_res.tx_comb_offset = tx_comb_offset;
           srs_res.symbols        = srs_res_symbols;
