@@ -180,6 +180,14 @@ struct error_indication_param {
   bool                  fails_stop_transaction;
 };
 
+/// Formatter for test params.
+void PrintTo(const error_indication_param& param, std::ostream* os)
+{
+  *os << "{message_id=" << static_cast<unsigned>(param.message_id)
+      << ", fails_start_transaction=" << param.fails_start_transaction
+      << ", fails_stop_transaction=" << param.fails_stop_transaction << "}";
+}
+
 class p5_responses_handler_error_fixture : public p5_responses_handler_fixture,
                                            public ::testing::WithParamInterface<error_indication_param>
 {};

@@ -534,6 +534,12 @@ struct csi_detection_param {
   bool             expected_valid;
 };
 
+/// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
+void PrintTo(const csi_detection_param& param, std::ostream* os)
+{
+  *os << "{status=" << static_cast<unsigned>(param.status) << ", expected_valid=" << param.expected_valid << "}";
+}
+
 class mac_uci_csi_detection_fixture : public mac_uci_indication_fixture,
                                       public ::testing::WithParamInterface<csi_detection_param>
 {};

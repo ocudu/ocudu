@@ -69,6 +69,14 @@ struct error_mapping_param {
   bool                  pusch_and_pucch_discarded;
 };
 
+/// Formatter for test params (the default raw byte dump would read the uninitialized padding bytes).
+void PrintTo(const error_mapping_param& param, std::ostream* os)
+{
+  *os << "{code=" << static_cast<unsigned>(param.code) << ", message_id=" << static_cast<unsigned>(param.message_id)
+      << ", pdcch_discarded=" << param.pdcch_discarded << ", pdsch_discarded=" << param.pdsch_discarded
+      << ", pusch_and_pucch_discarded=" << param.pusch_and_pucch_discarded << "}";
+}
+
 class fapi_to_mac_error_indication_fixture : public fapi_to_mac_error_indication_test,
                                              public ::testing::WithParamInterface<error_mapping_param>
 {};
