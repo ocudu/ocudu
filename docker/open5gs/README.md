@@ -1,7 +1,7 @@
 # Open5GS Container
 
 This is a all-in-one Docker container for Open5GS. At build, the container will use the specified version of the open5gs
-repository (default v2.7.6 ). To run the latest tag of the open5gs repository
+repository (default v2.8.0 ). To run the latest tag of the open5gs repository
 ([https://github.com/open5gs/open5gs/tags](https://github.com/open5gs/open5gs/tags)), line 51 and 52 in .Dockerfile
 
 ```Dockerfile
