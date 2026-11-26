@@ -818,3 +818,85 @@ TEST(decode_ue_nr_cap_container_redcap_test, ordinary_capabilities_do_not_inheri
   EXPECT_FALSE(summary->is_redcap);
   EXPECT_FALSE(summary->redcap_rlc_am_long_sn_supported);
 }
+
+/// RACH-less handover capabilities used to build a UE-NR-Capability container for the NTN band n256.
+struct rach_less_ho_caps_builder_params {
+  /// Sets \e rach-LessHandoverDG-r18 for the band.
+  bool dynamic_grant = false;
+  /// Sets \e rach-LessHandoverCG-r18 for the band.
+  bool configured_grant = false;
+  /// Sets \e rach-LessHandoverInterFreq-r18 in \e MeasAndMobParametersCommon.
+  bool inter_freq = false;
+};
+
+/// Packs a Release 18 UE-NR-Capability container advertising band n256 with the given RACH-less handover capabilities.
+static byte_buffer pack_ue_cap_with_rach_less_ho_caps(const rach_less_ho_caps_builder_params& params)
+{
+  using namespace asn1::rrc_nr;
+
+  ue_nr_cap_s ue_cap;
+  ue_cap.access_stratum_release.value                    = access_stratum_release_opts::rel18;
+  ue_cap.pdcp_params.max_num_rohc_context_sessions.value = pdcp_params_s::max_num_rohc_context_sessions_opts::cs2;
+
+  band_nr_s band;
+  band.band_nr                     = 256;
+  band.rach_less_ho_dg_r18_present = params.dynamic_grant;
+  band.rach_less_ho_cg_r18_present = params.configured_grant;
+  ue_cap.rf_params.supported_band_list_nr.push_back(band);
+
+  if (params.inter_freq) {
+    ue_cap.meas_and_mob_params_present                                                        = true;
+    ue_cap.meas_and_mob_params.meas_and_mob_params_common_present                             = true;
+    ue_cap.meas_and_mob_params.meas_and_mob_params_common.rach_less_ho_inter_freq_r18_present = true;
+  }
+
+  byte_buffer   buf;
+  asn1::bit_ref bref{buf};
+  report_fatal_error_if_not(asn1::pack(bref, ue_cap) == asn1::OCUDUASN_SUCCESS, "Failed to pack UE NR capabilities");
+  return buf;
+}
+
+TEST(decode_ue_nr_cap_container_rach_less_ho_test, all_rach_less_ho_caps_reported)
+{
+  byte_buffer container =
+      pack_ue_cap_with_rach_less_ho_caps({.dynamic_grant = true, .configured_grant = true, .inter_freq = true});
+
+  expected<ue_capability_summary, std::string> caps = decode_ue_nr_cap_container(container);
+  ASSERT_TRUE(caps.has_value()) << fmt::format("Failed to decode UE capabilities: {}", caps.error());
+
+  ue_capability_summary expected_caps;
+  expected_caps.rach_less_ho_inter_freq_supported = true;
+  ue_capability_summary::supported_band band_caps;
+  band_caps.rach_less_ho_dg_supported = true;
+  band_caps.rach_less_ho_cg_supported = true;
+  expected_caps.bands.emplace(nr_band::n256, band_caps);
+
+  ASSERT_EQ(*caps, expected_caps);
+}
+
+TEST(decode_ue_nr_cap_container_rach_less_ho_test, dynamic_grant_cap_is_decoded_alone)
+{
+  // Dynamic grant only, intra-frequency only.
+  byte_buffer container = pack_ue_cap_with_rach_less_ho_caps({.dynamic_grant = true});
+
+  expected<ue_capability_summary, std::string> caps = decode_ue_nr_cap_container(container);
+  ASSERT_TRUE(caps.has_value()) << fmt::format("Failed to decode UE capabilities: {}", caps.error());
+
+  const ue_capability_summary::supported_band& band_caps = caps->bands.at(nr_band::n256);
+  ASSERT_TRUE(band_caps.rach_less_ho_dg_supported);
+  ASSERT_FALSE(band_caps.rach_less_ho_cg_supported);
+  ASSERT_FALSE(caps->rach_less_ho_inter_freq_supported);
+}
+
+TEST(decode_ue_nr_cap_container_rach_less_ho_test, absent_rach_less_ho_caps_yield_no_support)
+{
+  byte_buffer container = pack_ue_cap_with_rach_less_ho_caps({});
+
+  expected<ue_capability_summary, std::string> caps = decode_ue_nr_cap_container(container);
+  ASSERT_TRUE(caps.has_value()) << fmt::format("Failed to decode UE capabilities: {}", caps.error());
+
+  ue_capability_summary expected_caps;
+  expected_caps.bands.emplace(nr_band::n256, ue_capability_summary::supported_band{});
+
+  ASSERT_EQ(*caps, expected_caps);
+}

@@ -101,6 +101,14 @@ struct ue_capability_summary {
     ///
     /// It is given by field \e pucch-Repetition-F0-2-r17 in Information Element \e BandNR.
     bool pucch_repeat_f0_2_r17_supported = false;
+    /// \brief Whether the UE supports RACH-less handover with a dynamic grant for the first PUSCH.
+    ///
+    /// It is given by field \e rach-LessHandoverDG-r18 in Information Element \e BandNR.
+    bool rach_less_ho_dg_supported = false;
+    /// \brief Whether the UE supports RACH-less handover with a configured grant for the first PUSCH.
+    ///
+    /// It is given by field \e rach-LessHandoverCG-r18 in Information Element \e BandNR.
+    bool rach_less_ho_cg_supported = false;
     /// Type-II codebook parameters. It is empty if the UE does not support the Type-II codebook for CSI reporting.
     std::optional<type2_codebook_params> type2_codebook;
 
@@ -118,7 +126,8 @@ struct ue_capability_summary {
              (max_pdsch_tdra_rep_number == other.max_pdsch_tdra_rep_number) &&
              (pusch_rep_type_a_avail_slot_supported == other.pusch_rep_type_a_avail_slot_supported) &&
              (pucch_repeat_f0_2_r17_supported == other.pucch_repeat_f0_2_r17_supported) &&
-             (type2_codebook == other.type2_codebook);
+             (rach_less_ho_dg_supported == other.rach_less_ho_dg_supported) &&
+             (rach_less_ho_cg_supported == other.rach_less_ho_cg_supported) && (type2_codebook == other.type2_codebook);
     }
   };
 
@@ -162,6 +171,10 @@ struct ue_capability_summary {
   ///
   /// It is given by field \e slotBasedDynamicPUCCH-Rep-r17 in Information Element \e Phy-ParametersCommon.
   bool slot_based_dyn_pucch_rep_r17_supported = false;
+  /// \brief Whether the UE supports RACH-less handover between cells on different carriers.
+  ///
+  /// It is given by field \e rach-LessHandoverInterFreq-r18 in Information Element \e MeasAndMobParametersCommon.
+  bool rach_less_ho_inter_freq_supported = false;
 
   /// RedCap capability indication, as per TS 38.306, Section 4.2.21.2.
   bool is_redcap = false;
@@ -187,7 +200,8 @@ struct ue_capability_summary {
            (sr_triggered_by_ta_report_supported == other.sr_triggered_by_ta_report_supported) &&
            (supported_meas_gaps == other.supported_meas_gaps) &&
            (pucch_repeat_f1_3_4_supported == other.pucch_repeat_f1_3_4_supported) &&
-           (slot_based_dyn_pucch_rep_r17_supported == other.slot_based_dyn_pucch_rep_r17_supported);
+           (slot_based_dyn_pucch_rep_r17_supported == other.slot_based_dyn_pucch_rep_r17_supported) &&
+           (rach_less_ho_inter_freq_supported == other.rach_less_ho_inter_freq_supported);
   }
 };
 

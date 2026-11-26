@@ -347,6 +347,8 @@ expected<ue_capability_summary, std::string> odu::decode_ue_nr_cap_container(con
     band_cap.pusch_rep_type_a_avail_slot_supported = band.pusch_type_a_repeats_avail_slot_r17_present;
     band_cap.pusch_qam256_supported                = band.pusch_256_qam_present;
     band_cap.pucch_repeat_f0_2_r17_supported       = band.pucch_repeat_f0_2_r17_present;
+    band_cap.rach_less_ho_dg_supported             = band.rach_less_ho_dg_r18_present;
+    band_cap.rach_less_ho_cg_supported             = band.rach_less_ho_cg_r18_present;
 
     // Emplace the band capability in the map.
     ue_caps.bands.emplace(static_cast<nr_band>(band.band_nr), band_cap);
@@ -367,6 +369,7 @@ expected<ue_capability_summary, std::string> odu::decode_ue_nr_cap_container(con
     if (meas_common.supported_gap_pattern_r16_present) {
       ue_caps.supported_meas_gaps.set_r16_patterns(meas_common.supported_gap_pattern_r16);
     }
+    ue_caps.rach_less_ho_inter_freq_supported = meas_common.rach_less_ho_inter_freq_r18_present;
   }
 
   // Convert advanced UE NR capabilities.
