@@ -61,6 +61,7 @@ public:
   bool handle_dl_buffer_state_indication(const dl_buffer_state_indication_message& dl_bo) override;
 
   void handle_cfra_msg3_acked(du_ue_index_t ue_index) override;
+  void handle_rach_less_ho_first_pusch(du_ue_index_t ue_index) override;
   void handle_conres_ce_acked(du_ue_index_t ue_index) override;
   void handle_sr_detected(du_ue_index_t ue_index, slot_point uci_slot) override;
   void handle_ul_n_ta_update(du_ue_index_t              ue_index,
@@ -76,6 +77,15 @@ private:
 
   /// Log event when UE does not have a carrier for this cell.
   void log_invalid_cc(du_ue_index_t ue_idx, const char* event_name, bool warn_if_ignored = true) const;
+
+  /// Starts the UCI, SRS and slice scheduling of a UE that accessed its PCell.
+  ///
+  /// \param[in] u UE that just accessed its PCell.
+  /// \param[in] uci_and_srs_active Whether the UCI and SRS scheduling of the UE started at its creation.
+  void handle_ue_access_completed(ue& u, bool uci_and_srs_active);
+
+  /// Switches a UE that awaits its access to its PCell to a RACH-less handover, if requested.
+  void start_rach_less_ho(ue& u, const ue_configuration& next_cfg);
 
   // Shared parameters.
   cell_group_event_manager& parent;

@@ -423,8 +423,10 @@ void cell_harq_repository<IsDl>::dealloc_harq(harq_type& h)
     ue_harq_entity.last_slot_ack = {};
   }
 
-  // Mark HARQ as available again.
-  ue_harq_entity.free_harqs.set(h.h_id);
+  // Mark HARQ as available again, unless its reuse is blocked.
+  if (not ue_harq_entity.reuse_blocked.test(h.h_id)) {
+    ue_harq_entity.free_harqs.set(h.h_id);
+  }
 }
 
 template <bool IsDl>
@@ -965,6 +967,7 @@ void ul_harq_process_handle::save_grant_params(const ul_harq_alloc_context& ctx,
     prev_tx_params.tbs                              = pusch.tb_size_bytes;
     prev_tx_params.slice_id                         = ctx.slice_id;
     prev_tx_params.nof_dmrs_cdm_groups_without_data = pusch.dmrs.num_dmrs_cdm_grps_no_data;
+    prev_tx_params.is_rach_less_ho                  = ctx.is_rach_less_ho;
   } else {
     ocudu_assert(ctx.dci_cfg_type == prev_tx_params.dci_cfg_type,
                  "DCI format and RNTI type cannot change during HARQ retxs");
@@ -1133,6 +1136,23 @@ void unique_ue_harq_entity::reset()
     cell_harq_mgr->destroy_ue(ue_index);
     cell_harq_mgr = nullptr;
   }
+}
+
+void unique_ue_harq_entity::block_ul_harq_reuse(harq_id_t h_id)
+{
+  ocudu_assert(h_id < nof_ul_harqs(), "Invalid HARQ id={}", fmt::underlying(h_id));
+  get_ul_ue().reuse_blocked.set(h_id);
+}
+
+void unique_ue_harq_entity::unblock_ul_harq_reuse()
+{
+  auto& ue = get_ul_ue();
+  for (unsigned i = 0, e = ue.harqs.size(); i != e; ++i) {
+    if (ue.reuse_blocked.test(i) and ue.harqs[i].status == harq_state_t::empty) {
+      ue.free_harqs.set(i);
+    }
+  }
+  ue.reuse_blocked.reset();
 }
 
 void unique_ue_harq_entity::cancel_retxs()

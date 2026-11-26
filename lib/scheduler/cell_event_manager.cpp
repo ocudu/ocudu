@@ -477,8 +477,15 @@ void cell_event_manager::handle_ue_crc(slot_point sl_rx, const ul_crc_pdu_indica
   }
 
   // Update HARQ.
-  const bool was_pending_cfra = ue_cc->get_pcell_state().conres_st == ue_conres_state::pending_cfra;
-  const auto crc_process_res  = ue_cc->handle_crc_pdu(sl_rx, crc);
+  const ue_conres_state conres_st        = ue_cc->get_pcell_state().conres_st;
+  const bool            was_pending_cfra = conres_st == ue_conres_state::pending_cfra;
+  // A CFRA UE that switched to a RACH-less handover can still have its Msg3 CRC in flight. The RA entry outlives the
+  // Msg3 HARQ, so its existence is enough to tell that a CRC for HARQ 0, which the UE HARQ entity does not track, is
+  // the Msg3 one.
+  const bool was_pending_msg3_of_rach_less = conres_st == ue_conres_state::pending_rach_less and
+                                             crc.harq_id == to_harq_id(0) and
+                                             ra_ue_repo.find(crc.rnti) != ra_ue_repo.end();
+  const auto crc_process_res = ue_cc->handle_crc_pdu(sl_rx, crc);
   if (not crc_process_res.has_value()) {
     if (crc_process_res.error() == ue_cell::crc_not_concluded::held_for_bundle) {
       // An occasion of a PUSCH repetition bundle that is still being received. Its result was folded into the
@@ -489,6 +496,9 @@ void cell_event_manager::handle_ue_crc(slot_point sl_rx, const ul_crc_pdu_indica
     // needs the state shared by the UEs of the cell group, so hand it over to the UE scheduler.
     if (was_pending_cfra and crc.tb_crc_success) {
       ue_ev_handler.handle_cfra_msg3_acked(crc.ue_index);
+    } else if (was_pending_msg3_of_rach_less and crc.tb_crc_success) {
+      // The decoded Msg3 is the first PUSCH of the UE in the cell, which completes its access.
+      ue_ev_handler.handle_rach_less_ho_first_pusch(crc.ue_index);
     }
     return;
   }
@@ -515,6 +525,11 @@ void cell_event_manager::handle_ue_crc(slot_point sl_rx, const ul_crc_pdu_indica
 
   if (not outcome.pusch_transmitted) {
     return;
+  }
+
+  // The first decoded PUSCH of a RACH-less handover is the access of the UE to the cell (TS 38.321, Section 5.33).
+  if (crc.tb_crc_success and ue_cc->get_pcell_state().conres_st == ue_conres_state::pending_rach_less) {
+    ue_ev_handler.handle_rach_less_ho_first_pusch(crc.ue_index);
   }
 
   // Notify the CG scheduler that a CG PUSCH of this UE was decoded. A CRC OK proves the UE holds the grant, as only

@@ -291,6 +291,45 @@ INSTANTIATE_TEST_SUITE_P(
         crc_dtx_test_params{"dynamic_crc_ko_below_sinr_threshold", false, false, -20.0F, true}),
     [](const auto& p) { return p.param.name; });
 
+class ue_cell_rach_less_ho_crc_test : public sched_ue_test, public ::testing::WithParamInterface<bool>
+{};
+
+TEST_P(ue_cell_rach_less_ho_crc_test, crc_of_a_rach_less_ho_grant_does_not_drive_link_adaptation)
+{
+  ue_cell&    ue_cc  = ue_db[to_du_ue_index(0)].get_pcell();
+  const bool  crc_ok = GetParam();
+  const float offset = ue_cc.link_adaptation_controller().ul_snr_offset_db();
+
+  // A grant for the first PUSCH of a RACH-less handover.
+  const slot_point pdcch_slot{cell_cfg.scs_common(), 0};
+  const slot_point pusch_slot = pdcch_slot + 4;
+  auto             h_ul       = ue_cc.harqs.alloc_ul_harq(pdcch_slot, pusch_slot, 0);
+  ASSERT_TRUE(h_ul.has_value());
+  pusch_information pusch{};
+  pusch.rnti          = ue_cc.rnti();
+  pusch.harq_id       = h_ul->id();
+  pusch.tb_size_bytes = units::bytes{34};
+  pusch.symbols       = {0, 14};
+  h_ul->save_grant_params(
+      ul_harq_alloc_context{.dci_cfg_type = dci_ul_rnti_config_type::c_rnti_f0_0, .is_rach_less_ho = true}, pusch);
+  ASSERT_TRUE(h_ul->is_rach_less_ho());
+
+  // The CRC may arrive after the UE completed its access through an earlier grant.
+  const ul_crc_pdu_indication crc{.rnti           = ue_cc.rnti(),
+                                  .ue_index       = ue_cc.ue_index,
+                                  .harq_id        = h_ul->id(),
+                                  .tb_crc_success = crc_ok,
+                                  .ul_sinr_dB     = -20.0F};
+  const auto                  outcome = ue_cc.handle_crc_pdu(pusch_slot, crc);
+  ASSERT_TRUE(outcome.has_value());
+
+  // A failed grant went unused, so it is a DTX.
+  EXPECT_EQ(outcome->pusch_transmitted, crc_ok);
+  EXPECT_EQ(ue_cc.link_adaptation_controller().ul_snr_offset_db(), offset);
+}
+
+INSTANTIATE_TEST_SUITE_P(rach_less_ho_crc, ue_cell_rach_less_ho_crc_test, ::testing::Bool());
+
 class cfra_ue_repository_test : public ::testing::Test
 {
 protected:
@@ -388,6 +427,56 @@ TEST_F(cfra_ue_repository_test, cfra_msg3_acked_is_noop_when_not_in_pending_cfra
   du_ue_index_t ue_idx = add_ue(false, false);
   ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::conres_completed);
   ASSERT_FALSE(ue_db.cfra_msg3_acked(ue_idx));
+  ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::conres_completed);
+}
+
+/// Checks that a handover target UE switched to a RACH-less handover waits in fallback for its first PUSCH.
+static void check_rach_less_ho_access(ue_repository& ue_db, du_ue_index_t ue_idx)
+{
+  ASSERT_TRUE(ue_db.rach_less_ho_started(ue_idx));
+  const ue_pcell_state& pcell_st = ue_db[ue_idx].get_pcell().get_pcell_state();
+  ASSERT_EQ(pcell_st.conres_st, ue_conres_state::pending_rach_less);
+  ASSERT_TRUE(is_in_fallback(pcell_st.config_st, pcell_st.conres_st));
+
+  // A CFRA Msg3 does not complete a RACH-less access.
+  ASSERT_FALSE(ue_db.cfra_msg3_acked(ue_idx));
+  ASSERT_EQ(pcell_st.conres_st, ue_conres_state::pending_rach_less);
+
+  // The first PUSCH does.
+  ASSERT_TRUE(ue_db.rach_less_ho_first_pusch_received(ue_idx));
+  ASSERT_EQ(pcell_st.conres_st, ue_conres_state::conres_completed);
+  ASSERT_FALSE(is_in_fallback(pcell_st.config_st, pcell_st.conres_st));
+
+  // Later PUSCHs are ordinary ones.
+  ASSERT_FALSE(ue_db.rach_less_ho_first_pusch_received(ue_idx));
+}
+
+TEST_F(cfra_ue_repository_test, rach_less_ho_of_a_ue_created_for_contention_based_access)
+{
+  check_rach_less_ho_access(ue_db, add_ue(false, true));
+}
+
+TEST_F(cfra_ue_repository_test, rach_less_ho_of_a_ue_created_for_contention_free_access)
+{
+  check_rach_less_ho_access(ue_db, add_ue(true, true));
+}
+
+TEST_F(cfra_ue_repository_test, c_rnti_ce_completes_a_pending_rach_less_ho)
+{
+  const du_ue_index_t ue_idx = add_ue(false, true);
+  ASSERT_TRUE(ue_db.rach_less_ho_started(ue_idx));
+
+  // The UE accessed the cell through a random access instead of its first grant.
+  ASSERT_TRUE(ue_db.crnti_ce_received(ue_idx));
+  const ue_pcell_state& pcell_st = ue_db[ue_idx].get_pcell().get_pcell_state();
+  ASSERT_EQ(pcell_st.conres_st, ue_conres_state::conres_completed);
+  ASSERT_FALSE(ue_db.rach_less_ho_first_pusch_received(ue_idx));
+}
+
+TEST_F(cfra_ue_repository_test, rach_less_ho_is_refused_for_a_ue_that_already_accessed_the_cell)
+{
+  const du_ue_index_t ue_idx = add_ue(false, false);
+  ASSERT_FALSE(ue_db.rach_less_ho_started(ue_idx));
   ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::conres_completed);
 }
 

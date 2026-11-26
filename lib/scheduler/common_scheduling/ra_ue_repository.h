@@ -41,6 +41,21 @@ struct ra_ue_context {
   /// TC-RNTI associated with this UE in RA.
   rnti_t tc_rnti() const { return preamble.tc_rnti; }
 
+  /// \brief True if the Msg3 of this entry is still to be granted or its HARQ has not concluded yet.
+  ///
+  /// The entry itself outlives the Msg3 HARQ, until the ra-ContentionResolutionTimer expires.
+  bool is_msg3_outstanding() const
+  {
+    if (is_msgb_success_rar()) {
+      return false;
+    }
+    // Before the RAR grants the Msg3, the HARQ is empty but the UE is still due to transmit it.
+    if (not harq_ent.last_pusch_slot().valid()) {
+      return true;
+    }
+    return harq_ent.nof_empty_ul_harqs() != harq_ent.nof_ul_harqs();
+  }
+
   /// True if this entry was created following a 2-step RACH successRAR completion (no Msg3 HARQ involved). Always
   /// false for a Msg3-tracking entry (native 4-step or 2-step fallback).
   bool is_msgb_success_rar() const { return harq_ent.empty(); }

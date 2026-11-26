@@ -74,6 +74,9 @@ public:
   /// Complete the contention resolution of a UE of the cell group whose contention-free Msg3 was ACKed.
   virtual void handle_cfra_msg3_acked(du_ue_index_t ue_index) = 0;
 
+  /// Completes the access to its PCell of a UE handed over without random access, whose first PUSCH was decoded.
+  virtual void handle_rach_less_ho_first_pusch(du_ue_index_t ue_index) = 0;
+
   /// Complete the contention resolution of a UE of the cell group whose contention resolution CE was ACKed.
   virtual void handle_conres_ce_acked(du_ue_index_t ue_index) = 0;
 

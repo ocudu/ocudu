@@ -76,7 +76,7 @@ void ue_cell::handle_reconfiguration_request(const ue_cell_configuration& ue_cel
   ue_cfg = &ue_cell_cfg;
 
   // Cancel HARQ retxs, given that the UE may have changed some critical params (e.g. MCS tables)
-  harqs.cancel_retxs();
+  cancel_harq_retxs();
 
   // Reconfigure HARQ entity and increase nof HARQ processes if needed. A UE without dedicated configuration keeps its
   // HARQ processes.
@@ -164,8 +164,11 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
   // Find UL HARQ with matching PUSCH slot.
   std::optional<ul_harq_process_handle> h_ul = harqs.find_ul_harq_waiting_ack(pusch_slot);
   if (not h_ul.has_value() or h_ul->id() != crc_pdu.harq_id) {
-    if (crc_pdu.harq_id == to_harq_id(0) and get_pcell_state().conres_st == ue_conres_state::pending_cfra) {
-      // CFRA UE: the UL HARQ is managed by the RA scheduler; state transition is handled by the event manager.
+    const ue_conres_state conres_st = get_pcell_state().conres_st;
+    if (crc_pdu.harq_id == to_harq_id(0) and
+        (conres_st == ue_conres_state::pending_cfra or conres_st == ue_conres_state::pending_rach_less)) {
+      // CFRA UE, or one that switched to a RACH-less handover with its Msg3 in flight: the UL HARQ is managed by the
+      // RA scheduler; state transition is handled by the event manager.
       return make_unexpected(crc_not_concluded::unattributed);
     }
 
@@ -209,8 +212,20 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
     return crc_outcome{.tbs = units::bytes(0U), .pusch_transmitted = false, .is_cg = is_cg};
   }
 
-  // With CG, MCS is fixed, thus we don't want to update OLLA or channel state.
-  if (not is_cg) {
+  // The grants for the first PUSCH of a RACH-less handover precede the arrival of the UE in the cell. A failed one with
+  // a low SINR went unused, so it is a DTX rather than an uplink failure. The HARQ process is kept either way, for the
+  // next grant on it to be a retransmission: the scheduler cannot tell which process carries the first PUSCH of the UE,
+  // and a grant for a new transmission on it would tell the UE that the handover succeeded (TS 38.321, Section 5.4.1)
+  // while its RRCReconfigurationComplete may not be decoded.
+  const bool is_rach_less_ho_grant = h_ul->is_rach_less_ho();
+  if (is_rach_less_ho_grant and
+      is_cg_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.cg_pusch_sinr_threshold_dB)) {
+    return crc_outcome{.tbs = units::bytes(0U), .pusch_transmitted = false, .is_cg = is_cg};
+  }
+
+  // With CG, MCS is fixed, thus we don't want to update OLLA or channel state. Neither for the first PUSCH grants of a
+  // RACH-less handover, which use the fixed Msg3 MCS.
+  if (not is_cg and not is_rach_less_ho_grant) {
     // Update link adaptation controller.
     components.ue_mcs_calculator->handle_ul_crc_info(combined_crc_success,
                                                      h_ul->get_grant_params().mcs,
@@ -241,8 +256,20 @@ void ue_cell::handle_csi_report(const csi_report_data& csi_report)
 
   if (csi_report.valid and csi_report.first_tb_wideband_cqi == csi_report_data::wideband_cqi_type{0}) {
     // CQI==0 means that the UE is out-of-reach. We stop transmissions for this UE until its CQI becomes positive again.
-    harqs.cancel_retxs();
+    cancel_harq_retxs();
   }
+}
+
+void ue_cell::cancel_harq_retxs()
+{
+  // The first-PUSCH grants of a RACH-less handover keep their HARQ process until the UE accessed the cell. Freeing one
+  // would let the next grant use it for a new transmission, which tells the UE that the handover succeeded (TS 38.321,
+  // Section 5.4.1). Its parameters, fixed at the Msg3 MCS with DCI 0_0, do not depend on the reconfiguration or on the
+  // CQI.
+  if (is_pcell() and get_pcell_state().conres_st == ue_conres_state::pending_rach_less) {
+    return;
+  }
+  harqs.cancel_retxs();
 }
 
 template <typename FilterSearchSpace>

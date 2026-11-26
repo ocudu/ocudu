@@ -884,11 +884,21 @@ const ue_cell* ra_scheduler::find_cfra_ue(rnti_t crnti) const
 {
   // For CFRA the RA scheduler is given the UE's real C-RNTI, so the UE cell lookup is keyed by it.
   const ue_cell* ue_cc = ue_cell_db.find_by_rnti(crnti);
-  if (ue_cc == nullptr or not ue_cc->is_pcell() or
-      ue_cc->get_pcell_state().conres_st != ue_conres_state::pending_cfra) {
+  if (ue_cc == nullptr or not ue_cc->is_pcell()) {
     return nullptr;
   }
-  return ue_cc;
+  const ue_conres_state conres_st = ue_cc->get_pcell_state().conres_st;
+  if (conres_st == ue_conres_state::pending_cfra) {
+    return ue_cc;
+  }
+  // A CFRA UE that switched to a RACH-less handover keeps its Msg3 in the RA scheduler until the HARQ concludes.
+  if (conres_st == ue_conres_state::pending_rach_less) {
+    const auto ra_it = ra_ue_repo.find(crnti);
+    if (ra_it != ra_ue_repo.end() and ra_it->is_msg3_outstanding()) {
+      return ue_cc;
+    }
+  }
+  return nullptr;
 }
 
 bool ra_scheduler::can_allocate_rar_ul_grant(rnti_t crnti, const cell_slot_resource_allocator& slot_alloc) const

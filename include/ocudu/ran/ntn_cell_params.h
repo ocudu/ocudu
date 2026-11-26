@@ -21,6 +21,26 @@ struct ue_koffset_config {
   std::chrono::milliseconds margin;
 };
 
+/// N_TA a UE applies in the target cell of a RACH-less handover, as per TS 38.331, Section 6.3.2 (\c targetNTA-r18).
+enum class rach_less_ho_nta : uint8_t { zero, source };
+
+/// RACH-less handover into a cell, as per TS 38.321, Section 5.33, with dynamic grants for the first PUSCH.
+struct rach_less_ho_config {
+  /// N_TA the UE applies in the target cell.
+  rach_less_ho_nta target_nta = rach_less_ho_nta::zero;
+  /// \brief [Implementation-defined] Minimum time between two grants for the first PUSCH.
+  ///
+  /// The UE gets grants until its first PUSCH is decoded. A shorter period cuts the handover interruption at the cost
+  /// of unused PUSCH resources. With a large Koffset, the scheduler spreads the grants further apart, so that the UL
+  /// HARQ processes last for a round trip.
+  std::chrono::milliseconds min_grant_period{5};
+  /// \brief [Implementation-defined] Target size, in bytes, of each grant for the first PUSCH.
+  ///
+  /// The default fits the RRCReconfigurationComplete with its PDCP, RLC and MAC headers, plus a BSR and a PHR. A grant
+  /// is smaller when the free PRBs at the Msg3 MCS cannot carry this size.
+  unsigned grant_size = 32;
+};
+
 /// NTN cell-level configuration parameters.
 struct ntn_cell_params {
   /// NTN cell configuration.

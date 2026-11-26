@@ -77,6 +77,14 @@ public:
   /// \brief Called when CFRA Msg3 is successfully ACKed.
   bool cfra_msg3_acked(du_ue_index_t ue_index);
 
+  /// Switches a UE awaiting its access to the PCell to a RACH-less handover.
+  /// \return true if the UE now awaits its first PUSCH.
+  bool rach_less_ho_started(du_ue_index_t ue_index);
+
+  /// Completes the RACH-less handover of a UE whose first PUSCH was decoded.
+  /// \return true if this completed the access of the UE to its PCell.
+  bool rach_less_ho_first_pusch_received(du_ue_index_t ue_index);
+
   /// \brief Called when C-RNTI CE is received.
   bool handle_conres_ce_outcome(du_ue_index_t ue_index, bool success);
 

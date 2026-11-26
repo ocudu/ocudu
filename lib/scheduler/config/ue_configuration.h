@@ -366,6 +366,11 @@ public:
   /// Whether the UE accepts a Differential Koffset MAC CE, as per TS 38.321, Section 5.18.24.
   bool supports_ue_specific_koffset() const { return ue_specific_koffset_supported; }
 
+  /// \brief RACH-less handover of the UE into its PCell, as per TS 38.321, Section 5.33.
+  ///
+  /// Absent when the UE is not being handed over without random access.
+  const std::optional<rach_less_ho_config>& rach_less_ho() const { return rach_less_ho_cfg; }
+
 private:
   // List of configured logical channels
   logical_channel_config_list_ptr lc_list;
@@ -381,6 +386,9 @@ private:
 
   // Whether the UE accepts a Differential Koffset MAC CE.
   bool ue_specific_koffset_supported = false;
+
+  // RACH-less handover of the UE into its PCell.
+  std::optional<rach_less_ho_config> rach_less_ho_cfg;
 
   // CS-RNTI for Configured Grants
   std::optional<rnti_t> cs_rnti;

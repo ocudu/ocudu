@@ -117,11 +117,26 @@ bool cell_group_event_handler_impl::handle_ue_reconfiguration(ue_config_update_e
   // Note: Carrier aggregation not yet supported.
   auto& ue_cc = u.get_cell(SERVING_PCELL_IDX);
 
+  const bool uci_and_srs_deferred = ue_cc.get_pcell_state().conres_st == ue_conres_state::pending_conres_crnti_ce;
+  start_rach_less_ho(u, ev.next_config());
+
   if (ue_cc.get_pcell_state().conres_st != ue_conres_state::pending_conres_crnti_ce) {
-    uci_sched.reconf_ue(ev.next_config().ue_cell_cfg(ue_cc.cell_index), ue_cc.cfg());
-    srs_sched.reconf_ue(ev.next_config().ue_cell_cfg(ue_cc.cell_index), ue_cc.cfg());
-    if (cg_sched != nullptr) {
-      cg_sched->add_reconf_ue(ev.next_config().ue_cell_cfg(ue_cc.cell_index), &ue_cc.cfg());
+    const ue_cell_configuration& next_ue_cell_cfg = ev.next_config().ue_cell_cfg(ue_cc.cell_index);
+    if (uci_and_srs_deferred) {
+      // The UE switched to a RACH-less handover. Unlike after a contention-based access, it applies its dedicated SR,
+      // CSI and SRS configuration with the handover command (TS 38.331, Section 5.3.5.5.1) and has valid timing from
+      // the start (TS 38.321, Section 5.2), so its UCI and SRS scheduling starts right away.
+      uci_sched.add_ue(next_ue_cell_cfg);
+      srs_sched.add_ue(next_ue_cell_cfg);
+      if (cg_sched != nullptr) {
+        cg_sched->add_reconf_ue(next_ue_cell_cfg, nullptr);
+      }
+    } else {
+      uci_sched.reconf_ue(next_ue_cell_cfg, ue_cc.cfg());
+      srs_sched.reconf_ue(next_ue_cell_cfg, ue_cc.cfg());
+      if (cg_sched != nullptr) {
+        cg_sched->add_reconf_ue(next_ue_cell_cfg, &ue_cc.cfg());
+      }
     }
   }
 
@@ -148,7 +163,8 @@ bool cell_group_event_handler_impl::handle_ue_deletion(ue_config_delete_event ev
   const auto& ue_cc = u.get_pcell();
   if (ue_cc.get_pcell_state().conres_st != ue_conres_state::pending_conres_crnti_ce) {
     // A UE awaiting a C-RNTI CE was not added to UCI/SRS scheduling yet (deferred until the CE is received), so
-    // it must not be removed either. All other UEs (including CFRA) were added at creation.
+    // it must not be removed either. All other UEs (including CFRA and RACH-less) were added at creation or at the
+    // start of the RACH-less handover.
     uci_sched.rem_ue(u.get_pcell().cfg());
     srs_sched.rem_ue(u.get_pcell().cfg());
     if (cg_sched != nullptr) {
@@ -397,34 +413,75 @@ bool cell_group_event_handler_impl::handle_crnti_ce_received(du_ue_index_t ue_in
     return false;
   }
 
-  const bool was_pending_cfra = ue_cc.get_pcell_state().conres_st == ue_conres_state::pending_cfra;
+  const ue_conres_state conres_st = ue_cc.get_pcell_state().conres_st;
+  // CFRA and RACH-less UEs already have their UCI and SRS scheduling.
+  const bool uci_and_srs_active =
+      conres_st == ue_conres_state::pending_cfra or conres_st == ue_conres_state::pending_rach_less;
   if (ue_db.crnti_ce_received(ue_index)) {
     // C-RNTI CE received: contention resolution completed for this F1AP-created UE.
-
-    // Initiate UCI and SRS schedulers with the confirmed UE resources. CFRA UEs already have them from creation.
-    if (not was_pending_cfra) {
-      uci_sched.add_ue(ue_cc.cfg());
-      srs_sched.add_ue(ue_cc.cfg());
-    }
-
-    if (cg_sched != nullptr and not was_pending_cfra) {
-      cg_sched->add_reconf_ue(ue_cc.cfg(), nullptr);
-    }
-
-    // Notify slice scheduler only when the UE fully exits fallback (config also applied).
-    if (not ue_cc.is_in_fallback_mode()) {
-      slice_sched.config_applied(ue_index);
-      if (cg_sched != nullptr) {
-        // A CG Type 2 UE is queued for activation by the configuration-applied indication, which is skipped while the
-        // UE is still in fallback. When the configuration was applied before the C-RNTI CE arrived, this is the only
-        // chance to catch that up: nothing would send the indication a second time, and the UE would be left with a
-        // CG that is never activated. No-op for CG Type 1, which needs no activation.
-        cg_sched->start_ue_cg_activation(ue_index);
-      }
-    }
+    handle_ue_access_completed(u, uci_and_srs_active);
   }
 
   return true;
+}
+
+void cell_group_event_handler_impl::handle_ue_access_completed(ue& u, bool uci_and_srs_active)
+{
+  ue_cell& ue_cc = u.get_pcell();
+
+  // Initiate UCI and SRS schedulers with the confirmed UE resources.
+  if (not uci_and_srs_active) {
+    uci_sched.add_ue(ue_cc.cfg());
+    srs_sched.add_ue(ue_cc.cfg());
+    if (cg_sched != nullptr) {
+      cg_sched->add_reconf_ue(ue_cc.cfg(), nullptr);
+    }
+  }
+
+  // Notify slice scheduler only when the UE fully exits fallback (config also applied).
+  if (not ue_cc.is_in_fallback_mode()) {
+    slice_sched.config_applied(u.ue_index);
+    if (cg_sched != nullptr) {
+      // A CG Type 2 UE is queued for activation by the configuration-applied indication, which is skipped while the
+      // UE is still in fallback. When the configuration was applied before the UE accessed the cell, this is the only
+      // chance to catch that up: nothing would send the indication a second time, and the UE would be left with a
+      // CG that is never activated. No-op for CG Type 1, which needs no activation.
+      cg_sched->start_ue_cg_activation(u.ue_index);
+    }
+  }
+}
+
+void cell_group_event_handler_impl::start_rach_less_ho(ue& u, const ue_configuration& next_cfg)
+{
+  ue_cell&              ue_cc     = u.get_pcell();
+  const ue_conres_state conres_st = ue_cc.get_pcell_state().conres_st;
+  if (not next_cfg.rach_less_ho().has_value() or
+      (conres_st != ue_conres_state::pending_conres_crnti_ce and conres_st != ue_conres_state::pending_cfra)) {
+    return;
+  }
+  if (not ue_db.rach_less_ho_started(u.ue_index)) {
+    return;
+  }
+
+  fallback_sched.handle_rach_less_ho_indication(u.ue_index);
+}
+
+void cell_group_event_handler_impl::handle_rach_less_ho_first_pusch(du_ue_index_t ue_index)
+{
+  if (not ue_db.contains(ue_index)) {
+    log_invalid_ue_index(ue_index, "RACH-less handover first PUSCH");
+    return;
+  }
+  ue& u = ue_db[ue_index];
+  if (u.get_pcell().cell_index != cfg.cell_index) {
+    log_invalid_cc(ue_index, "RACH-less handover first PUSCH");
+    return;
+  }
+
+  if (ue_db.rach_less_ho_first_pusch_received(ue_index)) {
+    // The UCI and SRS scheduling of the UE started with the handover.
+    handle_ue_access_completed(u, true);
+  }
 }
 
 bool cell_group_event_handler_impl::handle_dl_buffer_state_indication(const dl_buffer_state_indication_message& dl_bo)

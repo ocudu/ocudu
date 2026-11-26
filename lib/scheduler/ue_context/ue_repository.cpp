@@ -310,6 +310,16 @@ bool ue_repository::cfra_msg3_acked(du_ue_index_t ue_index)
   return update_ue_fsm(ue_index, ue_fsm_config_event::cfra_msg3_acked);
 }
 
+bool ue_repository::rach_less_ho_started(du_ue_index_t ue_index)
+{
+  return update_ue_fsm(ue_index, ue_fsm_config_event::rach_less_ho_started);
+}
+
+bool ue_repository::rach_less_ho_first_pusch_received(du_ue_index_t ue_index)
+{
+  return update_ue_fsm(ue_index, ue_fsm_config_event::rach_less_ho_first_pusch_received);
+}
+
 bool ue_repository::handle_conres_ce_outcome(du_ue_index_t ue_index, bool success)
 {
   return update_ue_fsm(ue_index,
@@ -501,6 +511,17 @@ bool ue_repository::update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev
       deactivate_ue(ue_index);
       return true;
     case events::crnti_ce_received:
+      if (con_st == ue_conres_state::pending_rach_less) {
+        // The UE accessed the cell through a random access instead of its first RACH-less grant.
+        con_st = ue_conres_state::conres_completed;
+        ue_cc.harqs.cancel_retxs();
+        ue_cc.harqs.unblock_ul_harq_reuse();
+        logger.debug(
+            "ue={} rnti={}: C-RNTI CE received while RACH-less handover pending, contention resolution completed",
+            ue_index,
+            ue_cc.rnti());
+        break;
+      }
       if (con_st == ue_conres_state::pending_cfra) {
         // The Msg3 of the CFRA failed and the UE fell back to contention-based RA with a C-RNTI CE (TS 38.321, 5.1.5).
         con_st = ue_conres_state::conres_completed;
@@ -522,6 +543,31 @@ bool ue_repository::update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev
       }
       con_st = ue_conres_state::conres_completed;
       logger.debug("ue={} rnti={}: CFRA Msg3 ACKed, UCI/SRS scheduling activated", ue_index, ue_cc.rnti());
+      break;
+    case events::rach_less_ho_started:
+      // Only a UE that has not accessed its PCell yet can skip the random access of the handover.
+      if (con_st != ue_conres_state::pending_conres_crnti_ce and con_st != ue_conres_state::pending_cfra) {
+        logger.warning("ue={} rnti={}: Invalid event={} in conres_state={}",
+                       ue_index,
+                       ue_cc.rnti(),
+                       to_string(ev),
+                       to_string(con_st));
+        return false;
+      }
+      con_st = ue_conres_state::pending_rach_less;
+      logger.info("ue={} rnti={}: RACH-less handover started, granting the first PUSCH", ue_index, ue_cc.rnti());
+      break;
+    case events::rach_less_ho_first_pusch_received:
+      if (con_st != ue_conres_state::pending_rach_less) {
+        return false;
+      }
+      con_st = ue_conres_state::conres_completed;
+      // The remaining first-PUSCH grants are not retransmitted anymore.
+      ue_cc.harqs.cancel_retxs();
+      ue_cc.harqs.unblock_ul_harq_reuse();
+      logger.info("ue={} rnti={}: RACH-less handover first PUSCH received, UCI/SRS scheduling activated",
+                  ue_index,
+                  ue_cc.rnti());
       break;
     case events::ue_ctx_setup_received:
       if (cfg_st == ue_config_state::pending_reconf) {

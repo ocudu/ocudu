@@ -730,6 +730,7 @@ void ue_configuration::update(const cell_common_configuration_list& common_cells
   ue_drx_cfg = cfg_req.drx_cfg;
 
   ue_specific_koffset_supported = cfg_req.ue_specific_koffset_supported;
+  rach_less_ho_cfg              = cfg_req.rach_less_ho;
 
   // Update UE dedicated cell configs.
   if (cfg_req.cells.has_value()) {

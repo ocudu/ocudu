@@ -8,6 +8,7 @@
 #include "../support/sch_pdu_builder.h"
 #include "../ue_context/ue_repository.h"
 #include "ocudu/ran/resource_allocation/rb_bitmap.h"
+#include <limits>
 
 namespace ocudu {
 
@@ -40,6 +41,11 @@ public:
   /// \param[in] ue_index UE's DU Index for which Contention Resolution CE needs to be scheduled.
   void handle_conres_indication(du_ue_index_t ue_index);
 
+  /// \brief Starts granting the first PUSCH of a UE handed over without random access (TS 38.321, Section 5.33).
+  ///
+  /// The grants stop once the UE leaves the \c pending_rach_less state or is removed.
+  void handle_rach_less_ho_indication(du_ue_index_t ue_index);
+
   /// Schedule UE's SRB0 DL grants for a given slot and one or more cells.
   /// \param[in] res_alloc Resource Grid of the cell where the DL grant is going to be allocated.
   void run_slot(cell_resource_allocator& res_alloc);
@@ -49,6 +55,12 @@ public:
 
 private:
   enum class dl_new_tx_alloc_type { conres_only, srb0, srb1, skip, error };
+
+  /// [Implementation-defined] Slots between a PUSCH and its CRC indication, assumed when spreading RACH-less grants.
+  static constexpr unsigned RACH_LESS_HO_CRC_DELAY_SLOTS = 4;
+
+  /// Maximum number of retransmissions of the HARQ process of a first-PUSCH grant of a RACH-less handover.
+  static constexpr unsigned max_rach_less_ho_harq_retxs = std::numeric_limits<uint8_t>::max();
 
   /// Size of the ring buffer used to store the slots where the scheduler has found no PDCCH/PDSCH resources.
   static constexpr size_t FALLBACK_SCHED_RING_BUFFER_SIZE =
@@ -125,12 +137,18 @@ private:
                                                     std::optional<dl_harq_process_handle> h_dl_retx);
 
   /// \brief Tries to schedule SRB1 message for a specific PUSCH time domain resource.
+  /// \param[in] newtx_bytes Bytes to grant to a new transmission. Ignored for a retransmission.
   ul_srb_sched_outcome schedule_ul_srb(ue&                                          u,
                                        cell_resource_allocator&                     res_alloc,
                                        unsigned                                     pusch_time_res,
                                        const pusch_time_domain_resource_allocation& pusch_td,
                                        std::optional<ul_harq_process_handle>        h_ul_retx,
-                                       bool                                         remove_pucch);
+                                       bool                                         remove_pucch,
+                                       unsigned                                     newtx_bytes);
+
+  /// Checks whether a UE in RACH-less handover is due another grant for its first PUSCH, with a PDCCH in the given
+  /// slot.
+  bool is_rach_less_ho_grant_due(const ue& u, slot_point pdcch_slot) const;
 
   /// \return A pair with the number of SRB bytes allocated and which DL HARQ process was used.
   dl_harq_process_handle fill_dl_srb_grant(ue&                                   u,
@@ -239,6 +257,15 @@ private:
 
   /// UEs with UL SRB HARQ processes that are not empty.
   bounded_bitset<MAX_NOF_DU_UES> ues_with_ul_harqs;
+
+  /// UEs in RACH-less handover that are granted their first PUSCH unprompted.
+  bounded_bitset<MAX_NOF_DU_UES> rach_less_ho_ues;
+
+  /// Largest k2 of the common PUSCH time domain resources.
+  unsigned max_common_k2 = 0;
+
+  /// PDCCH slot of the last first-PUSCH grant of each UE in \c rach_less_ho_ues. Invalid before the first grant.
+  std::vector<slot_point> last_rach_less_ho_grant_slots;
 
   /// DL new tx candidates of the current slot, in order of priority.
   std::vector<ue_candidate> dl_candidates;

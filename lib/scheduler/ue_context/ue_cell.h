@@ -296,6 +296,10 @@ public:
   }
 
 private:
+  /// Cancels the HARQ retxs, except while the UE is in RACH-less handover: the processes of its first-PUSCH grants must
+  /// not be freed, see \c ue_fallback_scheduler.
+  void cancel_harq_retxs();
+
   /// \brief Performs link adaptation procedures such as cancelling HARQs etc.
   void apply_link_adaptation_procedures(const csi_report_data& csi_report);
 
