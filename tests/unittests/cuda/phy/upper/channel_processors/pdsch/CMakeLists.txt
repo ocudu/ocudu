@@ -14,6 +14,16 @@ target_link_libraries(pdsch_fused_kernel_test
         GTest::gtest_main)
 add_cuda_test(pdsch_fused_kernel_test pdsch_fused_kernel_test)
 
+add_executable(pdsch_resource_grid_mapper_kernel_test pdsch_resource_grid_mapper_kernel_test.cpp)
+target_link_libraries(pdsch_resource_grid_mapper_kernel_test
+        ocudu_cuda_pdsch
+        ocudu_cuda_adt
+        ocudu_channel_precoder
+        ocudulog
+        GTest::gtest
+        GTest::gtest_main)
+add_cuda_test(pdsch_resource_grid_mapper_kernel_test pdsch_resource_grid_mapper_kernel_test)
+
 add_executable(transport_block_encode_kernel_test transport_block_encode_kernel_test.cpp)
 target_link_libraries(transport_block_encode_kernel_test
         ocudu_cuda_pdsch
