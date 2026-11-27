@@ -79,13 +79,15 @@ cell_meas_manager::get_measurement_config(cu_cp_ue_index_t                   ue_
   // Build ssb_freqs vector.
   // For regular: serving cell (if periodic report configured) plus neighbors with report configs.
   // For CHO: candidate neighbors filtered by optional PCI set.
-  std::vector<ssb_frequency_t> ssb_freqs;
+  std::vector<ssb_frequency_t>  ssb_freqs;
+  std::vector<nr_cell_identity> cho_candidate_ncis;
   if (cond_meas) {
-    ssb_freqs = generate_cho_measurement_object_list(serving_nci, candidate_pcis, cfg.cells, logger);
-    if (ssb_freqs.empty()) {
-      logger.warning("ue={}: No measurement objects match CHO candidate PCIs for nci={:#x}", ue_index, serving_nci);
+    cho_candidate_ncis = get_cho_candidate_ncis(serving_nci, candidate_pcis, cfg.cells, logger);
+    if (cho_candidate_ncis.empty()) {
+      logger.warning("ue={}: No neighbor cells match CHO candidate PCIs for nci={:#x}", ue_index, serving_nci);
       return std::nullopt;
     }
+    ssb_freqs = generate_cho_measurement_object_list(serving_nci, cho_candidate_ncis, cfg.cells);
   } else {
     ssb_freqs = generate_measurement_object_list(serving_nci, cfg, logger);
   }
@@ -143,8 +145,9 @@ cell_meas_manager::get_measurement_config(cu_cp_ue_index_t                   ue_
 
     // Add meas obj id to lookup.
     for (const auto& nci : freq_ncis_it->second) {
-      if (cond_meas && nci == serving_nci) {
-        // Skip the serving cell as is not a CHO candidate target.
+      if (cond_meas &&
+          std::find(cho_candidate_ncis.begin(), cho_candidate_ncis.end(), nci) == cho_candidate_ncis.end()) {
+        // Only CHO candidates get a measurement object lookup, a cell list entry and measIds.
         continue;
       }
       ue_meas_context.nci_to_meas_obj_id.emplace(nci, meas_obj_to_add.meas_obj_id);

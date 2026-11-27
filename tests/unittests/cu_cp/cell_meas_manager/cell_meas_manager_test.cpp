@@ -962,6 +962,52 @@ TEST_F(cell_meas_manager_test, when_cho_is_intra_frequency_then_serving_meas_obj
   }
 }
 
+TEST_F(cell_meas_manager_test, when_non_candidate_cell_is_on_serving_frequency_then_serving_meas_object_has_no_meas_id)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-MOB-15");
+
+  // The neighbor with PCI 4 is on the serving frequency, PCI 3 is on 634000.
+  create_cho_manager_with_regular_reports();
+
+  cu_cp_ue_index_t ue_index = ue_mng.add_ue(uint_to_cu_cp_du_index(0));
+  ASSERT_NE(ue_index, cu_cp_ue_index_t::invalid);
+  ASSERT_TRUE(ue_mng.set_plmn(ue_index, plmn_identity::test_value()));
+  attach_rrc_ue(ue_index);
+
+  gnb_id_t         gnb_id{0x19b, 32};
+  nr_cell_identity nci_serving    = nr_cell_identity::create(gnb_id, 0).value();
+  nr_cell_identity nci_inter_freq = nr_cell_identity::create(gnb_id, 2).value();
+  nr_cell_identity nci_intra_freq = nr_cell_identity::create(gnb_id, 3).value();
+
+  // Only the inter-frequency neighbor is a candidate.
+  std::vector<pci_t> candidate_pcis = {3};
+  auto cho_result = manager->get_measurement_config(ue_index, nci_serving, std::nullopt, true, candidate_pcis);
+  ASSERT_TRUE(cho_result.has_value());
+
+  const meas_obj_id_t serving_meas_obj_id = find_meas_obj_id(cho_result.value(), 632628);
+  const meas_obj_id_t target_meas_obj_id  = find_meas_obj_id(cho_result.value(), 634000);
+  ASSERT_NE(serving_meas_obj_id, meas_obj_id_t::invalid);
+  ASSERT_NE(target_meas_obj_id, meas_obj_id_t::invalid);
+
+  // The non-candidate on the serving frequency is neither in the cell list nor gets a measId.
+  for (const auto& meas_obj : cho_result->meas_obj_to_add_mod_list) {
+    if (meas_obj.meas_obj_id == serving_meas_obj_id) {
+      ASSERT_TRUE(meas_obj.meas_obj_nr.has_value());
+      EXPECT_TRUE(meas_obj.meas_obj_nr->cells_to_add_mod_list.empty());
+    }
+  }
+  EXPECT_FALSE(has_meas_id_on_meas_obj(cho_result.value(), serving_meas_obj_id));
+  EXPECT_TRUE(has_meas_id_on_meas_obj(cho_result.value(), target_meas_obj_id));
+
+  // Only the candidate is in the lookups.
+  const auto& nci_to_meas_obj_id = ue_mng.get_measurement_context(ue_index).nci_to_meas_obj_id;
+  EXPECT_EQ(nci_to_meas_obj_id.size(), 1);
+  EXPECT_EQ(nci_to_meas_obj_id.count(nci_intra_freq), 0);
+  ASSERT_EQ(cho_result->nci_to_meas_ids.size(), 1);
+  ASSERT_NE(cho_result->nci_to_meas_ids.find(nci_inter_freq), cho_result->nci_to_meas_ids.end());
+  EXPECT_EQ(cho_result->nci_to_meas_ids.at(nci_inter_freq).size(), cho_result->meas_id_to_add_mod_list.size());
+}
+
 // ===================== NTN Neighbour Cell Info Tests =====================
 
 static rrc_ntn_neighbour_cell_info make_test_ntn_neighbour_info()

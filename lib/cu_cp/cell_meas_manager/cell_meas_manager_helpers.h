@@ -41,19 +41,30 @@ void prune_redundant_rem_list_entries(rrc_meas_cfg& new_cfg, const rrc_meas_cfg&
                                                                             const cell_meas_manager_config& cfg,
                                                                             ocudulog::basic_logger&         logger);
 
-/// \brief Generate unique SSB frequency list for CHO (conditional) measurement config.
-/// Returns the set of SSB frequencies of neighbor cells whose PCI is in \p candidate_pcis (all neighbors when \p
-/// candidate_pcis is empty) and whose configuration is complete.
+/// \brief Get the CHO candidate cells of a serving cell.
+/// The candidates are the neighbor cells whose configuration is complete and whose PCI is in \p candidate_pcis (all
+/// neighbors when \p candidate_pcis is empty).
 /// \param[in] serving_nci    The serving cell NCI.
 /// \param[in] candidate_pcis Optional PCI filter; empty means all neighbors are included.
 /// \param[in] cells          Measurement related configuration of all known cells.
 /// \param[in] logger         Logger used to report neighbor cells without configuration.
+/// \returns The NCIs of the candidate cells, in neighbor list order.
+[[nodiscard]] std::vector<nr_cell_identity>
+get_cho_candidate_ncis(nr_cell_identity                                    serving_nci,
+                       span<const pci_t>                                   candidate_pcis,
+                       const std::map<nr_cell_identity, cell_meas_config>& cells,
+                       ocudulog::basic_logger&                             logger);
+
+/// \brief Generate unique SSB frequency list for CHO (conditional) measurement config.
+/// Returns the serving cell frequency first, followed by the frequencies of the candidate cells.
+/// \param[in] serving_nci    The serving cell NCI.
+/// \param[in] candidate_ncis The CHO candidate cells, as returned by get_cho_candidate_ncis().
+/// \param[in] cells          Measurement related configuration of all known cells.
 /// \returns Vector of unique SSB frequencies.
 [[nodiscard]] std::vector<ssb_frequency_t>
 generate_cho_measurement_object_list(nr_cell_identity                                    serving_nci,
-                                     span<const pci_t>                                   candidate_pcis,
-                                     const std::map<nr_cell_identity, cell_meas_config>& cells,
-                                     ocudulog::basic_logger&                             logger);
+                                     span<const nr_cell_identity>                        candidate_ncis,
+                                     const std::map<nr_cell_identity, cell_meas_config>& cells);
 
 /// \brief Check whether the given report config is a conditional trigger (i.e. used for CHO).
 /// \param[in] report_cfg_id     The report configuration id.
@@ -91,9 +102,10 @@ collect_cond_trigger_report_configs(rrc_meas_cfg&                               
                                     ocudulog::basic_logger&                             logger);
 
 /// \brief Build measurement IDs linking MOs to conditional trigger report configs for CHO.
-/// For each (mo_id, report_cfg_id) pair: allocates a meas_id, appends rrc_meas_id_to_add_mod, populates
-/// meas_id_to_meas_context for every NCI that maps to that MO, and fills meas_cfg.nci_to_meas_ids.
-/// \returns false if any meas_id allocation fails, true otherwise.
+/// MOs without a CHO candidate in \c ue_meas_context.nci_to_meas_obj_id are skipped. For each (mo_id, report_cfg_id)
+/// pair of the remaining MOs: allocates a meas_id, appends rrc_meas_id_to_add_mod, populates meas_id_to_meas_context
+/// for every NCI that maps to that MO, and fills meas_cfg.nci_to_meas_ids. \returns false if any meas_id allocation
+/// fails, true otherwise.
 [[nodiscard]] bool generate_cho_meas_ids(rrc_meas_cfg&                                       meas_cfg,
                                          cell_meas_manager_ue_context&                       ue_meas_context,
                                          span<const report_cfg_id_t>                         cond_trigger_ids,
