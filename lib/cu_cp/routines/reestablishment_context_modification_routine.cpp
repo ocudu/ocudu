@@ -59,6 +59,12 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
       CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
     }
 
+    // Store the UL F1-U tunnels that the CU-UP allocated for the reestablished UE, so that a later handover gives
+    // the target DU these tunnels and not the ones of the old UE.
+    for (const f1ap_drb_to_modify& drb : ue_context_mod_request.drbs_to_be_modified_list) {
+      up_resource_mng.update_drb_ul_tnl_info(drb.drb_id, drb.uluptnl_info_list);
+    }
+
     bearer_context_modification_request = {};
   }
 

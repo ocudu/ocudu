@@ -95,10 +95,13 @@ public:
                                     const rrc_ue_capabilities_t&                    capabilities);
   up_config_update calculate_update(const ngap_pdu_session_resource_release_command& pdu);
 
-  void                          apply_config_update(const up_config_update_result& result);
-  void                          refresh_drb_id_after_key_change();
-  bool                          key_refresh_required();
-  bool                          key_refresh_useful();
+  void apply_config_update(const up_config_update_result& result);
+  void refresh_drb_id_after_key_change();
+  /// \brief Replaces the UL F1-U tunnels of an existing DRB, e.g. after the CU-UP allocated new ones at an RRC
+  /// reestablishment.
+  void update_drb_ul_tnl_info(drb_id_t drb_id, const std::vector<up_transport_layer_info>& ul_tnl_info);
+  bool key_refresh_required();
+  bool key_refresh_useful();
   const up_pdu_session_context& get_pdu_session_context(pdu_session_id_t psi) const;
   const up_drb_context&         get_drb_context(drb_id_t drb_id) const;
   bool                          has_drb(drb_id_t drb_id) const;

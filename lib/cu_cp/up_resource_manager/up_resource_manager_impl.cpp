@@ -179,6 +179,17 @@ bool up_resource_manager::has_drb(drb_id_t drb_id) const
   return context.drb_map.find(drb_id) != context.drb_map.end();
 }
 
+void up_resource_manager::update_drb_ul_tnl_info(drb_id_t                                    drb_id,
+                                                 const std::vector<up_transport_layer_info>& ul_tnl_info)
+{
+  ocudu_assert(context.drb_map.find(drb_id) != context.drb_map.end(), "{} not allocated", drb_id);
+  const pdu_session_id_t psi = context.drb_map.at(drb_id);
+  ocudu_assert(context.pdu_sessions.find(psi) != context.pdu_sessions.end(), "Couldn't find {}", psi);
+  auto& drbs = context.pdu_sessions.at(psi).drbs;
+  ocudu_assert(drbs.find(drb_id) != drbs.end(), "Couldn't find {} in {}", drb_id, psi);
+  drbs.at(drb_id).ul_up_tnl_info_to_be_setup_list = ul_tnl_info;
+}
+
 const up_drb_context& up_resource_manager::get_drb_context(drb_id_t drb_id) const
 {
   ocudu_assert(context.drb_map.find(drb_id) != context.drb_map.end(), "{} not allocated", drb_id);

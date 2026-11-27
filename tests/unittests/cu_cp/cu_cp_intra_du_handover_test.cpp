@@ -808,6 +808,78 @@ TEST_F(cu_cp_intra_du_handover_test, when_ho_fails_then_reestablishment_to_targe
   ASSERT_EQ(report.ues.size(), 1) << "Source UE should be removed";
 }
 
+TEST_F(cu_cp_intra_du_handover_test, when_ue_reestablishes_then_handover_uses_the_new_ul_f1u_tunnel)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-MOB-1-a", "CU-GEN-3");
+
+  // The UE reestablishes the connection in the source cell.
+  const gnb_du_ue_f1ap_id_t new_du_ue_id = int_to_gnb_du_ue_f1ap_id(2);
+  const rnti_t              new_crnti    = to_rnti(0x4602);
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+      new_du_ue_id,
+      new_crnti,
+      plmn_identity::test_value(),
+      {},
+      test_helpers::pack_ul_ccch_msg(
+          test_helpers::create_rrc_reestablishment_request(crnti, pci, "1111010001000010"))));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(f1ap_pdu));
+  ASSERT_EQ(f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->srb_id, 1) << "CU-CP did not accept reestablishment";
+  const gnb_cu_ue_f1ap_id_t new_cu_ue_id =
+      int_to_gnb_cu_ue_f1ap_id(f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->gnb_cu_ue_f1ap_id);
+  byte_buffer reest_complete = test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_reestablishment_complete());
+  ASSERT_TRUE(reest_complete.prepend(std::array<uint8_t, 2>{0x00U, 0x00U}));
+  ASSERT_TRUE(reest_complete.append(std::array<uint8_t, 4>{0x85, 0xc1, 0x04, 0xf1}));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+      new_du_ue_id, new_cu_ue_id, srb_id_t::srb1, std::move(reest_complete)));
+
+  // The CU-UP allocates a new UL F1-U tunnel for the reestablished UE.
+  static constexpr const char* reest_ul_teid = "12345678";
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  const auto&  bearer_mod_req  = e1ap_pdu.pdu.init_msg().value.bearer_context_mod_request();
+  const auto   cu_cp_e1ap_id   = int_to_gnb_cu_cp_ue_e1ap_id(bearer_mod_req->gnb_cu_cp_ue_e1ap_id);
+  const auto   new_cu_up_id    = int_to_gnb_cu_up_ue_e1ap_id(bearer_mod_req->gnb_cu_up_ue_e1ap_id);
+  e1ap_message bearer_mod_resp = generate_bearer_context_modification_response(cu_cp_e1ap_id, new_cu_up_id);
+  bearer_mod_resp.pdu.successful_outcome()
+      .value.bearer_context_mod_resp()
+      ->sys_bearer_context_mod_resp.ng_ran_bearer_context_mod_resp()
+      .pdu_session_res_modified_list[0]
+      .drb_modified_list_ng_ran[0]
+      .ul_up_transport_params[0]
+      .up_tnl_info.gtp_tunnel()
+      .gtp_teid.from_string(reest_ul_teid);
+  get_cu_up(cu_up_idx).push_tx_pdu(bearer_mod_resp);
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_modification_request(f1ap_pdu));
+  get_du(du_idx).push_ul_pdu(
+      test_helpers::generate_ue_context_modification_response(new_du_ue_id, new_cu_ue_id, new_crnti));
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_modification_response(cu_cp_e1ap_id, new_cu_up_id));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu));
+  byte_buffer recfg_complete =
+      test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_reconfiguration_complete(/*transaction_id=*/1U));
+  ASSERT_TRUE(recfg_complete.prepend(std::array<uint8_t, 2>{0x00U, 0x01U}));
+  ASSERT_TRUE(recfg_complete.append(std::array<uint8_t, 4>{0xf1, 0x21, 0x02, 0x5e}));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+      new_du_ue_id, new_cu_ue_id, srb_id_t::srb1, std::move(recfg_complete)));
+
+  // The reestablished UE is handed over to the other cell.
+  get_cu_cp().get_command_handler().get_mobility_command_handler().trigger_handover(
+      pci, new_crnti, pci_t{2}, plmn_identity::parse("00101").value(), 7);
+  ASSERT_TRUE(await_gnb_du_cfg_query_and_send_ue_context_modification_response(du_idx));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_setup_request_with_ue_capabilities(f1ap_pdu, true));
+
+  // TEST: The target DU is given the UL F1-U tunnel of the reestablished UE.
+  const auto& ue_ctxt_setup_req = f1ap_pdu.pdu.init_msg().value.ue_context_setup_request();
+  ASSERT_TRUE(ue_ctxt_setup_req->drbs_to_be_setup_list_present);
+  const auto& drb_item = ue_ctxt_setup_req->drbs_to_be_setup_list[0].value().drbs_to_be_setup_item();
+  ASSERT_EQ(drb_item.ul_up_tnl_info_to_be_setup_list.size(), 1);
+  EXPECT_EQ(drb_item.ul_up_tnl_info_to_be_setup_list[0].ul_up_tnl_info.gtp_tunnel().gtp_teid.to_string(),
+            reest_ul_teid);
+}
+
 TEST_F(cu_cp_intra_du_handover_test, intra_cell_ho_test)
 {
   // Check that the metrics report doesn't contain a requested/successful handover execution.
