@@ -65,6 +65,16 @@ void e2ap_subscription_setup_procedure::send_e2_subscription_setup_response(
     sub_resp->ric_actions_admitted[i].value().ric_action_admitted_item().ric_action_id =
         response.admitted_list[i].value().ric_action_admitted_item().ric_action_id;
   }
+  // Report the actions that were not admitted, so the RIC knows which part of the subscription is not served.
+  if (response.not_admitted_list.size() > 0) {
+    sub_resp->ric_actions_not_admitted_present = true;
+    sub_resp->ric_actions_not_admitted.resize(response.not_admitted_list.size());
+    for (unsigned i = 0, e = response.not_admitted_list.size(); i != e; ++i) {
+      auto& item         = sub_resp->ric_actions_not_admitted[i].value().ric_action_not_admitted_item();
+      item.ric_action_id = response.not_admitted_list[i].value().ric_action_not_admitted_item().ric_action_id;
+      item.cause.set_ric_request().value = asn1::e2ap::cause_ric_request_opts::action_not_supported;
+    }
+  }
   logger.info("E2AP: Sending subscription response");
   ric_notif.on_new_message(msg);
 }
