@@ -84,10 +84,13 @@ e2sm_rc_control_action_3_1_cu_executor::execute_ric_control_action(const e2sm_ri
       std::get<e2sm_rc_ctrl_msg_s>(req.request_ctrl_msg).ric_ctrl_msg_formats.ctrl_msg_format1();
 
   if (ctrl_hdr.ue_id.type() != ue_id_c::types_opts::gnb_ue_id) {
+    logger.error("Ignoring Handover Request. Cause: UE ID type {} is not supported, a gNB UE ID is expected.",
+                 ctrl_hdr.ue_id.type().to_string());
     return return_ctrl_failure(req);
   }
   const ue_id_gnb_s& gnb_ue_id = ctrl_hdr.ue_id.gnb_ue_id();
   if (gnb_ue_id.gnb_cu_ue_f1ap_id_list.size() == 0) {
+    logger.error("Ignoring Handover Request. Cause: the gNB UE ID carries no gNB-CU UE F1AP ID.");
     return return_ctrl_failure(req);
   }
 
@@ -160,6 +163,7 @@ e2sm_rc_control_action_3_1_cu_executor::execute_ric_control_action(const e2sm_ri
   }
   if (handover_req.target_pci == INVALID_PCI) {
     logger.error("ue={}: Ignoring Handover Request. Couldn't find PCI for CGI=[plmn: {}, nci: {}]",
+                 ue_index,
                  ho_ctrl_cfg.target_cell_id.plmn_id.to_string(),
                  ho_ctrl_cfg.target_cell_id.nci.value());
     return return_ctrl_failure(req);
