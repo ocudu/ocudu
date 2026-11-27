@@ -24,9 +24,9 @@ namespace app_helpers {
 
 struct metrics_config;
 
-/// UDP traffic metrics of the sockets of one interface, e.g. N3 or F1-U, over one report period.
+/// UDP traffic metrics of the sockets of one interface, e.g. NG-U or F1-U, over one report period.
 struct udp_gateway_metrics_impl {
-  /// Name of the interface, e.g. N3 or F1-U.
+  /// Name of the interface, e.g. NG-U or F1-U.
   std::string if_name;
   /// Duration of the report period.
   std::chrono::milliseconds period;
@@ -44,7 +44,7 @@ using udp_socket_metrics_source = unique_function<std::vector<udp_socket_metrics
 /// wall clock, e.g. with a ZMQ radio.
 ///
 /// \param[in,out] metrics_channels Metrics channels of the application, extended with the UDP metrics of the interface.
-/// \param[in] if_name              Name of the interface, e.g. N3 or F1-U.
+/// \param[in] if_name              Name of the interface, e.g. NG-U or F1-U.
 /// \param[in] source               Function returning the counters of the sockets of the interface.
 /// \param[in] timers               Timers of the application, which drive the report period.
 /// \param[in] consumers_cfg        Metrics consumers configuration, i.e. whether to log and/or send JSON metrics.

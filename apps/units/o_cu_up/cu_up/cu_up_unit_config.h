@@ -21,8 +21,8 @@ struct cu_up_unit_metrics_layer_config {
   bool enable_e1ap = false;
   bool enable_pdcp = false;
   bool enable_nrup = false;
-  /// Enable the UDP traffic metrics of the N3 sockets.
-  bool enable_udp_n3 = false;
+  /// Enable the UDP traffic metrics of the NG-U sockets.
+  bool enable_udp_ngu = false;
   /// Enable the UDP traffic metrics of the F1-U sockets (CU-UP side). Only applies to a split F1-U.
   bool enable_udp_f1u      = false;
   bool skip_cu_up_executor = true;
@@ -30,7 +30,7 @@ struct cu_up_unit_metrics_layer_config {
   /// Returns true if one or more layers are enabled, false otherwise.
   bool are_metrics_enabled() const
   {
-    return enable_pdcp || enable_nrup || enable_e1ap || enable_udp_n3 || enable_udp_f1u;
+    return enable_pdcp || enable_nrup || enable_e1ap || enable_udp_ngu || enable_udp_f1u;
   }
 };
 

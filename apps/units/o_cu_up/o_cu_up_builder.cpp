@@ -225,10 +225,10 @@ o_cu_up_unit ocudu::build_o_cu_up(const o_cu_up_unit_config& unit_cfg, const o_c
   ocu_unit.unit = std::make_unique<o_cu_up_unit_impl>(std::move(e2_metric_connectors),
                                                       ocuup::create_o_cu_up(config, std::move(ocu_up_dependencies)));
 
-  if (unit_cfg.cu_up_cfg.metrics.layers_cfg.enable_udp_n3) {
+  if (unit_cfg.cu_up_cfg.metrics.layers_cfg.enable_udp_ngu) {
     app_helpers::add_udp_gateway_metrics(
         ocu_unit.metrics,
-        "N3",
+        "NG-U",
         [&cu_up = ocu_unit.unit->get_cu_up()]() { return cu_up.get_ngu_socket_metrics(); },
         dependencies.timers,
         unit_cfg.cu_up_cfg.metrics.common_metrics_cfg,

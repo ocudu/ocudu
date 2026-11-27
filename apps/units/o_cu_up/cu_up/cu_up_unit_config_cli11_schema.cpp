@@ -233,7 +233,7 @@ static void configure_cli11_metrics_layers_args(CLI::App& app, cu_up_unit_metric
   add_option(app, "--enable_pdcp", metrics_params.enable_pdcp, "Enable PDCP metrics")->capture_default_str();
   add_option(app, "--enable_nrup_cu", metrics_params.enable_nrup, "Enable NRUP metrics (CU side)")
       ->capture_default_str();
-  add_option(app, "--enable_udp_n3", metrics_params.enable_udp_n3, "Enable UDP traffic metrics of the N3 sockets")
+  add_option(app, "--enable_udp_ngu", metrics_params.enable_udp_ngu, "Enable UDP traffic metrics of the NG-U sockets")
       ->capture_default_str();
   add_option(app,
              "--enable_udp_f1u",
