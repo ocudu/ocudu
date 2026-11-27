@@ -79,7 +79,9 @@ struct cu_cp_test_env_params {
   std::map<unsigned, std::unique_ptr<mock_xnc_cu_cp>> peer_xnc_configs;
   std::chrono::seconds                                rrc_reject_wait_time;
   /// Add a CHO conditional trigger report config to the neighbour cells of cell 1.
-  bool     add_cho_cond_trigger;
+  bool add_cho_cond_trigger;
+  /// Prepare a CHO for each UE once it has a DRB (mobility manager trigger_cho_on_ue_setup).
+  bool     trigger_cho_on_ue_setup              = false;
   uint32_t pws_max_warning_message_segment_size = 150;
   /// Operator-declared logical cells passed to the CU-CP configuration.
   std::vector<ocucp::cu_cp_logical_cell_configuration> logical_cells;

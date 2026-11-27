@@ -757,7 +757,7 @@ cu_cp_impl::handle_rrc_reestablishment_context_modification_required(cu_cp_ue_in
   ocudu_assert(
       ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid, "ue={}: could not find CU-UP of the UE", ue_index);
 
-  return launch_async<reestablishment_context_modification_routine>(
+  async_task<rrc_procedure_outcome> reest_task = launch_async<reestablishment_context_modification_routine>(
       ue_index,
       ue->get_security_manager().get_up_as_config(),
       cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
@@ -768,6 +768,19 @@ cu_cp_impl::handle_rrc_reestablishment_context_modification_required(cu_cp_ue_in
       ue->get_up_resource_manager(),
       get_cu_cp_location_manager_handler(),
       logger);
+
+  // The reestablishment cancels the CHO prepared for the old UE, so the CHO is prepared again for the reestablished UE,
+  // as on UE setup.
+  return launch_async([this, ue_index, reest_task = std::move(reest_task)](
+                          coro_context<async_task<rrc_procedure_outcome>>& ctx) mutable {
+    rrc_procedure_outcome outcome = rrc_procedure_outcome::failure;
+    CORO_BEGIN(ctx);
+    CORO_AWAIT_VALUE(outcome, std::move(reest_task));
+    if (outcome == rrc_procedure_outcome::success) {
+      mobility_mng.trigger_auto_conditional_handover(ue_index);
+    }
+    CORO_RETURN(outcome);
+  });
 }
 
 void cu_cp_impl::handle_rrc_reestablishment_failure(const cu_cp_ue_context_release_request& request)

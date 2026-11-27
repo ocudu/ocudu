@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "cu_cp_test_environment.h"
+#include "lib/cu_cp/routines/reestablishment_context_modification_routine.h"
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/e1ap/e1ap_test_message_validators.h"
 #include "tests/test_doubles/f1ap/f1ap_test_message_validators.h"
@@ -16,12 +17,16 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
+#include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
 #include "ocudu/asn1/rrc_nr/nr_ue_variables.h"
+#include "ocudu/asn1/rrc_nr/ue_cap.h"
 #include "ocudu/f1ap/f1ap_message.h"
 #include "ocudu/ngap/ngap_message.h"
 #include "ocudu/ran/plmn_identity.h"
 #include "ocudu/security/integrity.h"
 #include "ocudu/security/security.h"
+#include "ocudu/support/async/async_test_utils.h"
+#include "ocudu/support/executors/manual_task_worker.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -30,13 +35,8 @@ using namespace ocucp;
 class cu_cp_reestablishment_test : public cu_cp_test_environment, public ::testing::Test
 {
 public:
-  explicit cu_cp_reestablishment_test(plmn_identity plmn = plmn_identity::test_value()) :
-    cu_cp_test_environment(cu_cp_test_env_params{
-        8,
-        8,
-        8192,
-        8,
-        {{supported_tracking_area{7, {plmn_item{plmn, std::vector<s_nssai_t>{default_s_nssai}}}}}}})
+  explicit cu_cp_reestablishment_test(plmn_identity plmn = plmn_identity::test_value(), bool cho_on_ue_setup = false) :
+    cu_cp_test_environment(make_params(plmn, cho_on_ue_setup))
   {
     OCUDU_TEST_REQUIREMENTS("CU-GEN-3");
 
@@ -404,6 +404,15 @@ public:
     return fmt::format("{:08b}{:08b}", mac[2], mac[3]);
   }
 
+  static cu_cp_test_env_params make_params(plmn_identity plmn, bool cho_on_ue_setup)
+  {
+    cu_cp_test_env_params params{
+        8, 8, 8192, 8, {{supported_tracking_area{7, {plmn_item{plmn, std::vector<s_nssai_t>{default_s_nssai}}}}}}};
+    params.add_cho_cond_trigger    = cho_on_ue_setup;
+    params.trigger_cho_on_ue_setup = cho_on_ue_setup;
+    return params;
+  }
+
   unsigned du_idx    = 0;
   unsigned cu_up_idx = 0;
 
@@ -603,6 +612,69 @@ TEST_F(cu_cp_reestablishment_test,
   ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_reestablishments_with_ue_context, 1);
   // Old UE should not be removed at this stage.
   ASSERT_EQ(report.ues.size(), 1) << "Old UE should not be removed yet";
+}
+
+TEST_F(cu_cp_reestablishment_test, when_reestablishment_succeeds_then_measurement_config_is_sent_again)
+{
+  // Attach UE 0x4601.
+  EXPECT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+
+  // The UE sends an RRC Reestablishment Request in the same cell.
+  const gnb_du_ue_f1ap_id_t new_du_ue_id = int_to_gnb_du_ue_f1ap_id(1);
+  const rnti_t              new_crnti    = to_rnti(0x4602);
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+      new_du_ue_id,
+      new_crnti,
+      plmn_identity::test_value(),
+      {},
+      test_helpers::pack_ul_ccch_msg(
+          test_helpers::create_rrc_reestablishment_request(old_crnti, old_pci, "1111010001000010"))));
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(f1ap_pdu));
+  ASSERT_EQ(f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->srb_id, 1) << "CU-CP did not accept reestablishment";
+  const gnb_cu_ue_f1ap_id_t new_cu_ue_id =
+      int_to_gnb_cu_ue_f1ap_id(f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->gnb_cu_ue_f1ap_id);
+
+  // The UE completes the reestablishment. The PDCP header and MAC-I fit the keys of the reestablished UE.
+  byte_buffer reest_complete = test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_reestablishment_complete());
+  ASSERT_TRUE(reest_complete.prepend(std::array<uint8_t, 2>{0x00U, 0x00U}));
+  ASSERT_TRUE(reest_complete.append(std::array<uint8_t, 4>{0x85, 0xc1, 0x04, 0xf1}));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+      new_du_ue_id, new_cu_ue_id, srb_id_t::srb1, std::move(reest_complete)));
+
+  // The CU-UP gives the new UL tunnels.
+  e1ap_message e1ap_pdu;
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  const auto& bearer_mod_req = e1ap_pdu.pdu.init_msg().value.bearer_context_mod_request();
+  const auto  cu_cp_e1ap_id  = int_to_gnb_cu_cp_ue_e1ap_id(bearer_mod_req->gnb_cu_cp_ue_e1ap_id);
+  const auto  new_cu_up_id   = int_to_gnb_cu_up_ue_e1ap_id(bearer_mod_req->gnb_cu_up_ue_e1ap_id);
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_modification_response(cu_cp_e1ap_id, new_cu_up_id));
+
+  // TEST: The UE Context Modification Request gives the measurement configuration of the UE to the DU.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_modification_request(f1ap_pdu));
+  const auto& ue_ctxt_mod_req = f1ap_pdu.pdu.init_msg().value.ue_context_mod_request();
+  ASSERT_TRUE(ue_ctxt_mod_req->cu_to_du_rrc_info_present);
+  ASSERT_FALSE(ue_ctxt_mod_req->cu_to_du_rrc_info.meas_cfg.empty());
+  get_du(du_idx).push_ul_pdu(
+      test_helpers::generate_ue_context_modification_response(new_du_ue_id, new_cu_ue_id, new_crnti));
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_modification_response(cu_cp_e1ap_id, new_cu_up_id));
+
+  // TEST: The RRC Reconfiguration after the reestablishment carries the measurement configuration again.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu));
+  byte_buffer dl_dcch_pdu = test_helpers::extract_dl_dcch_msg(test_helpers::get_rrc_container(f1ap_pdu));
+  asn1::rrc_nr::dl_dcch_msg_s dl_dcch_msg;
+  asn1::cbit_ref              bref{dl_dcch_pdu};
+  ASSERT_EQ(asn1::unpack(dl_dcch_msg, bref), asn1::OCUDUASN_SUCCESS);
+  ASSERT_EQ(dl_dcch_msg.msg.c1().type().value, asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types_opts::rrc_recfg);
+  const asn1::rrc_nr::rrc_recfg_ies_s& recfg = dl_dcch_msg.msg.c1().rrc_recfg().crit_exts.rrc_recfg();
+  ASSERT_TRUE(recfg.meas_cfg_present) << "RRC Reconfiguration is expected to carry a measConfig";
+  EXPECT_NE(recfg.meas_cfg.meas_obj_to_add_mod_list.size(), 0);
+  EXPECT_NE(recfg.meas_cfg.report_cfg_to_add_mod_list.size(), 0);
+  EXPECT_NE(recfg.meas_cfg.meas_id_to_add_mod_list.size(), 0);
 }
 
 TEST_F(cu_cp_reestablishment_test, when_reestablishment_succeeds_then_amf_is_connected)
@@ -993,4 +1065,186 @@ TEST_F(cu_cp_reestablishment_non_test_plmn_test, when_reestablishment_succeeds_t
   ngap_message ngap_pdu;
   ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
   ASSERT_TRUE(test_helpers::is_valid_ul_nas_transport_message(ngap_pdu));
+}
+
+/// Fixture where the CU-CP prepares a CHO for each UE once it has a DRB, and the UE supports CHO.
+class cu_cp_reestablishment_with_cho_test : public cu_cp_reestablishment_test
+{
+public:
+  cu_cp_reestablishment_with_cho_test() : cu_cp_reestablishment_test(plmn_identity::test_value(), true) {}
+
+  /// Returns the NR capabilities of the test UE, with conditional handover support (condHandover-r16).
+  static byte_buffer make_cho_nr_capability()
+  {
+    const asn1::rrc_nr::ul_dcch_msg_s      capability_info = test_helpers::create_ue_capability_info(2, true, {});
+    const asn1::rrc_nr::ue_cap_info_ies_s& ies       = capability_info.msg.c1().ue_cap_info().crit_exts.ue_cap_info();
+    const byte_buffer&                     container = ies.ue_cap_rat_container_list[0].ue_cap_rat_container;
+    asn1::rrc_nr::ue_nr_cap_s              nr_cap;
+    asn1::cbit_ref                         reader{container};
+    report_fatal_error_if_not(asn1::unpack(nr_cap, reader) == asn1::OCUDUASN_SUCCESS, "Invalid NR capabilities");
+    for (asn1::rrc_nr::band_nr_s& band : nr_cap.rf_params.supported_band_list_nr) {
+      band.cond_ho_r16_present = true;
+    }
+    byte_buffer   packed;
+    asn1::bit_ref writer{packed};
+    report_fatal_error_if_not(asn1::pack(writer, nr_cap) == asn1::OCUDUASN_SUCCESS, "Invalid NR capabilities");
+    return packed;
+  }
+};
+
+TEST_F(cu_cp_reestablishment_with_cho_test, when_reestablishment_succeeds_then_cho_is_prepared_again)
+{
+  // Attach UE 0x4601 with CHO support. No CHO is prepared yet, as no DU serves a neighbour cell.
+  ASSERT_TRUE(connect_new_ue(du_idx, old_du_ue_id, old_crnti));
+  ASSERT_TRUE(authenticate_ue(du_idx, old_du_ue_id, amf_ue_id));
+  ASSERT_TRUE(setup_ue_security_and_ue_capabilities(
+      du_idx, old_du_ue_id, std::nullopt, true, std::nullopt, make_cho_nr_capability()));
+  ASSERT_TRUE(finish_ue_registration(du_idx, cu_up_idx, old_du_ue_id));
+  ASSERT_TRUE(request_pdu_session_resource_setup(du_idx, cu_up_idx, old_du_ue_id));
+  ASSERT_TRUE(setup_pdu_session(du_idx,
+                                cu_up_idx,
+                                old_du_ue_id,
+                                old_crnti,
+                                cu_up_e1ap_id,
+                                pdu_session_id_t::min,
+                                drb_id_t::drb1,
+                                qos_flow_id_t::min,
+                                make_byte_buffer("00070e00cc6fcda5").value(),
+                                true));
+
+  // A second DU serves the neighbour cell of the UE, which is a CHO candidate.
+  std::optional<unsigned> ret = connect_new_du();
+  ASSERT_TRUE(ret.has_value());
+  const unsigned target_du_idx = ret.value();
+  ASSERT_TRUE(this->run_f1_setup(
+      target_du_idx,
+      int_to_gnb_du_id(0x12),
+      {test_helpers::served_cell_item_info{.nci = nr_cell_identity::create(gnb_id_t{411, 22}, 1).value(), .pci = 2}}));
+
+  // The UE reestablishes in its cell.
+  const gnb_du_ue_f1ap_id_t new_du_ue_id = int_to_gnb_du_ue_f1ap_id(1);
+  const rnti_t              new_crnti    = to_rnti(0x4602);
+  ASSERT_TRUE(reestablish_ue(du_idx, cu_up_idx, new_du_ue_id, new_crnti, old_crnti, old_pci))
+      << "Reestablishment failed";
+
+  // TEST: The reestablishment cancelled the CHO of the old UE, so the CU-CP prepares it again. It first fetches the
+  // cell group configuration of the UE at the source DU.
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "CHO not prepared after the reestablishment";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_modification_request(f1ap_pdu));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_modification_response(
+      new_du_ue_id, *this->find_ue_context(du_idx, new_du_ue_id)->cu_ue_id, new_crnti));
+
+  // TEST: The CU-CP sets up the UE context at the candidate DU.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(target_du_idx, f1ap_pdu)) << "CHO not prepared at the candidate DU";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_setup_request(f1ap_pdu, /*cell_group_config_present=*/true));
+
+  // The candidate DU rejects the UE, which ends the CHO preparation.
+  const auto& setup_req = f1ap_pdu.pdu.init_msg().value.ue_context_setup_request();
+  get_du(target_du_idx)
+      .push_ul_pdu(test_helpers::generate_ue_context_setup_failure(
+          int_to_gnb_cu_ue_f1ap_id(setup_req->gnb_cu_ue_f1ap_id), int_to_gnb_du_ue_f1ap_id(0)));
+}
+
+TEST(reestablishment_context_modification_routine_test,
+     when_new_cell_config_only_removes_measurements_then_rrc_reconfiguration_carries_the_removals)
+{
+  // RRC UE of a UE that reestablished in a cell without neighbours and without periodic report. As in the RRC UE, the
+  // regenerated configuration only removes the old one, and the stored configuration becomes empty.
+  struct removal_only_rrc_ue : public dummy_rrc_ue {
+    std::optional<rrc_meas_cfg> stored_meas_cfg;
+    std::optional<rrc_meas_cfg> sent_meas_cfg;
+
+    std::optional<rrc_meas_cfg> generate_meas_config(const std::optional<rrc_meas_cfg>& current_meas_config,
+                                                     bool /*cond_meas*/,
+                                                     span<const pci_t> /*candidate_pcis*/) override
+    {
+      rrc_meas_cfg removals;
+      if (current_meas_config.has_value()) {
+        for (const rrc_meas_obj_to_add_mod& meas_obj : current_meas_config->meas_obj_to_add_mod_list) {
+          removals.meas_obj_to_rem_list.push_back(meas_obj.meas_obj_id);
+        }
+        for (const rrc_report_cfg_to_add_mod& report_cfg : current_meas_config->report_cfg_to_add_mod_list) {
+          removals.report_cfg_to_rem_list.push_back(report_cfg.report_cfg_id);
+        }
+        for (const rrc_meas_id_to_add_mod& meas_id : current_meas_config->meas_id_to_add_mod_list) {
+          removals.meas_id_to_rem_list.push_back(meas_id.meas_id);
+        }
+      }
+      stored_meas_cfg = std::nullopt;
+      return removals;
+    }
+
+    byte_buffer get_packed_meas_config(span<const pci_t> /*candidate_pcis*/) override
+    {
+      generate_meas_config(stored_meas_cfg, false, {});
+      return {};
+    }
+
+    std::optional<rrc_meas_cfg> get_meas_config() override { return stored_meas_cfg; }
+
+    async_task<rrc_procedure_outcome>
+    handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg) override
+    {
+      sent_meas_cfg = msg.meas_cfg;
+      return dummy_rrc_ue::handle_rrc_reconfiguration_request(msg);
+    }
+  } rrc_ue;
+
+  // The old UE measured one neighbour.
+  rrc_meas_cfg old_meas_cfg;
+  old_meas_cfg.meas_obj_to_add_mod_list.push_back(rrc_meas_obj_to_add_mod{.meas_obj_id = uint_to_meas_obj_id(1)});
+  old_meas_cfg.report_cfg_to_add_mod_list.push_back(
+      rrc_report_cfg_to_add_mod{.report_cfg_id = uint_to_report_cfg_id(2)});
+  old_meas_cfg.meas_id_to_add_mod_list.push_back(rrc_meas_id_to_add_mod{
+      .meas_id = uint_to_meas_id(1), .meas_obj_id = uint_to_meas_obj_id(1), .report_cfg_id = uint_to_report_cfg_id(2)});
+  rrc_ue.stored_meas_cfg = old_meas_cfg;
+  rrc_ue.set_rrc_reconfiguration_outcome(true);
+
+  ocudulog::init();
+  dummy_e1ap_bearer_context_manager e1ap;
+  e1ap.set_first_message_outcome({true});
+  e1ap.set_second_message_outcome({true});
+  dummy_f1ap_ue_context_manager f1ap;
+  f1ap.set_ue_context_modification_outcome({true});
+  struct : public cu_cp_location_manager_handler {
+    void handle_location_update(cu_cp_ue_index_t /*ue_index*/) override {}
+  } loc_mng;
+  struct : public dummy_cu_cp_rrc_ue_interface {
+    bool handle_ue_setup_request(cu_cp_ue_index_t, establishment_cause_t) override { return false; }
+    bool handle_ue_setup_complete_received(cu_cp_ue_index_t, const amf_selection_request&) override { return false; }
+    async_task<rrc_resume_request_response> handle_rrc_resume_request(const rrc_resume_request&) override
+    {
+      return launch_no_op_task(rrc_resume_request_response{});
+    }
+    void handle_ran_paging_required(cu_cp_ue_index_t) override {}
+    void handle_location_measurement_indication(cu_cp_ue_index_t) override {}
+  } cu_cp_notifier;
+  timer_manager           timers;
+  manual_task_worker      worker{16};
+  dummy_ue_task_scheduler scheduler{timers, worker};
+  pdcp_config             pdcp_cfg{pdcp_rb_type::drb, pdcp_rlc_mode::am};
+  up_resource_manager     up_mng{up_resource_manager_cfg{{{uint_to_five_qi(9), {pdcp_cfg}}}, 8}};
+
+  auto task = launch_async<reestablishment_context_modification_routine>(cu_cp_ue_index_t::min,
+                                                                         security::sec_as_config{},
+                                                                         e1ap,
+                                                                         f1ap,
+                                                                         &rrc_ue,
+                                                                         cu_cp_notifier,
+                                                                         scheduler,
+                                                                         up_mng,
+                                                                         loc_mng,
+                                                                         ocudulog::fetch_basic_logger("CU-CP"));
+
+  lazy_task_launcher<rrc_procedure_outcome> launcher{task};
+  ASSERT_TRUE(task.ready());
+  ASSERT_EQ(task.get(), rrc_procedure_outcome::success);
+
+  // TEST: The UE keeps the old configuration across the reestablishment (TS 38.331 section 5.3.7.3), so the RRC
+  // Reconfiguration removes it.
+  ASSERT_TRUE(rrc_ue.sent_meas_cfg.has_value()) << "RRC Reconfiguration is expected to carry a measConfig";
+  EXPECT_EQ(rrc_ue.sent_meas_cfg->meas_obj_to_rem_list, std::vector<meas_obj_id_t>{uint_to_meas_obj_id(1)});
+  EXPECT_EQ(rrc_ue.sent_meas_cfg->report_cfg_to_rem_list, std::vector<report_cfg_id_t>{uint_to_report_cfg_id(2)});
+  EXPECT_EQ(rrc_ue.sent_meas_cfg->meas_id_to_rem_list, std::vector<meas_id_t>{uint_to_meas_id(1)});
 }

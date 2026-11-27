@@ -63,6 +63,8 @@ private:
   e1ap_bearer_context_modification_request bearer_context_modification_request;
   f1ap_ue_context_modification_request     ue_context_mod_request;
   rrc_reconfiguration_procedure_request    rrc_reconfig_args;
+  // Measurement configuration of the old UE, which the UE keeps across the reestablishment.
+  std::optional<rrc_meas_cfg> old_meas_cfg;
 
   // (sub-)routine results
   ngap_pdu_session_resource_modify_response response_msg;                     // Final routine result.

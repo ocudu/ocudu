@@ -332,6 +332,10 @@ bool rrc_reestablishment_procedure::transfer_reestablishment_context_and_update_
     context.location_meas_info = old_ue_reest_context.location_meas_info->copy();
   }
 
+  // Transfer the measurement configuration of the old UE, so that the configuration sent after the reestablishment
+  // replaces it.
+  context.meas_cfg = old_ue_reest_context.meas_cfg;
+
   // Update security keys.
   // freq_and_timing must be present, otherwise the RRC UE would've never been created.
   uint32_t ssb_arfcn = context.cfg.meas_timings.begin()->freq_and_timing.value().carrier_freq;

@@ -71,6 +71,17 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
       ue_context_mod_request.cu_to_du_rrc_info.emplace().ie_exts.emplace().location_meas_info =
           std::move(location_meas_info);
     }
+    // Regenerate the measurement configuration of the UE from the one of the old UE. It is sent to the DU here and to
+    // the UE in the RRC Reconfiguration below. The old configuration is kept, as the UE still holds it and the RRC
+    // Reconfiguration must carry its removals.
+    old_meas_cfg = rrc_ue->get_meas_config();
+    if (byte_buffer packed_meas_cfg = rrc_ue->get_packed_meas_config(); !packed_meas_cfg.empty()) {
+      if (!ue_context_mod_request.cu_to_du_rrc_info.has_value()) {
+        ue_context_mod_request.cu_to_du_rrc_info.emplace();
+      }
+      ue_context_mod_request.cu_to_du_rrc_info->meas_cfg = std::move(packed_meas_cfg);
+      ue_context_mod_request.serving_cell_mo             = rrc_ue->get_serving_cell_mo();
+    }
 
     CORO_AWAIT_VALUE(ue_context_modification_response,
                      f1ap_ue_ctxt_mng.handle_ue_context_modification_request(ue_context_mod_request));
@@ -133,7 +144,7 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
                                   {} /* No DRB to be removed */,
                                   ue_context_modification_response.du_to_cu_rrc_info,
                                   {},
-                                  {} /* TODO: include meas config in context*/,
+                                  rrc_ue->generate_meas_config(old_meas_cfg),
                                   true /* Reestablish SRBs */,
                                   true /* Reestablish DRBs */,
                                   std::nullopt /* don't update keys */,

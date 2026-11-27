@@ -113,6 +113,7 @@ cu_cp_test_environment::cu_cp_test_environment(cu_cp_test_env_params params_) :
 
   // Fill mobility config.
   cu_cp_cfg.mobility.mobility_mgr_config.trigger_handover_from_measurements = params.trigger_ho_from_measurements;
+  cu_cp_cfg.mobility.mobility_mgr_config.trigger_cho_on_ue_setup            = params.trigger_cho_on_ue_setup;
   {
     // Fill meas manager config.
     cell_meas_manager_config meas_mng_cfg;

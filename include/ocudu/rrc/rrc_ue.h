@@ -487,6 +487,9 @@ struct rrc_ue_reestablishment_context_response {
   bool                                           reestablishment_ongoing = false;
   /// Packed LocationMeasurementInfo of the ongoing location measurements of the UE (TS 38.331 section 5.5.6).
   std::optional<byte_buffer> location_meas_info;
+  /// Measurement configuration of the old UE, which the UE keeps across the reestablishment except for the measIds
+  /// of conditional triggers (TS 38.331 section 5.3.7.3).
+  std::optional<rrc_meas_cfg> meas_cfg;
 };
 
 /// \brief Identity of a UE that reestablished at this node, as it appeared in the RRCReestablishmentRequest. The peer
