@@ -73,6 +73,16 @@ public:
     }
   }
 
+  /// Notifies that the request that was waiting for data was dropped.
+  void on_request_dropped()
+  {
+    std::scoped_lock lock(mutex);
+    if (state == states::WAIT_DATA) {
+      state = states::WAIT_REQUEST;
+      timer.start();
+    }
+  }
+
   /// Notifies a block of data was send.
   void data_sent()
   {

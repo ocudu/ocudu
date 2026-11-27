@@ -71,6 +71,12 @@ bool radio_zmq_tx_stream::align(baseband_gateway_timestamp timestamp, std::chron
   return timestamp_passed;
 }
 
+const radio_zmq_peer_start& radio_zmq_tx_stream::get_peer_start() const
+{
+  // The first channel represents the stream (see the interface), the validator makes sure that it exists.
+  return channels.front()->get_peer_start();
+}
+
 void radio_zmq_tx_stream::transmit(const baseband_gateway_buffer_reader&        data,
                                    const baseband_gateway_transmitter_metadata& md)
 {

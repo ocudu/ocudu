@@ -63,6 +63,9 @@ public:
   bool align(baseband_gateway_timestamp timestamp, std::chrono::milliseconds timeout) override;
 
   // See interface for documentation.
+  const radio_zmq_peer_start& get_peer_start() const override;
+
+  // See interface for documentation.
   void transmit(const baseband_gateway_buffer_reader& data, const baseband_gateway_transmitter_metadata& md) override;
 
   void start(baseband_gateway_timestamp init_time);

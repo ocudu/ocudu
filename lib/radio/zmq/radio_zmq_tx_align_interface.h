@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "radio_zmq_peer_start.h"
 #include "ocudu/gateways/baseband/baseband_gateway_timestamp.h"
 #include <chrono>
 
@@ -18,6 +19,14 @@ public:
 
   /// Aligns a transmit stream by transmitting zeros until the indicated timestamp.
   virtual bool align(baseband_gateway_timestamp timestamp, std::chrono::milliseconds timeout) = 0;
+
+  /// \brief Returns where the peer of the transmit stream starts.
+  ///
+  /// The start is the one of the first transmit channel. All the receive channels of the stream align to it.
+  ///
+  /// \note The transmit channels are not aligned with each other. After a peer restart, the downlink samples of the
+  /// other transmit channels can be offset from the ones of the first channel.
+  virtual const radio_zmq_peer_start& get_peer_start() const = 0;
 };
 
 } // namespace ocudu

@@ -113,7 +113,8 @@ protected:
   }
 
   /// Creates and starts a channel that requests samples from the test endpoint.
-  void start_channel(radio_zmq_connection_mode connection = radio_zmq_connection_mode::connect)
+  void start_channel(const radio_zmq_peer_start* peer_start = nullptr,
+                     radio_zmq_connection_mode   connection = radio_zmq_connection_mode::connect)
   {
     radio_zmq_rx_channel::channel_description config = {};
     config.socket_type                               = ZMQ_REQ;
@@ -122,6 +123,7 @@ protected:
     config.channel_id_str                            = "radio_zmq_rx_channel_test";
     config.log_level                                 = ocudulog::basic_levels::warning;
     config.buffer_size                               = 1024;
+    config.tx_peer                                   = peer_start;
 
     channel = std::make_unique<radio_zmq_rx_channel>(context, config, notifier, *executor);
     ASSERT_TRUE(channel->is_successful());
@@ -148,12 +150,14 @@ protected:
     return received;
   }
 
-  void*                                 context = nullptr;
-  std::vector<void*>                    peers;
-  std::string                           endpoint;
-  radio_notifier_spy                    notifier;
-  task_worker                           worker{"zmq_rx_test", 16};
-  std::unique_ptr<task_executor>        executor = make_task_executor_ptr(worker);
+  void*                          context = nullptr;
+  std::vector<void*>             peers;
+  std::string                    endpoint;
+  radio_notifier_spy             notifier;
+  task_worker                    worker{"zmq_rx_test", 16};
+  std::unique_ptr<task_executor> executor = make_task_executor_ptr(worker);
+  /// Start of the peers of the transmit channel. It outlives the channel, which reads it until TearDown() stops it.
+  radio_zmq_peer_start                  tx_peer;
   std::unique_ptr<radio_zmq_rx_channel> channel;
 };
 
@@ -187,7 +191,7 @@ TEST_F(RadioZmqRxChannelFixture, recovers_when_the_peer_dies_without_replying)
 TEST_F(RadioZmqRxChannelFixture, binding_channel_recovers_when_the_peer_dies_without_replying)
 {
   // The channel binds the endpoint. The first peer connects, receives the request and dies without replying.
-  start_channel(radio_zmq_connection_mode::bind);
+  start_channel(nullptr, radio_zmq_connection_mode::bind);
   void*   first_peer = connect_peer(ZMQ_REP);
   uint8_t request    = 0;
   ASSERT_EQ(::zmq_recv(first_peer, &request, sizeof(request), 0), 1);
@@ -338,6 +342,74 @@ TEST_F(RadioZmqRxChannelFixture, keeps_the_reply_of_a_peer_that_leaves_after_rep
 
   channel->stop();
   close_peer(second_peer);
+}
+
+TEST_F(RadioZmqRxChannelFixture, pads_zeros_until_the_start_of_a_new_transmit_peer)
+{
+  void* peer = create_peer(ZMQ_REP);
+  start_channel(&tx_peer);
+
+  uint8_t request = 0;
+  ASSERT_EQ(::zmq_recv(peer, &request, sizeof(request), 0), 1);
+  std::vector<cf_t> first_block(block_size, cf_t(1.0F, 0.0F));
+  ASSERT_EQ(::zmq_send(peer, first_block.data(), first_block.size() * sizeof(cf_t), 0),
+            static_cast<int>(first_block.size() * sizeof(cf_t)));
+  std::vector<cf_t> samples(block_size);
+  channel->receive(samples);
+  ASSERT_EQ(samples, first_block);
+
+  // A new peer of the transmit channel begins its time 8 samples after the last one received. The channel needs a
+  // moment to notice it, as the new peer does not reply until it has received samples.
+  ASSERT_EQ(::zmq_recv(peer, &request, sizeof(request), 0), 1);
+  tx_peer.publish(block_size + 8);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::vector<cf_t> second_block(block_size, cf_t(2.0F, 0.0F));
+  ASSERT_EQ(::zmq_send(peer, second_block.data(), second_block.size() * sizeof(cf_t), 0),
+            static_cast<int>(second_block.size() * sizeof(cf_t)));
+
+  // The samples of the new peer come after the zeros.
+  samples.resize(8 + block_size);
+  channel->receive(samples);
+  EXPECT_TRUE(
+      std::all_of(samples.begin(), samples.begin() + 8, [](cf_t sample) { return sample == cf_t(0.0F, 0.0F); }));
+  EXPECT_TRUE(std::equal(samples.begin() + 8, samples.end(), second_block.begin()));
+
+  channel->stop();
+  close_peer(peer);
+}
+
+TEST_F(RadioZmqRxChannelFixture, drops_the_first_samples_of_a_new_transmit_peer_that_start_before_the_received_ones)
+{
+  void* peer = create_peer(ZMQ_REP);
+  start_channel(&tx_peer);
+
+  uint8_t request = 0;
+  ASSERT_EQ(::zmq_recv(peer, &request, sizeof(request), 0), 1);
+  std::vector<cf_t> first_block(block_size, cf_t(1.0F, 0.0F));
+  ASSERT_EQ(::zmq_send(peer, first_block.data(), first_block.size() * sizeof(cf_t), 0),
+            static_cast<int>(first_block.size() * sizeof(cf_t)));
+  std::vector<cf_t> samples(block_size);
+  channel->receive(samples);
+  ASSERT_EQ(samples, first_block);
+
+  // A new peer of the transmit channel begins its time 4 samples before the end of the received ones.
+  ASSERT_EQ(::zmq_recv(peer, &request, sizeof(request), 0), 1);
+  tx_peer.publish(block_size - 4);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  std::vector<cf_t> second_block(block_size);
+  for (unsigned i = 0; i != block_size; ++i) {
+    second_block[i] = cf_t(float(i), 0.0F);
+  }
+  ASSERT_EQ(::zmq_send(peer, second_block.data(), second_block.size() * sizeof(cf_t), 0),
+            static_cast<int>(second_block.size() * sizeof(cf_t)));
+
+  // Its first 4 samples are dropped, as they were received already.
+  samples.resize(block_size - 4);
+  channel->receive(samples);
+  EXPECT_TRUE(std::equal(samples.begin(), samples.end(), second_block.begin() + 4));
+
+  channel->stop();
+  close_peer(peer);
 }
 
 TEST(RadioZmqRxChannelFsmTest, ignores_a_disconnection_while_no_response_is_pending)

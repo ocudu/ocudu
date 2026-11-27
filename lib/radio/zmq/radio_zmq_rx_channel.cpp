@@ -6,8 +6,8 @@
 #include "radio_zmq_socket_helpers.h"
 #include "ocudu/ocuduvec/zero.h"
 #include "ocudu/support/synchronization/sync_event.h"
-#include <atomic>
-#include <cstring>
+#include <algorithm>
+#include <array>
 #include <set>
 
 using namespace ocudu;
@@ -66,20 +66,9 @@ bool radio_zmq_rx_channel::open_socket()
     return false;
   }
 
-  // Monitor the socket to learn when its peer disconnects. The monitor must be set before connecting, otherwise the
-  // first connection is not reported.
-  // Monitor socket addresses cannot be reused. Use a different address every time a socket is reopened.
-  static std::atomic<unsigned> monitor_count{0};
-  monitor_address = fmt::format("inproc://radio_zmq_rx_monitor_{}", monitor_count.fetch_add(1));
-  if (::zmq_socket_monitor(sock, monitor_address.c_str(), ZMQ_EVENT_DISCONNECTED) == -1) {
+  // Monitor the socket to learn when its peer disconnects.
+  if (!monitor.open(context, sock)) {
     logger.error("Failed to monitor receiver socket ({}). {}.", description.address, ::zmq_strerror(::zmq_errno()));
-    return false;
-  }
-  monitor = ::zmq_socket(context, ZMQ_PAIR);
-  if (monitor == nullptr || ::zmq_connect(monitor, monitor_address.c_str()) == -1) {
-    logger.error("Failed to open the monitor of the receiver socket ({}). {}.",
-                 description.address,
-                 ::zmq_strerror(::zmq_errno()));
     return false;
   }
 
@@ -126,10 +115,7 @@ bool radio_zmq_rx_channel::open_socket()
 
 void radio_zmq_rx_channel::close_socket()
 {
-  if (monitor != nullptr) {
-    ::zmq_close(monitor);
-    monitor = nullptr;
-  }
+  monitor.close();
   if (sock != nullptr) {
     // Drop the request that the lost peer did not take.
     int linger = 0;
@@ -139,32 +125,35 @@ void radio_zmq_rx_channel::close_socket()
   }
 }
 
-void radio_zmq_rx_channel::process_monitor()
+bool radio_zmq_rx_channel::align_to_tx_peer()
 {
-  // An event is a frame with the event and its value, and a frame with the address of the peer.
-  uint8_t event[6];
-  while (::zmq_recv(monitor, event, sizeof(event), ZMQ_DONTWAIT) == sizeof(event)) {
-    uint16_t id = 0;
-    std::memcpy(&id, event, sizeof(id));
+  if (description.tx_peer == nullptr) {
+    return false;
+  }
 
-    // Notify the monitor events to the FSM.
-    switch (id) {
-      case ZMQ_EVENT_DISCONNECTED:
-        state_fsm.on_disconnected();
-        break;
-      default:
-        break;
-    }
-
-    // Skip the frame with the address of the peer.
-    int    more = 0;
-    size_t size = sizeof(more);
-    ::zmq_getsockopt(monitor, ZMQ_RCVMORE, &more, &size);
-    while (more != 0) {
-      ::zmq_recv(monitor, nullptr, 0, 0);
-      ::zmq_getsockopt(monitor, ZMQ_RCVMORE, &more, &size);
+  // A peer that starts after the previous one left begins its time at the sample that the transmit channel is about to
+  // send to it. Its first received sample belongs to that same instant, so the samples that the previous peer did not
+  // send are replaced by zeros, or the ones that it sent before that instant are dropped.
+  radio_zmq_peer_start::snapshot peer = description.tx_peer->get();
+  if (peer.count != tx_peer_count) {
+    tx_peer_count = peer.count;
+    tx_peer_start = peer.sample;
+    tx_peer_skip  = 0;
+    if (tx_peer_start < received_count) {
+      tx_peer_skip = received_count - tx_peer_start;
+      logger.info("New peer starts at sample {}, dropping {} samples.", tx_peer_start, tx_peer_skip);
+    } else {
+      logger.info("New peer starts at sample {}, padding {} zeros.", tx_peer_start, tx_peer_start - received_count);
     }
   }
+
+  static const std::array<cf_t, 1024> zeros = {};
+  if (received_count >= tx_peer_start) {
+    return false;
+  }
+  unsigned nof_zeros = std::min<uint64_t>(zeros.size(), tx_peer_start - received_count);
+  received_count += circular_buffer.try_push(zeros.begin(), zeros.begin() + nof_zeros);
+  return true;
 }
 
 void radio_zmq_rx_channel::send_request()
@@ -248,7 +237,9 @@ void radio_zmq_rx_channel::receive_response()
                             buffer.size(),
                             nsamples);
 
-  unsigned count = 0;
+  // Drop the samples that precede the start of a new peer of the transmit channel.
+  unsigned count = std::min<uint64_t>(tx_peer_skip, nsamples);
+  tx_peer_skip -= count;
   while (state_fsm.is_running() && (count != nsamples)) {
     // Try to write samples into the buffer.
     unsigned pushed = circular_buffer.try_push(buffer.begin() + count, buffer.begin() + nsamples);
@@ -269,6 +260,7 @@ void radio_zmq_rx_channel::receive_response()
 
     // Increment sample count.
     count += pushed;
+    received_count += pushed;
   }
 
   // If successful transition to wait for data.
@@ -285,10 +277,15 @@ void radio_zmq_rx_channel::run_async()
   // A request socket waits for its reply for ever, so the only way to tell that the peer that was asked is gone is its
   // disconnection, which the FSM keeps only if a response is pending. A slow peer is therefore waited for, as it is not
   // disconnected.
-  process_monitor();
+  if (monitor.has_disconnected()) {
+    state_fsm.on_disconnected();
+  }
 
-  // Transmit request if it has no pending response, otherwise receive response.
-  if (!state_fsm.has_pending_response()) {
+  // Transmit request if it has no pending response, otherwise receive response. No samples are received while zeros are
+  // pushed to align with the peer of the transmit channel.
+  if (align_to_tx_peer()) {
+    // Nothing else to do until the zeros are pushed.
+  } else if (!state_fsm.has_pending_response()) {
     send_request();
   } else {
     receive_response();
@@ -362,9 +359,16 @@ void radio_zmq_rx_channel::receive(span<cf_t> data)
   }
 }
 
-void radio_zmq_rx_channel::start()
+void radio_zmq_rx_channel::start(uint64_t init_time)
 {
   stop_control.reset();
+
+  received_count = init_time;
+  tx_peer_start  = init_time;
+  tx_peer_skip   = 0;
+  if (description.tx_peer != nullptr) {
+    tx_peer_count = description.tx_peer->get().count;
+  }
 
   sync_event start_event;
   if (not async_executor.defer(

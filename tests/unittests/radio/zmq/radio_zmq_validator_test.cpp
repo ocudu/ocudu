@@ -4,6 +4,7 @@
 
 #include "ocudu/radio/radio_factory.h"
 #include "ocudu/support/executors/task_worker.h"
+#include "ocudu/support/tsan_options.h"
 #include "fmt/ostream.h"
 #include "gtest/gtest.h"
 

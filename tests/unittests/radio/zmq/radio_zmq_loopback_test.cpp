@@ -13,6 +13,7 @@
 #include "ocudu/radio/radio_factory.h"
 #include "ocudu/support/executors/task_worker.h"
 #include "ocudu/support/math/complex_normal_random.h"
+#include "ocudu/support/tsan_options.h"
 #include <gtest/gtest.h>
 #include <random>
 #include <unistd.h>

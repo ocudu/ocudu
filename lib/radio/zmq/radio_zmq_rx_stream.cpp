@@ -33,7 +33,8 @@ radio_zmq_rx_stream::radio_zmq_rx_stream(void*                         zmq_conte
                                                                      .log_level         = config.log_level,
                                                                      .trx_timeout_ms    = config.trx_timeout_ms,
                                                                      .linger_timeout_ms = config.linger_timeout_ms,
-                                                                     .buffer_size       = config.buffer_size};
+                                                                     .buffer_size       = config.buffer_size,
+                                                                     .tx_peer           = &tx_align.get_peer_start()};
 
     // Create channel.
     auto& channel = channels.emplace_back(std::make_unique<radio_zmq_rx_channel>(
@@ -59,7 +60,7 @@ void radio_zmq_rx_stream::start(baseband_gateway_timestamp init_time)
 {
   sample_count = init_time;
   for (auto& channel : channels) {
-    channel->start();
+    channel->start(init_time);
   }
 }
 

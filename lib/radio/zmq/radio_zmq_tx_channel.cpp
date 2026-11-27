@@ -43,6 +43,12 @@ radio_zmq_tx_channel::radio_zmq_tx_channel(void*                      zmq_contex
     return;
   }
 
+  // Monitor the socket to learn when its peer disconnects. The monitor must be opened before binding or connecting.
+  if (!monitor.open(zmq_context, sock)) {
+    logger.error("Failed to monitor transmitter socket ({}). {}.", config.address, ::zmq_strerror(::zmq_errno()));
+    return;
+  }
+
   // Bind or connect the socket.
   switch (config.connection) {
     case radio_zmq_connection_mode::bind:
@@ -87,10 +93,28 @@ radio_zmq_tx_channel::radio_zmq_tx_channel(void*                      zmq_contex
 
 radio_zmq_tx_channel::~radio_zmq_tx_channel()
 {
+  monitor.close();
+
   // Close socket if opened.
   if (sock != nullptr) {
     ::zmq_close(sock);
     sock = nullptr;
+  }
+}
+
+void radio_zmq_tx_channel::drop_requests()
+{
+  // The socket cannot take another request until the pending one is replied, and a reply to a peer that is gone is
+  // discarded.
+  if (state_fsm.has_pending_request()) {
+    ::zmq_send(sock, nullptr, 0, ZMQ_DONTWAIT);
+    state_fsm.on_request_dropped();
+  }
+
+  // A peer can leave requests that it made before disconnecting.
+  uint8_t dummy = 0;
+  while (::zmq_recv(sock, &dummy, sizeof(dummy), ZMQ_DONTWAIT) >= 0) {
+    ::zmq_send(sock, nullptr, 0, ZMQ_DONTWAIT);
   }
 }
 
@@ -161,17 +185,26 @@ void radio_zmq_tx_channel::send_response()
     return;
   }
 
+  sent_count += count;
   logger.debug("Socket sent {} samples.", count);
 
   // If successful transition to wait for data.
   state_fsm.data_sent();
 }
 
-void radio_zmq_tx_channel::run_async()
+void radio_zmq_tx_channel::run_async(rt_stop_event_token token)
 {
-  auto token = stop_control.get_token();
   if (OCUDU_UNLIKELY(token.is_stop_requested())) {
     return;
+  }
+
+  if (monitor.has_disconnected()) {
+    logger.info("Peer disconnected, dropping its requests.");
+    drop_requests();
+
+    // Nothing is sent until the next peer makes a request, so it starts to receive from the next sample to send. It is
+    // known before the next peer sends any sample, which would otherwise be received without being aligned.
+    peer_start.publish(sent_count);
   }
 
   // Receive request if there is no pending request. Otherwise, send response.
@@ -188,7 +221,7 @@ void radio_zmq_tx_channel::run_async()
 
   // Feedback task if not stopped.
   if (state_fsm.is_running()) {
-    if (not async_executor.defer([this, tk = std::move(token)]() { run_async(); })) {
+    if (not async_executor.defer([this, tk = std::move(token)]() mutable { run_async(std::move(tk)); })) {
       logger.error("Unable to initiate async task");
     }
   } else {
@@ -298,6 +331,7 @@ void radio_zmq_tx_channel::start(uint64_t init_time)
   stop_control.reset();
 
   sample_count = init_time;
+  sent_count   = init_time;
 
   // Start processing.
   state_fsm.on_start();
@@ -306,7 +340,7 @@ void radio_zmq_tx_channel::start(uint64_t init_time)
           [this, stop_token = stop_control.get_token(), start_token = start_event.get_token()]() mutable {
             // Eagerly signal that we started.
             start_token.reset();
-            run_async();
+            run_async(std::move(stop_token));
           })) {
     logger.error("Unable to initiate radio zmq tx async task");
   }
