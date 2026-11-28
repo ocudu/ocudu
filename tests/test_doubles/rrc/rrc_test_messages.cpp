@@ -574,6 +574,7 @@ asn1::rrc_nr::sib1_s ocudu::test_helpers::create_sib1(const plmn_identity& plmn,
   css.coreset_id                                     = 0;
   css.monitoring_slot_periodicity_and_offset_present = true;
   css.monitoring_slot_periodicity_and_offset.set_sl1();
+  css.monitoring_symbols_within_slot_present = true;
   css.monitoring_symbols_within_slot.from_number(8192);
   css.nrof_candidates_present = true;
   css.nrof_candidates.aggregation_level1 =
