@@ -51,41 +51,44 @@ public:
     PADDING         = 0b111111
   };
 
-  lcid_ul_sch_t() : lcid_val(PADDING) {}
-  explicit lcid_ul_sch_t(underlying_type lcid_) : lcid_val(lcid_) { ocudu_assert(lcid_ <= PADDING, "Invalid LCID"); }
-  lcid_ul_sch_t(lcid_t lcid_) : lcid_val(static_cast<underlying_type>(lcid_))
+  constexpr lcid_ul_sch_t() : lcid_val(PADDING) {}
+  constexpr explicit lcid_ul_sch_t(underlying_type lcid_) : lcid_val(lcid_)
+  {
+    ocudu_assert(lcid_ <= PADDING, "Invalid LCID");
+  }
+  constexpr lcid_ul_sch_t(lcid_t lcid_) : lcid_val(static_cast<underlying_type>(lcid_))
   {
     ocudu_assert(lcid_val <= PADDING, "Invalid LCID");
   }
-  lcid_ul_sch_t(options lcid_) : lcid_val(lcid_) {}
-  lcid_ul_sch_t& operator=(underlying_type lcid)
+  constexpr lcid_ul_sch_t(options lcid_) : lcid_val(lcid_) {}
+  constexpr lcid_ul_sch_t& operator=(underlying_type lcid)
   {
     ocudu_assert(lcid <= PADDING, "Invalid LCID");
     lcid_val = lcid;
     return *this;
   }
 
-  explicit        operator underlying_type() const { return lcid_val; }
-  underlying_type value() const { return lcid_val; }
+  explicit constexpr        operator underlying_type() const { return lcid_val; }
+  constexpr underlying_type value() const { return lcid_val; }
 
   /// Whether LCID belongs to CCCH
-  bool is_ccch() const { return lcid_val == CCCH_SIZE_48 || lcid_val == CCCH_SIZE_64 || is_redcap_ccch(); }
+  constexpr bool is_ccch() const { return lcid_val == CCCH_SIZE_48 || lcid_val == CCCH_SIZE_64 || is_redcap_ccch(); }
 
   /// Returns whether the LCID identifies RedCap UL CCCH.
-  bool is_redcap_ccch() const { return lcid_val == CCCH_SIZE_48_REDCAP || lcid_val == CCCH_SIZE_64_REDCAP; }
+  constexpr bool is_redcap_ccch() const { return lcid_val == CCCH_SIZE_48_REDCAP || lcid_val == CCCH_SIZE_64_REDCAP; }
 
   /// Whether LCID is an MAC CE
-  bool is_ce() const
+  constexpr bool is_ce() const
   {
     // The Timing Advance Report at 44 lies below the MAC CE range starting at BIT_RATE_QUERY.
     return (lcid_val <= PADDING and lcid_val >= BIT_RATE_QUERY) or lcid_val == TIMING_ADVANCE_REPORT;
   }
 
   /// Whether LCID belongs to a Radio Bearer Logical Channel
-  bool is_sdu() const { return lcid_val <= LCID32 and lcid_val >= LCID1; }
+  constexpr bool is_sdu() const { return lcid_val <= LCID32 and lcid_val >= LCID1; }
 
   /// Returns whether the MAC decoder accepts the LCID.
-  bool is_valid_lcid() const
+  constexpr bool is_valid_lcid() const
   {
     // These assigned LCIDs require MAC formats that this decoder does not support.
     if ((lcid_val > LCID32 and lcid_val < CCCH_SIZE_48_REDCAP) or
@@ -96,7 +99,7 @@ public:
   }
 
   /// Whether LCID subPDU has associated length field
-  bool has_length_field() const
+  constexpr bool has_length_field() const
   {
     // Ordinary and RedCap UL CCCH have fixed payload sizes, as per TS 38.321, Section 6.1.2.
     if (is_ccch()) {
@@ -105,7 +108,7 @@ public:
     return (is_sdu() || is_var_len_ce());
   }
 
-  bool is_var_len_ce() const
+  constexpr bool is_var_len_ce() const
   {
     switch (lcid_val) {
       case LONG_TRUNC_BSR:
@@ -116,7 +119,7 @@ public:
     }
   }
 
-  uint32_t sizeof_ce() const
+  constexpr uint32_t sizeof_ce() const
   {
     switch (lcid_val) {
       case CCCH_SIZE_48:
@@ -151,14 +154,14 @@ public:
     return 0;
   }
 
-  bool operator==(lcid_ul_sch_t other) const { return lcid_val == other.lcid_val; }
-  bool operator!=(lcid_ul_sch_t other) const { return lcid_val != other.lcid_val; }
+  constexpr bool operator==(lcid_ul_sch_t other) const { return lcid_val == other.lcid_val; }
+  constexpr bool operator!=(lcid_ul_sch_t other) const { return lcid_val != other.lcid_val; }
 
 private:
   underlying_type lcid_val;
 };
 
-inline uint16_t format_as(lcid_ul_sch_t lcid)
+constexpr uint16_t format_as(lcid_ul_sch_t lcid)
 {
   return static_cast<uint16_t>(lcid.value());
 }
