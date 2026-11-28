@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include "lcid_ul_sch.h"
 #include "ul_bsr.h"
 #include "ul_phr.h"
 #include "ul_ta_report.h"
@@ -13,6 +12,7 @@
 #include "ocudu/adt/expected.h"
 #include "ocudu/adt/span.h"
 #include "ocudu/adt/static_vector.h"
+#include "ocudu/ran/logical_channel/lcid_ul_sch.h"
 #include "ocudu/ran/rnti.h"
 #include "ocudu/support/ocudu_assert.h"
 #include "fmt/ranges.h"
