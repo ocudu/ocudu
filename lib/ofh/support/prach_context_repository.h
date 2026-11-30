@@ -25,6 +25,20 @@
 namespace ocudu {
 namespace ofh {
 
+/// PRACH reception parameters of a slot, needed to place the received PRBs in the PRACH buffer.
+struct prach_reception_info {
+  /// Number of REs of one PRACH symbol, zero if the slot has no PRACH buffer.
+  unsigned nof_re = 0;
+  /// Offset to the first PRACH RE.
+  unsigned offset_to_first_re = 0;
+  /// Number of PRACH buffer ports.
+  unsigned nof_ports = 0;
+  /// First requested symbol of the slot.
+  unsigned first_ofh_symbol = 0;
+  /// True for long preamble formats.
+  bool is_long_format = false;
+};
+
 ///  PRACH context.
 class prach_context
 {
@@ -114,14 +128,19 @@ public:
   /// Returns the PRACH buffer context.
   const prach_buffer_context& get_context() const { return context_info.context; }
 
-  /// Returns the number of REs of one PRACH repetition or zero if no PRACH buffer is associated with this context.
-  unsigned get_prach_nof_re() const { return empty() ? 0U : preamble_info.sequence_length; }
+  /// Returns the parameters needed to place the received PRBs, or an empty result if there is no PRACH buffer.
+  prach_reception_info get_reception_info() const
+  {
+    if (empty()) {
+      return {};
+    }
 
-  /// Returns the offset to the first resource element.
-  unsigned get_prach_offset_to_first_re() const { return freq_mapping_info.k_bar; }
-
-  /// Gets the maximum number of ports supported in PRACH buffer.
-  unsigned get_max_nof_ports() const { return empty() ? 0U : context_info.buffer->get_max_nof_ports(); }
+    return {.nof_re             = preamble_info.sequence_length,
+            .offset_to_first_re = freq_mapping_info.k_bar,
+            .nof_ports          = context_info.buffer->get_max_nof_ports(),
+            .first_ofh_symbol   = start_symbol,
+            .is_long_format     = is_long_preamble(context_info.context.format)};
+  }
 
   /// Returns a span of bitmaps that indicate the REs that have been written for the given symbol. Each element of the
   /// span corresponds to a port.
@@ -147,17 +166,10 @@ public:
 
     // The symbol comes from the received User-Plane message, which is not checked against the PRACH occasion when the
     // PRACH Control-Plane is disabled.
-    if (is_long_preamble(context_info.context.format)) {
-      // Some RUs always set PRACH symbolId to 0 when long format is used ignoring the value indicated in C-Plane.
-      if (symbol >= start_symbol) {
-        symbol -= start_symbol;
-      }
-    } else {
-      if (symbol < start_symbol) {
-        return false;
-      }
-      symbol -= start_symbol;
+    if (symbol < start_symbol) {
+      return false;
     }
+    symbol -= start_symbol;
 
     if (symbol >= nof_symbols) {
       return false;
@@ -280,7 +292,14 @@ public:
     return entry(slot).write_iq(port, symbol, re_start, iq_buffer);
   }
 
-  /// Returns the entry of the repository for the given slot.
+  /// Returns the parameters needed to place the received PRBs of the given slot.
+  prach_reception_info get_reception_info(slot_point slot) const
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    return entry(slot).get_reception_info();
+  }
+
+  /// Returns a copy of the entry of the repository for the given slot.
   prach_context get(slot_point slot) const
   {
     std::lock_guard<std::mutex> lock(mutex);

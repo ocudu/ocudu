@@ -444,7 +444,7 @@ TEST_P(ofh_uplane_prach_symbol_data_flow_writer_fixture, write_not_fitting_the_s
 
   repo->add(buffer_context, prach_pool->get(), ocudulog::fetch_basic_logger("TEST"), std::nullopt);
   repo->process_pending_contexts();
-  const unsigned nof_ports = repo->get(slot).get_max_nof_ports();
+  const unsigned nof_ports = repo->get_reception_info(slot).nof_ports;
 
   // Port that does not fit in the PRACH buffer.
   ASSERT_FALSE(repo->write_iq(slot, nof_ports, 0, 0, samples));

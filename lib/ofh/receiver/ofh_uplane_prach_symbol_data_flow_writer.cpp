@@ -13,8 +13,8 @@ bool uplane_prach_symbol_data_flow_writer::write_to_prach_buffer(unsigned       
 {
   slot_point slot = results.params.slot;
 
-  prach_context prach_context = prach_context_repo->get(slot);
-  if (OCUDU_UNLIKELY(prach_context.empty())) {
+  prach_reception_info rx_info = prach_context_repo->get_reception_info(slot);
+  if (OCUDU_UNLIKELY(rx_info.nof_re == 0)) {
     logger.info("Sector#{}: dropped received Open Fronthaul message as no uplink PRACH context was found for slot '{}' "
                 "and eAxC '{}'",
                 sector_id,
@@ -25,11 +25,11 @@ bool uplane_prach_symbol_data_flow_writer::write_to_prach_buffer(unsigned       
 
   // Find resource grid port with eAxC.
   unsigned port = std::distance(prach_eaxc.begin(), std::find(prach_eaxc.begin(), prach_eaxc.end(), eaxc));
-  if (OCUDU_UNLIKELY(port >= prach_context.get_max_nof_ports())) {
+  if (OCUDU_UNLIKELY(port >= rx_info.nof_ports)) {
     logger.info("Sector#{}: skipping eAxC value '{}' as the stored PRACH buffer only supports up to '{}' ports",
                 sector_id,
                 eaxc,
-                prach_context.get_max_nof_ports());
+                rx_info.nof_ports);
 
     // This port is not needed for the PRACH, the message is not counted as an error for PRACH. A possible use case is
     // to configure OFH with four ports, two Rx antennas and only one port for PRACH. The eCRPI decoder will filter two
@@ -37,11 +37,17 @@ bool uplane_prach_symbol_data_flow_writer::write_to_prach_buffer(unsigned       
     return true;
   }
 
-  unsigned prach_nof_res           = prach_context.get_prach_nof_re();
-  unsigned nof_re_to_prach_data    = prach_context.get_prach_offset_to_first_re();
+  unsigned prach_nof_res           = rx_info.nof_re;
+  unsigned nof_re_to_prach_data    = rx_info.offset_to_first_re;
   unsigned prach_nof_prbs          = std::ceil(float(prach_nof_res + nof_re_to_prach_data) / NOF_SUBCARRIERS_PER_RB);
   unsigned nof_re_after_prach_data = prach_nof_prbs * NOF_SUBCARRIERS_PER_RB - (prach_nof_res + nof_re_to_prach_data);
   unsigned prach_data_start_prb    = nof_re_to_prach_data / NOF_SUBCARRIERS_PER_RB;
+
+  // Some RUs always set PRACH symbolId to 0 when long format is used ignoring the value indicated in C-Plane.
+  unsigned symbol = results.params.symbol_id;
+  if (rx_info.is_long_format && (symbol < rx_info.first_ofh_symbol)) {
+    symbol += rx_info.first_ofh_symbol;
+  }
 
   for (const auto& section : results.sections) {
     // Section PRBs are above the last PRB of the PRACH. Do not copy.
@@ -91,7 +97,7 @@ bool uplane_prach_symbol_data_flow_writer::write_to_prach_buffer(unsigned       
     span<const cbf16_t> prach_in_data = span<const cbf16_t>(section.iq_samples).subspan(iq_start_re, iq_size_re);
 
     // Copy the data in the buffer.
-    if (OCUDU_UNLIKELY(!prach_context_repo->write_iq(slot, port, results.params.symbol_id, start_re, prach_in_data))) {
+    if (OCUDU_UNLIKELY(!prach_context_repo->write_iq(slot, port, symbol, start_re, prach_in_data))) {
       logger.info("Sector#{}: dropped received Open Fronthaul User-Plane PRACH packet for slot '{}', symbol '{}' and "
                   "eAxC '{}' as it does not fit in the stored PRACH context",
                   sector_id,
