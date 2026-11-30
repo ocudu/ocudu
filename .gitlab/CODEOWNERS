@@ -73,7 +73,7 @@
 /lib/hal/
 /include/ocudu/hal/
 
-[RF][1] @xarteaga @joaquim_broquetas
+[RF][1] @xarteaga @joaquim_broquetas @faluco
 /lib/radio/
 /include/ocudu/radio/
 /tests/*/radio/
