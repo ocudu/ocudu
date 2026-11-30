@@ -6,6 +6,7 @@
 #include "radio_zmq_rx_channel_fsm.h"
 #include "ocudu/radio/radio_event_notifier.h"
 #include "ocudu/support/executors/task_worker.h"
+#include "ocudu/support/tsan_options.h"
 #include <algorithm>
 #include <chrono>
 #include <future>
