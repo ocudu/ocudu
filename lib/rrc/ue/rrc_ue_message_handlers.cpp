@@ -413,6 +413,11 @@ void rrc_ue_impl::on_ul_nas_pdu(byte_buffer nas_pdu)
 
 void rrc_ue_impl::handle_measurement_report(const asn1::rrc_nr::meas_report_s& msg)
 {
+  if (msg.crit_exts.type().value != meas_report_s::crit_exts_c_::types_opts::meas_report) {
+    logger.log_warning("Ignoring MeasurementReport. Cause: Unsupported critical extension");
+    return;
+  }
+
   store_coarse_ue_location(context.coarse_location,
                            msg.crit_exts.meas_report().meas_results.coarse_location_info_r17,
                            cu_cp_notifier,
