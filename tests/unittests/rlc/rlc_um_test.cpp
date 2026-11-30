@@ -14,6 +14,7 @@
 #include "ocudu/support/test_utils.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
+#include <limits>
 #include <list>
 #include <queue>
 
@@ -155,6 +156,21 @@ protected:
   {
     // flush logger after each test
     ocudulog::flush();
+  }
+
+  /// Creates a UMD PDU with a fixed-pattern payload.
+  byte_buffer_slice
+  make_data_pdu(uint16_t sn, rlc_si_field si, uint16_t so, size_t payload_len, uint8_t payload_fill = 0xab) const
+  {
+    rlc_um_pdu_header hdr = {};
+    hdr.si                = si;
+    hdr.sn_size           = sn_size;
+    hdr.sn                = sn;
+    hdr.so                = so;
+
+    std::vector<uint8_t> buf(rlc_um_pdu_header_size_with_so(sn_size) + payload_len, payload_fill);
+    size_t               hdr_len = rlc_um_write_data_pdu_header(buf, hdr);
+    return byte_buffer_slice::create(span<const uint8_t>(buf).first(hdr_len + payload_len)).value();
   }
 
   /// \brief Constructs a SDU with deterministic content.
@@ -383,6 +399,53 @@ TEST_P(rlc_um_test, rx_pdu_without_payload)
 
   // Read SDUs from RLC2's upper layer
   EXPECT_EQ(tester2.sdu_counter, 0);
+}
+
+/// Checks segment rejection and valid reassembly at the 16-bit offset limit.
+TEST_P(rlc_um_test, rx_segment_offset_bounds)
+{
+  constexpr uint16_t max_so = std::numeric_limits<uint16_t>::max();
+
+  // The final segment exceeds the offset limit by one byte.
+  rlc2_rx_lower->handle_pdu(make_data_pdu(0, rlc_si_field::last_segment, max_so, 2));
+  EXPECT_EQ(rlc2->get_metrics().rx.num_malformed_pdus, 1);
+
+  // Only a final segment may occupy byte 65535.
+  rlc2_rx_lower->handle_pdu(make_data_pdu(1, rlc_si_field::middle_segment, max_so, 1));
+  EXPECT_EQ(rlc2->get_metrics().rx.num_malformed_pdus, 2);
+
+  rlc2_rx_lower->handle_pdu(make_data_pdu(2, rlc_si_field::first_segment, 0, static_cast<size_t>(max_so) + 1));
+  EXPECT_EQ(rlc2->get_metrics().rx.num_malformed_pdus, 3);
+
+  // The final byte completes a 65536-byte SDU.
+  rlc2_rx_lower->handle_pdu(make_data_pdu(3, rlc_si_field::first_segment, 0, max_so));
+  rlc2_rx_lower->handle_pdu(make_data_pdu(3, rlc_si_field::last_segment, max_so, 1));
+  EXPECT_EQ(rlc2->get_metrics().rx.num_malformed_pdus, 3);
+  ASSERT_EQ(tester2.sdu_counter, 1);
+  EXPECT_EQ(tester2.sdu_queue.front().length(), static_cast<size_t>(max_so) + 1);
+}
+
+/// Checks byte-exact reassembly after invalid overlapping segments are dropped.
+TEST_P(rlc_um_test, rx_overlapping_segments_past_max_so_are_dropped)
+{
+  rlc2_rx_lower->handle_pdu(make_data_pdu(0, rlc_si_field::first_segment, 0, 200, 0x11));
+
+  // The 0xee payload distinguishes discarded bytes from valid data.
+  rlc2_rx_lower->handle_pdu(make_data_pdu(0, rlc_si_field::middle_segment, 65000, 600, 0xee));
+  rlc2_rx_lower->handle_pdu(make_data_pdu(0, rlc_si_field::middle_segment, 65500, 200, 0xee));
+  EXPECT_EQ(rlc2->get_metrics().rx.num_malformed_pdus, 2);
+
+  // The valid segments fill the rest of the same SDU.
+  rlc2_rx_lower->handle_pdu(make_data_pdu(0, rlc_si_field::middle_segment, 200, 64800, 0x22));
+  rlc2_rx_lower->handle_pdu(make_data_pdu(0, rlc_si_field::last_segment, 65000, 536, 0x33));
+  EXPECT_EQ(rlc2->get_metrics().rx.num_malformed_pdus, 2);
+
+  ASSERT_EQ(tester2.sdu_counter, 1);
+  byte_buffer expected;
+  ASSERT_TRUE(expected.append(std::vector<uint8_t>(200, 0x11)));
+  ASSERT_TRUE(expected.append(std::vector<uint8_t>(64800, 0x22)));
+  ASSERT_TRUE(expected.append(std::vector<uint8_t>(536, 0x33)));
+  EXPECT_EQ(tester2.sdu_queue.front(), expected);
 }
 
 TEST_P(rlc_um_test, tx_without_segmentation)

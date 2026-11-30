@@ -61,6 +61,9 @@ void rlc_rx_um_entity::handle_pdu(byte_buffer_slice buf)
 
   // strip header, extract payload
   byte_buffer_slice payload = buf.make_slice(header_len, buf.length() - header_len);
+  if (not validate_segment_bounds(header.si, header.so, payload.length())) {
+    return;
+  }
 
   // check if PDU contains a SN
   if (header.si == rlc_si_field::full_sdu) {

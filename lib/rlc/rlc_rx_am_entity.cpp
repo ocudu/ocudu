@@ -127,6 +127,9 @@ void rlc_rx_am_entity::handle_data_pdu(byte_buffer_slice buf)
   }
   // strip header, extract payload
   byte_buffer_slice payload = buf.make_slice(header_len, buf.length() - header_len);
+  if (not validate_segment_bounds(header.si, header.so, payload.length())) {
+    return;
+  }
 
   // Store the poll bit for later evaluation on_function_exit.
   // We do this before checking if the PDU is inside the RX window,

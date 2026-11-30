@@ -11,6 +11,7 @@
 #include "ocudu/support/executors/manual_task_worker.h"
 #include "ocudu/support/test_utils.h"
 #include <gtest/gtest.h>
+#include <limits>
 #include <list>
 #include <queue>
 #include <utility>
@@ -224,6 +225,23 @@ protected:
       // update segment offset for next iteration
       hdr.so += payload.length();
     } while (rest.length() > 0);
+  }
+
+  /// Creates an AMD PDU with a fixed-pattern payload.
+  byte_buffer_slice
+  make_data_pdu(uint32_t sn, rlc_si_field si, uint16_t so, size_t payload_len, bool poll = false) const
+  {
+    rlc_am_pdu_header hdr = {};
+    hdr.dc                = rlc_dc_field::data;
+    hdr.p                 = poll ? 1 : 0;
+    hdr.si                = si;
+    hdr.sn_size           = sn_size;
+    hdr.sn                = sn;
+    hdr.so                = so;
+
+    std::vector<uint8_t> buf(rlc_am_pdu_header_max_size(sn_size) + payload_len, 0xab);
+    size_t               hdr_len = rlc_am_write_data_pdu_header(buf, hdr);
+    return byte_buffer_slice::create(span<const uint8_t>(buf).first(hdr_len + payload_len)).value();
   }
 
   /// \brief Injects RLC AMD PDUs with full SDUs into the RLC AM entity starting from Sequence number sn_state
@@ -645,6 +663,59 @@ TEST_P(rlc_rx_am_test, rx_data_pdu_without_payload)
   // Check if polling bit of malformed PDU was properly ignored
   EXPECT_FALSE(rlc->status_report_required());
   EXPECT_EQ(tester->status_trigger_counter, 0);
+}
+
+/// Checks segment rejection and valid reassembly at the 16-bit offset limit.
+TEST_P(rlc_rx_am_test, rx_segment_offset_bounds)
+{
+  constexpr uint16_t max_so = std::numeric_limits<uint16_t>::max();
+
+  // The final segment exceeds the offset limit by one byte.
+  rlc->handle_pdu(make_data_pdu(0, rlc_si_field::last_segment, max_so, 2, true));
+  EXPECT_EQ(rlc->get_metrics().num_malformed_pdus, 1);
+
+  // Only a final segment may occupy byte 65535.
+  rlc->handle_pdu(make_data_pdu(1, rlc_si_field::middle_segment, max_so, 1, true));
+  EXPECT_EQ(rlc->get_metrics().num_malformed_pdus, 2);
+
+  rlc->handle_pdu(make_data_pdu(2, rlc_si_field::first_segment, 0, static_cast<size_t>(max_so) + 1, true));
+  EXPECT_EQ(rlc->get_metrics().num_malformed_pdus, 3);
+
+  // Dropping a malformed PDU also discards its poll request.
+  EXPECT_FALSE(rlc->status_report_required());
+  EXPECT_EQ(tester->status_trigger_counter, 0);
+
+  // The final byte completes a 65536-byte SDU.
+  rlc->handle_pdu(make_data_pdu(3, rlc_si_field::first_segment, 0, max_so));
+  rlc->handle_pdu(make_data_pdu(3, rlc_si_field::last_segment, max_so, 1));
+  EXPECT_EQ(rlc->get_metrics().num_malformed_pdus, 3);
+  ASSERT_EQ(tester->sdu_counter, 1);
+  EXPECT_EQ(tester->sdu_queue.front().length(), static_cast<size_t>(max_so) + 1);
+}
+
+/// Checks the STATUS NACK range after invalid overlapping segments are dropped.
+TEST_P(rlc_rx_am_test, rx_overlapping_segments_past_max_so_do_not_wrap_status_nack)
+{
+  rlc->handle_pdu(make_data_pdu(0, rlc_si_field::first_segment, 0, 200));
+
+  // Both overlapping segments exceed the offset limit and must be discarded before trimming.
+  rlc->handle_pdu(make_data_pdu(0, rlc_si_field::middle_segment, 65000, 600));
+  rlc->handle_pdu(make_data_pdu(0, rlc_si_field::middle_segment, 65500, 200, true));
+  EXPECT_EQ(rlc->get_metrics().num_malformed_pdus, 2);
+  EXPECT_FALSE(rlc->status_report_required());
+  EXPECT_EQ(tester->status_trigger_counter, 0);
+
+  // Timer expiry makes the missing bytes of SN 0 reportable.
+  rlc->handle_pdu(make_data_pdu(1, rlc_si_field::full_sdu, 0, 10, true));
+  tick_all(config.t_reassembly + 1);
+
+  rlc_am_status_pdu& status = rlc->get_status_pdu();
+  EXPECT_EQ(status.ack_sn, 2);
+  ASSERT_EQ(status.get_nacks().size(), 1);
+  EXPECT_EQ(status.get_nacks()[0].nack_sn, 0);
+  EXPECT_TRUE(status.get_nacks()[0].has_so);
+  EXPECT_EQ(status.get_nacks()[0].so_start, 200);
+  EXPECT_EQ(status.get_nacks()[0].so_end, rlc_am_status_nack::so_end_of_sdu);
 }
 
 /// Verify proper handling of polling bit for valid PDUs inside the Rx window: The status-required state shall change

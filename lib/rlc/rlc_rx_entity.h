@@ -9,7 +9,9 @@
 #include "rlc_bearer_metrics_collector.h"
 #include "rlc_rx_metrics_container.h"
 #include "ocudu/pcap/rlc_pcap.h"
+#include "ocudu/rlc/rlc_config.h"
 #include "ocudu/rlc/rlc_rx.h"
+#include <limits>
 
 namespace ocudu {
 
@@ -41,6 +43,24 @@ protected:
       });
       high_metrics_timer.run();
     }
+  }
+
+  /// Validates segment bounds against the 16-bit SO limit. Logs and counts malformed PDUs on failure.
+  bool validate_segment_bounds(rlc_si_field si, uint16_t so, size_t payload_len)
+  {
+    if (si == rlc_si_field::full_sdu) {
+      return true;
+    }
+
+    // A non-final segment must leave a start offset for the next segment.
+    const auto   max_non_final_len = static_cast<size_t>(std::numeric_limits<uint16_t>::max() - so);
+    const size_t max_len           = si == rlc_si_field::last_segment ? max_non_final_len + 1 : max_non_final_len;
+    if (payload_len <= max_len) {
+      return true;
+    }
+    logger.log_warning("Dropped PDU with invalid segment bounds. si={} so={} payload_len={}", si, so, payload_len);
+    metrics.metrics_add_malformed_pdus(1);
+    return false;
   }
 
   rlc_bearer_logger                 logger;
