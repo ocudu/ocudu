@@ -8,6 +8,7 @@
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ofh/serdes/ofh_message_decoder_properties.h"
 #include "ocudu/ofh/serdes/ofh_uplane_message_decoder.h"
+#include "ocudu/ran/prach/prach_preamble_information.h"
 #include <gtest/gtest.h>
 #include <tuple>
 
@@ -66,7 +67,10 @@ public:
     slot(0, 0, 1),
     prach_pool(create_prach_buffer_pool(format)),
     preamble_length(is_long_preamble(format) ? 839 : 139),
-    nof_symbols(get_preamble_duration(format) == 0 ? 1U : get_preamble_duration(format)),
+    nof_symbols(is_long_preamble(format)
+                    ? get_prach_preamble_long_info(format).nof_symbols
+                    : get_prach_preamble_short_info(format, to_ra_subcarrier_spacing(subcarrier_spacing::kHz30), true)
+                          .nof_symbols),
     data_flow(get_config(), get_dependencies())
   {
     buffer_context = prach_buffer_context{.ports            = {0},
@@ -79,7 +83,10 @@ public:
 
     buffer = prach_pool->get();
 
-    repo->add(buffer_context, buffer.clone(), ocudulog::fetch_basic_logger("TEST"), std::nullopt);
+    repo->add(buffer_context,
+              buffer.clone(),
+              ocudulog::fetch_basic_logger("TEST"),
+              make_prach_occasion_mappings(0, nof_symbols));
     repo->process_pending_contexts();
 
     results.uplane_results.params.slot      = slot;
@@ -96,7 +103,10 @@ public:
 
     // Fill the contexts
     ul_cplane_context_repo_ptr->add(slot, eaxc, context);
-    prach_context_repo->add(buffer_context, buffer.clone(), ocudulog::fetch_basic_logger("TEST"), std::nullopt);
+    prach_context_repo->add(buffer_context,
+                            buffer.clone(),
+                            ocudulog::fetch_basic_logger("TEST"),
+                            make_prach_occasion_mappings(0, nof_symbols));
     prach_context_repo->process_pending_contexts();
   }
 

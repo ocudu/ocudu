@@ -19,3 +19,8 @@ add_executable(uplink_notified_grid_symbol_repository_test uplink_notified_grid_
 target_link_libraries(uplink_notified_grid_symbol_repository_test ocudu_support GTest::gtest GTest::gtest_main)
 target_include_directories(uplink_notified_grid_symbol_repository_test PRIVATE ${CMAKE_SOURCE_DIR}/lib/ofh/support)
 gtest_discover_tests(uplink_notified_grid_symbol_repository_test)
+
+add_executable(prach_context_repository_test prach_context_repository_test.cpp)
+target_link_libraries(prach_context_repository_test ocudu_phy_support ocudu_ran ocudu_support GTest::gtest GTest::gtest_main)
+target_include_directories(prach_context_repository_test PRIVATE ${CMAKE_SOURCE_DIR}/lib/ofh/support)
+gtest_discover_tests(prach_context_repository_test)

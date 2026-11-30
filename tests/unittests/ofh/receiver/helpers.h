@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "../../../../lib/ofh/support/prach_context_repository.h"
 #include "../../phy/support/resource_grid_test_doubles.h"
 #include "ocudu/phy/support/prach_buffer.h"
 #include "ocudu/phy/support/shared_prach_buffer.h"
@@ -15,6 +16,21 @@
 namespace ocudu {
 namespace ofh {
 namespace testing {
+
+/// Returns the mappings of the given number of time-domain occasions of the given length, one every stride symbols.
+inline prach_occasion_mappings make_prach_occasion_mappings(unsigned start_symbol,
+                                                            unsigned nof_symbols,
+                                                            unsigned stride        = 0,
+                                                            unsigned nof_occasions = 1)
+{
+  prach_occasion_mappings occasions;
+  for (unsigned i_occasion = 0; i_occasion != nof_occasions; ++i_occasion) {
+    unsigned start = start_symbol + i_occasion * stride;
+    occasions.push_back({.metadata    = {.td_occasion = static_cast<uint8_t>(i_occasion), .fd_occasion = 0},
+                         .ofh_symbols = {static_cast<uint8_t>(start), static_cast<uint8_t>(start + nof_symbols)}});
+  }
+  return occasions;
+}
 
 /// PRACH buffer dummy implementation.
 class prach_buffer_dummy : public prach_buffer

@@ -10,7 +10,7 @@ using namespace ofh;
 
 void uplane_prach_data_flow_notifier::notify_prach(slot_point slot)
 {
-  expected<prach_context::prach_context_information> context =
+  expected<prach_slot_context::prach_context_information> context =
       prach_context_repo->try_popping_complete_prach_buffer(slot);
 
   if (!context) {

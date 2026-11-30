@@ -172,6 +172,19 @@ static phy_time_unit get_prach_time_offset(const prach_buffer_context&       con
   return prach_start - slot_start + cp_length;
 }
 
+/// Returns the mapping of the PRACH symbols requested from the RU to the first PRACH buffer time-domain occasion.
+static prach_occasion_mappings get_prach_occasion_mappings(const prach_buffer_context& context)
+{
+  unsigned nof_symbols =
+      is_long_preamble(context.format)
+          ? get_prach_preamble_long_info(context.format).nof_symbols
+          : get_prach_preamble_short_info(context.format, to_ra_subcarrier_spacing(context.pusch_scs), true)
+                .nof_symbols;
+  unsigned start = get_prach_start_symbol(context);
+
+  return {{.metadata = {}, .ofh_symbols = {static_cast<uint8_t>(start), static_cast<uint8_t>(start + nof_symbols)}}};
+}
+
 void uplink_request_handler_impl::handle_prach_occasion(const prach_buffer_context& context, shared_prach_buffer buffer)
 {
   if (OCUDU_UNLIKELY(logger.debug.enabled())) {
@@ -197,20 +210,15 @@ void uplink_request_handler_impl::handle_prach_occasion(const prach_buffer_conte
   // Open Fronthaul parameters timeOffset and cpLength are expressed in multiple of \f$T_s\f$ units.
   static constexpr double ref_srate_Hz = 30.72e6;
 
-  // Store the context in the repository.
-  if (is_short_preamble(context.format)) {
-    ul_prach_repo->add(context, std::move(buffer), logger, std::nullopt);
-    if (OCUDU_UNLIKELY(context.nof_td_occasions > 1)) {
-      logger.info("Sector#{}: PRACH with multiple time-domain occasions is configured, however only the first occasion "
-                  "will be used in slot '{}'",
-                  context.sector,
-                  context.slot);
-    }
-  } else {
-    // Determine PRACH start symbol.
-    unsigned start_symbol = get_prach_start_symbol(context);
+  ocudu_assert(context.nof_fd_occasions == 1, "Only supporting one frequency domain occasion");
 
-    ul_prach_repo->add(context, std::move(buffer), logger, start_symbol);
+  // Store the context in the repository, together with the PRACH symbols requested from the RU.
+  ul_prach_repo->add(context, std::move(buffer), logger, get_prach_occasion_mappings(context));
+  if (OCUDU_UNLIKELY(context.nof_td_occasions > 1)) {
+    logger.info("Sector#{}: PRACH with multiple time-domain occasions is configured, however only the first occasion "
+                "will be used in slot '{}'",
+                context.sector,
+                context.slot);
   }
 
   if (!is_prach_cp_enabled) {
