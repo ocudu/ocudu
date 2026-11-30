@@ -101,6 +101,8 @@ void inter_cu_handover_target_routine::operator()(
     // Calculate next user-plane configuration based on incoming setup message.
     up_old_drb_association old_drb_association = build_old_drb_association(request.pdu_session_res_setup_list);
     merge_old_drb_association_from_as_config(old_drb_association, request.rrc_handover_preparation_information, logger);
+    // The UE keeps the measurement configuration of the source, so the target configures its own as a delta to it.
+    source_meas_cfg = get_meas_config_from_as_config(request.rrc_handover_preparation_information, logger);
     std::optional<rrc_ue_capabilities_t> capabilities =
         decode_handover_capabilities(request.rrc_handover_preparation_information);
     if (not capabilities.has_value()) {
@@ -182,7 +184,7 @@ void inter_cu_handover_target_routine::operator()(
     }
 
     // Generate and add Measurement Configuration to set ServingCellMO. Note that the RRC UE doesn't exist yet.
-    meas_cfg = cell_meas_mng.get_measurement_config(request.ue_index, request.target_cell_id.nci, std::nullopt);
+    meas_cfg = cell_meas_mng.get_measurement_config(request.ue_index, request.target_cell_id.nci, source_meas_cfg);
     if (meas_cfg.has_value()) {
       if (ue_mng.get_measurement_context(request.ue_index).nci_to_meas_obj_id.find(request.target_cell_id.nci) !=
           ue_mng.get_measurement_context(request.ue_index).nci_to_meas_obj_id.end()) {
@@ -266,7 +268,7 @@ void inter_cu_handover_target_routine::operator()(
                                 {} /* No DRB to be removed */,
                                 ue_context_setup_response.du_to_cu_rrc_info,
                                 {} /* No NAS PDUs required */,
-                                ue->get_rrc_ue()->generate_meas_config(),
+                                ue->get_rrc_ue()->generate_meas_config(source_meas_cfg),
                                 true,
                                 not ue->get_ue_context().inter_gnb_handover_full_config /* Reestablish DRBs */,
                                 ue->get_security_manager().get_ncc(), /* Update keys */

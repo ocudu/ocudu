@@ -165,3 +165,51 @@ TEST_F(rrc_ue_ho_prep_info_test, when_master_cell_group_is_given_then_as_config_
   ASSERT_TRUE(recfg_ies.non_crit_ext_present);
   EXPECT_EQ(recfg_ies.non_crit_ext.master_cell_group, master_cell_group);
 }
+
+TEST_F(rrc_ue_ho_prep_info_test, when_ue_has_meas_config_then_as_config_contains_it_without_removal_lists)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-MOB-3", "MVP-FUNC-MOB-4");
+
+  // The last measurement configuration of the UE removed the ids 2 and a cell.
+  rrc_meas_cfg meas_cfg = generate_dummy_meas_config();
+  meas_cfg.meas_obj_to_rem_list.push_back(uint_to_meas_obj_id(2));
+  meas_cfg.report_cfg_to_rem_list.push_back(uint_to_report_cfg_id(2));
+  meas_cfg.meas_id_to_rem_list.push_back(uint_to_meas_id(2));
+  ASSERT_TRUE(meas_cfg.meas_obj_to_add_mod_list[0].meas_obj_nr.has_value());
+  meas_cfg.meas_obj_to_add_mod_list[0].meas_obj_nr->cells_to_rem_list.push_back(5);
+  rrc_ue_cu_cp_notifier.next_meas_cfg = meas_cfg;
+  ASSERT_TRUE(rrc_ue->generate_meas_config().has_value());
+
+  // No DRB and no masterCellGroup: the measurement configuration alone makes AS-Config present.
+  byte_buffer packed_ho_prep = get_rrc_ue_control_message_handler()->get_packed_handover_preparation_message({});
+  ASSERT_FALSE(packed_ho_prep.empty());
+
+  asn1::rrc_nr::rrc_recfg_s source_recfg;
+  ASSERT_TRUE(unpack_as_config(source_recfg, packed_ho_prep));
+
+  const auto& recfg_ies = source_recfg.crit_exts.rrc_recfg();
+  ASSERT_TRUE(recfg_ies.meas_cfg_present);
+  const asn1::rrc_nr::meas_cfg_s& asn1_meas_cfg = recfg_ies.meas_cfg;
+
+  // The current configuration is included.
+  ASSERT_EQ(asn1_meas_cfg.meas_obj_to_add_mod_list.size(), 1U);
+  EXPECT_EQ(asn1_meas_cfg.meas_obj_to_add_mod_list[0].meas_obj_id, 1U);
+  ASSERT_EQ(asn1_meas_cfg.report_cfg_to_add_mod_list.size(), 1U);
+  EXPECT_EQ(asn1_meas_cfg.report_cfg_to_add_mod_list[0].report_cfg_id, 1U);
+  ASSERT_EQ(asn1_meas_cfg.meas_id_to_add_mod_list.size(), 1U);
+  EXPECT_EQ(asn1_meas_cfg.meas_id_to_add_mod_list[0].meas_id, 1U);
+  EXPECT_EQ(asn1_meas_cfg.meas_id_to_add_mod_list[0].meas_obj_id, 1U);
+  EXPECT_EQ(asn1_meas_cfg.meas_id_to_add_mod_list[0].report_cfg_id, 1U);
+
+  // The removal lists are not.
+  EXPECT_EQ(asn1_meas_cfg.meas_obj_to_rem_list.size(), 0U);
+  EXPECT_EQ(asn1_meas_cfg.report_cfg_to_rem_list.size(), 0U);
+  EXPECT_EQ(asn1_meas_cfg.meas_id_to_rem_list.size(), 0U);
+  ASSERT_EQ(asn1_meas_cfg.meas_obj_to_add_mod_list[0].meas_obj.type().value,
+            asn1::rrc_nr::meas_obj_to_add_mod_s::meas_obj_c_::types::meas_obj_nr);
+  EXPECT_EQ(asn1_meas_cfg.meas_obj_to_add_mod_list[0].meas_obj.meas_obj_nr().cells_to_rem_list.size(), 0U);
+
+  // The stored configuration of the UE is not modified.
+  ASSERT_TRUE(rrc_ue->get_meas_config().has_value());
+  EXPECT_EQ(rrc_ue->get_meas_config()->meas_id_to_rem_list.size(), 1U);
+}

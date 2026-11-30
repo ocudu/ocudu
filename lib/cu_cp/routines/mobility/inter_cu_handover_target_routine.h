@@ -164,6 +164,9 @@ private:
   e1ap_bearer_context_modification_request bearer_context_modification_request;
   rrc_reconfiguration_procedure_request    rrc_reconfig_args;
 
+  // Measurement configuration of the UE at the source, from the AS-Config.
+  std::optional<rrc_meas_cfg> source_meas_cfg;
+
   // (sub-)routine results.
   std::optional<rrc_meas_cfg>               meas_cfg;
   e1ap_bearer_context_setup_response        bearer_context_setup_response;

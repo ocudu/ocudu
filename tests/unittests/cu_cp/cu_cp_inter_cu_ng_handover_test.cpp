@@ -1423,3 +1423,133 @@ TEST_F(cu_cp_inter_cu_ng_handover_test,
   ASSERT_TRUE(send_rrc_reconfiguration_complete_and_await_handover_notify_and_ue_context_modification_request());
   ASSERT_TRUE(send_ue_context_modification_response_empty(cu_ue_id, du_ue_id));
 }
+
+TEST_F(cu_cp_inter_cu_ng_handover_test,
+       when_source_has_meas_config_then_handover_command_removes_what_target_does_not_reuse)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-MOB-3", "MVP-FUNC-MOB-4");
+
+  // The source sends the measurement configuration of the UE in the AS-Config: ids 1 and 9 of each kind.
+  auto                         container = test_helpers::make_redcap_handover_preparation(false);
+  asn1::rrc_nr::ho_prep_info_s info;
+  {
+    asn1::cbit_ref reader{container};
+    ASSERT_EQ(asn1::unpack(info, reader), asn1::OCUDUASN_SUCCESS);
+  }
+  auto& ies = info.crit_exts.c1().ho_prep_info();
+  ies.ue_cap_rat_list.clear();
+  asn1::rrc_nr::rrc_recfg_s source_recfg;
+  {
+    asn1::cbit_ref reader{ies.source_cfg.rrc_recfg};
+    ASSERT_EQ(asn1::unpack(source_recfg, reader), asn1::OCUDUASN_SUCCESS);
+  }
+
+  // The target cell (cu_cp_test_environment.cpp) uses reportConfigId 1 and allocates measObjectIds and measIds from 1,
+  // so it reuses the source id 1 and removes the source id 9.
+  const uint8_t              reused_source_id  = 1;
+  const uint8_t              removed_source_id = 9;
+  const std::vector<uint8_t> source_ids        = {reused_source_id, removed_source_id};
+  auto&                      source_ies        = source_recfg.crit_exts.rrc_recfg();
+  source_ies.meas_cfg_present                  = true;
+  for (uint8_t id : source_ids) {
+    source_ies.meas_cfg.meas_obj_to_add_mod_list.push_back({});
+    auto& meas_obj               = source_ies.meas_cfg.meas_obj_to_add_mod_list.back();
+    meas_obj.meas_obj_id         = id;
+    auto& meas_obj_nr            = meas_obj.meas_obj.set_meas_obj_nr();
+    meas_obj_nr.ssb_freq_present = true;
+    meas_obj_nr.ssb_freq         = 632628 + id;
+    source_ies.meas_cfg.report_cfg_to_add_mod_list.push_back({});
+    auto& report_cfg         = source_ies.meas_cfg.report_cfg_to_add_mod_list.back();
+    report_cfg.report_cfg_id = id;
+    auto& periodical         = report_cfg.report_cfg.set_report_cfg_nr().report_type.set_periodical();
+    periodical.rs_type       = asn1::rrc_nr::nr_rs_type_opts::ssb;
+    periodical.report_interv = asn1::rrc_nr::report_interv_opts::ms1024;
+    periodical.report_amount = asn1::rrc_nr::periodical_report_cfg_s::report_amount_opts::r1;
+    source_ies.meas_cfg.meas_id_to_add_mod_list.push_back({});
+    auto& meas_id         = source_ies.meas_cfg.meas_id_to_add_mod_list.back();
+    meas_id.meas_id       = id;
+    meas_id.meas_obj_id   = id;
+    meas_id.report_cfg_id = id;
+  }
+  {
+    byte_buffer   packed_recfg;
+    asn1::bit_ref writer{packed_recfg};
+    ASSERT_EQ(asn1::pack(writer, source_recfg), asn1::OCUDUASN_SUCCESS);
+    ies.source_cfg.rrc_recfg = std::move(packed_recfg);
+  }
+  byte_buffer ho_prep_container;
+  {
+    asn1::bit_ref writer{ho_prep_container};
+    ASSERT_EQ(asn1::pack(writer, info), asn1::OCUDUASN_SUCCESS);
+  }
+
+  ASSERT_TRUE(send_handover_request_and_await_bearer_context_setup_request({}, &ho_prep_container));
+  ASSERT_TRUE(send_bearer_context_setup_response_and_await_ue_context_setup_request());
+
+  byte_buffer cu_to_du_meas_cfg_bytes;
+  {
+    const auto& ue_ctx_setup_req = f1ap_pdu.pdu.init_msg().value.ue_context_setup_request();
+    ASSERT_FALSE(ue_ctx_setup_req->cu_to_du_rrc_info.meas_cfg.empty());
+    cu_to_du_meas_cfg_bytes = ue_ctx_setup_req->cu_to_du_rrc_info.meas_cfg.copy();
+  }
+
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_bearer_context_modification_request());
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_handover_request_ack());
+
+  // Decode the RRC Reconfiguration of the HandoverCommand.
+  asn1::rrc_nr::rrc_recfg_s rrc_recfg;
+  {
+    const auto& ack = ngap_pdu.pdu.successful_outcome().value.ho_request_ack();
+    asn1::ngap::target_ngran_node_to_source_ngran_node_transparent_container_s t2s_container;
+    {
+      asn1::cbit_ref bref(ack->target_to_source_transparent_container);
+      ASSERT_EQ(asn1::unpack(t2s_container, bref), asn1::OCUDUASN_SUCCESS);
+    }
+    asn1::rrc_nr::ho_cmd_s ho_cmd;
+    {
+      asn1::cbit_ref bref(t2s_container.rrc_container);
+      ASSERT_EQ(asn1::unpack(ho_cmd, bref), asn1::OCUDUASN_SUCCESS);
+    }
+    asn1::cbit_ref bref(ho_cmd.crit_exts.c1().ho_cmd().ho_cmd_msg);
+    ASSERT_EQ(asn1::unpack(rrc_recfg, bref), asn1::OCUDUASN_SUCCESS);
+  }
+  const auto& recfg = rrc_recfg.crit_exts.rrc_recfg();
+  ASSERT_TRUE(recfg.meas_cfg_present);
+  const asn1::rrc_nr::meas_cfg_s& meas_cfg = recfg.meas_cfg;
+
+  // The target DU receives the same measurement configuration as the UE in the HandoverCommand.
+  byte_buffer ho_cmd_meas_cfg_bytes;
+  {
+    asn1::bit_ref writer(ho_cmd_meas_cfg_bytes);
+    ASSERT_EQ(asn1::pack(writer, meas_cfg), asn1::OCUDUASN_SUCCESS);
+  }
+  EXPECT_EQ(cu_to_du_meas_cfg_bytes, ho_cmd_meas_cfg_bytes);
+
+  // Every id of the source is either reused by the target, which modifies it in place, or removed.
+  auto contains = [](const auto& list, uint8_t id) { return std::find(list.begin(), list.end(), id) != list.end(); };
+  auto has_id   = [](const auto& list, uint8_t id, auto get_id) {
+    return std::any_of(list.begin(), list.end(), [&](const auto& item) { return get_id(item) == id; });
+  };
+  for (uint8_t id : source_ids) {
+    SCOPED_TRACE(fmt::format("source id={}", id));
+    const bool meas_obj_reused =
+        has_id(meas_cfg.meas_obj_to_add_mod_list, id, [](const auto& item) { return item.meas_obj_id; });
+    EXPECT_NE(meas_obj_reused, contains(meas_cfg.meas_obj_to_rem_list, id));
+    const bool report_cfg_reused =
+        has_id(meas_cfg.report_cfg_to_add_mod_list, id, [](const auto& item) { return item.report_cfg_id; });
+    EXPECT_NE(report_cfg_reused, contains(meas_cfg.report_cfg_to_rem_list, id));
+    const bool meas_id_reused =
+        has_id(meas_cfg.meas_id_to_add_mod_list, id, [](const auto& item) { return item.meas_id; });
+    EXPECT_NE(meas_id_reused, contains(meas_cfg.meas_id_to_rem_list, id));
+  }
+
+  // The target allocates its ids from 1, so it does not reuse id 9.
+  EXPECT_TRUE(contains(meas_cfg.meas_obj_to_rem_list, removed_source_id));
+  EXPECT_TRUE(contains(meas_cfg.report_cfg_to_rem_list, removed_source_id));
+  EXPECT_TRUE(contains(meas_cfg.meas_id_to_rem_list, removed_source_id));
+
+  ASSERT_TRUE(send_dl_ran_status_transfer_and_await_bearer_context_modification_request({drb_id_t::drb1}));
+  ASSERT_TRUE(send_bearer_context_modification_response());
+  ASSERT_TRUE(send_rrc_reconfiguration_complete_and_await_handover_notify_and_ue_context_modification_request());
+  ASSERT_TRUE(send_ue_context_modification_response_empty(cu_ue_id, du_ue_id));
+}

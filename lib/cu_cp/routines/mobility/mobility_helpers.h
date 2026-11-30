@@ -30,6 +30,15 @@ std::optional<rrc_ue_capabilities_t> decode_handover_capabilities(const byte_buf
 byte_buffer get_master_cell_group_from_as_config(const byte_buffer&            rrc_handover_preparation_information,
                                                  const ocudulog::basic_logger& logger);
 
+/// \brief Gets the measConfig of the source's AS-Config, embedded in the RRC HandoverPreparationInformation.
+///
+/// The UE keeps its measurement configuration across a handover, so the target generates its measConfig as a delta to
+/// it (TS 38.331 section 11.2.2). Only the parts needed for that are decoded: the measurement object, report config and
+/// measurement ids, and the SSB frequency and cells of the NR measurement objects.
+/// \return The measurement configuration of the source, or std::nullopt if the AS-Config does not contain it.
+std::optional<rrc_meas_cfg> get_meas_config_from_as_config(const byte_buffer& rrc_handover_preparation_information,
+                                                           const ocudulog::basic_logger& logger);
+
 /// \brief Handle UE context setup response from target DU and prefills the Bearer context modification.
 bool handle_context_setup_response(cu_cp_intra_cu_handover_response&         response_msg,
                                    e1ap_bearer_context_modification_request& bearer_context_modification_request,

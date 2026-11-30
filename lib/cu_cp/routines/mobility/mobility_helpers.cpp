@@ -117,6 +117,55 @@ byte_buffer ocudu::ocucp::get_master_cell_group_from_as_config(const byte_buffer
   return recfg_ies.non_crit_ext.master_cell_group.copy();
 }
 
+std::optional<rrc_meas_cfg>
+ocudu::ocucp::get_meas_config_from_as_config(const byte_buffer&            rrc_handover_preparation_information,
+                                             const ocudulog::basic_logger& logger)
+{
+  asn1::rrc_nr::rrc_recfg_s source_recfg;
+  if (not unpack_as_config_rrc_reconfiguration(source_recfg, rrc_handover_preparation_information, logger)) {
+    return std::nullopt;
+  }
+
+  const auto& recfg_ies = source_recfg.crit_exts.rrc_recfg();
+  if (not recfg_ies.meas_cfg_present) {
+    logger.debug("No measConfig in AS-Config");
+    return std::nullopt;
+  }
+  const asn1::rrc_nr::meas_cfg_s& asn1_meas_cfg = recfg_ies.meas_cfg;
+
+  rrc_meas_cfg meas_cfg;
+  for (const auto& asn1_meas_obj : asn1_meas_cfg.meas_obj_to_add_mod_list) {
+    rrc_meas_obj_to_add_mod& meas_obj = meas_cfg.meas_obj_to_add_mod_list.emplace_back();
+    meas_obj.meas_obj_id              = uint_to_meas_obj_id(asn1_meas_obj.meas_obj_id);
+    if (asn1_meas_obj.meas_obj.type().value != asn1::rrc_nr::meas_obj_to_add_mod_s::meas_obj_c_::types::meas_obj_nr) {
+      continue;
+    }
+    const asn1::rrc_nr::meas_obj_nr_s& asn1_meas_obj_nr = asn1_meas_obj.meas_obj.meas_obj_nr();
+    rrc_meas_obj_nr&                   meas_obj_nr      = meas_obj.meas_obj_nr.emplace();
+    if (asn1_meas_obj_nr.ssb_freq_present) {
+      meas_obj_nr.ssb_freq = asn1_meas_obj_nr.ssb_freq;
+    }
+    for (const auto& asn1_cell : asn1_meas_obj_nr.cells_to_add_mod_list) {
+      rrc_cells_to_add_mod& cell = meas_obj_nr.cells_to_add_mod_list.emplace_back();
+      cell.pci                   = asn1_cell.pci;
+    }
+  }
+
+  for (const auto& asn1_report_cfg : asn1_meas_cfg.report_cfg_to_add_mod_list) {
+    rrc_report_cfg_to_add_mod& report_cfg = meas_cfg.report_cfg_to_add_mod_list.emplace_back();
+    report_cfg.report_cfg_id              = uint_to_report_cfg_id(asn1_report_cfg.report_cfg_id);
+  }
+
+  for (const auto& asn1_meas_id : asn1_meas_cfg.meas_id_to_add_mod_list) {
+    meas_cfg.meas_id_to_add_mod_list.push_back(
+        rrc_meas_id_to_add_mod{.meas_id       = uint_to_meas_id(asn1_meas_id.meas_id),
+                               .meas_obj_id   = uint_to_meas_obj_id(asn1_meas_id.meas_obj_id),
+                               .report_cfg_id = uint_to_report_cfg_id(asn1_meas_id.report_cfg_id)});
+  }
+
+  return meas_cfg;
+}
+
 bool ocudu::ocucp::handle_context_setup_response(
     cu_cp_intra_cu_handover_response&         response_msg,
     e1ap_bearer_context_modification_request& bearer_context_modification_request,

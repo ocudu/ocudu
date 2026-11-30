@@ -314,7 +314,8 @@ byte_buffer rrc_ue_impl::get_packed_handover_preparation_message(const byte_buff
   // signalling, so it is built from the UP context rather than from any previously sent RRCReconfiguration.
   rrc_radio_bearer_config source_radio_bearer_cfg =
       build_source_radio_bearer_config(cu_cp_notifier.on_up_context_required());
-  if (!source_radio_bearer_cfg.drb_to_add_mod_list.empty() or !master_cell_group.empty()) {
+  if (!source_radio_bearer_cfg.drb_to_add_mod_list.empty() or !master_cell_group.empty() or
+      context.meas_cfg.has_value()) {
     ies.source_cfg_present = true;
     rrc_reconfiguration_procedure_request source_cfg_request;
     if (!source_radio_bearer_cfg.drb_to_add_mod_list.empty()) {
@@ -325,6 +326,23 @@ byte_buffer rrc_ue_impl::get_packed_handover_preparation_message(const byte_buff
     if (!master_cell_group.empty()) {
       source_cfg_request.non_crit_ext.emplace().master_cell_group = master_cell_group.copy();
     }
+
+    if (context.meas_cfg.has_value()) {
+      // The AS-Config describes the complete current configuration of the UE (TS 38.331 section 11.2.2), the removal
+      // lists of the last measurement configuration are not included.
+      rrc_meas_cfg& meas_cfg = source_cfg_request.meas_cfg.emplace(context.meas_cfg.value());
+      meas_cfg.meas_obj_to_rem_list.clear();
+      meas_cfg.report_cfg_to_rem_list.clear();
+      meas_cfg.meas_id_to_rem_list.clear();
+      for (rrc_meas_obj_to_add_mod& meas_obj : meas_cfg.meas_obj_to_add_mod_list) {
+        if (meas_obj.meas_obj_nr.has_value()) {
+          meas_obj.meas_obj_nr->cells_to_rem_list.clear();
+          meas_obj.meas_obj_nr->excluded_cells_to_rem_list.clear();
+          meas_obj.meas_obj_nr->allowed_cells_to_rem_list.clear();
+        }
+      }
+    }
+
     rrc_recfg_s source_recfg;
     fill_asn1_rrc_reconfiguration_msg(source_recfg, 0, source_cfg_request);
     ies.source_cfg.rrc_recfg = pack_into_pdu(source_recfg, "AS-Config RRCReconfiguration");
