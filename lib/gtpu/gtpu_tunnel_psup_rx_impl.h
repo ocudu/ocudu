@@ -148,10 +148,9 @@ protected:
 
       logger.log_info("Received GTP-U end marker. qos={}", pdu_session_info.qos_flow_id);
       if (reordering_timer.is_running()) {
-        deliver_all_sdus();
+        deliver_all_sdus(pdu_session_info.qos_flow_id);
       }
       lower_dn.on_end_marker_received(pdu_session_info.qos_flow_id);
-      stop();
       return;
     }
 
@@ -274,7 +273,7 @@ protected:
     }
   }
 
-  void deliver_all_sdus()
+  void deliver_all_sdus(qos_flow_id_t qfi)
   {
     if (!rx_state.has_value()) {
       logger.log_error("Invalid state to deliver all SDUs. rx_state=[{}]", rx_state);
@@ -282,14 +281,15 @@ protected:
     }
     auto& st = *rx_state;
 
-    while (st.rx_deliv != st.rx_next) {
+    // Forward all SDUs of a QFI. Do not touch the state or the reordering timer.
+    for (uint32_t sn = st.rx_deliv; sn != st.rx_next; ++sn) {
       if (rx_window.has_sn(st.rx_deliv)) {
         gtpu_rx_sdu_info& sdu_info = rx_window[st.rx_deliv];
-        deliver_sdu(sdu_info);
-        rx_window.remove_sn(st.rx_deliv);
+        if (sdu_info.qos_flow_id == qfi) {
+          deliver_sdu(sdu_info);
+          rx_window.remove_sn(st.rx_deliv);
+        }
       }
-      // Update RX_DELIV
-      st.rx_deliv = st.rx_deliv + 1;
     }
   }
 
