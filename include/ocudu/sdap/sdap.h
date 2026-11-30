@@ -47,7 +47,7 @@ public:
   /// This callback is invoked on each generated PDU.
   virtual void on_new_pdu(byte_buffer pdu) = 0;
 
-  /// TODO.
+  /// Notify the lower layers that forwarding must stop.
   virtual void on_stop_dl_forwarding() = 0;
 };
 
