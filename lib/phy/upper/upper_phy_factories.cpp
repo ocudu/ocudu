@@ -672,8 +672,12 @@ create_ul_processor_factory(const upper_phy_factory_configuration& config,
   // resources. Wrapping before the pool therefore gives one stream and one set of device buffers per
   // pooled detector.
   if (config.prach_acceleration_mode != "disabled") {
+    // The threshold scaling reaches the device as well, so an occasion detected there is compared
+    // against the same threshold as one detected on the CPU side.
+    prach_detector_cuda_configuration prach_detector_cuda_cfg;
+    prach_detector_cuda_cfg.threshold_scaling = config.prach_th_correction_factor;
     std::shared_ptr<prach_detector_factory> accelerated_prach_factory =
-        create_prach_detector_factory_cuda(prach_factory, prach_gen_factory);
+        create_prach_detector_factory_cuda(prach_factory, prach_gen_factory, prach_detector_cuda_cfg);
     report_fatal_error_if_not(accelerated_prach_factory || (config.prach_acceleration_mode != "enabled"),
                               "PRACH detection acceleration is not available.");
     if (accelerated_prach_factory) {

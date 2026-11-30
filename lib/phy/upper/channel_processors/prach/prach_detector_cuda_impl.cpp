@@ -24,14 +24,14 @@ prach_detector_cuda_impl::prach_detector_cuda_impl(std::unique_ptr<prach_generat
   fallback(std::move(fallback_)),
   backend(std::move(backend_)),
   stream(std::move(stream_)),
-  offload_limits(config_)
+  detector_config(config_)
 {
   ocudu_assert(generator, "Invalid PRACH generator");
   ocudu_assert(fallback, "Invalid fallback PRACH detector");
 }
 
 prach_detector_cuda_impl::detection_geometry
-prach_detector_cuda_impl::make_geometry(const prach_detector::configuration& config)
+prach_detector_cuda_impl::make_geometry(const prach_detector::configuration& config, float threshold_scaling)
 {
   detection_geometry geometry;
 
@@ -85,6 +85,10 @@ prach_detector_cuda_impl::make_geometry(const prach_detector::configuration& con
   th_params.zero_correlation_zone               = config.zero_correlation_zone;
   auto [threshold, combine_symbols, win_margin] = detail::get_threshold_and_margin(th_params);
 
+  // Scale the threshold as the detector on the CPU side does, so an occasion detected on the device
+  // is compared against the same value.
+  threshold *= threshold_scaling;
+
   unsigned max_delay_samples = (n_cs == 0) ? cp_prach : std::min(std::max(n_cs, 1U) - 1U, cp_prach);
 
   cuda::prach_detector_geometry& device = geometry.device;
@@ -113,10 +117,10 @@ bool prach_detector_cuda_impl::is_worth_offloading(const prach_detector::configu
                                                    const detection_geometry&            geometry) const
 {
   if (is_short_preamble(config.format)) {
-    return (config.nof_rx_ports * config.nof_preamble_indices) >= offload_limits.min_short_preamble_work;
+    return (config.nof_rx_ports * config.nof_preamble_indices) >= detector_config.min_short_preamble_work;
   }
 
-  return (config.nof_rx_ports * geometry.device.nof_sequences) >= offload_limits.min_long_preamble_work;
+  return (config.nof_rx_ports * geometry.device.nof_sequences) >= detector_config.min_long_preamble_work;
 }
 
 uint64_t prach_detector_cuda_impl::make_roots_key(const prach_detector::configuration& config,
@@ -187,7 +191,7 @@ void prach_detector_cuda_impl::pack_input(const prach_buffer&                  i
 prach_detection_result prach_detector_cuda_impl::detect(const prach_buffer&                  input,
                                                         const prach_detector::configuration& config)
 {
-  detection_geometry geometry = make_geometry(config);
+  detection_geometry geometry = make_geometry(config, detector_config.threshold_scaling);
 
   if (!is_worth_offloading(config, geometry)) {
     return fallback->detect(input, config);

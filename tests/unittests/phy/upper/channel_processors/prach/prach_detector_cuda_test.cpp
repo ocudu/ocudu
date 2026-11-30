@@ -110,8 +110,13 @@ detector_pair create_detectors(const prach_detector_cuda_configuration& config)
     return {};
   }
   std::shared_ptr<prach_generator_factory> generator_factory = create_prach_generator_factory_sw();
-  std::shared_ptr<prach_detector_factory>  cpu_factory =
-      create_prach_detector_factory_sw(dft_factory, generator_factory);
+
+  // Both detectors carry the same threshold scaling, which is what the upper PHY factory gives them.
+  prach_detector_factory_sw_configuration cpu_config;
+  cpu_config.threshold_scaling = config.threshold_scaling;
+
+  std::shared_ptr<prach_detector_factory> cpu_factory =
+      create_prach_detector_factory_sw(dft_factory, generator_factory, cpu_config);
 
   std::shared_ptr<prach_detector_factory> gpu_factory =
       create_prach_detector_factory_cuda(cpu_factory, generator_factory, config);
@@ -181,6 +186,35 @@ TEST(prach_detector_cuda, zero_input_does_not_create_false_preamble)
 /// The accelerated detector must not raise more false alarms than the generic one on the same noise,
 /// which the detection threshold alone does not guarantee: the two accumulate the correlation
 /// differently.
+/// The threshold scaling of a detector has to reach the device. A detector that applied it only on
+/// the host would compare an occasion detected on the device against a different threshold than the
+/// same occasion detected on the CPU side, so which one ran would decide the outcome.
+TEST(prach_detector_cuda, applies_the_configured_threshold_scaling)
+{
+  constexpr prach_detector_cuda_configuration raised_threshold = {
+      .min_short_preamble_work = 0, .min_long_preamble_work = 0, .threshold_scaling = 100.0F};
+
+  test_case                     test{prach_format_type::B4, prach_subcarrier_spacing::kHz30, 14, 2, 20};
+  std::unique_ptr<prach_buffer> buffer = create_test_buffer(test);
+  ASSERT_NE(buffer, nullptr);
+  fill_detectable_preamble(*buffer, test);
+
+  prach_detector::configuration config = make_detector_config(test);
+
+  // The preamble is one the default threshold finds, so a scaling this large hides it from both
+  // detectors. A device that kept the unscaled threshold would still report it.
+  detector_pair raised = create_detectors(raised_threshold);
+  ASSERT_NE(raised.gpu, nullptr) << "No CUDA device is available for the PRACH detector";
+  EXPECT_TRUE(raised.cpu->detect(*buffer, config).preambles.empty());
+  EXPECT_TRUE(raised.gpu->detect(*buffer, config).preambles.empty());
+
+  // The same occasion at the default scaling, which shows the preamble is there to be found.
+  detector_pair defaults = create_detectors(always_offload);
+  ASSERT_NE(defaults.gpu, nullptr);
+  prach_detection_result found = defaults.gpu->detect(*buffer, config);
+  EXPECT_NE(find_preamble(found, test.target_preamble), nullptr);
+}
+
 TEST(prach_detector_cuda, awgn_false_alarm_rate_matches_cpu)
 {
   detector_pair detectors = create_detectors(always_offload);

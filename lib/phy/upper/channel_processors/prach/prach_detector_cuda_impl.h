@@ -34,7 +34,7 @@ public:
   /// \param[in] fallback_  Detector used when the detection is not offloaded or the device fails.
   /// \param[in] backend_   Device backend performing the detection.
   /// \param[in] stream_    CUDA stream carrying the enqueued detections.
-  /// \param[in] config_    Offload limits.
+  /// \param[in] config_    Offload limits and threshold scaling.
   prach_detector_cuda_impl(std::unique_ptr<prach_generator>         generator_,
                            std::unique_ptr<prach_detector>          fallback_,
                            cuda::prach_detector_backend             backend_,
@@ -55,8 +55,12 @@ private:
     double                        sampling_rate_hz;
   };
 
-  /// Derives the geometry of a detection from its PRACH configuration.
-  static detection_geometry make_geometry(const configuration& config);
+  /// \brief Derives the geometry of a detection from its PRACH configuration.
+  ///
+  /// \param[in] config            PRACH configuration of the occasion.
+  /// \param[in] threshold_scaling Scaling factor applied to the detection threshold.
+  /// \return The geometry handed to the device, with the quantities the result is converted with.
+  static detection_geometry make_geometry(const configuration& config, float threshold_scaling);
 
   /// Returns true when the occasion is large enough to be worth offloading.
   bool is_worth_offloading(const configuration& config, const detection_geometry& geometry) const;
@@ -75,7 +79,7 @@ private:
   std::unique_ptr<prach_detector>   fallback;
   cuda::prach_detector_backend      backend;
   cuda::cuda_stream                 stream;
-  prach_detector_cuda_configuration offload_limits;
+  prach_detector_cuda_configuration detector_config;
 
   /// Received samples of the occasion being detected. (Packing layout: port-major, then symbol-major).
   std::vector<uint32_t> packed_input;
