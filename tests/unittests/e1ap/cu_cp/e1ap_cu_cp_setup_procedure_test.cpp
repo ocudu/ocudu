@@ -74,3 +74,26 @@ TEST_F(e1ap_cu_cp_test, when_received_cu_up_e1_setup_request_invalid_then_reject
   ASSERT_EQ(asn1_cause.type(), asn1::e1ap::cause_c::types_opts::radio_network);
   ASSERT_EQ(asn1_cause.radio_network(), asn1::e1ap::cause_radio_network_opts::unspecified);
 }
+
+/// Test the e1 setup failure for a supported NR CGI with an invalid PLMN identity.
+TEST_F(e1ap_cu_cp_test, when_received_cu_up_e1_setup_request_with_invalid_nr_cgi_plmn_then_reject_cu_up)
+{
+  // Generate CuUpE1SetupRequest with a PLMN identity that holds non-BCD digits.
+  e1ap_message e1_setup_msg = generate_valid_cu_up_e1_setup_request();
+  auto&        setup_req    = e1_setup_msg.pdu.init_msg().value.gnb_cu_up_e1_setup_request();
+  setup_req->supported_plmns[0].nr_cgi_support_list[0].nr_cgi.plmn_id.from_string("aaaaaa");
+  e1ap->handle_message(e1_setup_msg);
+
+  // Check that the CuUpE1SetupRequest is not forwarded to the CU-UP processor.
+  ASSERT_FALSE(cu_up_processor_notifier.last_cu_up_e1_setup_request.gnb_cu_up_name.has_value());
+
+  // Check the generated PDU is the E1 Setup failure with a semantic error cause.
+  ASSERT_EQ(asn1::e1ap::e1ap_pdu_c::types_opts::options::unsuccessful_outcome,
+            e1ap_pdu_notifier.last_e1ap_msg.pdu.type());
+  ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::gnb_cu_up_e1_setup_fail,
+            e1ap_pdu_notifier.last_e1ap_msg.pdu.unsuccessful_outcome().value.type());
+  const auto& asn1_cause =
+      e1ap_pdu_notifier.last_e1ap_msg.pdu.unsuccessful_outcome().value.gnb_cu_up_e1_setup_fail()->cause;
+  ASSERT_EQ(asn1_cause.type(), asn1::e1ap::cause_c::types_opts::protocol);
+  ASSERT_EQ(asn1_cause.protocol(), asn1::e1ap::cause_protocol_opts::semantic_error);
+}

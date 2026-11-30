@@ -344,14 +344,19 @@ e1ap_asn1_ng_dl_up_unchanged_to_bool(asn1::e1ap::pdu_session_res_setup_item_s::n
 }
 
 /// \brief Converts E1AP ASN.1 CGI to \c nr_cell_global_id_t type.
-///
-/// The input is expected to hold a valid NCI and PLMN identity.
 /// \param[in] asn1_cgi The E1AP ASN.1 CGI.
-/// \return The \c nr_cell_global_id_t object where the result of the conversion is stored.
-[[nodiscard]] inline nr_cell_global_id_t e1ap_asn1_to_cgi(const asn1::e1ap::nr_cgi_s& asn1_cgi)
+/// \return The \c nr_cell_global_id_t object, or an error if the PLMN identity or the NCI is invalid.
+[[nodiscard]] inline expected<nr_cell_global_id_t> e1ap_asn1_to_cgi(const asn1::e1ap::nr_cgi_s& asn1_cgi)
 {
-  return nr_cell_global_id_t(plmn_identity::from_bytes(asn1_cgi.plmn_id.to_bytes()).value(),
-                             nr_cell_identity::create(asn1_cgi.nr_cell_id.to_number()).value());
+  expected<plmn_identity> plmn = plmn_identity::from_bytes(asn1_cgi.plmn_id.to_bytes());
+  if (not plmn.has_value()) {
+    return make_unexpected(plmn.error());
+  }
+  expected<nr_cell_identity> nci = nr_cell_identity::create(asn1_cgi.nr_cell_id.to_number());
+  if (not nci.has_value()) {
+    return make_unexpected(nci.error());
+  }
+  return nr_cell_global_id_t(plmn.value(), nci.value());
 }
 
 /// \brief Converts E1AP ASN.1 Cell Group Info to \c std::vector<e1ap_cell_group_info_item> type.
