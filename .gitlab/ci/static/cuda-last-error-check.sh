@@ -31,15 +31,80 @@ if [ -n "${peeks}" ]; then
 fi
 
 # A discard is a call whose result nobody takes, wherever the statement sits on the line. What is
-# not a discard is blanked out first: commented-out text, and the forms that do take the result,
-# which are (void), an assignment and a return. A line carrying both a deliberate discard and a
-# forgotten one is therefore still reported.
-call='(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;'
-discards=$(echo "${files}" | tr '\n' '\0' | xargs -0 grep -HnE "${call}" |
-    sed -E 's;/\*[^*]*\*/;;g' |
-    sed -E 's;//.*;;' |
-    sed -E "s/(\(void\)|=|return)[[:space:]]*${call}//g" |
-    grep -E "${call}")
+# not a discard is blanked out first: comments and string literals, and the forms that do take the
+# result, which are (void), an assignment and a return. The blanking reads each file from its first
+# line, because a block comment opened on one line hides the lines that follow it. A line carrying
+# both a deliberate discard and a forgotten one is therefore still reported, and the report quotes
+# the line as it is written.
+discards=$(echo "${files}" | tr '\n' '\0' | xargs -0 awk '
+function strip(line,   res, quote, block, comment, first, kind, ch) {
+  res = ""
+  while (length(line) > 0) {
+    if (in_block) {
+      first = index(line, "*/")
+      if (first == 0) {
+        return res
+      }
+      line    = substr(line, first + 2)
+      in_block = 0
+      continue
+    }
+    quote   = index(line, "\"")
+    block   = index(line, "/*")
+    comment = index(line, "//")
+    first   = 0
+    kind    = ""
+    if (quote > 0) {
+      first = quote
+      kind  = "quote"
+    }
+    if (block > 0 && (first == 0 || block < first)) {
+      first = block
+      kind  = "block"
+    }
+    if (comment > 0 && (first == 0 || comment < first)) {
+      first = comment
+      kind  = "comment"
+    }
+    if (first == 0) {
+      return res line
+    }
+    res = res substr(line, 1, first - 1)
+    if (kind == "comment") {
+      return res
+    }
+    if (kind == "block") {
+      line     = substr(line, first + 2)
+      in_block = 1
+      continue
+    }
+    line = substr(line, first + 1)
+    while (length(line) > 0) {
+      ch = substr(line, 1, 1)
+      if (ch == "\\") {
+        line = substr(line, 3)
+        continue
+      }
+      line = substr(line, 2)
+      if (ch == "\"") {
+        break
+      }
+    }
+    res = res " "
+  }
+  return res
+}
+FNR == 1 {
+  in_block = 0
+}
+{
+  code = strip($0)
+  gsub(/(\(void\)|=|return)[[:space:]]*(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;/, "", code)
+  if (code ~ /(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;/) {
+    printf "%s:%d:%s\n", FILENAME, FNR, $0
+  }
+}
+')
 if [ -n "${discards}" ]; then
   echo "${discards}"
   echo "::error::A discarded cudaGetLastError() has to say so, write (void)cudaGetLastError()"
