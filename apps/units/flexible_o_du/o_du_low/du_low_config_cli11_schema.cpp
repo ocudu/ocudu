@@ -8,6 +8,7 @@
 #include "apps/helpers/metrics/metrics_config_cli11_schema.h"
 #include "du_low_config.h"
 #include "ocudu/adt/expected.h"
+#include "ocudu/cuda/support/cuda_device.h"
 #include "ocudu/support/cli11_utils.h"
 #include "ocudu/support/string_parsing_utils.h"
 
@@ -499,8 +500,16 @@ void ocudu::configure_cli11_with_du_low_config_schema(CLI::App& app, du_low_unit
   CLI::App* expert_subcmd = add_subcommand(app, "expert_execution", "Expert execution configuration")->configurable();
   configure_cli11_expert_execution_args(*expert_subcmd, parsed_cfg.expert_execution_cfg);
 
-  // CUDA section.
-  CLI::App* cuda_subcmd = add_subcommand(app, "cuda", "CUDA configuration")->configurable();
+  // CUDA section. It is present whether or not the host can run CUDA, so a configuration written
+  // for a GPU host is still accepted here and the validation names what is missing. The description
+  // of the section carries the device, or the reason there is none.
+  expected<cuda::cuda_device_description, std::string> cuda_device = cuda::get_cuda_device();
+  CLI::App*                                            cuda_subcmd =
+      add_subcommand(app,
+                     "cuda",
+                     fmt::format("CUDA configuration ({})",
+                                 cuda_device.has_value() ? cuda_device.value().name : cuda_device.error()))
+          ->configurable();
   configure_cli11_cuda_args(*cuda_subcmd, parsed_cfg.cuda_cfg);
 
 #ifdef DPDK_FOUND

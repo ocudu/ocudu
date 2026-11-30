@@ -54,6 +54,9 @@ rules:
       - prefix: prach_detector_cuda
         allow:
           - include/ocudu/cuda/**
+      - prefix: cuda_device
+        allow:
+          - include/ocudu/cuda/**
     reason: Module PHY may only depend on the modules listed in allow; anything else breaks its layering boundary.
   - id: phy-lower-not-depend-on-phy-upper
     kind: forbidden-edge
