@@ -88,6 +88,14 @@ void rrc_setup_procedure::operator()(coro_context<async_task<void>>& ctx)
     CORO_EARLY_RETURN();
   }
 
+  if (resp.msg.c1().rrc_setup_complete().crit_exts.type().value !=
+      rrc_setup_complete_s::crit_exts_c_::types_opts::rrc_setup_complete) {
+    logger.log_warning("Unsupported critical extension in RRC Setup Complete");
+    metrics_notifier.on_failed_rrc_connection_establishment(establishment_fail_cause_t::other);
+    rrc_ue.on_ue_release_required(cause_protocol_t::unspecified);
+    CORO_EARLY_RETURN();
+  }
+
   rrc_setup_complete_msg = transaction.response().msg.c1().rrc_setup_complete();
 
   // Store selected PLMN in the RRC UE context and in the CU-CP UE.

@@ -44,6 +44,7 @@ TEST_F(rrc_ue_ul_info_transfer, when_ul_info_transfer_with_future_critical_exten
 
   rrc_ue->handle_ul_dcch_pdu(srb_id_t::srb1, test_helpers::pack_ul_dcch_msg(msg), true);
 
-  // The ULInformationTransfer carries no NAS PDU to forward.
+  // The ULInformationTransfer carries no NAS PDU to forward, and the UE stays.
   EXPECT_EQ(rrc_ue_ngap_notifier.nof_ul_nas_transport_msgs, 0);
+  check_ue_release_not_requested();
 }

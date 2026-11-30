@@ -245,6 +245,19 @@ TEST_F(rrc_ue_setup, when_integrity_failure_detected_then_ue_deleted)
   check_ue_release_requested();
 }
 
+TEST_F(rrc_ue_setup, when_setup_complete_with_future_critical_extension_received_then_ue_deleted)
+{
+  receive_setup_request();
+
+  asn1::rrc_nr::ul_dcch_msg_s msg = test_helpers::create_rrc_setup_complete();
+  msg.msg.c1().rrc_setup_complete().crit_exts.set_crit_exts_future();
+  pdcp_ctx->handle_ul_dcch_pdu(srb_id_t::srb1, pack_rrc_setup_complete(msg));
+
+  // The RRC Setup Complete carries no selected PLMN and no NAS PDU to forward.
+  ASSERT_FALSE(rrc_ue_ngap_notifier.initial_ue_msg_received);
+  check_ue_release_requested();
+}
+
 /// Test the correct handling of corrupted RRC setup complete message.
 TEST_F(rrc_ue_setup, when_malformed_setup_complete_received_then_ue_deleted)
 {

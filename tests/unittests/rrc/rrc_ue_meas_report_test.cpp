@@ -103,8 +103,9 @@ TEST_F(rrc_ue_meas_report_forwarding, when_meas_report_with_future_critical_exte
 
   rrc_ue->handle_ul_dcch_pdu(srb_id_t::srb1, test_helpers::pack_ul_dcch_msg(msg), true);
 
-  // The MeasurementReport carries no measurement results.
+  // The MeasurementReport carries no measurement results, and the UE stays.
   EXPECT_EQ(rrc_ue_cu_cp_notifier.nof_measurement_reports, 0);
+  check_ue_release_not_requested();
 }
 
 // Fixture with a configurable measurement notifier so we can inject a real rrc_meas_cfg.
