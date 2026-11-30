@@ -157,12 +157,12 @@ python3 tests/fuzz/gen_corpus.py tests/fuzz/*/seeds.py --zip-dir $OUT
 
 ```bash
 # Default: findings/ inside the build directory
-mkdir -p findings/{mac_ul,ofh_rx,ngap,ngap_cu_cp,rrc_ue,rrc_cu_cp,gtpu,e1ap,f1ap}
+mkdir -p findings/{mac_ul,ofh_rx,ngap,rrc_ue,cu_cp,gtpu,e1ap,f1ap}
 
 # Alternative: any absolute path
 export FUZZ_OUTPUT_DIR=/tmp/fuzz_findings
 mkdir -p $FUZZ_OUTPUT_DIR/mac_ul $FUZZ_OUTPUT_DIR/ofh_rx $FUZZ_OUTPUT_DIR/ngap \
-         $FUZZ_OUTPUT_DIR/ngap_cu_cp $FUZZ_OUTPUT_DIR/rrc_ue $FUZZ_OUTPUT_DIR/rrc_cu_cp \
+         $FUZZ_OUTPUT_DIR/rrc_ue $FUZZ_OUTPUT_DIR/cu_cp \
          $FUZZ_OUTPUT_DIR/gtpu $FUZZ_OUTPUT_DIR/e1ap $FUZZ_OUTPUT_DIR/f1ap
 ```
 
@@ -292,52 +292,6 @@ afl-fuzz \
     -- ./tests/fuzz/ngap/ngap_pdu_decoder_fuzzer @@
 ```
 
-### NGAP full-stack CU-CP fuzzer
-
-```bash
-# Recommended: AFL_FAST_CAL for higher throughput (the CU-CP stays alive across iterations)
-AFL_FAST_CAL=1 afl-fuzz \
-    -i tests/fuzz/corpus/ngap_cu_cp \
-    -o findings/ngap_cu_cp \
-    -- ./tests/fuzz/ngap/ngap_cu_cp_fuzzer @@
-```
-
-> **Note:** Use `AFL_FAST_CAL=1` (persistent mode) or libFuzzer for throughput; in standard fork mode each child re-runs
-> the NG Setup handshake before processing its input.
-
-Spins up a real CU-CP with stub AMF, CU-UP and DU peers attached and injects decoded NGAP messages into it, so that the
-validators, procedure dispatcher and state machines all run.
-
-A UE is brought up before each input, and the message is pointed at it by a rewrite of the AMF-UE-NGAP-ID and the
-RAN-UE-NGAP-ID that the message carries. Both halves are necessary: most of NGAP is UE-associated, so without a UE, or
-with one that the message does not name, the CU-CP rejects each input at the UE lookup before a procedure runs. Only
-initiating messages are rewritten, because that is the direction the AMF sends.
-
-#### Input format
-
-The first byte is a control byte. The rest is a chain of length-prefixed messages: one length byte, then that number of
-bytes of NGAP PDU. A short final message ends the chain, so that a mutation that shortens the input removes one message
-and does not make the remainder invalid. The harness takes at most 16 messages from one input.
-
-One input carries a chain and not a single PDU, because use-after-free and state confusion occur in the orderings
-between procedures. A context that a handover re-keys while a release runs is only reachable if you drive the sequence
-that gets there, and a single malformed message cannot do that.
-
-| Bit | Meaning                                           |
-| --- | ------------------------------------------------- |
-| 0-1 | UE state reached before the messages are injected |
-| 2-7 | Unused                                            |
-
-| Value | UE state                                                                      |
-| ----- | ----------------------------------------------------------------------------- |
-| 0     | UE created by an Initial UL RRC Message Transfer, awaiting `RRCSetupComplete` |
-| 1     | `RRCSetupComplete` handled. SRB1 is up, AS security is not active             |
-| 2     | AS security activated on SRB1, UE capabilities transferred, SRB2 created      |
-| 3     | As 2, plus a PDU session setup that awaits the `RRCReconfigurationComplete`   |
-
-As with the RRC harness, the bring-up is checked once at startup and the harness aborts if it did not complete, so that
-a UE that silently fails to come up cannot look like a healthy run.
-
 ### RRC UE uplink fuzzer
 
 ```bash
@@ -384,19 +338,29 @@ Logs are routed to `/dev/null` at debug level rather than switched off: `log_rrc
 `rrc_ue_impl::store_ue_capabilities()` walk the decoded, attacker-controlled ASN.1 structures, which makes them part of
 the surface under test.
 
-### Full-stack RRC / CU-CP fuzzer
+### Full-stack CU-CP fuzzer
 
 ```bash
 AFL_FAST_CAL=1 afl-fuzz \
-    -i tests/fuzz/corpus/rrc_cu_cp \
-    -o findings/rrc_cu_cp \
-    -- ./tests/fuzz/rrc/rrc_cu_cp_fuzzer @@
+    -i tests/fuzz/corpus/cu_cp \
+    -o findings/cu_cp \
+    -- ./tests/fuzz/cu_cp/cu_cp_fuzzer @@
 ```
 
-Injects RRC messages through a complete CU-CP with stub AMF, CU-UP and DU peers attached, so that the F1AP, PDCP and
-CU-CP layers around RRC are exercised on every input. The F1AP wrapper and the PDCP PDU are scaffolding the harness
-builds; only the RRC messages inside are mutated. Fuzzing the F1AP wrapper itself belongs in a target under
-`tests/fuzz/f1ap`.
+> **Note:** Use `AFL_FAST_CAL=1` (persistent mode) or libFuzzer for throughput; in standard fork mode each child re-runs
+> the NG Setup and F1 Setup before processing its input.
+
+Injects RRC messages from the UE and NGAP messages from the AMF into a complete CU-CP with stub AMF, CU-UP and DU peers
+attached, so that the F1AP, PDCP, RRC, NGAP and CU-CP layers are exercised on every input. One input can mix both
+interfaces, which reaches the orderings between them, e.g. an NGAP procedure arriving while an RRC procedure waits for
+the UE. The F1AP wrapper and the PDCP PDU are scaffolding the harness builds; only the RRC messages inside are mutated.
+Fuzzing the F1AP wrapper itself belongs in a target under `tests/fuzz/f1ap`, and the NGAP ASN.1 layer alone in
+`ngap_pdu_decoder_fuzzer`.
+
+An NGAP message is pointed at the UE by a rewrite of the AMF-UE-NGAP-ID and the RAN-UE-NGAP-ID that it carries. Both
+halves are necessary: most of NGAP is UE-associated, so without a UE, or with one that the message does not name, the
+CU-CP rejects the message at the UE lookup before a procedure runs. Only initiating messages are rewritten, because that
+is the direction the AMF sends. A message that fails to decode is dropped, as the CU-CP never sees it in production.
 
 A UE is created and released for every input, so a crash reproduces from its input file alone. The UE pool is capped at
 8, which turns a UE that fails to be released into an immediate failure to create the next one rather than a slow leak.
@@ -422,7 +386,7 @@ unlike `rrc_ue_fuzzer`: here PDCP derives that from the MAC-I the harness comput
 | 2     | AS security activated on SRB1, UE capabilities transferred, SRB2 created      |
 | 3     | As 2, plus a PDU session setup that awaits the `RRCReconfigurationComplete`   |
 
-Each step is a type byte, a length byte and that many bytes of payload. The type is taken modulo 13, so that every byte
+Each step is a type byte, a length byte and that many bytes of payload. The type is taken modulo 14, so that every byte
 value names a step. A truncated final step ends the sequence, so that a mutation that shortens the input drops one step
 and does not make the remainder invalid. The harness takes at most 16 steps from one input.
 
@@ -441,15 +405,16 @@ and does not make the remainder invalid. The harness takes at most 16 steps from
 | 10   | UE Context Release from the AMF                                                                            |
 | 11   | UE Context Release Request from the DU, as on a radio link failure, completed when the input ends          |
 | 12   | UL-DCCH message on SRB1, the payload, without integrity protection, as a `SecurityModeFailure` is sent     |
+| 13   | NGAP PDU from the AMF, the payload, pointed at the UE                                                      |
 
-Only the RRC messages of steps 0 to 2 and 12 are mutated; the other steps are messages the harness builds, which start a
-procedure that the messages after them then answer. Most UL-DCCH messages are only handled while a procedure waits for
+Only the RRC messages of steps 0 to 2 and 12 and the NGAP messages of step 13 are mutated; the other steps are messages
+the harness builds, which start a procedure that the messages after them then answer. Most UL-DCCH messages are only handled while a procedure waits for
 them: a `UECapabilityInformation`, for example, only reaches the capability decoding after the `UECapabilityEnquiry` of
 step 4, and a `RRCReconfigurationComplete` only completes something after step 5, 6 or 7. A single message per input
 cannot express that, and neither can the bring-up states alone.
 
 The RRC transaction IDs the CU-CP uses are deterministic per UE, so the seeds answer each procedure with the ID it
-expects; see `tests/fuzz/rrc/seeds.py`.
+expects; see `tests/fuzz/cu_cp/seeds.py`.
 
 #### Reaching the post-security states
 
@@ -470,7 +435,7 @@ up at startup and aborts if security did not activate.
 
 The stub CU-UP answers every Bearer Context Setup, Modification and Release, and the stub DU answers every UE Context
 Modification Request, so procedures that wait on those peers run to their end instead of stalling. This applies to every
-input of both CU-CP harnesses, whichever message started the procedure.
+input, whichever message started the procedure.
 
 State 3 uses this to run a PDU Session Resource Setup for PDU session 1 up to the `RRCReconfiguration` that adds its
 DRB. The input then answers that `RRCReconfiguration`, which the CU-CP sends with transaction ID 3, so a matching
@@ -492,13 +457,13 @@ a `MeasurementReport` naming a neighbour then triggers a handover:
   `HandoverCommand`, and the CU-CP sends the UE the `RRCReconfiguration` it carries.
 
 A handover the input never completes ends on the CU-CP's timers, and the harness releases the UEs it left in handovers
-when the input ends. The seeds hold `MeasurementReport`s for each kind of handover; see `tests/fuzz/rrc/seeds.py`.
+when the input ends. The seeds hold `MeasurementReport`s for each kind of handover; see `tests/fuzz/cu_cp/seeds.py`.
 
-#### Choosing between the two RRC targets
+#### Choosing between `rrc_ue_fuzzer` and `cu_cp_fuzzer`
 
-|                                  | `rrc_ue_fuzzer` | `rrc_cu_cp_fuzzer`                         |
+|                                  | `rrc_ue_fuzzer` | `cu_cp_fuzzer`                             |
 | -------------------------------- | --------------- | ------------------------------------------ |
-| Layers under test                | RRC UE only     | F1AP, CU-CP, PDCP, RRC                     |
+| Layers under test                | RRC UE only     | F1AP, CU-CP, PDCP, RRC, NGAP               |
 | `integrity_verified` as an input | Yes             | No, derived from the MAC-I                 |
 | Throughput (ASan, Debug)         | ~1000 exec/s    | ~450 exec/s connected, ~110 exec/s secured |
 | Cross-layer bugs                 | Out of reach    | In reach                                   |
@@ -750,7 +715,7 @@ After the run, `findings/` in the build directory contains:
 findings/
 ├── ofh_receiver_fuzzer.log         afl-fuzz stdout for this target
 ├── ngap_pdu_decoder_fuzzer.log
-├── ngap_cu_cp_fuzzer.log
+├── cu_cp_fuzzer.log
 ├── ofh_rx/                         AFL++ output directory
 │   └── default/                    AFL++ instance directory
 │       ├── crashes/                inputs that caused a crash
@@ -758,7 +723,7 @@ findings/
 │       ├── queue/                  all corpus entries found
 │       └── fuzzer_stats            run statistics
 ├── ngap/
-└── ngap_cu_cp/
+└── cu_cp/
 ```
 
 ---

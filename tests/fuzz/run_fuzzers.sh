@@ -16,9 +16,8 @@
 #                       Valid values: mac_ul_processor_fuzzer
 #                                     ofh_receiver_fuzzer
 #                                     ngap_pdu_decoder_fuzzer
-#                                     ngap_cu_cp_fuzzer
 #                                     rrc_ue_fuzzer
-#                                     rrc_cu_cp_fuzzer
+#                                     cu_cp_fuzzer
 #                                     gtpu_pdu_fuzzer
 #                                     e1ap_pdu_decoder_fuzzer
 #                                     f1ap_pdu_decoder_fuzzer
@@ -40,9 +39,8 @@ declare -A ALL_TARGETS=(
     ["mac_ul_processor_fuzzer"]="mac_ul"
     ["ofh_receiver_fuzzer"]="ofh_rx"
     ["ngap_pdu_decoder_fuzzer"]="ngap"
-    ["ngap_cu_cp_fuzzer"]="ngap_cu_cp"
     ["rrc_ue_fuzzer"]="rrc_ue"
-    ["rrc_cu_cp_fuzzer"]="rrc_cu_cp"
+    ["cu_cp_fuzzer"]="cu_cp"
     ["gtpu_pdu_fuzzer"]="gtpu"
     ["e1ap_pdu_decoder_fuzzer"]="e1ap"
     ["f1ap_pdu_decoder_fuzzer"]="f1ap"

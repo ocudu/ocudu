@@ -97,57 +97,8 @@ NGAP_SEEDS = {
 }
 
 # ---------------------------------------------------------------------------
-# ngap_cu_cp corpus seeds
-# ---------------------------------------------------------------------------
-# The full-stack harness prefixes a control byte selecting the UE state it
-# brings up before injecting the message, so it needs its own corpus.
-# ---------------------------------------------------------------------------
-
-CU_CP_AWAITING_SETUP_COMPLETE = 0
-CU_CP_CONNECTED = 1
-CU_CP_SECURED = 2
-
-# The Initial Context Setup Request drives the UE from connected to secured, so
-# it is seeded against a connected UE; everything else against a secured one.
-NGAP_CU_CP_STATES = {
-    "initial_context_setup_request": CU_CP_CONNECTED,
-}
-
-def chain(state: int, *pdus: bytes) -> bytes:
-    """Control byte followed by length-prefixed messages."""
-    out = bytes([state])
-    for pdu in pdus:
-        assert len(pdu) < 256, "a seed message must fit a single length byte"
-        out += bytes([len(pdu)]) + pdu
-    return out
-
-
-NGAP_CU_CP_SEEDS = {
-    name: chain(NGAP_CU_CP_STATES.get(name, CU_CP_SECURED), data)
-    for name, data in NGAP_SEEDS.items()
-}
-
-# A chain, to seed the mutator with the shape the format exists for: the same
-# procedure run twice against one UE, which the single-message seeds cannot
-# express.
-NGAP_CU_CP_SEEDS["initial_context_setup_request_twice"] = chain(
-    CU_CP_CONNECTED,
-    NGAP_SEEDS["initial_context_setup_request"],
-    NGAP_SEEDS["initial_context_setup_request"],
-)
-
-# NAS delivery followed by the release answering it: a minimal ordering between
-# procedures, which the single-message seeds cannot express.
-NGAP_CU_CP_SEEDS["downlink_nas_transport_then_release"] = chain(
-    CU_CP_SECURED,
-    NGAP_SEEDS["downlink_nas_transport"],
-    NGAP_SEEDS["ue_context_release_command"],
-)
-
-# ---------------------------------------------------------------------------
 # Seeds of each fuzz target, with the name of its corpus sub-directory
 # ---------------------------------------------------------------------------
 CORPORA = {
     "ngap_pdu_decoder_fuzzer": ("ngap", NGAP_SEEDS),
-    "ngap_cu_cp_fuzzer":       ("ngap_cu_cp", NGAP_CU_CP_SEEDS),
 }

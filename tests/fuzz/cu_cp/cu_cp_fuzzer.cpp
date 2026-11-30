@@ -4,20 +4,25 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 /// \file
-/// AFL++/libFuzzer harness injecting RRC messages through a complete CU-CP.
+/// AFL++/libFuzzer harness injecting RRC and NGAP messages into a complete CU-CP.
 ///
 /// A real CU-CP is built with stub AMF, CU-UP and DU peers attached, and the fuzz input travels the
-/// full production receive path:
+/// full production receive paths:
 ///
-///   fuzz input -> F1AP UL RRC Message Transfer -> CU-CP UE lookup -> PDCP -> RRC ASN.1 UPER decode
-///               -> RRC UE state machine -> procedures -> DL message generation
+///   RRC:  fuzz input -> F1AP UL RRC Message Transfer -> CU-CP UE lookup -> PDCP -> RRC ASN.1 UPER decode
+///                    -> RRC UE state machine -> procedures -> DL message generation
+///   NGAP: fuzz input -> NGAP ASN.1 PER decode -> NGAP validators -> procedure dispatcher
+///                    -> procedure state machine -> response generation
 ///
 /// The F1AP wrapper and the PDCP PDU are scaffolding built by the harness; only the RRC messages
-/// inside are mutated. Fuzzing the F1AP wrapper itself belongs in tests/fuzz/f1ap.
+/// inside are mutated. Fuzzing the F1AP wrapper itself belongs in tests/fuzz/f1ap, and the NGAP ASN.1
+/// layer alone in tests/fuzz/ngap.
 ///
-/// An input is a sequence of steps. A step either injects an RRC message, or has the AMF, the DU or
-/// the clock start a CU-CP procedure, so that the RRC messages after it answer a procedure that
-/// waits for them: most UL-DCCH messages are only handled while one does.
+/// An input is a sequence of steps. A step injects an RRC message from the UE or an NGAP message from
+/// the AMF, or has the AMF, the DU or the clock start a CU-CP procedure, so that the messages after it
+/// answer a procedure that waits for them: most UL-DCCH messages are only handled while one does. One
+/// input can mix the interfaces, which reaches the orderings between them that a harness injecting a
+/// single interface cannot, e.g. an NGAP procedure arriving while an RRC procedure waits for the UE.
 ///
 /// A UE is created and released for every input, so a crash reproduces from its input file alone.
 /// The UE can be driven up to and including AS security activation: the DU side runs PDCP TX
@@ -30,6 +35,8 @@
 #include "tests/fuzz/cu_cp/cu_cp_fuzz_env.h"
 #include "tests/test_doubles/rrc/rrc_test_messages.h"
 #include "ocudu/adt/byte_buffer.h"
+#include "ocudu/asn1/asn1_dispatch.h"
+#include "ocudu/ngap/ngap_message.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ran/rb_id.h"
 #include <cstddef>
@@ -72,6 +79,7 @@ enum class step_type : uint8_t {
   amf_ue_context_release,
   du_ue_context_release,
   ul_dcch_srb1_unprotected,
+  ngap_pdu,
   nof_steps
 };
 
@@ -113,6 +121,26 @@ std::vector<step> split_steps(span<const uint8_t> input)
 ///
 /// The largest step, 256 units or 4096 ms, then covers the RRC procedure guard timers of a few seconds.
 constexpr unsigned ms_per_time_unit = 16;
+
+/// Inject an NGAP PDU from the AMF.
+///
+/// A PDU that fails to decode is dropped, mirroring ngap_asn1_packer::handle_packed_pdu(): the CU-CP never sees it in
+/// production, and the ASN.1 layer itself is covered by ngap_pdu_decoder_fuzzer. A UE-associated message is pointed at
+/// the UE, so that it survives the UE lookup.
+void inject_ngap_pdu(const fuzz_ue& ue, span<const uint8_t> payload)
+{
+  byte_buffer    buf{byte_buffer::fallback_allocation_tag{}, payload};
+  asn1::cbit_ref bref{buf};
+  ngap_message   msg{};
+  if (asn1::unpack(msg.pdu, bref) != asn1::OCUDUASN_SUCCESS) {
+    return;
+  }
+  if (const std::optional<ran_ue_id_t> ran_ue_id = ue.get_ran_ue_id(); ran_ue_id.has_value()) {
+    set_ue_ids(msg.pdu, ran_ue_id.value(), fuzz_ue::get_amf_ue_id());
+  }
+  g_state->amf.push_tx_pdu(msg);
+  g_state->drain();
+}
 
 void run_step(fuzz_ue& ue, const step& s)
 {
@@ -159,6 +187,11 @@ void run_step(fuzz_ue& ue, const step& s)
     case step_type::ul_dcch_srb1_unprotected:
       if (!s.payload.empty()) {
         ue.inject_dcch(srb_id_t::srb1, fuzz_ue::make_buffer(s.payload), /*unprotected=*/true);
+      }
+      break;
+    case step_type::ngap_pdu:
+      if (!s.payload.empty()) {
+        inject_ngap_pdu(ue, s.payload);
       }
       break;
     case step_type::nof_steps:
@@ -210,7 +243,7 @@ extern "C" int LLVMFuzzerInitialize(int* /*argc*/, char*** /*argv*/)
   if (ocudulog::sink* null_sink = ocudulog::create_file_sink("/dev/null"); null_sink != nullptr) {
     ocudulog::set_default_sink(*null_sink);
   }
-  for (const char* name : {"NGAP", "CU-CP", "RRC", "PDCP", "SEC", "F1AP", "E1AP", "XNAP", "ALL"}) {
+  for (const char* name : {"NGAP", "CU-CP", "RRC", "PDCP", "SEC", "F1AP", "E1AP", "NRPPA", "XNAP", "ALL"}) {
     ocudulog::fetch_basic_logger(name).set_level(ocudulog::basic_levels::debug);
   }
   // NOTE: do NOT call ensure_state() here. The state, and its task_worker thread, must be created

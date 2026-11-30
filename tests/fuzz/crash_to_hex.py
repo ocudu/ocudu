@@ -7,8 +7,8 @@
 # Convert AFL++ crash/hang inputs to hex for use in unit tests.
 #
 # Usage:
-#   python3 tests/fuzz/crash_to_hex.py findings/ngap_cu_cp/crashes/id:000000,*
-#   python3 tests/fuzz/crash_to_hex.py findings/ngap_cu_cp/crashes/
+#   python3 tests/fuzz/crash_to_hex.py findings/cu_cp/crashes/id:000000,*
+#   python3 tests/fuzz/crash_to_hex.py findings/cu_cp/crashes/
 #   python3 tests/fuzz/crash_to_hex.py findings/          # recurse all subdirs
 
 import argparse

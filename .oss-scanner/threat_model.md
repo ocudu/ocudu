@@ -66,9 +66,9 @@ Out of scope:
   another layer's tests with `ninja -C /src/build tests/unittests/<layer>/all`. They contain the easiest scaffolding for
   driving a single layer (e.g. `tests/unittests/rlc`, `tests/unittests/pdcp`, `tests/unittests/cu_cp`,
   `tests/unittests/mac`) and the test doubles under `tests/test_doubles/` build valid messages that can then be mutated.
-- libFuzzer harnesses are built under `/src/build/tests/fuzz/{ofh,ngap,rrc}/` with one seed corpus sub-directory per
-  harness under `/src/build/tests/fuzz/corpus/`. `rrc_ue_fuzzer`, `rrc_cu_cp_fuzzer` and `ngap_cu_cp_fuzzer` drive a
-  full CU-CP; the others drive single decoders. Reproduce a crash with `<harness> <crash-file>`.
+- libFuzzer harnesses are built under `/src/build/tests/fuzz/{ofh,ngap,rrc,cu_cp}/` with one seed corpus sub-directory
+  per harness under `/src/build/tests/fuzz/corpus/`. `cu_cp_fuzzer` drives a full CU-CP over RRC and NGAP, and
+  `rrc_ue_fuzzer` an RRC UE alone; the others drive single decoders. Reproduce a crash with `<harness> <crash-file>`.
 - End-to-end: the applications are not prebuilt; `ninja -C /src/build gnb` builds the gNB on top of the prebuilt
   libraries. `/src/build/apps/gnb/gnb` with the ZMQ radio (`ru_sdr: device_driver: zmq`) and `cu_cp: amf: no_core: true`
   runs a gNB without a core network or RF hardware. `configs/` holds example configurations.

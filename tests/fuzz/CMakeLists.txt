@@ -57,16 +57,18 @@ if (NOT Python3_Interpreter_FOUND)
     message(WARNING "Python3 not found, the fuzz seed corpus will not be generated")
 endif ()
 
+# Further seeds files the seeds file loads can follow SEEDS_FILE, so that the corpus is regenerated when they change.
 function(add_fuzz_corpus NAME SEEDS_FILE)
     if (NOT Python3_Interpreter_FOUND)
         return()
     endif ()
     set(stamp ${CMAKE_CURRENT_BINARY_DIR}/${NAME}.stamp)
+    list(TRANSFORM ARGN PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/ OUTPUT_VARIABLE loaded_seeds_files)
     add_custom_command(OUTPUT ${stamp}
         COMMAND ${Python3_EXECUTABLE} ${FUZZ_CORPUS_GENERATOR} ${CMAKE_CURRENT_SOURCE_DIR}/${SEEDS_FILE}
                 --out-dir ${FUZZ_CORPUS_DIR}
         COMMAND ${CMAKE_COMMAND} -E touch ${stamp}
-        DEPENDS ${FUZZ_CORPUS_GENERATOR} ${CMAKE_CURRENT_SOURCE_DIR}/${SEEDS_FILE}
+        DEPENDS ${FUZZ_CORPUS_GENERATOR} ${CMAKE_CURRENT_SOURCE_DIR}/${SEEDS_FILE} ${loaded_seeds_files}
         COMMENT "Generating ${NAME} in ${FUZZ_CORPUS_DIR}")
     add_custom_target(${NAME} DEPENDS ${stamp})
     add_dependencies(fuzz_corpus ${NAME})
@@ -133,6 +135,7 @@ add_subdirectory(mac)
 add_subdirectory(ofh)
 add_subdirectory(ngap)
 add_subdirectory(rrc)
+add_subdirectory(cu_cp)
 add_subdirectory(gtpu)
 add_subdirectory(e1ap)
 add_subdirectory(f1ap)
