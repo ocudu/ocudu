@@ -142,14 +142,34 @@ static void configure_cli11_ru_sdr_args(CLI::App& app, ru_sdr_unit_config& confi
   add_option(app,
              "--dl_freq_Hz",
              config.dl_freq_override_Hz,
-             "Downlink frequency in Hz. If present, it overrides the one derived by DL ARFCN and NR Band.")
-      ->capture_default_str();
+             "Downlink center frequency in Hz. If present, it overrides the one derived from the DL ARFCN for\n"
+             "both the radio and the OFDM phase compensation.")
+      ->capture_default_str()
+      ->check(CLI::PositiveNumber);
 
   add_option(app,
              "--ul_freq_Hz",
              config.ul_freq_override_Hz,
-             "Uplink frequency in Hz. If present, it overrides the one derived by UL ARFCN and NR Band.")
-      ->capture_default_str();
+             "Uplink center frequency in Hz. If present, it overrides the one derived from the UL ARFCN for\n"
+             "both the radio and the OFDM phase compensation.")
+      ->capture_default_str()
+      ->check(CLI::PositiveNumber);
+
+  add_option(app,
+             "--dl_if_freq_Hz",
+             config.dl_if_freq_Hz,
+             "Downlink intermediate frequency in Hz. If present, the radio transmits at this frequency and the\n"
+             "OFDM phase compensation keeps using the downlink center frequency.")
+      ->capture_default_str()
+      ->check(CLI::PositiveNumber);
+
+  add_option(app,
+             "--ul_if_freq_Hz",
+             config.ul_if_freq_Hz,
+             "Uplink intermediate frequency in Hz. If present, the radio receives at this frequency and the\n"
+             "OFDM phase compensation keeps using the uplink center frequency.")
+      ->capture_default_str()
+      ->check(CLI::PositiveNumber);
 
   // Amplitude control configuration.
   CLI::App* amplitude_control_subcmd = add_subcommand(app, "amplitude_control", "Amplitude control parameters");

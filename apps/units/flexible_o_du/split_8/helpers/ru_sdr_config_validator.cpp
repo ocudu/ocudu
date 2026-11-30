@@ -185,6 +185,20 @@ static bool validate_ru_sdr_appconfig(const ru_sdr_unit_config&                 
     return false;
   }
 
+  // The frequency overrides apply to all cells, so the cells must share the carrier in each overridden direction.
+  bool has_dl_freq_override = config.dl_freq_override_Hz.has_value() || config.dl_if_freq_Hz.has_value();
+  bool has_ul_freq_override = config.ul_freq_override_Hz.has_value() || config.ul_if_freq_Hz.has_value();
+  for (const ru_sdr_cell_validation_config& cell : cell_config) {
+    if (has_dl_freq_override && (cell.dl_arfcn != cell_config.front().dl_arfcn)) {
+      fmt::print("The DL center and intermediate frequency overrides require all cells to have the same DL ARFCN.\n");
+      return false;
+    }
+    if (has_ul_freq_override && (cell.ul_arfcn != cell_config.front().ul_arfcn)) {
+      fmt::print("The UL center and intermediate frequency overrides require all cells to have the same UL ARFCN.\n");
+      return false;
+    }
+  }
+
   if (!is_srate_sample_accurate(config.srate_MHz)) {
     fmt::print("The sampling rate must be multiple of {:.2f} MHz.\n", 1e-6 / ru_sdr_srate_reference_time.to_seconds());
     return false;

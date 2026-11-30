@@ -287,6 +287,8 @@ get_ru_sdr_validation_dependencies(const fapi::cell_configuration& config)
 
   out_cell.nof_antennas_dl = config.carrier_cfg.num_tx_ant;
   out_cell.nof_antennas_ul = config.carrier_cfg.num_rx_ant;
+  out_cell.dl_arfcn        = config.carrier_cfg.dl_f_ref_arfcn;
+  out_cell.ul_arfcn        = config.carrier_cfg.ul_f_ref_arfcn;
 
   return out_cfg;
 }

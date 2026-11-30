@@ -95,16 +95,38 @@ public:
   virtual ~ru_center_frequency_controller() = default;
 
   /// \brief Sets the downlink carrier center frequency for the specified sector.
-  /// \param[in] sector_id Sector identifier.
+  ///
+  /// The OFDM phase compensation uses the center frequency. The radio transmits at the intermediate frequency if
+  /// present, otherwise at the center frequency.
+  ///
+  /// \param[in] sector_id      Sector identifier.
   /// \param[in] center_freq_Hz Center frequency in Hertz.
+  /// \param[in] if_freq_Hz     Optional intermediate frequency in Hertz.
   /// \return \c true if the operation is successful, \c false otherwise.
-  virtual bool set_tx_center_frequency(unsigned sector_id, double center_freq_Hz) = 0;
+  virtual bool set_tx_center_frequency(unsigned sector_id, double center_freq_Hz, std::optional<double> if_freq_Hz) = 0;
+
+  /// Sets the downlink carrier center frequency for the specified sector, with the radio tuned to the same frequency.
+  bool set_tx_center_frequency(unsigned sector_id, double center_freq_Hz)
+  {
+    return set_tx_center_frequency(sector_id, center_freq_Hz, std::nullopt);
+  }
 
   /// \brief Sets the uplink carrier center frequency for the specified sector.
-  /// \param[in] sector_id Sector identifier.
+  ///
+  /// The OFDM phase compensation uses the center frequency. The radio receives at the intermediate frequency if
+  /// present, otherwise at the center frequency.
+  ///
+  /// \param[in] sector_id      Sector identifier.
   /// \param[in] center_freq_Hz Center frequency in Hertz.
+  /// \param[in] if_freq_Hz     Optional intermediate frequency in Hertz.
   /// \return \c true if the operation is successful, \c false otherwise.
-  virtual bool set_rx_center_frequency(unsigned sector_id, double center_freq_Hz) = 0;
+  virtual bool set_rx_center_frequency(unsigned sector_id, double center_freq_Hz, std::optional<double> if_freq_Hz) = 0;
+
+  /// Sets the uplink carrier center frequency for the specified sector, with the radio tuned to the same frequency.
+  bool set_rx_center_frequency(unsigned sector_id, double center_freq_Hz)
+  {
+    return set_rx_center_frequency(sector_id, center_freq_Hz, std::nullopt);
+  }
 };
 
 /// \brief Radio Unit - transmit time offset control interface.

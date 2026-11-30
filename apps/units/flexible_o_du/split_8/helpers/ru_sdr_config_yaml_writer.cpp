@@ -94,6 +94,12 @@ static void fill_ru_sdr_section(YAML::Node node, const ru_sdr_unit_config& confi
   if (config.ul_freq_override_Hz.has_value()) {
     node["ul_freq_Hz"] = *config.ul_freq_override_Hz;
   }
+  if (config.dl_if_freq_Hz.has_value()) {
+    node["dl_if_freq_Hz"] = *config.dl_if_freq_Hz;
+  }
+  if (config.ul_if_freq_Hz.has_value()) {
+    node["ul_if_freq_Hz"] = *config.ul_if_freq_Hz;
+  }
 
   {
     YAML::Node amp_crtl_node         = node["amplitude_control"];

@@ -151,28 +151,32 @@ bool ru_cfo_controller_sdr_impl::set_rx_cfo(unsigned sector_id, const cfo_compen
   return false;
 }
 
-bool ru_center_frequency_controller_sdr_impl::set_tx_center_frequency(unsigned sector_id, double center_freq_Hz)
+bool ru_center_frequency_controller_sdr_impl::set_tx_center_frequency(unsigned              sector_id,
+                                                                      double                center_freq_Hz,
+                                                                      std::optional<double> if_freq_Hz)
 {
   if (tx_frequency_control == nullptr || sector_id >= phy_sectors.size()) {
     return false;
   }
 
   // Tune the radio first, leave the lower PHY untouched if it fails.
-  if (!tx_frequency_control->set_tx_freq(sector_id, center_freq_Hz)) {
+  if (!tx_frequency_control->set_tx_freq(sector_id, if_freq_Hz.value_or(center_freq_Hz))) {
     return false;
   }
 
   return phy_sectors[sector_id]->get_tx_center_freq_control().set_carrier_center_frequency(center_freq_Hz);
 }
 
-bool ru_center_frequency_controller_sdr_impl::set_rx_center_frequency(unsigned sector_id, double center_freq_Hz)
+bool ru_center_frequency_controller_sdr_impl::set_rx_center_frequency(unsigned              sector_id,
+                                                                      double                center_freq_Hz,
+                                                                      std::optional<double> if_freq_Hz)
 {
   if (rx_frequency_control == nullptr || sector_id >= phy_sectors.size()) {
     return false;
   }
 
   // Tune the radio first, leave the lower PHY untouched if it fails.
-  if (!rx_frequency_control->set_rx_freq(sector_id, center_freq_Hz)) {
+  if (!rx_frequency_control->set_rx_freq(sector_id, if_freq_Hz.value_or(center_freq_Hz))) {
     return false;
   }
 

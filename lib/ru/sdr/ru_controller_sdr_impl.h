@@ -93,10 +93,10 @@ public:
   bool is_supported() const { return tx_frequency_control != nullptr || rx_frequency_control != nullptr; }
 
   // See interface for documentation.
-  bool set_tx_center_frequency(unsigned sector_id, double center_freq_Hz) override;
+  bool set_tx_center_frequency(unsigned sector_id, double center_freq_Hz, std::optional<double> if_freq_Hz) override;
 
   // See interface for documentation.
-  bool set_rx_center_frequency(unsigned sector_id, double center_freq_Hz) override;
+  bool set_rx_center_frequency(unsigned sector_id, double center_freq_Hz, std::optional<double> if_freq_Hz) override;
 };
 
 /// SDR Radio Unit transmit time offset controller implementation.

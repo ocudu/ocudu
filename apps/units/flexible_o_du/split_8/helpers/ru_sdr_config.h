@@ -166,10 +166,26 @@ struct ru_sdr_unit_config {
   ru_sdr_unit_expert_execution_config expert_execution_cfg;
   /// Metrics configuration.
   ru_sdr_unit_metrics_config metrics_cfg;
-  /// DL Frequency in Hz. If present, it overrides the one derived by DL ARFCN and NR Band.
+  /// \brief DL center frequency in Hz.
+  ///
+  /// If present, it overrides the one derived from the DL ARFCN, both for tuning the radio and for the OFDM phase
+  /// compensation.
   std::optional<double> dl_freq_override_Hz;
-  /// UL Frequency in Hz. If present, it overrides the one derived by UL ARFCN and NR Band.
+  /// \brief UL center frequency in Hz.
+  ///
+  /// If present, it overrides the one derived from the UL ARFCN, both for tuning the radio and for the OFDM phase
+  /// compensation.
   std::optional<double> ul_freq_override_Hz;
+  /// \brief DL intermediate frequency in Hz.
+  ///
+  /// If present, the radio transmits at this frequency, while the OFDM phase compensation keeps using the DL center
+  /// frequency. Use it when an external converter shifts the radio output to the carrier frequency, for example in FR2.
+  std::optional<double> dl_if_freq_Hz;
+  /// \brief UL intermediate frequency in Hz.
+  ///
+  /// If present, the radio receives at this frequency, while the OFDM phase compensation keeps using the UL center
+  /// frequency. Use it when an external converter shifts the carrier frequency to the radio input, for example in FR2.
+  std::optional<double> ul_if_freq_Hz;
 };
 
 } // namespace ocudu

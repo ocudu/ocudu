@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ru_sdr_config.h"
+#include "ocudu/ran/arfcn.h"
 #include "ocudu/ran/bs_channel_bandwidth.h"
 #include "ocudu/ran/duplex_mode.h"
 #include "ocudu/ran/prach/prach_format_type.h"
@@ -30,6 +31,10 @@ struct ru_sdr_cell_validation_config {
   unsigned nof_antennas_dl;
   /// Number of receive antennas.
   unsigned nof_antennas_ul;
+  /// Downlink ARFCN.
+  arfcn_t dl_arfcn;
+  /// Uplink ARFCN.
+  arfcn_t ul_arfcn;
 };
 
 /// Validates the given SDR Radio Unit configuration. Returns true on success, false otherwise.

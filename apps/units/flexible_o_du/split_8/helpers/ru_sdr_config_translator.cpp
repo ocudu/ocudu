@@ -13,6 +13,36 @@
 
 using namespace ocudu;
 
+namespace {
+
+/// Downlink and uplink frequencies in Hertz.
+struct dl_ul_freqs_Hz {
+  double dl;
+  double ul;
+};
+
+} // namespace
+
+/// \brief Gets the cell center frequencies used by the OFDM phase compensation.
+///
+/// They are the frequencies derived from the cell ARFCNs, unless the RU configuration overrides them.
+static dl_ul_freqs_Hz get_center_freqs_Hz(const flexible_o_du_ru_config::cell_config& cell,
+                                          const ru_sdr_unit_config&                   ru_cfg)
+{
+  return {.dl = ru_cfg.dl_freq_override_Hz.value_or(band_helper::nr_arfcn_to_freq(cell.dl_arfcn)),
+          .ul = ru_cfg.ul_freq_override_Hz.value_or(band_helper::nr_arfcn_to_freq(cell.ul_arfcn))};
+}
+
+/// \brief Gets the frequencies the radio is tuned to, before applying the offset and clock calibration.
+///
+/// They are the intermediate frequencies if present, otherwise the cell center frequencies.
+static dl_ul_freqs_Hz get_radio_freqs_Hz(const flexible_o_du_ru_config::cell_config& cell,
+                                         const ru_sdr_unit_config&                   ru_cfg)
+{
+  dl_ul_freqs_Hz center_freqs = get_center_freqs_Hz(cell, ru_cfg);
+  return {.dl = ru_cfg.dl_if_freq_Hz.value_or(center_freqs.dl), .ul = ru_cfg.ul_if_freq_Hz.value_or(center_freqs.ul)};
+}
+
 /// Generates a lower PHY configuration from the given RU and cell configurations.
 static lower_phy_configuration generate_lower_phy_config(const flexible_o_du_ru_config::cell_config& config,
                                                          const ru_sdr_unit_config&                   ru_cfg,
@@ -23,14 +53,17 @@ static lower_phy_configuration generate_lower_phy_config(const flexible_o_du_ru_
   // Static configuration that the gnb supports.
   static constexpr cyclic_prefix cp = cyclic_prefix::NORMAL;
 
+  // Center frequencies used by the OFDM phase compensation.
+  dl_ul_freqs_Hz center_freqs = get_center_freqs_Hz(config, ru_cfg);
+
   lower_phy_configuration out_cfg;
 
   out_cfg.sector_id                  = sector_id;
   out_cfg.scs                        = config.scs;
   out_cfg.cp                         = cp;
   out_cfg.bandwidth_rb               = band_helper::get_n_rbs_from_bw(config.bw, config.scs, config.freq_range);
-  out_cfg.dl_freq_hz                 = band_helper::nr_arfcn_to_freq(config.dl_arfcn);
-  out_cfg.ul_freq_hz                 = band_helper::nr_arfcn_to_freq(config.ul_arfcn);
+  out_cfg.dl_freq_hz                 = center_freqs.dl;
+  out_cfg.ul_freq_hz                 = center_freqs.ul;
   out_cfg.tx_ant_topology            = config.tx_ant_topology;
   out_cfg.nof_rx_ports               = config.nof_rx_antennas;
   out_cfg.dft_window_offset          = 0.5F;
@@ -159,16 +192,10 @@ static void generate_radio_config(radio_configuration::radio&                   
     radio_configuration::stream tx_stream_config;
     radio_configuration::stream rx_stream_config;
 
-    // Deduce center frequencies.
-    double cell_tx_freq_Hz = band_helper::nr_arfcn_to_freq(cell.dl_arfcn);
-    if (ru_cfg.dl_freq_override_Hz.has_value()) {
-      cell_tx_freq_Hz = *ru_cfg.dl_freq_override_Hz;
-    }
-
-    double cell_rx_freq_Hz = band_helper::nr_arfcn_to_freq(cell.ul_arfcn);
-    if (ru_cfg.ul_freq_override_Hz.has_value()) {
-      cell_rx_freq_Hz = *ru_cfg.ul_freq_override_Hz;
-    }
+    // Deduce the radio frequencies.
+    dl_ul_freqs_Hz radio_freqs     = get_radio_freqs_Hz(cell, ru_cfg);
+    double         cell_tx_freq_Hz = radio_freqs.dl;
+    double         cell_rx_freq_Hz = radio_freqs.ul;
 
     // Correct actual RF center frequencies considering offset and PPM calibration.
     double center_tx_freq_cal_Hz =

@@ -93,6 +93,8 @@ static std::vector<ru_sdr_cell_validation_config> get_ru_sdr_validation_dependen
             : get_prach_preamble_short_info(prach_info.format, to_ra_subcarrier_spacing(in_cell.common_scs), false);
     out_cell.nof_antennas_dl = in_cell.nof_antennas_dl;
     out_cell.nof_antennas_ul = in_cell.nof_antennas_ul;
+    out_cell.dl_arfcn        = in_cell.dl_f_ref_arfcn;
+    out_cell.ul_arfcn        = band_helper::get_ul_arfcn_from_dl_arfcn(in_cell.dl_f_ref_arfcn, in_cell.band.value());
   }
 
   return out_cfg;
