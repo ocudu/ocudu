@@ -53,14 +53,23 @@ public:
     entry_t& entry  = entries.back();
     entry.timestamp = timestamp;
     entry.buffer    = buffer->get_reader();
+
+    if (keep_last) {
+      last_buffer = std::move(buffer);
+    }
   }
 
   const std::vector<entry_t>& get_entries() const { return entries; }
 
+  /// Keeps the last processed buffer until the spy is destroyed.
+  void keep_last_buffer() { keep_last = true; }
+
   void clear() { entries.clear(); }
 
 private:
-  std::vector<entry_t> entries;
+  std::vector<entry_t>        entries;
+  bool                        keep_last = false;
+  baseband_gateway_buffer_ptr last_buffer;
 };
 
 class lower_phy_cfo_controller_spy : public lower_phy_cfo_controller
@@ -104,6 +113,9 @@ public:
   puxch_processor_notifier* get_puxch_notifier() { return puxch_notifier; }
 
   const uplink_processor_baseband_spy& get_uplink_proc_baseband_spy() const { return uplink_proc_baseband_spy; }
+
+  /// Keeps the last processed baseband buffer until the spy is destroyed.
+  void keep_last_baseband_buffer() { uplink_proc_baseband_spy.keep_last_buffer(); }
 
   const prach_processor_request_handler_spy& get_prach_req_handler_spy() const { return prach_req_handler_spy; }
 

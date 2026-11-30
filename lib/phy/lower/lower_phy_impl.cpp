@@ -9,13 +9,13 @@
 using namespace ocudu;
 
 lower_phy_impl::lower_phy_impl(dependencies deps) :
+  controller(std::move(deps.controller)),
   notification_adaptor(deps.error_notifier, deps.rx_symbol_notifier, deps.timing_notifier),
   downlink_proc(std::move(deps.downlink_proc)),
   uplink_proc(std::move(deps.uplink_proc)),
   handler_adaptor(downlink_proc->get_downlink_request_handler(),
                   uplink_proc->get_prach_request_handler(),
-                  uplink_proc->get_puxch_request_handler()),
-  controller(std::move(deps.controller))
+                  uplink_proc->get_puxch_request_handler())
 {
   ocudu_assert(downlink_proc != nullptr, "Invalid downlink processor.");
   ocudu_assert(uplink_proc != nullptr, "Invalid uplink processor.");

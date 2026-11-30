@@ -88,6 +88,11 @@ public:
   }
 
 private:
+  /// \brief Lower physical layer controller.
+  ///
+  /// \remark The controller owns the receive buffer pool. It is declared first so that it is destroyed after the
+  /// processors, which can hold buffers from the pool.
+  std::unique_ptr<lower_phy_controller> controller;
   /// Processor notification adaptor.
   processor_notifier_adaptor notification_adaptor;
   /// Downlink processor.
@@ -96,8 +101,6 @@ private:
   std::unique_ptr<lower_phy_uplink_processor> uplink_proc;
   /// Processor handler adaptor.
   processor_handler_adaptor handler_adaptor;
-  /// Lower physical layer controller.
-  std::unique_ptr<lower_phy_controller> controller;
 };
 
 } // namespace ocudu

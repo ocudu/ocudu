@@ -15,6 +15,7 @@
 #include "ocudu/phy/lower/processors/uplink/uplink_processor_baseband.h"
 #include "ocudu/phy/lower/sampling_rate.h"
 #include "ocudu/support/executors/task_executor.h"
+#include "ocudu/support/synchronization/stop_event.h"
 #include <future>
 
 namespace ocudu {
@@ -209,5 +210,11 @@ private:
   std::atomic<baseband_gateway_timestamp>                           last_rx_timestamp;
   std::optional<std::chrono::time_point<std::chrono::steady_clock>> last_tx_time;
   unsigned                                                          last_tx_buffer_size = 0;
+
+  /// \brief Uplink baseband task control.
+  ///
+  /// Each uplink baseband task holds a token from the moment it is queued in the uplink executor. Stopping waits for
+  /// all the queued tasks to finish, as they refer to this processor and hold receive buffers from its pool.
+  rt_stop_event_source ul_task_control;
 };
 } // namespace ocudu

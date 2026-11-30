@@ -895,6 +895,85 @@ TEST_P(LowerPhyFixture, BasebandUplinkFlow)
   ASSERT_TRUE(rx_task_executor.has_pending_tasks());
 }
 
+TEST_P(LowerPhyFixture, StopWaitsForQueuedUplinkTasks)
+{
+  static constexpr unsigned nof_blocks = 3;
+
+  lower_phy_controller& lphy_controller = lphy->get_controller();
+
+  // Start streaming and receive a number of blocks without running their uplink tasks.
+  baseband_gateway_timestamp init_time = 100;
+  bb_gateway_spy.set_receiver_current_timestamp(init_time);
+  lphy_controller.start(init_time);
+  for (unsigned i_block = 0; i_block != nof_blocks; ++i_block) {
+    ASSERT_TRUE(rx_task_executor.try_run_next());
+  }
+  ASSERT_TRUE(ul_task_executor.has_pending_tasks());
+
+  // Stop asynchronously, as the executors run in this thread.
+  std::atomic<bool> stopped = false;
+  std::thread       stop_thread([&lphy_controller, &stopped]() {
+    lphy_controller.stop();
+    stopped = true;
+  });
+
+  // Run the receive and transmit tasks until the receive and transmit loops stop, without running the uplink tasks.
+  bool rx_task = false;
+  bool tx_task = false;
+  do {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    rx_task = rx_task_executor.try_run_next();
+    tx_task = tx_task_executor.try_run_next();
+  } while (rx_task || tx_task);
+
+  // The stop waits for the queued uplink tasks.
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  EXPECT_FALSE(stopped);
+
+  // Running the uplink tasks completes the stop.
+  while (!stopped) {
+    ul_task_executor.run_pending_tasks();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  stop_thread.join();
+  ASSERT_FALSE(ul_task_executor.has_pending_tasks());
+}
+
+TEST_P(LowerPhyFixture, DestroyWhileUplinkProcessorHoldsBuffer)
+{
+  // Keep a receive buffer in the uplink processor, as the PUxCH demodulator does with the OFDM symbols it demodulates.
+  uplink_proc_spy->keep_last_baseband_buffer();
+
+  lower_phy_controller& lphy_controller = lphy->get_controller();
+
+  // Start streaming and process one block.
+  baseband_gateway_timestamp init_time = 100;
+  bb_gateway_spy.set_receiver_current_timestamp(init_time);
+  lphy_controller.start(init_time);
+  ASSERT_TRUE(rx_task_executor.try_run_next());
+  ASSERT_TRUE(ul_task_executor.try_run_next());
+  ASSERT_EQ(uplink_proc_spy->get_uplink_proc_baseband_spy().get_entries().size(), 1);
+
+  // Stop asynchronously, as the executors run in this thread.
+  std::atomic<bool> stopped = false;
+  std::thread       stop_thread([&lphy_controller, &stopped]() {
+    lphy_controller.stop();
+    stopped = true;
+  });
+  while (!stopped) {
+    rx_task_executor.try_run_next();
+    tx_task_executor.try_run_next();
+    ul_task_executor.run_pending_tasks();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  stop_thread.join();
+
+  // The uplink processor returns the buffer to the receive buffer pool when it is destroyed. A sanitizer reports a
+  // use-after-free if the pool is destroyed first.
+  uplink_proc_spy = nullptr;
+  lphy.reset();
+}
+
 TEST_P(LowerPhyFixture, BasebandUplinkNotEnoughBuffers)
 {
   static constexpr unsigned nof_discarded_blocks = 10;
