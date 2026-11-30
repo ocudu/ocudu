@@ -45,9 +45,8 @@ srs_config make_test_srs_config(unsigned sequence_id = 1)
 {
   srs_config cfg{};
   cfg.srs_res_list.resize(1);
-  cfg.srs_res_list[0].id.ue_res_id   = MIN_SRS_RES_ID;
-  cfg.srs_res_list[0].id.cell_res_id = 0;
-  cfg.srs_res_list[0].sequence_id    = sequence_id;
+  cfg.srs_res_list[0].id          = MIN_SRS_RES_ID;
+  cfg.srs_res_list[0].sequence_id = sequence_id;
   cfg.srs_res_set_list.resize(1);
   cfg.srs_res_set_list[0].res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
   return cfg;

@@ -13,7 +13,7 @@
 #include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
 #include "ocudu/ran/rnti.h"
-#include "ocudu/ran/srs/srs_configuration.h"
+#include "ocudu/ran/srs/srs_properties.h"
 #include "ocudu/scheduler/config/pucch_resource_builder_params.h"
 #include "ocudu/scheduler/rrm/cell_pucch_resources.h"
 #include <optional>
@@ -100,7 +100,7 @@ struct ue_srs_config {
   /// Slot offset of the SRS within its period. Only the periodic SRS uses it.
   uint16_t offset = 0;
   /// Number of SRS ports of the UE.
-  srs_resource::nof_srs_ports nof_ports = srs_resource::nof_srs_ports::port1;
+  srs_nof_ports nof_ports = srs_nof_ports::port1;
 
   bool operator==(const ue_srs_config& other) const
   {

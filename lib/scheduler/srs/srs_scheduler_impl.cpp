@@ -193,14 +193,14 @@ void srs_scheduler_impl::handle_positioning_measurement_request(
       if (not add_resource(cell_req.pos_rnti,
                            res_it->periodicity_and_offset.value().period,
                            res_it->periodicity_and_offset.value().offset,
-                           res_it->id.ue_res_id)) {
+                           res_it->id)) {
         // Remove the resources of this request that are already in the slot wheel, so that the request leaves no trace.
         for (auto added_it = cell_req.srs_to_measure.srs_res_list.begin(); added_it != res_it; ++added_it) {
           if (added_it->periodicity_and_offset.has_value()) {
             rem_resource(cell_req.pos_rnti,
                          added_it->periodicity_and_offset.value().period,
                          added_it->periodicity_and_offset.value().offset,
-                         added_it->id.ue_res_id);
+                         added_it->id);
           }
         }
         logger.warning("rnti={}: Positioning measurement request discarded. Cause: The SRS to measure does not fit "
@@ -244,7 +244,7 @@ void srs_scheduler_impl::handle_positioning_measurement_stop(rnti_t pos_rnti)
       rem_resource(it->pos_rnti,
                    srs_res.periodicity_and_offset.value().period,
                    srs_res.periodicity_and_offset.value().offset,
-                   srs_res.id.ue_res_id);
+                   srs_res.id);
     }
   }
 
@@ -385,7 +385,7 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
     // Retrieve the SRS resource ID from the positioning request.
     const srs_resource* pos_srs_res =
         std::find_if(srs_res_list.begin(), srs_res_list.end(), [&srs_opportunity](const srs_resource& s) {
-          return s.id.ue_res_id == srs_opportunity.srs_res_id;
+          return s.id == srs_opportunity.srs_res_id;
         });
     if (pos_srs_res == srs_res_list.end()) {
       logger.warning("cell={} c-rnti={}: SRS resource id={} cannot be allocated for slot={}. Cause: SRS resource not "

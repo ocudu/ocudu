@@ -432,7 +432,7 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_2_srs_resource
   // Same slot every 20 slots: offset 0 with period 10, and offset 10 with period 20.
   srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
   srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(srs_periodicity::sl20, 10).srs_res_list.front());
-  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_res_id>(1);
+  srs_cfg.srs_res_list.back().id = static_cast<srs_res_id>(1);
 
   constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
   sched_log_spy.reset_counters();
@@ -457,7 +457,7 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_srs_resources_
   constexpr uint16_t second_offset = 5;
   srs_config         srs_cfg       = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
   srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(second_period, second_offset).srs_res_list.front());
-  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_res_id>(1);
+  srs_cfg.srs_res_list.back().id = static_cast<srs_res_id>(1);
 
   constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
   sched_log_spy.reset_counters();
@@ -492,7 +492,7 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_non_periodic_s
 {
   srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
   srs_cfg.srs_res_list.push_back(srs_cfg.srs_res_list.front());
-  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_res_id>(1);
+  srs_cfg.srs_res_list.back().id = static_cast<srs_res_id>(1);
   srs_cfg.srs_res_list.back().periodicity_and_offset.reset();
 
   constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;

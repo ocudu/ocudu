@@ -275,10 +275,10 @@ public:
   const tx_scheme_codebook& get_pusch_codebook_config() const { return init_bwp().ul.ue_cfg()->pusch.tx_cfg; }
 
   /// \brief Gets the SRS transmit number of ports. It is 1 if the cell has no SRS.
-  srs_resource::nof_srs_ports get_srs_nof_ports() const
+  srs_nof_ports get_srs_nof_ports() const
   {
     const ue_srs_config* ue_srs = srs();
-    return ue_srs != nullptr ? ue_srs->nof_ports : srs_resource::nof_srs_ports::port1;
+    return ue_srs != nullptr ? ue_srs->nof_ports : srs_nof_ports::port1;
   }
 
   /// Gets the SRS of the cell. Null if the cell has no SRS.

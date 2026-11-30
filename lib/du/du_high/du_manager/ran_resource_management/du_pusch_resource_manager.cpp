@@ -54,7 +54,7 @@ void du_pusch_resource_manager::apply_config(cell_group_config&                 
   pusch.max_nof_repetitions = static_cast<uint8_t>(select_max_nof_repetitions(cell_idx, ue_caps));
 
   if (pcell_cfg.rrm.srs.has_value()) {
-    pcell_cfg.rrm.srs->nof_ports = static_cast<srs_resource::nof_srs_ports>(select_srs_nof_ports(cell_idx, ue_caps));
+    pcell_cfg.rrm.srs->nof_ports = static_cast<srs_nof_ports>(select_srs_nof_ports(cell_idx, ue_caps));
   }
 }
 

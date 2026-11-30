@@ -5,9 +5,12 @@
 
 #pragma once
 
+#include "ocudu/adt/static_vector.h"
 #include "ocudu/ran/csi_rs/csi_rs_id.h"
 #include "ocudu/ran/cyclic_prefix.h"
 #include "ocudu/ran/pci.h"
+#include "ocudu/ran/positioning/srs_pos_resource.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/scs_specific_carrier.h"
 #include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/ran/ssb/ssb_properties.h"
@@ -138,6 +141,82 @@ struct spatial_relation_info_t {
 
   bool operator==(const spatial_relation_info_t& rhs) const { return reference_signals == rhs.reference_signals; }
   bool operator!=(const spatial_relation_info_t& rhs) const { return !(rhs == *this); }
+};
+
+/// \brief SRS resource set carried by F1AP and NRPPa.
+///
+/// It corresponds to the \c SRS Resource Set IE (TS 38.473, Section 9.3.1.195, and TS 38.455, Section 9.2.31) and to
+/// the
+/// \c Positioning SRS Resource Set IE (TS 38.473, Section 9.3.1.196, and TS 38.455, Section 9.2.32). The parameters are
+/// those of \c SRS-ResourceSet and \c SRS-PosResourceSet-r16 in TS 38.331, Section 6.3.2.
+struct srs_resource_set_t {
+  /// Time domain behavior of an aperiodic resource set.
+  struct aperiodic_type {
+    /// DCI code point that triggers the SRS transmission of the set. Values {1,...,3}. Parameter \c
+    /// aperiodicSRS-ResourceTrigger.
+    uint8_t srs_res_trigger;
+    /// Slot offset between the triggering DCI and the SRS transmission. Values {0,...,32}. Parameter \c slotOffset.
+    /// Absent for a positioning resource set, which does not carry it.
+    std::optional<uint8_t> slot_offset;
+
+    bool operator==(const aperiodic_type& rhs) const
+    {
+      return srs_res_trigger == rhs.srs_res_trigger and slot_offset == rhs.slot_offset;
+    }
+    bool operator!=(const aperiodic_type& rhs) const { return !(rhs == *this); }
+  };
+  /// Time domain behavior of a semi-persistent resource set. It has no parameters.
+  struct semi_persistent_type {
+    bool operator==(const semi_persistent_type&) const { return true; }
+    bool operator!=(const semi_persistent_type&) const { return false; }
+  };
+  /// Time domain behavior of a periodic resource set. It has no parameters.
+  struct periodic_type {
+    bool operator==(const periodic_type&) const { return true; }
+    bool operator!=(const periodic_type&) const { return false; }
+  };
+
+  /// Maximum number of resources of a set.
+  static constexpr unsigned max_nof_res_per_set = 16;
+
+  /// ID of the set. Values {0,...,15}. Parameter \c srs-ResourceSetId.
+  uint8_t id = 0;
+  /// IDs of the resources of the set. They are SRS resource IDs, or positioning SRS resource IDs for a positioning set.
+  /// Parameter \c srs-ResourceIdList.
+  static_vector<uint8_t, max_nof_res_per_set> srs_res_id_list;
+  /// Time domain behavior of the set. Parameter \c resourceType.
+  std::variant<aperiodic_type, semi_persistent_type, periodic_type> res_type;
+
+  bool operator==(const srs_resource_set_t& rhs) const
+  {
+    return id == rhs.id and srs_res_id_list == rhs.srs_res_id_list and res_type == rhs.res_type;
+  }
+  bool operator!=(const srs_resource_set_t& rhs) const { return !(rhs == *this); }
+};
+
+/// \brief SRS configuration of an uplink BWP carried by F1AP and NRPPa.
+///
+/// It corresponds to the \c SRS Config group of the \c SRS Configuration IE of TS 38.473, Section 9.3.1.192, and of
+/// TS 38.455, Section 9.2.28. It holds the parts of \c SRS-Config in TS 38.331, Section 6.3.2, that the IE carries.
+struct srs_config_t {
+  /// Maximum number of resource sets.
+  static constexpr unsigned max_nof_res_sets = 16;
+
+  /// SRS resources of the BWP.
+  static_vector<srs_resource, srs_res_id::MAX_NOF_SRS_RES> srs_res_list;
+  /// Positioning SRS resources of the BWP.
+  static_vector<srs_pos_resource, srs_pos_res_id::MAX_NOF_SRS_POS_RES> pos_srs_res_list;
+  /// SRS resource sets of the BWP.
+  static_vector<srs_resource_set_t, max_nof_res_sets> srs_res_set_list;
+  /// Positioning SRS resource sets of the BWP.
+  static_vector<srs_resource_set_t, max_nof_res_sets> pos_srs_res_set_list;
+
+  bool operator==(const srs_config_t& rhs) const
+  {
+    return srs_res_list == rhs.srs_res_list and pos_srs_res_list == rhs.pos_srs_res_list and
+           srs_res_set_list == rhs.srs_res_set_list and pos_srs_res_set_list == rhs.pos_srs_res_set_list;
+  }
+  bool operator!=(const srs_config_t& rhs) const { return !(rhs == *this); }
 };
 
 struct active_ul_bwp_t {

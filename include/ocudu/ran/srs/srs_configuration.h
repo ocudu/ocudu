@@ -10,21 +10,14 @@
 #include "ocudu/ran/csi_rs/csi_rs_id.h"
 #include "ocudu/ran/du_types.h"
 #include "ocudu/ran/pci.h"
+#include "ocudu/ran/positioning/srs_pos_resource.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/srs/srs_properties.h"
-#include "ocudu/ran/srs/srs_resource.h"
 #include "ocudu/ran/ssb/ssb_configuration.h"
 #include <optional>
 #include <variant>
 
 namespace ocudu {
-
-/// Positioning SRS resource ID.
-enum srs_pos_res_id : uint8_t {
-  MIN_SRS_POS_RES_ID          = 0,
-  MAX_SRS_POS_RES_ID          = 63,
-  MAX_NOF_SRS_POS_RES         = 64,
-  MAX_NOF_SRS_POS_RES_PER_SET = 16
-};
 
 /// Used to configure Sounding Reference Signal transmissions or to configure Sounding Reference Signal
 /// measurements for CLI.
@@ -127,88 +120,6 @@ struct srs_config {
              p0 == rhs.p0 && pwr_ctrl_adj_states == rhs.pwr_ctrl_adj_states && pathloss_ref_rs == rhs.pathloss_ref_rs;
     }
     bool operator!=(const srs_resource_set& rhs) const { return !(rhs == *this); }
-  };
-
-  struct srs_pos_resource {
-    struct tx_comb_pos_params {
-      tx_comb_pos_size size;
-      /// Values {0,...,tx_comb_size-1}. See 3GPP TS 38.331, "SRS-Resource".
-      uint8_t tx_comb_pos_offset;
-      /// For Transmission Comb size:
-      ///  2 => Cyclic shift configuration. Values {0,...,7}.
-      ///  4 => Cyclic shift configuration. Values {0,...,11}.
-      ///  8 => Cyclic shift configuration. Values {0,...,5}.
-      /// See 3GPP TS 38.331, "SRS-Resource".
-      uint8_t tx_comb_pos_cyclic_shift;
-
-      bool operator==(const tx_comb_pos_params& rhs) const
-      {
-        return size == rhs.size and tx_comb_pos_offset == rhs.tx_comb_pos_offset and
-               tx_comb_pos_cyclic_shift == rhs.tx_comb_pos_cyclic_shift;
-      }
-      bool operator!=(const tx_comb_pos_params& rhs) const { return !(rhs == *this); }
-    };
-
-    /// \brief Configuration of the spatial relation between a reference RS and the target SRS.
-    struct srs_spatial_relation_pos {
-      struct ssb {
-        pci_t                   pci_nr;
-        std::optional<ssb_id_t> ssb_idx;
-
-        bool operator==(const ssb& rhs) const { return pci_nr == rhs.pci_nr && ssb_idx == rhs.ssb_idx; }
-        bool operator!=(const ssb& rhs) const { return !(rhs == *this); }
-      };
-
-      struct prs {
-        uint16_t               id;
-        uint8_t                prs_res_set_id;
-        std::optional<uint8_t> prs_res_id;
-
-        bool operator==(const prs& rhs) const
-        {
-          return id == rhs.id && prs_res_set_id == rhs.prs_res_set_id && prs_res_id == rhs.prs_res_id;
-        }
-        bool operator!=(const prs& rhs) const { return !(rhs == *this); }
-      };
-
-      std::variant<ssb, prs> reference_signal;
-
-      bool operator==(const srs_spatial_relation_pos& rhs) const { return reference_signal == rhs.reference_signal; }
-      bool operator!=(const srs_spatial_relation_pos& rhs) const { return !(rhs == *this); }
-    };
-
-    srs_res_id_t id;
-    /// \c transmissionComb, as per TS 38.331, "SRS-PosResource".
-    tx_comb_pos_params tx_comb;
-    /// \c resourceMapping, as per TS 38.331, "SRS-PosResource".
-    resource_mapping res_mapping;
-    /// \c freqDomainPosition, as per TS 38.331, "SRS-PosResource", or \f$n_{RRC}\f$, as per TS 38.211,
-    /// Section 6.4.1.4.3. Values {0,...,67}.
-    uint8_t freq_domain_pos;
-    /// \c freqDomainShift, as per TS 38.331, "SRS-PosResource", or \f$n_{shift}\f$, as per TS 38.211,
-    /// Section 6.4.1.4.3. Values {0,...,268}.
-    uint16_t freq_domain_shift;
-    /// Values {0,...,63}.
-    uint8_t                       c_srs;
-    srs_group_or_sequence_hopping grp_or_seq_hop;
-    srs_resource_type             res_type;
-    /// Set/Valid only if resource type is "semi-persistent" or "periodic".
-    std::optional<srs_periodicity_and_offset> periodicity_and_offset;
-    /// Set/Valid only if resource type is "aperiodic". Values {0,...,32}.
-    std::optional<uint8_t> slot_offset;
-    /// Sequence ID used to initialize pseudo random group and sequence hopping. Values {0,...,1023}.
-    uint16_t                                sequence_id;
-    std::optional<srs_spatial_relation_pos> spatial_relation_info;
-
-    bool operator==(const srs_pos_resource& rhs) const
-    {
-      return id == rhs.id && tx_comb == rhs.tx_comb && res_mapping == rhs.res_mapping &&
-             freq_domain_pos == rhs.freq_domain_pos && freq_domain_shift == rhs.freq_domain_shift &&
-             c_srs == rhs.c_srs && grp_or_seq_hop == rhs.grp_or_seq_hop && res_type == rhs.res_type &&
-             periodicity_and_offset == rhs.periodicity_and_offset && slot_offset == rhs.slot_offset &&
-             sequence_id == rhs.sequence_id && spatial_relation_info == rhs.spatial_relation_info;
-    }
-    bool operator!=(const srs_pos_resource& rhs) const { return !(rhs == *this); }
   };
 
   static_vector<srs_resource_set, srs_res_set_id::MAX_NOF_SRS_RES_SETS> srs_res_set_list;

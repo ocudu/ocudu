@@ -29,6 +29,9 @@ enum class srs_resource_type { aperiodic, semi_persistent, periodic };
 /// \remark See TS 38.214, clause 6.2.1.
 enum class srs_usage : uint8_t { beam_management, codebook, non_codebook, antenna_switching };
 
+/// Number of antenna ports of an SRS resource.
+enum class srs_nof_ports : uint8_t { port1 = 1, ports2 = 2, ports4 = 4 };
+
 /// Convert SRS resource type to string.
 inline std::string_view to_string(srs_resource_type res_type)
 {

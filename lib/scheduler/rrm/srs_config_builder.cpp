@@ -40,7 +40,7 @@ srs_config ocudu::make_ue_srs_config(const std::optional<cell_srs_rrm_config>& c
 
   // > SRS resource. The UE has only one.
   srs_resource& res           = cfg.srs_res_list.emplace_back();
-  res.id                      = {0, static_cast<srs_res_id>(0)};
+  res.id                      = static_cast<srs_res_id>(0);
   res.nof_ports               = ue_cfg.nof_ports;
   res.tx_comb.size            = cell_cfg.tx_comb;
   res.res_mapping.rept_factor = srs_nof_symbols::n1;
@@ -53,7 +53,6 @@ srs_config ocudu::make_ue_srs_config(const std::optional<cell_srs_rrm_config>& c
   res.grp_or_seq_hop = srs_group_or_sequence_hopping::neither;
   ocudu_assert(ue_cfg.cell_res_id < cell_cfg.res.size(), "Invalid SRS cell resource ID={}", ue_cfg.cell_res_id);
   const cell_srs_resource& cell_res = cell_cfg.res[ue_cfg.cell_res_id];
-  res.id.cell_res_id                = ue_cfg.cell_res_id;
   res.tx_comb.tx_comb_offset        = cell_res.tx_comb_offset.value();
   res.tx_comb.tx_comb_cyclic_shift  = cell_res.cs;
   res.freq_domain_pos               = cell_res.freq_dom_position;

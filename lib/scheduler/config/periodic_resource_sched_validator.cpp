@@ -342,7 +342,7 @@ std::vector<periodic_occasion> get_srs_occasions(const srs_config& srs_cfg, cons
         ofdm_symbol_range::start_and_len(res_cfg.start_symbol.value(), res.res_mapping.nof_symb);
 
     periodic_occasion occ;
-    occ.origin      = {occasion_origin::signal_type::SRS, static_cast<uint8_t>(res.id.cell_res_id), 0};
+    occ.origin      = {occasion_origin::signal_type::SRS, static_cast<uint8_t>(res.id), 0};
     occ.slot_period = to_underlying(res.periodicity_and_offset->period);
     occ.slot_offset = res.periodicity_and_offset->offset;
 

@@ -2284,13 +2284,13 @@ static srs_res_s make_asn1_rrc_srs_res(const cell_srs_rrm_config& cell, const ue
   res.srs_res_id = 0;
 
   switch (ue.nof_ports) {
-    case srs_resource::nof_srs_ports::port1:
+    case srs_nof_ports::port1:
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::port1;
       break;
-    case srs_resource::nof_srs_ports::ports2:
+    case srs_nof_ports::ports2:
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::ports2;
       break;
-    case srs_resource::nof_srs_ports::ports4:
+    case srs_nof_ports::ports4:
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::ports4;
       break;
     default:

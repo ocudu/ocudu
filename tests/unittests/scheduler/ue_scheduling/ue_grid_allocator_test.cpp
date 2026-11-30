@@ -1524,7 +1524,7 @@ protected:
 
     const tx_scheme_codebook tx_cfg{.max_rank = 2, .codebook_subset = tx_scheme_codebook_subset::non_coherent};
     ue_cell.rrm.pusch.tx_cfg   = tx_cfg;
-    ue_cell.rrm.srs->nof_ports = srs_resource::nof_srs_ports::ports2;
+    ue_cell.rrm.srs->nof_ports = srs_nof_ports::ports2;
     return add_ue(req);
   }
 

@@ -173,7 +173,7 @@ asn1::nrppa::nr_ppa_pdu_c positioning_information_exchange_procedure::create_pos
       // >> Fill SRS res list.
       for (const auto& srs_res : srs_carrier_item.active_ul_bwp.srs_cfg.srs_res_list) {
         asn1::nrppa::srs_res_s asn1_srs_res;
-        asn1_srs_res.srs_res_id = (uint8_t)srs_res.id.ue_res_id;
+        asn1_srs_res.srs_res_id = (uint8_t)srs_res.id;
         asn1::number_to_enum(asn1_srs_res.nrof_srs_ports, (uint8_t)srs_res.nof_ports);
         // Fill TX comb.
         if (srs_res.tx_comb.size == ocudu::tx_comb_size::n2) {
@@ -232,7 +232,7 @@ asn1::nrppa::nr_ppa_pdu_c positioning_information_exchange_procedure::create_pos
       for (const auto& pos_srs_res_item : srs_carrier_item.active_ul_bwp.srs_cfg.pos_srs_res_list) {
         asn1::nrppa::pos_srs_res_item_s asn1_pos_srs_res_item;
         // Fill SRS pos res ID.
-        asn1_pos_srs_res_item.srs_pos_res_id = pos_srs_res_item.id.ue_res_id;
+        asn1_pos_srs_res_item.srs_pos_res_id = pos_srs_res_item.id;
         // Fill TX comb.
         if (pos_srs_res_item.tx_comb.size == ocudu::tx_comb_pos_size::n2) {
           asn1::nrppa::tx_comb_pos_c::n2_s_ asn1_n2;
@@ -297,10 +297,10 @@ asn1::nrppa::nr_ppa_pdu_c positioning_information_exchange_procedure::create_pos
         // Fill spatial relation pos.
         if (pos_srs_res_item.spatial_relation_info.has_value()) {
           asn1_pos_srs_res_item.spatial_relation_pos_present = true;
-          if (std::holds_alternative<ocudu::srs_config::srs_pos_resource::srs_spatial_relation_pos::ssb>(
+          if (std::holds_alternative<ocudu::srs_pos_resource::srs_spatial_relation_pos::ssb>(
                   pos_srs_res_item.spatial_relation_info->reference_signal)) {
             asn1::nrppa::ssb_s asn1_ssb;
-            const auto&        ssb = std::get<ocudu::srs_config::srs_pos_resource::srs_spatial_relation_pos::ssb>(
+            const auto&        ssb = std::get<ocudu::srs_pos_resource::srs_spatial_relation_pos::ssb>(
                 pos_srs_res_item.spatial_relation_info->reference_signal);
             asn1_ssb.pci_nr = ssb.pci_nr;
             if (ssb.ssb_idx.has_value()) {
@@ -310,7 +310,7 @@ asn1::nrppa::nr_ppa_pdu_c positioning_information_exchange_procedure::create_pos
             asn1_pos_srs_res_item.spatial_relation_pos.set_ssb_pos() = asn1_ssb;
           } else {
             asn1::nrppa::pr_si_nformation_pos_s asn1_prs_info;
-            const auto& prs_info = std::get<ocudu::srs_config::srs_pos_resource::srs_spatial_relation_pos::prs>(
+            const auto& prs_info = std::get<ocudu::srs_pos_resource::srs_spatial_relation_pos::prs>(
                 pos_srs_res_item.spatial_relation_info->reference_signal);
             asn1_prs_info.prs_id_pos         = prs_info.id;
             asn1_prs_info.prs_res_set_id_pos = prs_info.prs_res_set_id;

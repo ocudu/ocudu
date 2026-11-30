@@ -413,7 +413,7 @@ TEST_P(srs_periodic_rrm_policy_tester, srs_resources_parameters_are_valid)
     ASSERT_EQ(ue_srs_config.srs_res_set_list[0].srs_res_id_list[0], 0U);
     ASSERT_EQ(ue_srs_config.srs_res_list.size(), 1U);
     const auto& srs_res = ue_srs_config.srs_res_list[0];
-    ASSERT_EQ(srs_res.id.ue_res_id, static_cast<srs_res_id>(0U));
+    ASSERT_EQ(srs_res.id, static_cast<srs_res_id>(0U));
     ASSERT_TRUE(srs_res.periodicity_and_offset.has_value());
     ASSERT_EQ(srs_res.periodicity_and_offset->period, srs_params.srs_period_prohib_time);
     ASSERT_LT(srs_res.periodicity_and_offset->offset, static_cast<unsigned>(srs_res.periodicity_and_offset->period));

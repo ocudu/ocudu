@@ -985,8 +985,8 @@ static srs_resource from_asn1(const srs_res_s& asn1cfg)
 {
   srs_resource out{};
 
-  out.id.ue_res_id = static_cast<srs_res_id>(asn1cfg.srs_res_id);
-  out.nof_ports    = static_cast<srs_resource::nof_srs_ports>(asn1cfg.nrof_srs_ports.to_number());
+  out.id        = static_cast<srs_res_id>(asn1cfg.srs_res_id);
+  out.nof_ports = static_cast<srs_nof_ports>(asn1cfg.nrof_srs_ports.to_number());
   if (asn1cfg.tx_comb.type().value == tx_comb_c::types_opts::n2) {
     const auto& n2                   = asn1cfg.tx_comb.n2();
     out.tx_comb.size                 = tx_comb_size::n2;

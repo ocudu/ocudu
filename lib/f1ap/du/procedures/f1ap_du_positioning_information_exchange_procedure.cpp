@@ -53,7 +53,7 @@ static asn1::f1ap::srs_res_s convert_to_asn1(const srs_resource& cfg)
 
   srs_res_s ret;
 
-  ret.srs_res_id = cfg.id.ue_res_id;
+  ret.srs_res_id = cfg.id;
   report_fatal_error_if_not(asn1::number_to_enum(ret.nrof_srs_ports, (unsigned)cfg.nof_ports),
                             "Invalid number of SRS ports");
   if (cfg.tx_comb.size == tx_comb_size::n2) {

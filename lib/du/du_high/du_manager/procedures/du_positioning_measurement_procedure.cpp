@@ -236,14 +236,7 @@ bool srs_config_matches(const srs_config& ue_cfg, const srs_config& pos_cfg)
     const auto& srs_ue = ue_cfg.srs_res_list[i];
     const auto& pos_ue = pos_cfg.srs_res_list[i];
 
-    // We do not use the operator!= directly on pos_ue, because some parameters of the SRS Config are not set in the
-    // F1AP positioning request.
-    auto cpy_pos_ue                  = pos_ue;
-    cpy_pos_ue.id.cell_res_id        = srs_ue.id.cell_res_id;
-    cpy_pos_ue.ptrs_port             = srs_ue.ptrs_port;
-    cpy_pos_ue.spatial_relation_info = srs_ue.spatial_relation_info;
-
-    if (cpy_pos_ue != srs_ue) {
+    if (pos_ue != srs_ue) {
       return false;
     }
   }

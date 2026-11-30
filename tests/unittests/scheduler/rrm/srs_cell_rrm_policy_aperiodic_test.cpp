@@ -288,15 +288,14 @@ TEST_P(srs_aperiodic_rrm_policy_tester, when_ues_are_added_the_srs_res_with_min_
     ASSERT_TRUE(ue.has_value());
 
     // Check if the SRS has been assigned to the UE.
-    const auto& srs_res_list = get_srs_cfg(ue.value()).srs_res_list;
-    ASSERT_FALSE(srs_res_list.empty());
-    const auto& srs_res = srs_res_list[0];
-    ASSERT_LT(srs_res.id.cell_res_id, max_nof_cell_srs_res);
-    const unsigned ue_cell_res_id = srs_res.id.cell_res_id;
+    ASSERT_TRUE(ue.value().rrm.srs.has_value());
+    const ue_srs_rrm_config& srs_res = *ue.value().rrm.srs;
+    ASSERT_LT(srs_res.cell_res_id, max_nof_cell_srs_res);
+    const unsigned ue_cell_res_id = srs_res.cell_res_id;
     // Check that the SRS resource that gets assigned to the new UE is the one with the min counter.
     const auto min_res_cnt_it = std::min_element(res_counter.cbegin(), res_counter.cend());
     ASSERT_NE(min_res_cnt_it, res_counter.cend());
-    ASSERT_EQ(res_counter[srs_res.id.cell_res_id], *min_res_cnt_it);
+    ASSERT_EQ(res_counter[srs_res.cell_res_id], *min_res_cnt_it);
     ++res_counter[ue_cell_res_id];
   }
 }
@@ -311,11 +310,10 @@ TEST_P(srs_aperiodic_rrm_policy_tester, when_all_ues_are_removed_all_srs_resourc
     ASSERT_TRUE(ue.has_value());
 
     // Check if the SRS has been assigned to the UE.
-    const auto& srs_res_list = get_srs_cfg(ue.value()).srs_res_list;
-    ASSERT_FALSE(srs_res_list.empty());
-    const auto& srs_res = srs_res_list[0];
-    ASSERT_LT(srs_res.id.cell_res_id, max_nof_cell_srs_res);
-    ++res_counter[srs_res.id.cell_res_id];
+    ASSERT_TRUE(ue.value().rrm.srs.has_value());
+    const ue_srs_rrm_config& srs_res = *ue.value().rrm.srs;
+    ASSERT_LT(srs_res.cell_res_id, max_nof_cell_srs_res);
+    ++res_counter[srs_res.cell_res_id];
   }
 
   // Removes all UEs, chosen in random order.
@@ -326,13 +324,12 @@ TEST_P(srs_aperiodic_rrm_policy_tester, when_all_ues_are_removed_all_srs_resourc
     const du_ue_index_t ue_idx_to_rem    = to_du_ue_index(ue_to_rem.value());
     auto&               ue_to_be_removed = ues[ue_idx_to_rem];
 
-    const auto& srs_res_list = get_srs_cfg(ue_to_be_removed).srs_res_list;
-    ASSERT_FALSE(srs_res_list.empty());
-    const auto& srs_res = srs_res_list[0];
+    ASSERT_TRUE(ue_to_be_removed.rrm.srs.has_value());
+    const ue_srs_rrm_config& srs_res = *ue_to_be_removed.rrm.srs;
 
-    ASSERT_LT(srs_res.id.cell_res_id, max_nof_cell_srs_res);
-    ASSERT_GT(res_counter[srs_res.id.cell_res_id], 0);
-    --res_counter[srs_res.id.cell_res_id];
+    ASSERT_LT(srs_res.cell_res_id, max_nof_cell_srs_res);
+    ASSERT_GT(res_counter[srs_res.cell_res_id], 0);
+    --res_counter[srs_res.cell_res_id];
 
     srs_res_mng.dealloc_resources(ues[ue_idx_to_rem]);
     ues.erase(ue_idx_to_rem);
@@ -352,15 +349,14 @@ TEST_P(srs_aperiodic_rrm_policy_tester, when_random_ues_are_removed_and_added_ne
     std::optional<ue_cell_config> ue = add_ue(to_du_ue_index(ue_idx));
     ASSERT_TRUE(ue.has_value());
 
-    const auto& srs_res_list = get_srs_cfg(ue.value()).srs_res_list;
-    ASSERT_FALSE(srs_res_list.empty());
-    const auto& srs_res = srs_res_list[0];
-    ASSERT_LT(srs_res.id.cell_res_id, max_nof_cell_srs_res);
+    ASSERT_TRUE(ue.value().rrm.srs.has_value());
+    const ue_srs_rrm_config& srs_res = *ue.value().rrm.srs;
+    ASSERT_LT(srs_res.cell_res_id, max_nof_cell_srs_res);
     // Check that the SRS resource that gets assigned to the new UE is the one with the min counter.
     const auto min_res_cnt_it = std::min_element(res_counter.cbegin(), res_counter.cend());
     ASSERT_NE(min_res_cnt_it, res_counter.cend());
-    ASSERT_EQ(res_counter[srs_res.id.cell_res_id], *min_res_cnt_it);
-    ++res_counter[srs_res.id.cell_res_id];
+    ASSERT_EQ(res_counter[srs_res.cell_res_id], *min_res_cnt_it);
+    ++res_counter[srs_res.cell_res_id];
   };
 
   // Lambda that removes a UE, chosen randomly from those in the DU.
@@ -370,13 +366,12 @@ TEST_P(srs_aperiodic_rrm_policy_tester, when_random_ues_are_removed_and_added_ne
     const du_ue_index_t ue_idx_to_rem    = to_du_ue_index(ue_to_rem.value());
     auto&               ue_to_be_removed = ues[ue_idx_to_rem];
 
-    const auto& srs_res_list = get_srs_cfg(ue_to_be_removed).srs_res_list;
-    ASSERT_FALSE(srs_res_list.empty());
-    const auto& srs_res = srs_res_list[0];
+    ASSERT_TRUE(ue_to_be_removed.rrm.srs.has_value());
+    const ue_srs_rrm_config& srs_res = *ue_to_be_removed.rrm.srs;
 
-    ASSERT_LT(srs_res.id.cell_res_id, max_nof_cell_srs_res);
-    ASSERT_GT(res_counter[srs_res.id.cell_res_id], 0);
-    --res_counter[srs_res.id.cell_res_id];
+    ASSERT_LT(srs_res.cell_res_id, max_nof_cell_srs_res);
+    ASSERT_GT(res_counter[srs_res.cell_res_id], 0);
+    --res_counter[srs_res.cell_res_id];
 
     srs_res_mng.dealloc_resources(ues[ue_idx_to_rem]);
     ues.erase(ue_idx_to_rem);
@@ -461,7 +456,7 @@ TEST_P(srs_aperiodic_rrm_policy_param_tester, when_ue_is_added_srs_resources_par
     ASSERT_EQ(srs_res_set.srs_res_id_list[0], 0U);
     ASSERT_EQ(ue_srs_config.srs_res_list.size(), 1U);
     const auto& srs_res = ue_srs_config.srs_res_list[0];
-    ASSERT_EQ(srs_res.id.ue_res_id, static_cast<srs_res_id>(0U));
+    ASSERT_EQ(srs_res.id, static_cast<srs_res_id>(0U));
     ASSERT_EQ(srs_res.res_type, srs_resource_type::aperiodic);
     ASSERT_LT(srs_res.tx_comb.tx_comb_offset, static_cast<unsigned>(srs_res.tx_comb.size));
     ASSERT_LT(srs_res.tx_comb.tx_comb_cyclic_shift, srs_res.tx_comb.size == tx_comb_size::n2 ? 8U : 12U);
