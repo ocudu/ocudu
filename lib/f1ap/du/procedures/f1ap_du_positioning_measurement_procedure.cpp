@@ -80,6 +80,17 @@ bool f1ap_du_positioning_measurement_procedure::validate_request() const
     return false;
   }
 
+  for (const auto& trp_meas_req_item : msg->trp_meas_request_list) {
+    if (trp_meas_req_item.ie_exts_present and trp_meas_req_item.ie_exts.nr_cgi_present and
+        not cgi_from_asn1(trp_meas_req_item.ie_exts.nr_cgi).has_value()) {
+      logger.warning("Invalid NR CGI in TRP Measurement Request List. trp_id={} plmn={} nci={:#x}",
+                     trp_meas_req_item.trp_id,
+                     trp_meas_req_item.ie_exts.nr_cgi.plmn_id.to_string(),
+                     trp_meas_req_item.ie_exts.nr_cgi.nr_cell_id.to_number());
+      return false;
+    }
+  }
+
   if (msg->pos_report_characteristics.value != pos_report_characteristics_opts::ondemand) {
     logger.warning("Periodic positioning measurement not supported");
     return false;
@@ -181,11 +192,8 @@ async_task<du_positioning_meas_response> f1ap_du_positioning_measurement_procedu
   for (unsigned i = 0, e = du_req.trp_meas_req_list.size(); i != e; ++i) {
     du_req.trp_meas_req_list[i].trp_id = uint_to_trp_id(msg->trp_meas_request_list[i].trp_id);
     if (msg->trp_meas_request_list[i].ie_exts_present and msg->trp_meas_request_list[i].ie_exts.nr_cgi_present) {
-      du_req.trp_meas_req_list[i].cgi.emplace();
-      du_req.trp_meas_req_list[i].cgi.value().plmn_id =
-          plmn_identity::from_bytes(msg->trp_meas_request_list[i].ie_exts.nr_cgi.plmn_id.to_bytes()).value();
-      du_req.trp_meas_req_list[i].cgi.value().nci =
-          nr_cell_identity::create(msg->trp_meas_request_list[i].ie_exts.nr_cgi.nr_cell_id.to_number()).value();
+      // validate_request() accepts only a valid NR CGI.
+      du_req.trp_meas_req_list[i].cgi = cgi_from_asn1(msg->trp_meas_request_list[i].ie_exts.nr_cgi).value();
     }
   }
 

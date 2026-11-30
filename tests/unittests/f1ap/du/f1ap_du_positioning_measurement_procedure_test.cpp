@@ -82,6 +82,50 @@ TEST_F(f1ap_du_positioning_measurement_procedure_test, when_invalid_request_is_r
   ASSERT_TRUE(test_helpers::is_valid_f1ap_positioning_measurement_failure(tx_msg.value()));
 }
 
+/// Sets the NR CGI of the first TRP of a Positioning Measurement Request.
+static void set_trp_nr_cgi(f1ap_message& req, const std::array<uint8_t, 3>& plmn_bytes, uint64_t nci)
+{
+  asn1::f1ap::trp_meas_request_item_s& trp_item =
+      req.pdu.init_msg().value.positioning_meas_request()->trp_meas_request_list[0];
+  trp_item.ie_exts_present        = true;
+  trp_item.ie_exts.nr_cgi_present = true;
+  trp_item.ie_exts.nr_cgi.plmn_id = plmn_bytes;
+  trp_item.ie_exts.nr_cgi.nr_cell_id.from_number(nci);
+}
+
+TEST_F(f1ap_du_positioning_measurement_procedure_test, when_request_has_valid_trp_nr_cgi_then_du_gets_the_cgi)
+{
+  const nr_cell_global_id_t cgi{plmn_identity::parse("20893").value(), nr_cell_identity::create(1).value()};
+  f1ap_message              req =
+      test_helpers::generate_positioning_measurement_request({trp_id_t::min}, lmf_meas_id_t::min, ran_meas_id_t::min);
+  set_trp_nr_cgi(req, cgi.plmn_id.to_bytes(), cgi.nci.value());
+
+  this->f1ap->handle_message(req);
+
+  ASSERT_TRUE(this->f1ap_du_cfg_handler.last_positioning_meas_request.has_value());
+  const du_positioning_meas_request& du_req = this->f1ap_du_cfg_handler.last_positioning_meas_request.value();
+  ASSERT_EQ(du_req.trp_meas_req_list.size(), 1);
+  EXPECT_EQ(du_req.trp_meas_req_list[0].cgi, cgi);
+}
+
+TEST_F(f1ap_du_positioning_measurement_procedure_test,
+       when_request_has_invalid_trp_nr_cgi_plmn_then_failure_is_sent_to_cu)
+{
+  f1ap_message req =
+      test_helpers::generate_positioning_measurement_request({trp_id_t::min}, lmf_meas_id_t::min, ran_meas_id_t::min);
+  // The PLMN holds non-BCD digits.
+  set_trp_nr_cgi(req, {0xaa, 0xaa, 0xaa}, 1);
+
+  this->f1ap->handle_message(req);
+
+  // DU is not notified about the invalid request.
+  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_positioning_meas_request.has_value());
+
+  auto tx_msg = this->f1c_gw.pop_tx_pdu();
+  ASSERT_TRUE(tx_msg.has_value());
+  ASSERT_TRUE(test_helpers::is_valid_f1ap_positioning_measurement_failure(tx_msg.value()));
+}
+
 TEST_F(f1ap_du_positioning_measurement_procedure_test,
        when_positioning_measurement_succeeds_then_response_is_sent_to_cu)
 {
