@@ -69,4 +69,8 @@ TEST_F(e1ap_cu_cp_test, when_received_cu_up_e1_setup_request_invalid_then_reject
             e1ap_pdu_notifier.last_e1ap_msg.pdu.type());
   ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::gnb_cu_up_e1_setup_fail,
             e1ap_pdu_notifier.last_e1ap_msg.pdu.unsuccessful_outcome().value.type());
+  const auto& asn1_cause =
+      e1ap_pdu_notifier.last_e1ap_msg.pdu.unsuccessful_outcome().value.gnb_cu_up_e1_setup_fail()->cause;
+  ASSERT_EQ(asn1_cause.type(), asn1::e1ap::cause_c::types_opts::radio_network);
+  ASSERT_EQ(asn1_cause.radio_network(), asn1::e1ap::cause_radio_network_opts::unspecified);
 }
