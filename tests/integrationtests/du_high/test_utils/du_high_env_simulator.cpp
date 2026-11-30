@@ -81,6 +81,8 @@ du_high_configuration odu::create_du_high_configuration(const du_high_env_sim_pa
   }
 
   cfg.f1ap.retry_tnl_connection = params.retry_f1c_connection;
+  // Before cell activation, timers tick with the wall clock, which can catch up in bursts on slow runs (e.g. valgrind).
+  cfg.f1ap.f1_setup_response_timeout = std::chrono::seconds{60};
 
   cfg.metrics.enable_f1ap    = true;
   cfg.metrics.enable_mac     = true;
