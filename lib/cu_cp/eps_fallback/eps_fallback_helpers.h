@@ -35,28 +35,33 @@ select_eps_fallback_redirection(const eps_fallback_configuration&               
                                 std::optional<cu_cp_redirection_voice_fallback> redirection_voice_fallback,
                                 const rrc_ue_capability_handler&                ue_caps);
 
-/// Returns true if the setup request contains an IMS voice QoS flow (5QI 1).
-bool has_ims_voice_qos_flow(const ngap_pdu_session_resource_setup_request& request);
+/// Returns true if the setup request contains an IMS voice QoS flow (5QI 1) in a PDU session that the UE does not have.
+bool has_new_ims_voice_qos_flow(const ngap_pdu_session_resource_setup_request& request,
+                                const up_resource_manager&                     up_resource_mng);
 
-/// Returns true if the modify request adds an IMS voice QoS flow (5QI 1) that the UE does not have.
+/// Returns true if the modify request adds an IMS voice QoS flow (5QI 1) that the UE does not have to a PDU session
+/// that the UE has.
 bool has_new_ims_voice_qos_flow(const ngap_pdu_session_resource_modify_request& request,
                                 const up_resource_manager&                      up_resource_mng);
 
-/// Removes the IMS voice QoS flows from a setup request and returns them.
-eps_fallback_rejections remove_ims_voice_qos_flows(ngap_pdu_session_resource_setup_request& request);
+/// Removes the IMS voice QoS flows of the PDU sessions that the UE does not have from a setup request and returns them.
+eps_fallback_rejections remove_new_ims_voice_qos_flows(ngap_pdu_session_resource_setup_request& request,
+                                                       const up_resource_manager&               up_resource_mng);
 
-/// Removes the new IMS voice QoS flows from a modify request and returns them.
+/// Removes the new IMS voice QoS flows of the PDU sessions that the UE has from a modify request and returns them.
 eps_fallback_rejections remove_new_ims_voice_qos_flows(ngap_pdu_session_resource_modify_request& request,
                                                        const up_resource_manager&                up_resource_mng);
 
-/// Adds the rejected IMS voice QoS flows to a setup response with the cause "IMS voice EPS fallback or RAT fallback
-/// triggered".
-void add_eps_fallback_rejections(ngap_pdu_session_resource_setup_response& response,
+/// \brief Adds the rejected IMS voice QoS flows to a setup response with the cause "IMS voice EPS fallback or RAT
+/// fallback triggered".
+/// \return True if at least one rejection is added to the response.
+bool add_eps_fallback_rejections(ngap_pdu_session_resource_setup_response& response,
                                  const eps_fallback_rejections&            rejections);
 
-/// Adds the rejected IMS voice QoS flows to a modify response with the cause "IMS voice EPS fallback or RAT fallback
-/// triggered".
-void add_eps_fallback_rejections(ngap_pdu_session_resource_modify_response& response,
+/// \brief Adds the rejected IMS voice QoS flows to a modify response with the cause "IMS voice EPS fallback or RAT
+/// fallback triggered".
+/// \return True if at least one rejection is added to the response.
+bool add_eps_fallback_rejections(ngap_pdu_session_resource_modify_response& response,
                                  const eps_fallback_rejections&             rejections);
 
 } // namespace ocudu::ocucp

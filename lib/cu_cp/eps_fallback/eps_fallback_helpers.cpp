@@ -38,19 +38,26 @@ std::optional<cu_cp_release_redirect_info> ocudu::ocucp::select_eps_fallback_red
   return std::nullopt;
 }
 
-bool ocudu::ocucp::has_ims_voice_qos_flow(const ngap_pdu_session_resource_setup_request& request)
+bool ocudu::ocucp::has_new_ims_voice_qos_flow(const ngap_pdu_session_resource_setup_request& request,
+                                              const up_resource_manager&                     up_resource_mng)
 {
-  return std::any_of(
-      request.pdu_session_res_setup_items.begin(), request.pdu_session_res_setup_items.end(), [](const auto& item) {
-        return std::any_of(
-            item.qos_flow_setup_request_items.begin(), item.qos_flow_setup_request_items.end(), is_ims_voice_qos_flow);
-      });
+  return std::any_of(request.pdu_session_res_setup_items.begin(),
+                     request.pdu_session_res_setup_items.end(),
+                     [&up_resource_mng](const auto& item) {
+                       return !up_resource_mng.has_pdu_session(item.pdu_session_id) and
+                              std::any_of(item.qos_flow_setup_request_items.begin(),
+                                          item.qos_flow_setup_request_items.end(),
+                                          is_ims_voice_qos_flow);
+                     });
 }
 
 bool ocudu::ocucp::has_new_ims_voice_qos_flow(const ngap_pdu_session_resource_modify_request& request,
                                               const up_resource_manager&                      up_resource_mng)
 {
   for (const auto& item : request.pdu_session_res_modify_items) {
+    if (!up_resource_mng.has_pdu_session(item.pdu_session_id)) {
+      continue;
+    }
     for (const auto& qos_flow : item.transfer.qos_flow_add_or_modify_request_list) {
       if (is_ims_voice_qos_flow(qos_flow) and
           !up_resource_mng.has_qos_flow(item.pdu_session_id, qos_flow.qos_flow_id)) {
@@ -61,10 +68,15 @@ bool ocudu::ocucp::has_new_ims_voice_qos_flow(const ngap_pdu_session_resource_mo
   return false;
 }
 
-eps_fallback_rejections ocudu::ocucp::remove_ims_voice_qos_flows(ngap_pdu_session_resource_setup_request& request)
+eps_fallback_rejections ocudu::ocucp::remove_new_ims_voice_qos_flows(ngap_pdu_session_resource_setup_request& request,
+                                                                     const up_resource_manager& up_resource_mng)
 {
   eps_fallback_rejections rejections;
   for (auto& item : request.pdu_session_res_setup_items) {
+    // The setup routine rejects a PDU session that the UE already has (TS 38.413 section 8.2.1.4).
+    if (up_resource_mng.has_pdu_session(item.pdu_session_id)) {
+      continue;
+    }
     std::vector<qos_flow_id_t> voice_qfis;
     for (const auto& qos_flow : item.qos_flow_setup_request_items) {
       if (is_ims_voice_qos_flow(qos_flow)) {
@@ -94,6 +106,9 @@ eps_fallback_rejections ocudu::ocucp::remove_new_ims_voice_qos_flows(ngap_pdu_se
 {
   eps_fallback_rejections rejections;
   for (auto& item : request.pdu_session_res_modify_items) {
+    if (!up_resource_mng.has_pdu_session(item.pdu_session_id)) {
+      continue;
+    }
     auto&                      qos_flows = item.transfer.qos_flow_add_or_modify_request_list;
     std::vector<qos_flow_id_t> voice_qfis;
     for (const auto& qos_flow : qos_flows) {
@@ -120,9 +135,10 @@ eps_fallback_rejections ocudu::ocucp::remove_new_ims_voice_qos_flows(ngap_pdu_se
   return rejections;
 }
 
-void ocudu::ocucp::add_eps_fallback_rejections(ngap_pdu_session_resource_setup_response& response,
+bool ocudu::ocucp::add_eps_fallback_rejections(ngap_pdu_session_resource_setup_response& response,
                                                const eps_fallback_rejections&            rejections)
 {
+  bool               added = !rejections.pdu_sessions.empty();
   const ngap_cause_t cause = ngap_cause_radio_network_t::ims_voice_eps_fallback_or_rat_fallback_triggered;
 
   for (pdu_session_id_t psi : rejections.pdu_sessions) {
@@ -139,12 +155,15 @@ void ocudu::ocucp::add_eps_fallback_rejections(ngap_pdu_session_resource_setup_r
     response.pdu_session_res_setup_response_items[psi]
         .pdu_session_resource_setup_response_transfer.qos_flow_failed_to_setup_list.emplace(
             qfi, ngap_qos_flow_failed_to_setup_item{qfi, cause});
+    added = true;
   }
+  return added;
 }
 
-void ocudu::ocucp::add_eps_fallback_rejections(ngap_pdu_session_resource_modify_response& response,
+bool ocudu::ocucp::add_eps_fallback_rejections(ngap_pdu_session_resource_modify_response& response,
                                                const eps_fallback_rejections&             rejections)
 {
+  bool               added = !rejections.pdu_sessions.empty();
   const ngap_cause_t cause = ngap_cause_radio_network_t::ims_voice_eps_fallback_or_rat_fallback_triggered;
 
   for (pdu_session_id_t psi : rejections.pdu_sessions) {
@@ -160,7 +179,9 @@ void ocudu::ocucp::add_eps_fallback_rejections(ngap_pdu_session_resource_modify_
     }
     response.pdu_session_res_modify_list[psi].transfer.qos_flow_failed_to_add_or_modify_list.emplace(
         qfi, ngap_qos_flow_failed_to_setup_item{qfi, cause});
+    added = true;
   }
+  return added;
 }
 
 static bool is_ims_voice_qos_flow(const qos_flow_setup_request_item& qos_flow)

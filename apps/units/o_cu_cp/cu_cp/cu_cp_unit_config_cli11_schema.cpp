@@ -387,15 +387,17 @@ static void configure_cli11_ncell_args(CLI::App& app, cu_cp_unit_neighbor_cell_c
 /// Configures the CLI11 E-UTRA neighbor cell arguments.
 static void configure_cli11_eutra_ncell_args(CLI::App& app, cu_cp_unit_eutra_neighbor_cell_config_item& config)
 {
-  add_option(app, "--eutra_cell_id", config.eutra_cell_id, "E-UTRA neighbor cell id")->range(0U, 0xfffffffU);
+  add_option(app, "--eutra_cell_id", config.eutra_cell_id, "E-UTRA neighbor cell id")
+      ->required()
+      ->range(0U, 0xfffffffU);
 }
 
 /// Configures the CLI11 E-UTRA cell arguments.
 static void configure_cli11_eutra_cells_args(CLI::App& app, cu_cp_unit_eutra_cell_config_item& config)
 {
-  add_option(app, "--eutra_cell_id", config.eutra_cell_id, "E-UTRAN Cell Identity")->range(0U, 0xfffffffU);
-  add_option(app, "--dl_earfcn", config.dl_earfcn, "E-UTRA downlink EARFCN")->range(0U, 262143U);
-  add_option(app, "--band", config.band, "E-UTRA operating band")->range(1, 256);
+  add_option(app, "--eutra_cell_id", config.eutra_cell_id, "E-UTRAN Cell Identity")->required()->range(0U, 0xfffffffU);
+  add_option(app, "--dl_earfcn", config.dl_earfcn, "E-UTRA downlink EARFCN")->required()->range(0U, 262143U);
+  add_option(app, "--band", config.band, "E-UTRA operating band")->required()->range(1, 256);
 }
 
 /// Configues the CLI11 cells arguments.

@@ -80,7 +80,10 @@ ocudu::ocucp::decode_rrc_release(const f1ap_message& ue_context_release_command)
   asn1::cbit_ref              bref{dl_dcch_bytes};
   asn1::rrc_nr::dl_dcch_msg_s dl_dcch;
   if (asn1::unpack(dl_dcch, bref) != asn1::OCUDUASN_SUCCESS or
-      dl_dcch.msg.c1().type() != asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::rrc_release) {
+      dl_dcch.msg.type() != asn1::rrc_nr::dl_dcch_msg_type_c::types::c1 or
+      dl_dcch.msg.c1().type() != asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::rrc_release or
+      dl_dcch.msg.c1().rrc_release().crit_exts.type() !=
+          asn1::rrc_nr::rrc_release_s::crit_exts_c_::types::rrc_release) {
     return std::nullopt;
   }
   return dl_dcch.msg.c1().rrc_release().crit_exts.rrc_release();

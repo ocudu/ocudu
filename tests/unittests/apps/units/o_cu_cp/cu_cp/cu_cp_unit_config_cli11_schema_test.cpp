@@ -31,6 +31,22 @@ cu_cp_unit_security_config parse_security_config(const std::string& yaml_body)
   return cfg.security_config;
 }
 
+/// Parses the given "cu_cp: mobility: ..." YAML snippet and returns the resulting mobility configuration.
+cu_cp_unit_mobility_config parse_mobility_config(const std::string& yaml_body)
+{
+  cu_cp_unit_config cfg;
+
+  CLI::App app("cu_cp_unit_config_cli11_schema_test");
+  app.config_formatter(create_yaml_config_parser());
+  app.allow_config_extras(CLI::config_extras_mode::capture);
+  configure_cli11_with_cu_cp_unit_config_schema(app, cfg);
+
+  std::istringstream ss(yaml_body);
+  app.parse_from_stream(ss);
+
+  return cfg.mobility_config;
+}
+
 std::string security_yaml(const std::string& key, const std::string& value)
 {
   return "cu_cp:\n  security:\n    " + key + ": " + value + "\n";
@@ -160,4 +176,22 @@ TEST(cu_cp_unit_config_cli11_schema_test, nia_pref_list_rejects_more_than_three_
 TEST(cu_cp_unit_config_cli11_schema_test, nia_pref_list_rejects_an_unknown_algorithm)
 {
   EXPECT_THROW(parse_security_config(security_yaml("nia_pref_list", "nia9")), CLI::ParseError);
+}
+
+TEST(cu_cp_unit_config_cli11_schema_test, eutra_cell_is_parsed)
+{
+  cu_cp_unit_mobility_config cfg =
+      parse_mobility_config("cu_cp:\n  mobility:\n    eutra_cells:\n      - eutra_cell_id: 105217\n        dl_earfcn: "
+                            "3350\n        band: 7\n");
+  ASSERT_EQ(cfg.eutra_cells.size(), 1);
+  EXPECT_EQ(cfg.eutra_cells[0].eutra_cell_id, 105217U);
+  EXPECT_EQ(cfg.eutra_cells[0].dl_earfcn, 3350U);
+  EXPECT_EQ(cfg.eutra_cells[0].band, 7U);
+}
+
+TEST(cu_cp_unit_config_cli11_schema_test, eutra_cell_without_dl_earfcn_is_rejected)
+{
+  EXPECT_THROW(
+      parse_mobility_config("cu_cp:\n  mobility:\n    eutra_cells:\n      - eutra_cell_id: 105217\n        band: 7\n"),
+      CLI::ParseError);
 }

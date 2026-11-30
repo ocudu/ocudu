@@ -1073,7 +1073,10 @@ async_task<void> cu_cp_impl::handle_ue_context_release(const cu_cp_ue_context_re
 
   // Store redirect target in UE context; it will be picked up by ue_context_release_routine after the AMF
   // responds to the NGAP UE Context Release Request (NGAP has no field for redirectedCarrierInfo).
-  ue->get_ue_context().pending_redirect_info = request.redirect_info;
+  // Keep the target of an earlier request if this request has none.
+  if (request.redirect_info.has_value()) {
+    ue->get_ue_context().pending_redirect_info = request.redirect_info;
+  }
 
   auto* ngap = ngap_db.find_ngap(ue->get_ue_context().amf_index);
 
@@ -1311,12 +1314,12 @@ cu_cp_impl::handle_new_pdu_session_resource_setup_request(ngap_pdu_session_resou
 
   // Reject the IMS voice QoS flows if the CU-CP moves the UE to E-UTRA (TS 23.502 section 4.13.6.1).
   std::optional<cu_cp_release_redirect_info> eps_fallback_redirect;
-  if (cfg.eps_fallback.has_value() and has_ims_voice_qos_flow(request)) {
+  if (cfg.eps_fallback.has_value() and has_new_ims_voice_qos_flow(request, ue->get_up_resource_manager())) {
     eps_fallback_redirect = get_eps_fallback_redirection(*ue);
   }
   eps_fallback_rejections rejections;
   if (eps_fallback_redirect.has_value()) {
-    rejections = remove_ims_voice_qos_flows(request);
+    rejections = remove_new_ims_voice_qos_flows(request, ue->get_up_resource_manager());
   }
 
   auto& bearer_ctxt_mng = cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager();
@@ -1356,8 +1359,7 @@ cu_cp_impl::handle_new_pdu_session_resource_setup_request(ngap_pdu_session_resou
       CORO_AWAIT_VALUE(setup_response, std::move(*setup_task));
     }
 
-    if (eps_fallback_redirect.has_value()) {
-      add_eps_fallback_rejections(setup_response, rejections);
+    if (eps_fallback_redirect.has_value() and add_eps_fallback_rejections(setup_response, rejections)) {
       if (cu_cp_ue* current_ue = ue_mng.find_du_ue(ue_index); current_ue != nullptr) {
         request_ue_release(*current_ue, ngap_cause_radio_network_t::redirection, *eps_fallback_redirect);
       }
@@ -1434,9 +1436,10 @@ cu_cp_impl::handle_new_pdu_session_resource_modify_request(ngap_pdu_session_reso
       CORO_AWAIT_VALUE(modify_response, std::move(*modify_task));
     }
 
-    add_eps_fallback_rejections(modify_response, rejections);
-    if (cu_cp_ue* current_ue = ue_mng.find_du_ue(ue_index); current_ue != nullptr) {
-      request_ue_release(*current_ue, ngap_cause_radio_network_t::redirection, redirect);
+    if (add_eps_fallback_rejections(modify_response, rejections)) {
+      if (cu_cp_ue* current_ue = ue_mng.find_du_ue(ue_index); current_ue != nullptr) {
+        request_ue_release(*current_ue, ngap_cause_radio_network_t::redirection, redirect);
+      }
     }
 
     CORO_RETURN(std::move(modify_response));

@@ -213,6 +213,9 @@ TEST_F(cu_cp_eps_fallback_test,
   asn1::rrc_nr::dl_dcch_msg_s dl_dcch;
   ASSERT_EQ(asn1::unpack(dl_dcch, dcch_bref), asn1::OCUDUASN_SUCCESS);
   ASSERT_EQ(dl_dcch.msg.c1().type(), asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::dl_info_transfer);
+  const auto& ded_nas_msg = dl_dcch.msg.c1().dl_info_transfer().crit_exts.dl_info_transfer().ded_nas_msg;
+  ASSERT_TRUE(ics_req->nas_pdu_present);
+  ASSERT_TRUE(std::equal(ded_nas_msg.begin(), ded_nas_msg.end(), ics_req->nas_pdu.begin(), ics_req->nas_pdu.end()));
 
   // The Initial Context Setup Response rejects the PDU session with the EPS fallback cause.
   ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "Failed to receive Initial Context Setup Response";
@@ -233,6 +236,70 @@ TEST_F(cu_cp_eps_fallback_test,
   // The CU-CP still reports the UE capabilities to the AMF.
   ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "Failed to receive UE Radio Capability Info Indication";
   ASSERT_TRUE(test_helpers::is_valid_ue_radio_capability_info_indication(ngap_pdu));
+}
+
+TEST_F(cu_cp_eps_fallback_test,
+       when_modification_of_the_pdu_session_with_the_voice_qos_flow_fails_then_ue_is_released_without_redirection)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  ASSERT_TRUE(attach_ue_with_pdu_session());
+
+  // The AMF adds the voice QoS flow and releases the existing QoS flow of the PDU session.
+  get_amf().push_tx_pdu(generate_valid_pdu_session_resource_modify_request_message(
+      ue_ctx->amf_ue_id.value(), ue_ctx->ran_ue_id.value(), psi, {voice_qfi}, {qos_flow_id_t::min}, 1));
+
+  // The CU-CP fails the modification of the PDU session, because the release removes its last QoS flow. The response
+  // reports the failure without the EPS fallback cause.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "Failed to receive PDU Session Resource Modify Response";
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  const auto& modify_resp = ngap_pdu.pdu.successful_outcome().value.pdu_session_res_modify_resp();
+  ASSERT_FALSE(modify_resp->pdu_session_res_modify_list_mod_res_present);
+  ASSERT_TRUE(modify_resp->pdu_session_res_failed_to_modify_list_mod_res_present);
+  asn1::ngap::pdu_session_res_modify_unsuccessful_transfer_s unsuccessful_transfer;
+  asn1::cbit_ref                                             bref{
+      modify_resp->pdu_session_res_failed_to_modify_list_mod_res[0].pdu_session_res_modify_unsuccessful_transfer};
+  ASSERT_EQ(asn1::unpack(unsuccessful_transfer, bref), asn1::OCUDUASN_SUCCESS);
+  ASSERT_FALSE(unsuccessful_transfer.cause.type() == asn1::ngap::cause_c::types::radio_network and
+               unsuccessful_transfer.cause.radio_network() ==
+                   asn1::ngap::cause_radio_network_opts::ims_voice_eps_fallback_or_rat_fallback_triggered);
+
+  // The CU-CP releases the UE without redirection.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "Failed to receive UE Context Release Request";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(ngap_pdu));
+  ASSERT_NE(ngap_pdu.pdu.init_msg().value.ue_context_release_request()->cause.radio_network(),
+            asn1::ngap::cause_radio_network_opts::redirection);
+  get_amf().push_tx_pdu(generate_valid_ue_context_release_command_with_amf_ue_ngap_id(ue_ctx->amf_ue_id.value()));
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu)) << "Failed to receive Bearer Context Release Command";
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_release_command(e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_release_complete(ue_ctx->cu_cp_e1ap_id.value(), ue_ctx->cu_up_e1ap_id.value()));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "Failed to receive F1AP UE Context Release Command";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+  std::optional<asn1::rrc_nr::rrc_release_ies_s> rrc_release = decode_rrc_release(f1ap_pdu);
+  ASSERT_TRUE(rrc_release.has_value());
+  ASSERT_FALSE(rrc_release->redirected_carrier_info_present);
+
+  cu_cp_metrics_report report = get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.dus[0].rrc_metrics.nof_eps_fallback_redirections, 0);
+}
+
+TEST_F(cu_cp_eps_fallback_test,
+       when_a_release_without_redirection_follows_the_eps_fallback_then_ue_is_redirected_to_eutra)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  ASSERT_TRUE(attach_ue_with_pdu_session());
+  send_ims_voice_qos_flow_request();
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "Failed to receive PDU Session Resource Modify Response";
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+
+  // A second release without redirection arrives before the AMF commands the release.
+  run_on_cu_cp_worker([this]() {
+    get_cu_cp().get_command_handler().get_ue_release_command_handler().trigger_release(pci_t{0}, crnti, std::nullopt);
+  });
+
+  check_release_with_redirection_to_eutra(true);
 }
 
 class cu_cp_eps_fallback_unsupported_band_test : public cu_cp_eps_fallback_test

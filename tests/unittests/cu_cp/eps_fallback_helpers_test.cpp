@@ -17,6 +17,7 @@ const nr_cell_identity serving_nci    = nr_cell_identity::create(gnb_id_t{411, 2
 const pdu_session_id_t psi            = uint_to_pdu_session_id(1);
 const qos_flow_id_t    signal_qfi     = uint_to_qos_flow_id(1);
 const qos_flow_id_t    voice_qfi      = uint_to_qos_flow_id(2);
+const qos_flow_id_t    default_qfi    = uint_to_qos_flow_id(3);
 const ngap_cause_t eps_fallback_cause = ngap_cause_radio_network_t::ims_voice_eps_fallback_or_rat_fallback_triggered;
 
 /// E-UTRA neighbor cells of the serving cell, in order of preference.
@@ -67,6 +68,32 @@ qos_flow_setup_request_item make_qos_flow(qos_flow_id_t qfi, uint16_t five_qi)
   qos_flow.qos_flow_id                                                 = qfi;
   qos_flow.qos_flow_level_qos_params.qos_desc.get_nondyn_5qi().five_qi = uint_to_five_qi(five_qi);
   return qos_flow;
+}
+
+/// Adds the PDU session with one DRB that carries the given QoS flow to the UE.
+void set_up_pdu_session(up_resource_manager& up_resource_mng, qos_flow_id_t qfi)
+{
+  up_context             ctx;
+  up_pdu_session_context pdu_session{psi, pdu_session_type_t::ipv4, {}};
+  up_drb_context         drb;
+  drb.drb_id         = drb_id_t::drb2;
+  drb.pdu_session_id = psi;
+  drb.qos_flows.emplace(qfi, up_qos_flow_context{qfi, {}});
+  pdu_session.drbs.emplace(drb.drb_id, drb);
+  ctx.pdu_sessions.emplace(psi, pdu_session);
+  up_resource_mng.set_up_context(ctx, {});
+}
+
+ngap_pdu_session_resource_setup_request make_setup_request(std::vector<qos_flow_setup_request_item> qos_flows)
+{
+  ngap_pdu_session_resource_setup_request request;
+  cu_cp_pdu_session_res_setup_item        item;
+  item.pdu_session_id = psi;
+  for (const auto& qos_flow : qos_flows) {
+    item.qos_flow_setup_request_items.emplace(qos_flow.qos_flow_id, qos_flow);
+  }
+  request.pdu_session_res_setup_items.emplace(psi, std::move(item));
+  return request;
 }
 
 ngap_pdu_session_resource_modify_request make_modify_request(std::vector<qos_flow_setup_request_item> qos_flows)
@@ -126,7 +153,8 @@ TEST(eps_fallback_helpers_test, request_with_only_a_voice_qos_flow_rejects_the_p
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
 
-  up_resource_manager                      up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  up_resource_manager up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  set_up_pdu_session(up_resource_mng, default_qfi);
   ngap_pdu_session_resource_modify_request request = make_modify_request({make_qos_flow(voice_qfi, 1)});
 
   ASSERT_TRUE(has_new_ims_voice_qos_flow(request, up_resource_mng));
@@ -135,7 +163,7 @@ TEST(eps_fallback_helpers_test, request_with_only_a_voice_qos_flow_rejects_the_p
   EXPECT_EQ(rejections.pdu_sessions, std::vector<pdu_session_id_t>{psi});
 
   ngap_pdu_session_resource_modify_response response;
-  add_eps_fallback_rejections(response, rejections);
+  EXPECT_TRUE(add_eps_fallback_rejections(response, rejections));
   ASSERT_TRUE(response.pdu_session_res_failed_to_modify_list.contains(psi));
   EXPECT_EQ(response.pdu_session_res_failed_to_modify_list[psi].unsuccessful_transfer.cause, eps_fallback_cause);
 }
@@ -144,7 +172,8 @@ TEST(eps_fallback_helpers_test, request_with_other_qos_flows_rejects_only_the_vo
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
 
-  up_resource_manager                      up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  up_resource_manager up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  set_up_pdu_session(up_resource_mng, default_qfi);
   ngap_pdu_session_resource_modify_request request =
       make_modify_request({make_qos_flow(signal_qfi, 5), make_qos_flow(voice_qfi, 1)});
 
@@ -158,7 +187,7 @@ TEST(eps_fallback_helpers_test, request_with_other_qos_flows_rejects_only_the_vo
 
   ngap_pdu_session_resource_modify_response response;
   response.pdu_session_res_modify_list.emplace(psi, ngap_pdu_session_resource_modify_response_item{psi, {}});
-  add_eps_fallback_rejections(response, rejections);
+  EXPECT_TRUE(add_eps_fallback_rejections(response, rejections));
   const auto& failed_qos_flows =
       response.pdu_session_res_modify_list[psi].transfer.qos_flow_failed_to_add_or_modify_list;
   ASSERT_TRUE(failed_qos_flows.contains(voice_qfi));
@@ -169,16 +198,8 @@ TEST(eps_fallback_helpers_test, request_that_modifies_an_existing_voice_qos_flow
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
 
-  up_resource_manager    up_resource_mng{up_resource_manager_cfg{{}, 8}};
-  up_context             ctx;
-  up_pdu_session_context pdu_session{psi, pdu_session_type_t::ipv4, {}};
-  up_drb_context         drb;
-  drb.drb_id         = drb_id_t::drb2;
-  drb.pdu_session_id = psi;
-  drb.qos_flows.emplace(voice_qfi, up_qos_flow_context{voice_qfi, {}});
-  pdu_session.drbs.emplace(drb.drb_id, drb);
-  ctx.pdu_sessions.emplace(psi, pdu_session);
-  up_resource_mng.set_up_context(ctx, {});
+  up_resource_manager up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  set_up_pdu_session(up_resource_mng, voice_qfi);
 
   ngap_pdu_session_resource_modify_request request = make_modify_request({make_qos_flow(voice_qfi, 1)});
 
@@ -188,22 +209,66 @@ TEST(eps_fallback_helpers_test, request_that_modifies_an_existing_voice_qos_flow
   EXPECT_TRUE(rejections.qos_flows.empty());
 }
 
+TEST(eps_fallback_helpers_test, voice_qos_flow_of_an_unknown_pdu_session_is_not_rejected)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  up_resource_manager                      up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  ngap_pdu_session_resource_modify_request request = make_modify_request({make_qos_flow(voice_qfi, 1)});
+
+  EXPECT_FALSE(has_new_ims_voice_qos_flow(request, up_resource_mng));
+  eps_fallback_rejections rejections = remove_new_ims_voice_qos_flows(request, up_resource_mng);
+  EXPECT_TRUE(request.pdu_session_res_modify_items.contains(psi));
+  EXPECT_TRUE(rejections.pdu_sessions.empty());
+  EXPECT_TRUE(rejections.qos_flows.empty());
+}
+
+TEST(eps_fallback_helpers_test, voice_qos_flow_of_a_failed_pdu_session_is_not_reported)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  eps_fallback_rejections rejections;
+  rejections.qos_flows.emplace_back(psi, voice_qfi);
+
+  ngap_pdu_session_resource_modify_response       response;
+  ngap_pdu_session_resource_failed_to_modify_item failed_item;
+  failed_item.pdu_session_id              = psi;
+  failed_item.unsuccessful_transfer.cause = ngap_cause_radio_network_t::unspecified;
+  response.pdu_session_res_failed_to_modify_list.emplace(psi, failed_item);
+
+  EXPECT_FALSE(add_eps_fallback_rejections(response, rejections));
+  EXPECT_EQ(response.pdu_session_res_failed_to_modify_list[psi].unsuccessful_transfer.cause,
+            ngap_cause_t{ngap_cause_radio_network_t::unspecified});
+}
+
 TEST(eps_fallback_helpers_test, setup_request_with_only_a_voice_qos_flow_rejects_the_pdu_session)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
 
-  ngap_pdu_session_resource_setup_request request;
-  cu_cp_pdu_session_res_setup_item        item;
-  item.pdu_session_id = psi;
-  item.qos_flow_setup_request_items.emplace(voice_qfi, make_qos_flow(voice_qfi, 1));
-  request.pdu_session_res_setup_items.emplace(psi, std::move(item));
+  up_resource_manager                     up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  ngap_pdu_session_resource_setup_request request = make_setup_request({make_qos_flow(voice_qfi, 1)});
 
-  ASSERT_TRUE(has_ims_voice_qos_flow(request));
-  eps_fallback_rejections rejections = remove_ims_voice_qos_flows(request);
+  ASSERT_TRUE(has_new_ims_voice_qos_flow(request, up_resource_mng));
+  eps_fallback_rejections rejections = remove_new_ims_voice_qos_flows(request, up_resource_mng);
   EXPECT_TRUE(request.pdu_session_res_setup_items.empty());
 
   ngap_pdu_session_resource_setup_response response;
-  add_eps_fallback_rejections(response, rejections);
+  EXPECT_TRUE(add_eps_fallback_rejections(response, rejections));
   ASSERT_TRUE(response.pdu_session_res_failed_to_setup_items.contains(psi));
   EXPECT_EQ(response.pdu_session_res_failed_to_setup_items[psi].unsuccessful_transfer.cause, eps_fallback_cause);
+}
+
+TEST(eps_fallback_helpers_test, setup_request_for_an_existing_pdu_session_is_not_rejected)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-7");
+
+  up_resource_manager up_resource_mng{up_resource_manager_cfg{{}, 8}};
+  set_up_pdu_session(up_resource_mng, default_qfi);
+  ngap_pdu_session_resource_setup_request request = make_setup_request({make_qos_flow(voice_qfi, 1)});
+
+  EXPECT_FALSE(has_new_ims_voice_qos_flow(request, up_resource_mng));
+  eps_fallback_rejections rejections = remove_new_ims_voice_qos_flows(request, up_resource_mng);
+  EXPECT_TRUE(request.pdu_session_res_setup_items.contains(psi));
+  EXPECT_TRUE(rejections.pdu_sessions.empty());
+  EXPECT_TRUE(rejections.qos_flows.empty());
 }
