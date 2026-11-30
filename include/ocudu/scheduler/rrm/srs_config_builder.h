@@ -12,6 +12,11 @@
 
 namespace ocudu {
 
+/// \brief Returns the SRS of the cell that the UEs of a cell without SRS use.
+///
+/// It is an aperiodic SRS with one resource, which the DU never triggers.
+cell_srs_rrm_config make_placeholder_cell_srs_rrm_config();
+
 /// \brief Builds the SRS-Config of a UE from the SRS resources that the RRM allocates to it.
 ///
 /// The UE has one SRS resource set with the usage "codebook", with one SRS resource. The PUSCH of the UE uses the

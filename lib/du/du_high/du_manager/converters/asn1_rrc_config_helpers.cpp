@@ -12,6 +12,7 @@
 #include "ocudu/ran/frequency_range.h"
 #include "ocudu/ran/pusch/pusch_antenna_ports_mapping.h"
 #include "ocudu/ran/resource_allocation/resource_allocation_frequency.h"
+#include "ocudu/ran/srs/srs_constants.h"
 #include "ocudu/scheduler/config/serving_cell_config_builder.h"
 #include "ocudu/scheduler/rrm/srs_config_builder.h"
 #include "ocudu/support/enum_utils.h"
@@ -2169,104 +2170,6 @@ static void calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s&   out,
   }
 }
 
-static srs_res_set_s make_asn1_rrc_srs_res_set(const srs_config::srs_resource_set& cfg)
-{
-  srs_res_set_s srs_res_set;
-  srs_res_set.srs_res_set_id = cfg.id;
-  for (const auto& res_id : cfg.srs_res_id_list) {
-    srs_res_set.srs_res_id_list.push_back(res_id);
-  }
-
-  if (const auto* cfg_aper_res = std::get_if<srs_config::srs_resource_set::aperiodic_resource_type>(&cfg.res_type)) {
-    auto& aper_res                     = srs_res_set.res_type.set_aperiodic();
-    aper_res.aperiodic_srs_res_trigger = cfg_aper_res->aperiodic_srs_res_trigger;
-    if (cfg_aper_res->csi_rs.has_value()) {
-      aper_res.csi_rs_present = true;
-      aper_res.csi_rs         = cfg_aper_res->csi_rs.value();
-    }
-    if (cfg_aper_res->slot_offset.has_value()) {
-      aper_res.slot_offset_present = true;
-      aper_res.slot_offset         = cfg_aper_res->slot_offset.value();
-    }
-    if (not cfg_aper_res->aperiodic_srs_res_trigger_list.empty()) {
-      aper_res.aperiodic_srs_res_trigger_list.set_present();
-      auto* aper_res_trig_list = aper_res.aperiodic_srs_res_trigger_list.get();
-      for (const auto& ap_res_trig : cfg_aper_res->aperiodic_srs_res_trigger_list) {
-        aper_res_trig_list->push_back(ap_res_trig);
-      }
-    }
-  } else if (const auto* cfg_semi_p_res =
-                 std::get_if<srs_config::srs_resource_set::semi_persistent_resource_type>(&cfg.res_type)) {
-    auto& semi_p_res = srs_res_set.res_type.set_semi_persistent();
-    if (cfg_semi_p_res->associated_csi_rs.has_value()) {
-      semi_p_res.associated_csi_rs_present = true;
-      semi_p_res.associated_csi_rs         = cfg_semi_p_res->associated_csi_rs.value();
-    }
-  } else if (const auto* cfg_per_res =
-                 std::get_if<srs_config::srs_resource_set::periodic_resource_type>(&cfg.res_type)) {
-    auto& per_res = srs_res_set.res_type.set_periodic();
-    if (cfg_per_res->associated_csi_rs.has_value()) {
-      per_res.associated_csi_rs_present = true;
-      per_res.associated_csi_rs         = cfg_per_res->associated_csi_rs.value();
-    }
-  }
-
-  switch (cfg.srs_res_set_usage) {
-    case srs_usage::beam_management:
-      srs_res_set.usage = srs_res_set_s::usage_opts::beam_management;
-      break;
-    case srs_usage::codebook:
-      srs_res_set.usage = srs_res_set_s::usage_opts::codebook;
-      break;
-    case srs_usage::non_codebook:
-      srs_res_set.usage = srs_res_set_s::usage_opts::non_codebook;
-      break;
-    case srs_usage::antenna_switching:
-      srs_res_set.usage = srs_res_set_s::usage_opts::ant_switching;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid SRS resource set usage={}", fmt::underlying(cfg.srs_res_set_usage));
-  }
-
-  if (cfg.srs_pwr_ctrl_alpha != alpha::not_set) {
-    srs_res_set.alpha_present = true;
-    make_asn1_rrc_alpha(srs_res_set.alpha, cfg.srs_pwr_ctrl_alpha);
-  }
-
-  if (cfg.p0.has_value()) {
-    srs_res_set.p0_present = true;
-    srs_res_set.p0         = cfg.p0.value();
-  }
-
-  if (cfg.pwr_ctrl_adj_states != srs_config::srs_resource_set::srs_pwr_ctrl_adjustment_states::not_set) {
-    srs_res_set.srs_pwr_ctrl_adjustment_states_present = true;
-    switch (cfg.pwr_ctrl_adj_states) {
-      case srs_config::srs_resource_set::srs_pwr_ctrl_adjustment_states::same_as_fci2:
-        srs_res_set.srs_pwr_ctrl_adjustment_states = srs_res_set_s::srs_pwr_ctrl_adjustment_states_opts::same_as_fci2;
-        break;
-      case srs_config::srs_resource_set::srs_pwr_ctrl_adjustment_states::separate_closed_loop:
-        srs_res_set.srs_pwr_ctrl_adjustment_states =
-            srs_res_set_s::srs_pwr_ctrl_adjustment_states_opts::separate_closed_loop;
-        break;
-      default:
-        ocudu_assertion_failure("Invalid Power Control Adj. state={}", fmt::underlying(cfg.pwr_ctrl_adj_states));
-    }
-  }
-
-  if (cfg.pathloss_ref_rs.has_value()) {
-    srs_res_set.pathloss_ref_rs_present = true;
-    if (const auto* ssb_id = std::get_if<ssb_id_t>(&cfg.pathloss_ref_rs.value())) {
-      auto& ssb_idx = srs_res_set.pathloss_ref_rs.set_ssb_idx();
-      ssb_idx       = ssb_id->value();
-    } else if (const auto* csi_rs_res = std::get_if<nzp_csi_rs_res_id_t>(&cfg.pathloss_ref_rs.value())) {
-      auto& csi_res_idx = srs_res_set.pathloss_ref_rs.set_csi_rs_idx();
-      csi_res_idx       = *csi_rs_res;
-    }
-  }
-
-  return srs_res_set;
-}
-
 static void make_asn1_rrc_srs_config_perioidicity_and_offset(asn1::rrc_nr::srs_periodicity_and_offset_c& out,
                                                              const srs_periodicity_and_offset&           cfg)
 {
@@ -2347,12 +2250,40 @@ static void make_asn1_rrc_srs_config_perioidicity_and_offset(asn1::rrc_nr::srs_p
   }
 }
 
-static srs_res_s make_asn1_rrc_srs_res(const srs_resource& cfg)
+/// Makes the SRS-ResourceSet of the UE. The UE has only one, with the usage codebook and the SRS resource 0.
+static srs_res_set_s make_asn1_rrc_srs_res_set(const cell_srs_rrm_config& cell)
 {
-  srs_res_s res;
-  res.srs_res_id = cfg.id.ue_res_id;
+  srs_res_set_s set;
+  set.srs_res_set_id = 0;
+  set.srs_res_id_list.push_back(0);
 
-  switch (cfg.nof_ports) {
+  if (cell.type == srs_type::periodic) {
+    set.res_type.set_periodic();
+  } else {
+    auto& aper                     = set.res_type.set_aperiodic();
+    aper.aperiodic_srs_res_trigger = srs_constants::APERIODIC_SRS_RES_TRIGGER;
+    aper.slot_offset_present       = true;
+    aper.slot_offset               = cell.aperiodic_slot_offset;
+  }
+
+  set.usage                         = srs_res_set_s::usage_opts::codebook;
+  set.p0_present                    = true;
+  set.p0                            = cell.p0;
+  set.pathloss_ref_rs_present       = true;
+  set.pathloss_ref_rs.set_ssb_idx() = 0;
+
+  return set;
+}
+
+/// Makes the SRS-Resource of the UE, which is the only one and has the ID 0.
+static srs_res_s make_asn1_rrc_srs_res(const cell_srs_rrm_config& cell, const ue_srs_rrm_config& ue)
+{
+  const cell_srs_resource& cell_res = cell.res[ue.cell_res_id];
+
+  srs_res_s res;
+  res.srs_res_id = 0;
+
+  switch (ue.nof_ports) {
     case srs_resource::nof_srs_ports::port1:
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::port1;
       break;
@@ -2363,149 +2294,73 @@ static srs_res_s make_asn1_rrc_srs_res(const srs_resource& cfg)
       res.nrof_srs_ports = srs_res_s::nrof_srs_ports_opts::ports4;
       break;
     default:
-      ocudu_assertion_failure("Invalid number of SRS ports={}", fmt::underlying(cfg.nof_ports));
+      ocudu_assertion_failure("Invalid number of SRS ports={}", fmt::underlying(ue.nof_ports));
   }
 
-  if (cfg.ptrs_port != srs_resource::ptrs_port_index::not_set) {
-    res.ptrs_port_idx_present = true;
-    switch (cfg.ptrs_port) {
-      case srs_resource::ptrs_port_index::n0:
-        res.ptrs_port_idx = srs_res_s::ptrs_port_idx_opts::n0;
-        break;
-      case srs_resource::ptrs_port_index::n1:
-        res.ptrs_port_idx = srs_res_s::ptrs_port_idx_opts::n1;
-        break;
-      default:
-        ocudu_assertion_failure("Invalid PTRS port={}", fmt::underlying(cfg.ptrs_port));
-    }
-  }
-
-  if (cfg.tx_comb.size == tx_comb_size::n2) {
+  if (cell.tx_comb == tx_comb_size::n2) {
     auto& n2           = res.tx_comb.set_n2();
-    n2.comb_offset_n2  = cfg.tx_comb.tx_comb_offset;
-    n2.cyclic_shift_n2 = cfg.tx_comb.tx_comb_cyclic_shift;
+    n2.comb_offset_n2  = cell_res.tx_comb_offset.value();
+    n2.cyclic_shift_n2 = cell_res.cs;
   } else {
     auto& n4           = res.tx_comb.set_n4();
-    n4.comb_offset_n4  = cfg.tx_comb.tx_comb_offset;
-    n4.cyclic_shift_n4 = cfg.tx_comb.tx_comb_cyclic_shift;
+    n4.comb_offset_n4  = cell_res.tx_comb_offset.value();
+    n4.cyclic_shift_n4 = cell_res.cs;
   }
 
-  res.res_map.start_position = cfg.res_mapping.start_pos;
-  switch (cfg.res_mapping.nof_symb) {
-    case srs_nof_symbols::n1:
+  res.res_map.start_position = NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - cell_res.symbols.start() - 1;
+  switch (cell_res.symbols.length()) {
+    case 1:
       res.res_map.nrof_symbols = srs_res_s::res_map_s_::nrof_symbols_opts::n1;
       break;
-    case srs_nof_symbols::n2:
+    case 2:
       res.res_map.nrof_symbols = srs_res_s::res_map_s_::nrof_symbols_opts::n2;
       break;
-    case srs_nof_symbols::n4:
+    case 4:
       res.res_map.nrof_symbols = srs_res_s::res_map_s_::nrof_symbols_opts::n4;
       break;
     default:
-      ocudu_assertion_failure("Invalid number of OFDM symb={}", fmt::underlying(cfg.res_mapping.nof_symb));
+      ocudu_assertion_failure("Invalid number of OFDM symb={}", cell_res.symbols.length());
   }
-  switch (cfg.res_mapping.rept_factor) {
-    case srs_nof_symbols::n1:
-      res.res_map.repeat_factor = srs_res_s::res_map_s_::repeat_factor_opts::n1;
-      break;
-    case srs_nof_symbols::n2:
-      res.res_map.repeat_factor = srs_res_s::res_map_s_::repeat_factor_opts::n2;
-      break;
-    case srs_nof_symbols::n4:
-      res.res_map.repeat_factor = srs_res_s::res_map_s_::repeat_factor_opts::n4;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid repetition factor={}", fmt::underlying(cfg.res_mapping.rept_factor));
-  }
+  // The SRS has no repetitions.
+  res.res_map.repeat_factor = srs_res_s::res_map_s_::repeat_factor_opts::n1;
 
-  res.freq_domain_position = cfg.freq_domain_pos;
-  res.freq_domain_shift    = cfg.freq_domain_shift;
+  res.freq_domain_position = cell_res.freq_dom_position;
+  res.freq_domain_shift    = cell.freq_domain_shift;
 
-  res.freq_hop.b_hop = cfg.freq_hop.b_hop;
-  res.freq_hop.b_srs = cfg.freq_hop.b_srs;
-  res.freq_hop.c_srs = cfg.freq_hop.c_srs;
+  // The SRS has no frequency hopping and no group or sequence hopping.
+  res.freq_hop.c_srs   = cell.c_srs;
+  res.freq_hop.b_srs   = 0;
+  res.freq_hop.b_hop   = 0;
+  res.group_or_seq_hop = srs_res_s::group_or_seq_hop_opts::neither;
 
-  switch (cfg.grp_or_seq_hop) {
-    case srs_group_or_sequence_hopping::neither:
-      res.group_or_seq_hop = srs_res_s::group_or_seq_hop_opts::neither;
-      break;
-    case srs_group_or_sequence_hopping::group_hopping:
-      res.group_or_seq_hop = srs_res_s::group_or_seq_hop_opts::group_hop;
-      break;
-    case srs_group_or_sequence_hopping::sequence_hopping:
-      res.group_or_seq_hop = srs_res_s::group_or_seq_hop_opts::seq_hop;
-      break;
-    default:
-      ocudu_assertion_failure("Invalid grp or seq hop={}", fmt::underlying(cfg.grp_or_seq_hop));
+  if (cell.type == srs_type::periodic) {
+    make_asn1_rrc_srs_config_perioidicity_and_offset(
+        res.res_type.set_periodic().periodicity_and_offset_p,
+        srs_periodicity_and_offset{.period = cell.period_or_prohibit_time, .offset = ue.offset});
+  } else {
+    res.res_type.set_aperiodic();
   }
 
-  switch (cfg.res_type) {
-    case srs_resource_type::aperiodic: {
-      res.res_type.set_aperiodic();
-    } break;
-    case srs_resource_type::semi_persistent: {
-      auto& sp_res = res.res_type.set_semi_persistent();
-      ocudu_assert(cfg.periodicity_and_offset.has_value(), "Semi-persistent resource must have periodicity and offset");
-      make_asn1_rrc_srs_config_perioidicity_and_offset(sp_res.periodicity_and_offset_sp,
-                                                       cfg.periodicity_and_offset.value());
-    } break;
-    case srs_resource_type::periodic: {
-      ocudu_assert(cfg.periodicity_and_offset.has_value(), "Periodic resource must have periodicity and offset");
-      auto& p_res = res.res_type.set_periodic();
-      make_asn1_rrc_srs_config_perioidicity_and_offset(p_res.periodicity_and_offset_p,
-                                                       cfg.periodicity_and_offset.value());
-    } break;
-    default:
-      ocudu_assertion_failure("Invalid resource type={}", fmt::underlying(cfg.res_type));
-  }
-
-  res.seq_id = cfg.sequence_id;
-
-  if (cfg.spatial_relation_info.has_value()) {
-    res.spatial_relation_info_present = true;
-    if (cfg.spatial_relation_info.value().serv_cell_id.has_value()) {
-      res.spatial_relation_info.serving_cell_id_present = true;
-      res.spatial_relation_info.serving_cell_id         = cfg.spatial_relation_info.value().serv_cell_id.value();
-    }
-    if (const auto* ssb_id = std::get_if<ssb_id_t>(&cfg.spatial_relation_info.value().reference_signal)) {
-      auto& ssb_idx = res.spatial_relation_info.ref_sig.set_ssb_idx();
-      ssb_idx       = ssb_id->value();
-    } else if (const auto* nzp_csi_res =
-                   std::get_if<nzp_csi_rs_res_id_t>(&cfg.spatial_relation_info.value().reference_signal)) {
-      auto& csi_rs_idx = res.spatial_relation_info.ref_sig.set_csi_rs_idx();
-      csi_rs_idx       = *nzp_csi_res;
-    } else if (const auto* cfg_srs_ref_sig = std::get_if<srs_resource::srs_spatial_relation_info::srs_ref_signal>(
-                   &cfg.spatial_relation_info.value().reference_signal)) {
-      auto& srs_ref_sig  = res.spatial_relation_info.ref_sig.set_srs();
-      srs_ref_sig.res_id = cfg_srs_ref_sig->res_id;
-      srs_ref_sig.ul_bwp = cfg_srs_ref_sig->ul_bwp;
-    }
-  }
+  res.seq_id = cell_res.sequence_id;
 
   return res;
 }
 
-static void calculate_srs_config_diff(asn1::rrc_nr::srs_cfg_s& out, const srs_config& src, const srs_config& dest)
+static void calculate_srs_config_diff(asn1::rrc_nr::srs_cfg_s&                  out,
+                                      const std::optional<cell_srs_rrm_config>& cell,
+                                      const ue_rrm_config*                      src,
+                                      const ue_rrm_config&                      dest)
 {
-  calculate_addmodremlist_diff(
-      out.srs_res_set_to_add_mod_list,
-      out.srs_res_set_to_release_list,
-      src.srs_res_set_list,
-      dest.srs_res_set_list,
-      [](const srs_config::srs_resource_set& res) { return make_asn1_rrc_srs_res_set(res); },
-      [](const srs_config::srs_resource_set& res) { return res.id; });
+  // A cell without SRS has the placeholder resource.
+  const cell_srs_rrm_config placeholder =
+      cell.has_value() ? cell_srs_rrm_config{} : make_placeholder_cell_srs_rrm_config();
+  const cell_srs_rrm_config& cell_cfg = cell.has_value() ? *cell : placeholder;
 
-  calculate_addmodremlist_diff(
-      out.srs_res_to_add_mod_list,
-      out.srs_res_to_release_list,
-      src.srs_res_list,
-      dest.srs_res_list,
-      [](const srs_resource& res) { return make_asn1_rrc_srs_res(res); },
-      [](const srs_resource& res) { return res.id.ue_res_id; });
-
-  if (dest.is_tpc_accum_disabled) {
-    out.tpc_accumulation_present = true;
+  // The resource set depends only on the cell, thus a UE with a previous configuration has it already.
+  if (src == nullptr) {
+    out.srs_res_set_to_add_mod_list.push_back(make_asn1_rrc_srs_res_set(cell_cfg));
   }
+  out.srs_res_to_add_mod_list.push_back(make_asn1_rrc_srs_res(cell_cfg, dest.srs.value_or(ue_srs_rrm_config{})));
 }
 
 /// Converts the CG periodicity from slots to the ASN.1 symbol×slot enum for 14-symbol slots.
@@ -2653,11 +2508,9 @@ static bool calculate_bwp_ul_dedicated_diff(asn1::rrc_nr::bwp_ul_ded_s&         
   }
 
   // The UE always has an SRS-Config, even in a cell without SRS.
-  const srs_config dest_srs = make_ue_srs_config(cell_srs, dest_rrm.srs);
-  const srs_config src_srs  = src_rrm != nullptr ? make_ue_srs_config(cell_srs, src_rrm->srs) : srs_config{};
-  if (src_rrm == nullptr or dest_srs != src_srs) {
+  if (src_rrm == nullptr or not(src_rrm->srs == dest_rrm.srs)) {
     out.srs_cfg_present = true;
-    calculate_srs_config_diff(out.srs_cfg.set_setup(), src_srs, dest_srs);
+    calculate_srs_config_diff(out.srs_cfg.set_setup(), cell_srs, src_rrm, dest_rrm);
   }
 
   const bool src_has_cg  = cell_cg.has_value() and src_rrm != nullptr and src_rrm->cg.has_value();
