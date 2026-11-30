@@ -7,8 +7,8 @@
 
 #include "ocudu/adt/static_vector.h"
 #include "ocudu/ran/du_types.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/rnti.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include <optional>
 
 namespace ocudu {
@@ -27,7 +27,7 @@ struct positioning_measurement_request {
     /// Cell at which the positioning is to be made.
     du_cell_index_t cell_index;
     /// SRS resources to measure.
-    srs_config srs_to_measure;
+    static_vector<srs_resource, srs_res_id::MAX_NOF_SRS_RES> srs_to_measure;
   };
 
   // List of cells for which positioning measurements are to be made.

@@ -13,10 +13,9 @@
 
 using namespace ocudu;
 
-// Checks if 2 periodic SRS resources of the SRS configuration fall in the same slot.
-static bool has_periodic_srs_resources_in_same_slot(const srs_config& srs_cfg)
+// Checks if 2 periodic SRS resources of the list fall in the same slot.
+static bool has_periodic_srs_resources_in_same_slot(span<const srs_resource> res_list)
 {
-  const auto& res_list = srs_cfg.srs_res_list;
   for (auto res_it = res_list.begin(); res_it != res_list.end(); ++res_it) {
     if (not res_it->periodicity_and_offset.has_value()) {
       continue;
@@ -182,9 +181,7 @@ void srs_scheduler_impl::handle_positioning_measurement_request(
 
     // Add SRS config to slot wheel.
     bool res_added = false;
-    for (auto res_it  = cell_req.srs_to_measure.srs_res_list.begin(),
-              res_end = cell_req.srs_to_measure.srs_res_list.end();
-         res_it != res_end;
+    for (auto res_it = cell_req.srs_to_measure.begin(), res_end = cell_req.srs_to_measure.end(); res_it != res_end;
          ++res_it) {
       if (not res_it->periodicity_and_offset.has_value()) {
         // The scheduler handles only periodic SRS.
@@ -195,7 +192,7 @@ void srs_scheduler_impl::handle_positioning_measurement_request(
                            res_it->periodicity_and_offset.value().offset,
                            res_it->id)) {
         // Remove the resources of this request that are already in the slot wheel, so that the request leaves no trace.
-        for (auto added_it = cell_req.srs_to_measure.srs_res_list.begin(); added_it != res_it; ++added_it) {
+        for (auto added_it = cell_req.srs_to_measure.begin(); added_it != res_it; ++added_it) {
           if (added_it->periodicity_and_offset.has_value()) {
             rem_resource(cell_req.pos_rnti,
                          added_it->periodicity_and_offset.value().period,
@@ -236,7 +233,7 @@ void srs_scheduler_impl::handle_positioning_measurement_stop(rnti_t pos_rnti)
 
   if (not it->ue_index.has_value()) {
     // Case of positioning for a neighbor cell UE.
-    for (const auto& srs_res : it->srs_to_measure.srs_res_list) {
+    for (const auto& srs_res : it->srs_to_measure) {
       if (not srs_res.periodicity_and_offset.has_value()) {
         // The slot wheel holds only the periodic SRS resources.
         continue;
@@ -380,7 +377,7 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
   } else {
     // SRS for UE of neighbor cell.
     ocudu_assert(pos_req != nullptr, "Positioning SRS requested for invalid C-RNTI");
-    const span<const srs_resource> srs_res_list = pos_req->srs_to_measure.srs_res_list;
+    const span<const srs_resource> srs_res_list = pos_req->srs_to_measure;
 
     // Retrieve the SRS resource ID from the positioning request.
     const srs_resource* pos_srs_res =

@@ -41,15 +41,13 @@ public:
   }
 };
 
-srs_config make_test_srs_config(unsigned sequence_id = 1)
+static_vector<srs_resource, srs_res_id::MAX_NOF_SRS_RES> make_test_srs_config(unsigned sequence_id = 1)
 {
-  srs_config cfg{};
-  cfg.srs_res_list.resize(1);
-  cfg.srs_res_list[0].id          = MIN_SRS_RES_ID;
-  cfg.srs_res_list[0].sequence_id = sequence_id;
-  cfg.srs_res_set_list.resize(1);
-  cfg.srs_res_set_list[0].res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
-  return cfg;
+  static_vector<srs_resource, srs_res_id::MAX_NOF_SRS_RES> res_list;
+  res_list.resize(1);
+  res_list[0].id          = MIN_SRS_RES_ID;
+  res_list[0].sequence_id = sequence_id;
+  return res_list;
 }
 
 mac_srs_indication_message make_srs_ind(rnti_t               rnti,

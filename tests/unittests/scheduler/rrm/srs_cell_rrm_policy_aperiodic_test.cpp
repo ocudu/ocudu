@@ -14,7 +14,7 @@
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/config/pucch_guardbands.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
-#include "ocudu/scheduler/rrm/srs_config_builder.h"
+#include "ocudu/scheduler/rrm/srs_resource_builder.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
 
@@ -193,8 +193,8 @@ static ran_cell_config make_srs_base_cell_config(const cell_config_builder_param
 class srs_aperiodic_rrm_policy_base_tester
 {
 protected:
-  /// Builds the SRS-Config of the UE, with the resource that the resource manager allocated to it.
-  srs_config get_srs_cfg(const ue_cell_config& ue) const { return make_ue_srs_config(cell_srs, ue.rrm.srs); }
+  /// Builds the SRS resource of the UE from the resource that the resource manager allocated to it.
+  srs_resource get_srs_res(const ue_cell_config& ue) const { return make_ue_srs_resource(*cell_srs, *ue.rrm.srs); }
 
   explicit srs_aperiodic_rrm_policy_base_tester(const cell_config_builder_params& params_) :
     params(params_),
@@ -438,24 +438,10 @@ TEST_P(srs_aperiodic_rrm_policy_param_tester, when_ue_is_added_srs_resources_par
 
     // Verify all parameters of the SRS resource are as expected.
     ASSERT_TRUE(ue.value().rrm.srs.has_value());
-    const auto& ue_srs_config = get_srs_cfg(ue.value());
-    ASSERT_EQ(ue_srs_config.srs_res_set_list.size(), 1U);
-    // Check all SRS resource sets.
-    const auto srs_res_set = ue_srs_config.srs_res_set_list.front();
-    ASSERT_EQ(srs_res_set.id, srs_config::srs_res_set_id::MIN_SRS_RES_SET_ID);
-    ASSERT_TRUE(std::holds_alternative<srs_config::srs_resource_set::aperiodic_resource_type>(srs_res_set.res_type));
-    const auto& [aperiodic_srs_res_trigger, csi_rs, slot_offset, aperiodic_srs_res_trigger_list] =
-        std::get<srs_config::srs_resource_set::aperiodic_resource_type>(srs_res_set.res_type);
-    ASSERT_FALSE(csi_rs.has_value());
-    ASSERT_TRUE(aperiodic_srs_res_trigger_list.empty());
-    ASSERT_EQ(aperiodic_srs_res_trigger, static_cast<unsigned>(srs_config::srs_res_set_id::MIN_SRS_RES_SET_ID) + 1U);
-    // Check the slot offsets have been correctly assigned.
+    // Check the slot offset has been correctly assigned.
     ASSERT_TRUE(GetParam().slot_offset.has_value()) << "Slot offset is not set in the input parameters";
-    ASSERT_EQ(slot_offset, GetParam().slot_offset.value());
-    ASSERT_EQ(srs_res_set.srs_res_id_list.size(), 1U);
-    ASSERT_EQ(srs_res_set.srs_res_id_list[0], 0U);
-    ASSERT_EQ(ue_srs_config.srs_res_list.size(), 1U);
-    const auto& srs_res = ue_srs_config.srs_res_list[0];
+    ASSERT_EQ(cell_srs->aperiodic_slot_offset, GetParam().slot_offset.value());
+    const srs_resource srs_res = get_srs_res(ue.value());
     ASSERT_EQ(srs_res.id, static_cast<srs_res_id>(0U));
     ASSERT_EQ(srs_res.res_type, srs_resource_type::aperiodic);
     ASSERT_LT(srs_res.tx_comb.tx_comb_offset, static_cast<unsigned>(srs_res.tx_comb.size));

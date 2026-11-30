@@ -11,10 +11,10 @@
 #include "ocudu/ran/nr_cgi.h"
 #include "ocudu/ran/pci.h"
 #include "ocudu/ran/positioning/positioning_ids.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/positioning/trp_information_exchange.h"
 #include "ocudu/ran/scs_specific_carrier.h"
 #include "ocudu/ran/slot_point.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/support/async/async_task.h"
 #include <chrono>
 
@@ -44,7 +44,7 @@ struct srs_carrier {
   bool                              freq_shift_7p5khz_present;
   std::vector<scs_specific_carrier> ul_ch_bw_per_scs_list;
   bwp_configuration                 ul_bwp_cfg;
-  srs_config                        srs_cfg;
+  srs_config_t                      srs_cfg;
   std::optional<pci_t>              pci;
 };
 

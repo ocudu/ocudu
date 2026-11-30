@@ -7,7 +7,7 @@
 
 #include "ocudu/ran/positioning/common.h"
 #include "ocudu/ran/positioning/measurement_information.h"
-#include "ocudu/ran/srs/srs_configuration.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include <cstdint>
 #include <variant>
 

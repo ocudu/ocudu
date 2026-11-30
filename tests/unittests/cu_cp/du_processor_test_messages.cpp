@@ -10,6 +10,7 @@
 #include "ocudu/asn1/f1ap/common.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents.h"
 #include "ocudu/f1ap/f1ap_message.h"
+#include "ocudu/ran/du_types.h"
 
 using namespace ocudu;
 using namespace ocucp;

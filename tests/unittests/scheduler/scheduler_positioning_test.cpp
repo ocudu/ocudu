@@ -5,7 +5,7 @@
 
 #include "test_utils/scheduler_test_simulator.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
-#include "ocudu/scheduler/rrm/srs_config_builder.h"
+#include "ocudu/scheduler/rrm/srs_resource_builder.h"
 #include "ocudu/scheduler/scheduler_positioning_handler.h"
 #include <gtest/gtest.h>
 #include <set>
@@ -18,14 +18,21 @@ protected:
   scheduler_positioning_test() { bench.add_cell(sched_config_helper::make_default_sched_cell_configuration_request()); }
 
   /// Builds the SRS configuration of a UE of another cell, with a periodic SRS at the given offset.
-  srs_config make_neighbor_srs_config(srs_periodicity period, unsigned offset) const
+  static_vector<srs_resource, srs_res_id::MAX_NOF_SRS_RES> make_neighbor_srs_config(srs_periodicity period,
+                                                                                    unsigned        offset) const
   {
-    srs_config cfg = make_ue_srs_config(std::nullopt, std::nullopt);
-    cfg.srs_res_set_list.front().res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
-    srs_resource& res = cfg.srs_res_list.front();
-    res.res_type      = srs_resource_type::periodic;
+    srs_resource res{};
+    res.id             = MIN_SRS_RES_ID;
+    res.nof_ports      = srs_nof_ports::port1;
+    res.tx_comb.size   = tx_comb_size::n4;
+    res.res_mapping    = {.start_pos = 0, .nof_symb = srs_nof_symbols::n1, .rept_factor = srs_nof_symbols::n1};
+    res.grp_or_seq_hop = srs_group_or_sequence_hopping::neither;
+    res.res_type       = srs_resource_type::periodic;
     res.periodicity_and_offset.emplace(srs_periodicity_and_offset{period, static_cast<uint16_t>(offset)});
-    return cfg;
+
+    static_vector<srs_resource, srs_res_id::MAX_NOF_SRS_RES> res_list;
+    res_list.push_back(res);
+    return res_list;
   }
 
   scheduler_test_simulator bench;

@@ -207,6 +207,43 @@ TEST(nrppa_asn1_converters_test, when_pos_resource_set_type_choice_is_unsupporte
   ASSERT_TRUE(cfg.srs_carrier_list[0].active_ul_bwp.srs_cfg.pos_srs_res_set_list.empty());
 }
 
+TEST(nrppa_asn1_converters_test, when_aperiodic_resource_set_is_converted_then_trigger_and_slot_offset_are_kept)
+{
+  asn1::nrppa::srs_configuration_s     asn1_cfg;
+  asn1::nrppa::srs_carrier_list_item_s carrier     = valid_asn1_srs_carrier_list_item();
+  asn1::nrppa::srs_res_set_s           res_set     = valid_asn1_srs_res_set();
+  res_set.res_set_type.aperiodic().srs_res_trigger = 2;
+  res_set.res_set_type.aperiodic().slotoffset      = 7;
+  carrier.active_ul_bwp.srs_cfg.srs_res_set_list.push_back(res_set);
+  asn1_cfg.srs_carrier_list.push_back(carrier);
+
+  srs_configuration_t cfg = asn1_to_srs_configuration(asn1_cfg);
+
+  const auto& converted = cfg.srs_carrier_list[0].active_ul_bwp.srs_cfg.srs_res_set_list;
+  ASSERT_EQ(converted.size(), 1);
+  const auto& aperiodic = std::get<srs_resource_set_t::aperiodic_type>(converted[0].res_type);
+  ASSERT_EQ(aperiodic.srs_res_trigger, 2);
+  ASSERT_EQ(aperiodic.slot_offset, 7);
+}
+
+TEST(nrppa_asn1_converters_test, when_aperiodic_pos_resource_set_is_converted_then_slot_offset_is_absent)
+{
+  asn1::nrppa::srs_configuration_s     asn1_cfg;
+  asn1::nrppa::srs_carrier_list_item_s carrier        = valid_asn1_srs_carrier_list_item();
+  asn1::nrppa::pos_srs_res_set_item_s  res_set        = valid_asn1_pos_srs_res_set();
+  res_set.posres_set_type.aperiodic().srs_res_trigger = 3;
+  carrier.active_ul_bwp.srs_cfg.pos_srs_res_set_list.push_back(res_set);
+  asn1_cfg.srs_carrier_list.push_back(carrier);
+
+  srs_configuration_t cfg = asn1_to_srs_configuration(asn1_cfg);
+
+  const auto& converted = cfg.srs_carrier_list[0].active_ul_bwp.srs_cfg.pos_srs_res_set_list;
+  ASSERT_EQ(converted.size(), 1);
+  const auto& aperiodic = std::get<srs_resource_set_t::aperiodic_type>(converted[0].res_type);
+  ASSERT_EQ(aperiodic.srs_res_trigger, 3);
+  ASSERT_FALSE(aperiodic.slot_offset.has_value());
+}
+
 TEST(nrppa_asn1_converters_test,
      when_spatial_relation_pos_choice_is_unsupported_then_pos_srs_resource_is_kept_without_spatial_relation_info)
 {

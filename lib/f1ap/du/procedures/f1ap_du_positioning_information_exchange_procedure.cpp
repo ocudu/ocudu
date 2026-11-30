@@ -117,10 +117,10 @@ static asn1::f1ap::srs_res_s convert_to_asn1(const srs_resource& cfg)
   return ret;
 }
 
-static asn1::f1ap::srs_res_set_s convert_to_asn1(const srs_config::srs_resource_set& cfg)
+static asn1::f1ap::srs_res_set_s convert_to_asn1(const srs_resource_set_t& cfg)
 {
   using namespace asn1::f1ap;
-  using set_type = srs_config::srs_resource_set;
+  using set_type = srs_resource_set_t;
 
   srs_res_set_s ret;
 
@@ -128,14 +128,14 @@ static asn1::f1ap::srs_res_set_s convert_to_asn1(const srs_config::srs_resource_
   for (const auto& res_id : cfg.srs_res_id_list) {
     ret.srs_res_id_list.push_back(res_id);
   }
-  if (const auto* cfg_aper_res = std::get_if<set_type::aperiodic_resource_type>(&cfg.res_type)) {
+  if (const auto* cfg_aper_res = std::get_if<set_type::aperiodic_type>(&cfg.res_type)) {
     auto& aper_ret                = ret.res_set_type.set_aperiodic();
-    aper_ret.srs_res_trigger_list = cfg_aper_res->aperiodic_srs_res_trigger;
-    aper_ret.slotoffset           = cfg_aper_res->slot_offset.value_or(0);
-  } else if (std::get_if<srs_config::srs_resource_set::semi_persistent_resource_type>(&cfg.res_type) != nullptr) {
+    aper_ret.srs_res_trigger_list = cfg_aper_res->srs_res_trigger;
+    aper_ret.slotoffset           = cfg_aper_res->slot_offset.value();
+  } else if (std::get_if<srs_resource_set_t::semi_persistent_type>(&cfg.res_type) != nullptr) {
     auto& semi_p_res                     = ret.res_set_type.set_semi_persistent();
     semi_p_res.semi_persistent_set.value = res_set_type_semi_persistent_s::semi_persistent_set_opts::true_value;
-  } else if (std::get_if<srs_config::srs_resource_set::periodic_resource_type>(&cfg.res_type) != nullptr) {
+  } else if (std::get_if<srs_resource_set_t::periodic_type>(&cfg.res_type) != nullptr) {
     auto& per_ret              = ret.res_set_type.set_periodic();
     per_ret.periodic_set.value = res_set_type_periodic_s::periodic_set_opts::true_value;
   } else {

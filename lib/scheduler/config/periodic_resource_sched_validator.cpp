@@ -12,6 +12,7 @@
 #include "ocudu/ran/csi_rs/csi_rs_config_helpers.h"
 #include "ocudu/ran/csi_rs/csi_rs_pattern.h"
 #include "ocudu/ran/csi_rs/frequency_allocation_type.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/prach/prach_configuration.h"
 #include "ocudu/ran/prach/prach_frequency_mapping.h"
 #include "ocudu/ran/prach/prach_preamble_information.h"
@@ -20,7 +21,6 @@
 #include "ocudu/ran/prs/prs.h"
 #include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/resource_block.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/ran/srs/srs_configuration_helpers.h"
 #include "ocudu/ran/srs/srs_information.h"
 #include "ocudu/ran/srs/srs_resource_configuration.h"
@@ -29,7 +29,7 @@
 #include "ocudu/scheduler/config/csi_helper.h"
 #include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
-#include "ocudu/scheduler/rrm/srs_config_builder.h"
+#include "ocudu/scheduler/rrm/srs_resource_builder.h"
 #include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/support/config/validator_helpers.h"
 #include "ocudu/support/enum_utils.h"
@@ -322,50 +322,48 @@ std::vector<periodic_occasion> get_prs_occasions(const prs_config& prs_cfg)
   return occasions;
 }
 
-/// \brief Builds the periodic occasions of the cell's periodic SRS resources, as per TS 38.211, Section 6.4.1.4.
+/// \brief Builds the periodic occasions of an SRS resource, as per TS 38.211, Section 6.4.1.4.
 ///
 /// \remark Aperiodic and semi-persistent SRS resources are deliberately excluded: unlike periodic SRS, they are
 /// triggered or activated dynamically by the network.
-std::vector<periodic_occasion> get_srs_occasions(const srs_config& srs_cfg, const crb_interval& ul_bwp_crbs)
+std::vector<periodic_occasion> get_srs_occasions(const srs_resource& res, const crb_interval& ul_bwp_crbs)
 {
   std::vector<periodic_occasion> occasions;
 
-  for (const srs_resource& res : srs_cfg.srs_res_list) {
-    if (res.res_type != srs_resource_type::periodic or not res.periodicity_and_offset.has_value()) {
-      // Aperiodic and semi-persistent SRS resources do not recur, so they cannot be modelled as periodic occasions.
-      continue;
-    }
-
-    const srs_resource_configuration res_cfg   = to_srs_resource_configuration(res, cyclic_prefix::NORMAL);
-    const unsigned                   nof_ports = static_cast<unsigned>(res.nof_ports);
-    const ofdm_symbol_range          symbol_range =
-        ofdm_symbol_range::start_and_len(res_cfg.start_symbol.value(), res.res_mapping.nof_symb);
-
-    periodic_occasion occ;
-    occ.origin      = {occasion_origin::signal_type::SRS, static_cast<uint8_t>(res.id), 0};
-    occ.slot_period = to_underlying(res.periodicity_and_offset->period);
-    occ.slot_offset = res.periodicity_and_offset->offset;
-
-    for (unsigned port = 0; port != nof_ports; ++port) {
-      const srs_information info = get_srs_information(res_cfg, port);
-
-      if (port == 0) {
-        // The occupied bandwidth and CRBs do not depend on the antenna port, as per TS 38.211, Section 6.4.1.4.3.
-        const unsigned bandwidth_rbs = info.sequence_length * info.comb_size / NOF_SUBCARRIERS_PER_RB;
-        const unsigned start_crb     = ul_bwp_crbs.start() + info.mapping_initial_subcarrier / NOF_SUBCARRIERS_PER_RB;
-        occ.crbs                     = to_crb_bitset({start_crb, start_crb + bandwidth_rbs});
-      }
-
-      const unsigned k_tc = info.mapping_initial_subcarrier % NOF_SUBCARRIERS_PER_RB;
-      for (unsigned sym = symbol_range.start(), sym_end = symbol_range.stop(); sym != sym_end; ++sym) {
-        for (unsigned re = k_tc; re < NOF_SUBCARRIERS_PER_RB; re += info.comb_size) {
-          occ.re_masks[sym].set(re);
-        }
-      }
-    }
-
-    occasions.push_back(occ);
+  if (res.res_type != srs_resource_type::periodic or not res.periodicity_and_offset.has_value()) {
+    // Aperiodic and semi-persistent SRS resources do not recur, so they cannot be modelled as periodic occasions.
+    return occasions;
   }
+
+  const srs_resource_configuration res_cfg   = to_srs_resource_configuration(res, cyclic_prefix::NORMAL);
+  const unsigned                   nof_ports = static_cast<unsigned>(res.nof_ports);
+  const ofdm_symbol_range          symbol_range =
+      ofdm_symbol_range::start_and_len(res_cfg.start_symbol.value(), res.res_mapping.nof_symb);
+
+  periodic_occasion occ;
+  occ.origin      = {occasion_origin::signal_type::SRS, static_cast<uint8_t>(res.id), 0};
+  occ.slot_period = to_underlying(res.periodicity_and_offset->period);
+  occ.slot_offset = res.periodicity_and_offset->offset;
+
+  for (unsigned port = 0; port != nof_ports; ++port) {
+    const srs_information info = get_srs_information(res_cfg, port);
+
+    if (port == 0) {
+      // The occupied bandwidth and CRBs do not depend on the antenna port, as per TS 38.211, Section 6.4.1.4.3.
+      const unsigned bandwidth_rbs = info.sequence_length * info.comb_size / NOF_SUBCARRIERS_PER_RB;
+      const unsigned start_crb     = ul_bwp_crbs.start() + info.mapping_initial_subcarrier / NOF_SUBCARRIERS_PER_RB;
+      occ.crbs                     = to_crb_bitset({start_crb, start_crb + bandwidth_rbs});
+    }
+
+    const unsigned k_tc = info.mapping_initial_subcarrier % NOF_SUBCARRIERS_PER_RB;
+    for (unsigned sym = symbol_range.start(), sym_end = symbol_range.stop(); sym != sym_end; ++sym) {
+      for (unsigned re = k_tc; re < NOF_SUBCARRIERS_PER_RB; re += info.comb_size) {
+        occ.re_masks[sym].set(re);
+      }
+    }
+  }
+
+  occasions.push_back(occ);
 
   return occasions;
 }
@@ -527,8 +525,8 @@ error_type<std::string> ocudu::check_periodic_resource_collisions(const ran_cell
   // The SRS occasions are those of the first SRS resource of the cell, with the first slot offset.
   const std::optional<cell_srs_rrm_config> cell_srs = make_cell_srs_rrm_config(ran);
   if (cell_srs.has_value() and not cell_srs->res.empty()) {
-    const srs_config srs_cfg = make_ue_srs_config(cell_srs, ue_srs_rrm_config{});
-    append(ul_occasions, get_srs_occasions(srs_cfg, ran.ul_cfg_common.init_ul_bwp.generic_params.crbs));
+    const srs_resource res = make_ue_srs_resource(*cell_srs, ue_srs_rrm_config{});
+    append(ul_occasions, get_srs_occasions(res, ran.ul_cfg_common.init_ul_bwp.generic_params.crbs));
   }
 
   if (ran.tdd_cfg.has_value()) {

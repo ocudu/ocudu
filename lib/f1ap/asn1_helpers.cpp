@@ -7,9 +7,9 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/f1ap/common.h"
 #include "ocudu/asn1/f1ap/f1ap_ies.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/qos/five_qi_qos_mapping.h"
 #include "ocudu/ran/resource_allocation/sliv.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "fmt/format.h"
 
 using namespace ocudu;
@@ -1045,25 +1045,25 @@ static srs_resource from_asn1(const srs_res_s& asn1cfg)
   return out;
 }
 
-static srs_config::srs_resource_set from_asn1(const srs_res_set_s& asn1cfg)
+static srs_resource_set_t from_asn1(const srs_res_set_s& asn1cfg)
 {
-  srs_config::srs_resource_set out{};
+  srs_resource_set_t out{};
 
-  out.id = static_cast<srs_config::srs_res_set_id>(asn1cfg.srs_res_set_id);
+  out.id = asn1cfg.srs_res_set_id;
   for (const auto& res_id : asn1cfg.srs_res_id_list) {
-    out.srs_res_id_list.push_back(static_cast<srs_res_id>(res_id));
+    out.srs_res_id_list.push_back(res_id);
   }
   switch (asn1cfg.res_set_type.type().value) {
     case res_set_type_c::types_opts::periodic:
-      out.res_type.emplace<srs_config::srs_resource_set::periodic_resource_type>();
+      out.res_type.emplace<srs_resource_set_t::periodic_type>();
       break;
     case res_set_type_c::types_opts::aperiodic: {
-      auto& aperiodic = out.res_type.emplace<srs_config::srs_resource_set::aperiodic_resource_type>();
-      aperiodic.aperiodic_srs_res_trigger = asn1cfg.res_set_type.aperiodic().srs_res_trigger_list;
-      aperiodic.slot_offset               = asn1cfg.res_set_type.aperiodic().slotoffset;
+      auto& aperiodic           = out.res_type.emplace<srs_resource_set_t::aperiodic_type>();
+      aperiodic.srs_res_trigger = asn1cfg.res_set_type.aperiodic().srs_res_trigger_list;
+      aperiodic.slot_offset     = asn1cfg.res_set_type.aperiodic().slotoffset;
     } break;
     case res_set_type_c::types_opts::semi_persistent:
-      out.res_type.emplace<srs_config::srs_resource_set::semi_persistent_resource_type>();
+      out.res_type.emplace<srs_resource_set_t::semi_persistent_type>();
       break;
     default:
       report_fatal_error("Invalid resource set type");
@@ -1072,9 +1072,9 @@ static srs_config::srs_resource_set from_asn1(const srs_res_set_s& asn1cfg)
   return out;
 }
 
-static srs_config from_asn1(const srs_cfg_s& asn1cfg)
+static srs_config_t from_asn1(const srs_cfg_s& asn1cfg)
 {
-  srs_config outcfg;
+  srs_config_t outcfg;
   outcfg.srs_res_list.resize(asn1cfg.srs_res_list.size());
   for (unsigned i = 0, ie = outcfg.srs_res_list.size(); i != ie; ++i) {
     outcfg.srs_res_list[i] = from_asn1(asn1cfg.srs_res_list[i]);

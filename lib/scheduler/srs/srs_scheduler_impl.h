@@ -7,7 +7,7 @@
 
 #include "../ue_context/ue_cell_repository.h"
 #include "srs_scheduler.h"
-#include "ocudu/ran/srs/srs_configuration.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 
 namespace ocudu {
 

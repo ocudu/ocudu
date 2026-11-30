@@ -4,8 +4,8 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "du_ue_positioning_info_procedure.h"
+#include "du_positioning_srs_config.h"
 #include "ocudu/adt/format.h"
-#include "ocudu/scheduler/rrm/srs_config_builder.h"
 
 using namespace ocudu;
 using namespace odu;
@@ -63,7 +63,7 @@ du_positioning_info_response du_ue_positioning_info_procedure::create_response(b
   // active UL BWP.
   resp.srs_carriers[0].ul_bwp_cfg = cell_cmn.ran.ul_cfg_common.init_ul_bwp.generic_params;
   // srsConfig.
-  resp.srs_carriers[0].srs_cfg = make_ue_srs_config(cell_srs, pcell_cfg.rrm.srs);
+  resp.srs_carriers[0].srs_cfg = make_ue_srs_config_t(cell_srs, pcell_cfg.rrm.srs);
   // PCI
   resp.srs_carriers[0].pci = cell_cmn.ran.pci;
 

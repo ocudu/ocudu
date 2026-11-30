@@ -11,6 +11,7 @@
 #include "../cell_meas_manager/measurement_context.h"
 #include "../ue_location_manager/ue_location_manager.h"
 #include "ue_task_scheduler_impl.h"
+#include "ocudu/ran/du_types.h"
 #include "ocudu/ran/gnb_du_id.h"
 #include "ocudu/ran/inter_cu_handover_messages.h"
 

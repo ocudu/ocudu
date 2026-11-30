@@ -12,7 +12,6 @@
 #include "ocudu/ran/positioning/srs_pos_resource.h"
 #include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/scs_specific_carrier.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/ran/ssb/ssb_properties.h"
 #include "ocudu/ran/subcarrier_spacing.h"
 #include <cstdint>
@@ -225,7 +224,7 @@ struct active_ul_bwp_t {
   cyclic_prefix       cp;
   uint16_t            tx_direct_current_location;
   std::optional<bool> shift7dot5k_hz;
-  srs_config          srs_cfg;
+  srs_config_t        srs_cfg;
 
   bool operator==(const active_ul_bwp_t& rhs) const
   {

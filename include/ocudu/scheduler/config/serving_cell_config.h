@@ -7,6 +7,7 @@
 
 #include "ocudu/ran/csi_rs/csi_meas_config.h"
 #include "ocudu/ran/pdcch/downlink_preemption.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/pucch/pucch_configuration.h"
 #include "ocudu/ran/pucch/pucch_tpc.h"
 #include "ocudu/ran/pucch/srs_tpc.h"
@@ -14,7 +15,6 @@
 #include "ocudu/ran/pusch/pusch_tpc.h"
 #include "ocudu/ran/radio_link_monitoring.h"
 #include "ocudu/ran/serv_cell_index.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/scheduler/config/bwp_configuration.h"
 
 namespace ocudu {

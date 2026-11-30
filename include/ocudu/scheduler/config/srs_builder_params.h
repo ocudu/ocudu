@@ -6,7 +6,7 @@
 #pragma once
 
 #include "ocudu/adt/bounded_integer.h"
-#include "ocudu/ran/srs/srs_configuration.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/srs/srs_constants.h"
 #include <cstdint>
 #include <optional>

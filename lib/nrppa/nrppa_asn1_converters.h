@@ -15,8 +15,8 @@
 #include "ocudu/ran/positioning/common.h"
 #include "ocudu/ran/positioning/measurement_information.h"
 #include "ocudu/ran/positioning/positioning_information_exchange.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/positioning/trp_information_exchange.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/support/enum_utils.h"
 #include <variant>
 
@@ -1391,21 +1391,21 @@ inline srs_configuration_t asn1_to_srs_configuration(const asn1::nrppa::srs_conf
 
     // >> Fill SRS res set list.
     for (const auto& asn1_srs_res_set : asn1_srs_carrier_list_item.active_ul_bwp.srs_cfg.srs_res_set_list) {
-      srs_config::srs_resource_set srs_res_set;
-      srs_res_set.id = (srs_config::srs_res_set_id)asn1_srs_res_set.srs_res_set_id1;
+      srs_resource_set_t srs_res_set;
+      srs_res_set.id = asn1_srs_res_set.srs_res_set_id1;
       for (const auto& asn1_res_id : asn1_srs_res_set.srs_res_id_list) {
         srs_res_set.srs_res_id_list.push_back((srs_res_id)asn1_res_id);
       }
       if (asn1_srs_res_set.res_set_type.type() == asn1::nrppa::res_set_type_c::types_opts::options::periodic) {
-        srs_res_set.res_type = srs_config::srs_resource_set::periodic_resource_type{};
+        srs_res_set.res_type = srs_resource_set_t::periodic_type{};
       } else if (asn1_srs_res_set.res_set_type.type() ==
                  asn1::nrppa::res_set_type_c::types_opts::options::semi_persistent) {
-        srs_res_set.res_type = srs_config::srs_resource_set::semi_persistent_resource_type{};
+        srs_res_set.res_type = srs_resource_set_t::semi_persistent_type{};
       } else if (asn1_srs_res_set.res_set_type.type() == asn1::nrppa::res_set_type_c::types_opts::options::aperiodic) {
-        srs_config::srs_resource_set::aperiodic_resource_type aperiodic;
-        aperiodic.aperiodic_srs_res_trigger = asn1_srs_res_set.res_set_type.aperiodic().srs_res_trigger;
-        aperiodic.slot_offset               = asn1_srs_res_set.res_set_type.aperiodic().slotoffset;
-        srs_res_set.res_type                = aperiodic;
+        srs_resource_set_t::aperiodic_type aperiodic;
+        aperiodic.srs_res_trigger = asn1_srs_res_set.res_set_type.aperiodic().srs_res_trigger;
+        aperiodic.slot_offset     = asn1_srs_res_set.res_set_type.aperiodic().slotoffset;
+        srs_res_set.res_type      = aperiodic;
       } else {
         // ResourceSetType is mandatory for the SRS resource set, so an unrecognized choice leaves its resource
         // type without a well-defined value, and the resource set is dropped.
@@ -1420,22 +1420,22 @@ inline srs_configuration_t asn1_to_srs_configuration(const asn1::nrppa::srs_conf
 
     // >> Fill pos SRS res set list.
     for (const auto& asn1_pos_srs_res_set : asn1_srs_carrier_list_item.active_ul_bwp.srs_cfg.pos_srs_res_set_list) {
-      srs_config::srs_resource_set pos_srs_res_set;
-      pos_srs_res_set.id = (srs_config::srs_res_set_id)asn1_pos_srs_res_set.possrs_res_set_id;
+      srs_resource_set_t pos_srs_res_set;
+      pos_srs_res_set.id = asn1_pos_srs_res_set.possrs_res_set_id;
       for (const auto& asn1_pos_srs_res_id : asn1_pos_srs_res_set.poss_rs_res_id_per_set_list) {
         pos_srs_res_set.srs_res_id_list.push_back((srs_res_id)asn1_pos_srs_res_id);
       }
       if (asn1_pos_srs_res_set.posres_set_type.type() ==
           asn1::nrppa::pos_res_set_type_c::types_opts::options::periodic) {
-        pos_srs_res_set.res_type = srs_config::srs_resource_set::periodic_resource_type{};
+        pos_srs_res_set.res_type = srs_resource_set_t::periodic_type{};
       } else if (asn1_pos_srs_res_set.posres_set_type.type() ==
                  asn1::nrppa::pos_res_set_type_c::types_opts::options::semi_persistent) {
-        pos_srs_res_set.res_type = srs_config::srs_resource_set::semi_persistent_resource_type{};
+        pos_srs_res_set.res_type = srs_resource_set_t::semi_persistent_type{};
       } else if (asn1_pos_srs_res_set.posres_set_type.type() ==
                  asn1::nrppa::pos_res_set_type_c::types_opts::options::aperiodic) {
-        srs_config::srs_resource_set::aperiodic_resource_type aperiodic;
-        aperiodic.aperiodic_srs_res_trigger = asn1_pos_srs_res_set.posres_set_type.aperiodic().srs_res_trigger;
-        pos_srs_res_set.res_type            = aperiodic;
+        srs_resource_set_t::aperiodic_type aperiodic;
+        aperiodic.srs_res_trigger = asn1_pos_srs_res_set.posres_set_type.aperiodic().srs_res_trigger;
+        pos_srs_res_set.res_type  = aperiodic;
       } else {
         // PosResourceSetType is mandatory for the positioning SRS resource set, so an unrecognized choice leaves
         // its resource type without a well-defined value, and the resource set is dropped.

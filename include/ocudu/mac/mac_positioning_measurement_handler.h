@@ -5,9 +5,10 @@
 
 #pragma once
 
+#include "ocudu/adt/static_vector.h"
 #include "ocudu/ran/du_types.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/rnti.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/support/async/async_task.h"
 #include <chrono>
 #include <optional>
@@ -22,7 +23,7 @@ struct mac_positioning_measurement_request {
     std::optional<du_ue_index_t> ue_index;
     std::optional<rnti_t>        rnti;
     /// SRS resources to measure.
-    srs_config srs_to_meas;
+    static_vector<srs_resource, srs_res_id::MAX_NOF_SRS_RES> srs_to_meas;
   };
 
   /// Cells for which to perform measurements. Each cell appears at most once.

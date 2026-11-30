@@ -5,12 +5,13 @@
 #pragma once
 
 #include "ocudu/ran/cyclic_prefix.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/resource_allocation/ofdm_symbol_range.h"
 #include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/rnti.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include "ocudu/ran/srs/srs_resource_configuration.h"
 #include "ocudu/ran/subcarrier_spacing.h"
+#include "fmt/format.h"
 
 namespace ocudu {
 namespace fapi {

@@ -11,12 +11,12 @@
 #include "ocudu/adt/interval.h"
 #include "ocudu/ran/direct_current_offset.h"
 #include "ocudu/ran/pdcch/aggregation_level.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
 #include "ocudu/ran/resource_block.h"
 #include "ocudu/ran/sch/sch_mcs.h"
 #include "ocudu/ran/sib/sib_configuration.h"
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
-#include "ocudu/ran/srs/srs_configuration.h"
 #include <chrono>
 #include <variant>
 #include <vector>

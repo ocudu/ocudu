@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "ocudu/ran/srs/srs_configuration.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/subcarrier_spacing.h"
 #include <algorithm>
 #include <chrono>
@@ -54,10 +54,11 @@ inline std::chrono::milliseconds get_positioning_meas_timeout(unsigned max_perio
 }
 
 /// Returns the time that the MAC waits for the SRS measurements of the given SRS configuration.
-inline std::chrono::milliseconds get_positioning_meas_timeout(const srs_config& srs_cfg, subcarrier_spacing scs)
+inline std::chrono::milliseconds get_positioning_meas_timeout(span<const srs_resource> srs_res_list,
+                                                              subcarrier_spacing       scs)
 {
   unsigned max_period_slots = 0;
-  for (const auto& srs_res : srs_cfg.srs_res_list) {
+  for (const auto& srs_res : srs_res_list) {
     if (srs_res.periodicity_and_offset.has_value()) {
       max_period_slots = std::max(max_period_slots, static_cast<unsigned>(srs_res.periodicity_and_offset->period));
     }

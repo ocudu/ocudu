@@ -10,7 +10,7 @@ add_library(sched_rrm STATIC
         configured_grant_rrm_factory.cpp
         csi_resource_manager.cpp
         pucch_resource_manager.cpp
-        srs_config_builder.cpp
+        srs_resource_builder.cpp
         srs_resource_generator.cpp
         srs_resource_manager_helpers.cpp
         srs_cell_rrm_policy.cpp

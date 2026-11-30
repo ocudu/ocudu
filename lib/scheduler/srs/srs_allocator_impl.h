@@ -10,7 +10,7 @@
 #include "ocudu/adt/circular_vector.h"
 #include "ocudu/ocudulog/logger.h"
 #include "ocudu/ran/du_types.h"
-#include "ocudu/ran/srs/srs_configuration.h"
+#include "ocudu/ran/positioning/srs_resource.h"
 #include "ocudu/ran/srs/srs_constants.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
 #include "ocudu/scheduler/resource_grid_util.h"

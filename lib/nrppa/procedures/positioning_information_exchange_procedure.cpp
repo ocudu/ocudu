@@ -333,22 +333,20 @@ asn1::nrppa::nr_ppa_pdu_c positioning_information_exchange_procedure::create_pos
           asn1_srs_res_set.srs_res_id_list.push_back(srs_res_id);
         }
         // Fill res set type.
-        if (std::holds_alternative<ocudu::srs_config::srs_resource_set::periodic_resource_type>(srs_res_set.res_type)) {
+        if (std::holds_alternative<srs_resource_set_t::periodic_type>(srs_res_set.res_type)) {
           asn1::nrppa::res_set_type_periodic_s asn1_res_set_type_periodic;
           asn1_res_set_type_periodic.periodic_set =
               asn1::nrppa::res_set_type_periodic_s::periodic_set_opts::options::true_value;
           asn1_srs_res_set.res_set_type.set_periodic() = asn1_res_set_type_periodic;
-        } else if (std::holds_alternative<ocudu::srs_config::srs_resource_set::semi_persistent_resource_type>(
-                       srs_res_set.res_type)) {
+        } else if (std::holds_alternative<srs_resource_set_t::semi_persistent_type>(srs_res_set.res_type)) {
           asn1::nrppa::res_set_type_semi_persistent_s asn1_res_set_type_semi_persistent;
           asn1_res_set_type_semi_persistent.semi_persistent_set =
               asn1::nrppa::res_set_type_semi_persistent_s::semi_persistent_set_opts::options::true_value;
           asn1_srs_res_set.res_set_type.set_semi_persistent() = asn1_res_set_type_semi_persistent;
         } else {
           asn1::nrppa::res_set_type_aperiodic_s asn1_res_set_type_aperiodic;
-          const auto&                           aperiodic =
-              std::get<ocudu::srs_config::srs_resource_set::aperiodic_resource_type>(srs_res_set.res_type);
-          asn1_res_set_type_aperiodic.srs_res_trigger   = aperiodic.aperiodic_srs_res_trigger;
+          const auto& aperiodic = std::get<srs_resource_set_t::aperiodic_type>(srs_res_set.res_type);
+          asn1_res_set_type_aperiodic.srs_res_trigger   = aperiodic.srs_res_trigger;
           asn1_res_set_type_aperiodic.slotoffset        = aperiodic.slot_offset.value();
           asn1_srs_res_set.res_set_type.set_aperiodic() = asn1_res_set_type_aperiodic;
         }
@@ -365,14 +363,12 @@ asn1::nrppa::nr_ppa_pdu_c positioning_information_exchange_procedure::create_pos
           asn1_pos_srs_res_set_item.poss_rs_res_id_per_set_list.push_back(pos_srs_res_id);
         }
         // Fill res set type.
-        if (std::holds_alternative<ocudu::srs_config::srs_resource_set::periodic_resource_type>(
-                pos_srs_res_set_item.res_type)) {
+        if (std::holds_alternative<srs_resource_set_t::periodic_type>(pos_srs_res_set_item.res_type)) {
           asn1::nrppa::pos_res_set_type_periodic_s asn1_pos_res_set_type_periodic;
           asn1_pos_res_set_type_periodic.posperiodic_set =
               asn1::nrppa::pos_res_set_type_periodic_s::posperiodic_set_opts::options::true_value;
           asn1_pos_srs_res_set_item.posres_set_type.set_periodic() = asn1_pos_res_set_type_periodic;
-        } else if (std::holds_alternative<ocudu::srs_config::srs_resource_set::semi_persistent_resource_type>(
-                       pos_srs_res_set_item.res_type)) {
+        } else if (std::holds_alternative<srs_resource_set_t::semi_persistent_type>(pos_srs_res_set_item.res_type)) {
           asn1::nrppa::pos_res_set_type_semi_persistent_s asn1_res_set_type_semi_persistent;
           asn1_res_set_type_semi_persistent.possemi_persistent_set =
               asn1::nrppa::pos_res_set_type_semi_persistent_s::possemi_persistent_set_opts::options::true_value;
@@ -380,8 +376,7 @@ asn1::nrppa::nr_ppa_pdu_c positioning_information_exchange_procedure::create_pos
         } else {
           asn1::nrppa::pos_res_set_type_aperiodic_s asn1_res_set_type_aperiodic;
           asn1_res_set_type_aperiodic.srs_res_trigger =
-              std::get<ocudu::srs_config::srs_resource_set::aperiodic_resource_type>(pos_srs_res_set_item.res_type)
-                  .aperiodic_srs_res_trigger;
+              std::get<srs_resource_set_t::aperiodic_type>(pos_srs_res_set_item.res_type).srs_res_trigger;
           asn1_pos_srs_res_set_item.posres_set_type.set_aperiodic() = asn1_res_set_type_aperiodic;
         }
 

@@ -15,7 +15,7 @@
 #include "ocudu/ran/srs/srs_configuration_helpers.h"
 #include "ocudu/scheduler/config/pucch_guardbands.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
-#include "ocudu/scheduler/rrm/srs_config_builder.h"
+#include "ocudu/scheduler/rrm/srs_resource_builder.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
 
@@ -222,8 +222,8 @@ protected:
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0], cell_srs);
   }
 
-  /// Builds the SRS-Config of the UE, with the resource that the resource manager allocated to it.
-  srs_config get_srs_cfg(const ue_cell_config& ue) const { return make_ue_srs_config(cell_srs, ue.rrm.srs); }
+  /// Builds the SRS resource of the UE from the resource that the resource manager allocated to it.
+  srs_resource get_srs_res(const ue_cell_config& ue) const { return make_ue_srs_resource(*cell_srs, *ue.rrm.srs); }
 
   srs_periodic_rrm_policy_base_tester(const cell_config_builder_params& params_, const ran_cell_config& cell_cfg) :
     params(params_),
@@ -343,10 +343,9 @@ TEST_P(srs_periodic_rrm_policy_tester, ue_are_assigned_orthogonal_srs_resources)
     }
 
     // Check if the SRS has been assigned to the UE.
-    const auto& srs_res_list = get_srs_cfg(ue.value()).srs_res_list;
-    ASSERT_FALSE(srs_res_list.empty());
+    ASSERT_TRUE(ue.value().rrm.srs.has_value());
     // Check if the SRS resource collides (i.e., is not orthogonal) with any other SRS resource.
-    const auto&          srs_res = srs_res_list[0];
+    const srs_resource   srs_res = get_srs_res(ue.value());
     const srs_res_params res_params(srs_res);
     ASSERT_FALSE(std::any_of(used_srs_resources.begin(),
                              used_srs_resources.end(),
@@ -368,7 +367,7 @@ TEST_P(srs_periodic_rrm_policy_tester, ue_are_assigned_orthogonal_srs_resources)
   const du_ue_index_t ue_idx_to_rem    = to_du_ue_index(test_rng::uniform_int<unsigned>(0, ues.size() - 1));
   auto&               ue_to_be_removed = ues[ue_idx_to_rem];
   // First, find the SRS resource of the ue to be removed and removed it from the vector of used resources.
-  srs_res_params srs_res_to_be_removed(get_srs_cfg(ue_to_be_removed).srs_res_list[0]);
+  srs_res_params srs_res_to_be_removed(get_srs_res(ue_to_be_removed));
   auto res_to_remove_it = std::find(used_srs_resources.begin(), used_srs_resources.end(), srs_res_to_be_removed);
   ASSERT_FALSE(res_to_remove_it == used_srs_resources.end());
   used_srs_resources.erase(res_to_remove_it);
@@ -380,10 +379,9 @@ TEST_P(srs_periodic_rrm_policy_tester, ue_are_assigned_orthogonal_srs_resources)
   ASSERT_TRUE(ue.has_value());
 
   // Check if the SRS has been assigned to the UE.
-  const auto& srs_res_list = get_srs_cfg(ue.value()).srs_res_list;
-  ASSERT_FALSE(srs_res_list.empty());
+  ASSERT_TRUE(ue.value().rrm.srs.has_value());
   // Check if the SRS resource collides (i.e., is not orthogonal) with any other SRS resource.
-  const auto&          srs_res = srs_res_list[0];
+  const srs_resource   srs_res = get_srs_res(ue.value());
   const srs_res_params res_params(srs_res);
   ASSERT_FALSE(std::any_of(used_srs_resources.begin(),
                            used_srs_resources.end(),
@@ -403,16 +401,7 @@ TEST_P(srs_periodic_rrm_policy_tester, srs_resources_parameters_are_valid)
 
     // Verify all parameters of the SRS resource are as expected.
     ASSERT_TRUE(ue.value().rrm.srs.has_value());
-    const auto& ue_srs_config = get_srs_cfg(ue.value());
-    // Verify first the SRS resource set list.
-    ASSERT_EQ(ue_srs_config.srs_res_set_list.size(), 1U);
-    ASSERT_EQ(ue_srs_config.srs_res_set_list[0].id, 0U);
-    ASSERT_TRUE(std::holds_alternative<srs_config::srs_resource_set::periodic_resource_type>(
-        ue_srs_config.srs_res_set_list[0].res_type));
-    ASSERT_EQ(ue_srs_config.srs_res_set_list[0].srs_res_id_list.size(), 1U);
-    ASSERT_EQ(ue_srs_config.srs_res_set_list[0].srs_res_id_list[0], 0U);
-    ASSERT_EQ(ue_srs_config.srs_res_list.size(), 1U);
-    const auto& srs_res = ue_srs_config.srs_res_list[0];
+    const srs_resource srs_res = get_srs_res(ue.value());
     ASSERT_EQ(srs_res.id, static_cast<srs_res_id>(0U));
     ASSERT_TRUE(srs_res.periodicity_and_offset.has_value());
     ASSERT_EQ(srs_res.periodicity_and_offset->period, srs_params.srs_period_prohib_time);
@@ -653,8 +642,7 @@ TEST_P(srs_periodic_rrm_policy_tester_optimality, srs_are_assigned_according_to_
 
     // Verify all parameters of the SRS resource are as expected.
     ASSERT_TRUE(ue.value().rrm.srs.has_value());
-    const auto& ue_srs_config = get_srs_cfg(ue.value());
-    const auto& srs_res       = ue_srs_config.srs_res_list[0];
+    const srs_resource srs_res = get_srs_res(ue.value());
 
     // Save the SRS resource allocation in the tracker.
     track_srs_res_alloc(srs_res);
