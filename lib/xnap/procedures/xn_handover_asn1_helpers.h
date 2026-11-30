@@ -105,7 +105,12 @@ inline bool asn1_to_ue_context_info_ho_request(xnap_ue_context_info_ho_request& 
 
   // Fill location reporting information.
   if (asn1_request.location_report_info_present) {
-    request.location_report_info = asn1_to_location_report_info(asn1_request.location_report_info);
+    expected<location_report_request> location_report_info =
+        asn1_to_location_report_info(asn1_request.location_report_info);
+    if (not location_report_info.has_value()) {
+      return false;
+    }
+    request.location_report_info = location_report_info.value();
   }
 
   return true;

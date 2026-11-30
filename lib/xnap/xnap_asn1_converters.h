@@ -883,15 +883,20 @@ inline asn1::xnap::event_type_e location_reporting_event_type_to_asn1(location_r
 
 /// \brief Convert XNAP ASN1 area_of_interest_item_s to common type.
 /// \param[in] asn1_aoi The XNAP ASN1 area of interest item.
-/// \return The common area of interest item.
-inline area_of_interest_item asn1_to_area_of_interest_item(const asn1::xnap::area_of_interest_item_s& asn1_aoi)
+/// \return The common area of interest item, or an error if a PLMN identity is invalid.
+inline expected<area_of_interest_item>
+asn1_to_area_of_interest_item(const asn1::xnap::area_of_interest_item_s& asn1_aoi)
 {
   area_of_interest_item aoi_item;
   aoi_item.location_report_ref_id = asn1_aoi.request_ref_id;
 
   for (const auto& asn1_tai : asn1_aoi.list_of_tai_sin_ao_i) {
+    expected<plmn_identity> plmn = plmn_identity::from_bytes(asn1_tai.plmn_id.to_bytes());
+    if (not plmn.has_value()) {
+      return make_unexpected(plmn.error());
+    }
     tai_t tai;
-    tai.plmn_id = plmn_identity::from_bytes(asn1_tai.plmn_id.to_bytes()).value();
+    tai.plmn_id = plmn.value();
     tai.tac     = asn1_tai.tac.to_number();
     aoi_item.aio.tai_list.push_back(tai);
   }
@@ -900,8 +905,12 @@ inline area_of_interest_item asn1_to_area_of_interest_item(const asn1::xnap::are
     if (asn1_cell.ng_ran_cell_id.type() != asn1::xnap::ng_ran_cell_id_c::types_opts::nr) {
       continue;
     }
+    expected<plmn_identity> plmn = plmn_identity::from_bytes(asn1_cell.plmn_id.to_bytes());
+    if (not plmn.has_value()) {
+      return make_unexpected(plmn.error());
+    }
     nr_cell_global_id_t cgi;
-    cgi.plmn_id = plmn_identity::from_bytes(asn1_cell.plmn_id.to_bytes()).value();
+    cgi.plmn_id = plmn.value();
     cgi.nci     = nr_cell_identity::create(asn1_cell.ng_ran_cell_id.nr().to_number()).value();
     aoi_item.aio.cell_list.push_back(cgi);
   }
@@ -910,9 +919,13 @@ inline area_of_interest_item asn1_to_area_of_interest_item(const asn1::xnap::are
     if (asn1_ran_node.global_ng_ran_node_id.type() != asn1::xnap::global_ng_ran_node_id_c::types_opts::gnb) {
       continue;
     }
-    const auto&         asn1_gnb = asn1_ran_node.global_ng_ran_node_id.gnb();
+    const auto&             asn1_gnb = asn1_ran_node.global_ng_ran_node_id.gnb();
+    expected<plmn_identity> plmn     = plmn_identity::from_bytes(asn1_gnb.plmn_id.to_bytes());
+    if (not plmn.has_value()) {
+      return make_unexpected(plmn.error());
+    }
     cu_cp_global_gnb_id gnb;
-    gnb.plmn_id = plmn_identity::from_bytes(asn1_gnb.plmn_id.to_bytes()).value();
+    gnb.plmn_id = plmn.value();
     if (asn1_gnb.gnb_id.type() == asn1::xnap::gnb_id_choice_c::types_opts::gnb_id) {
       gnb.gnb_id.id         = asn1_gnb.gnb_id.gnb_id().to_number();
       gnb.gnb_id.bit_length = asn1_gnb.gnb_id.gnb_id().length();
@@ -925,15 +938,20 @@ inline area_of_interest_item asn1_to_area_of_interest_item(const asn1::xnap::are
 
 /// \brief Convert XNAP ASN1 location_report_info_s to common type.
 /// \param[in] asn1_info The XNAP ASN1 location reporting information.
-/// \return The common location report request type.
-inline location_report_request asn1_to_location_report_info(const asn1::xnap::location_report_info_s& asn1_info)
+/// \return The common location report request type, or an error if an area of interest is invalid.
+inline expected<location_report_request>
+asn1_to_location_report_info(const asn1::xnap::location_report_info_s& asn1_info)
 {
   location_report_request req;
   req.location_reporting_type = asn1_to_location_reporting_event_type(asn1_info.event_type);
   req.location_report_area    = location_report_request::report_area::cell;
 
   for (const auto& asn1_aoi_item : asn1_info.area_of_interest) {
-    req.area_of_interest_list.push_back(asn1_to_area_of_interest_item(asn1_aoi_item));
+    expected<area_of_interest_item> aoi_item = asn1_to_area_of_interest_item(asn1_aoi_item);
+    if (not aoi_item.has_value()) {
+      return make_unexpected(aoi_item.error());
+    }
+    req.area_of_interest_list.push_back(aoi_item.value());
   }
 
   return req;

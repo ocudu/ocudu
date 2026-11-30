@@ -118,3 +118,68 @@ TEST(xnap_asn1_converters_test, cause_with_choice_extension_is_converted_to_unsp
   ASSERT_TRUE(std::holds_alternative<xnap_cause_misc_t>(cause));
   EXPECT_EQ(std::get<xnap_cause_misc_t>(cause), xnap_cause_misc_t::unspecified);
 }
+
+/// PLMN of the area of interest. It differs from the test PLMN that the common types use as default value.
+static const plmn_identity aoi_plmn = plmn_identity::parse("20893").value();
+
+/// Builds a location reporting information IE with one TAI, one NR cell and one gNB in the area of interest.
+static asn1::xnap::location_report_info_s generate_asn1_location_report_info()
+{
+  asn1::xnap::location_report_info_s asn1_info;
+  asn1_info.event_type.value = asn1::xnap::event_type_opts::report_upon_change_of_serving_cell;
+
+  asn1::xnap::area_of_interest_item_s asn1_aoi;
+  asn1::xnap::tai_sin_ao_i_item_s     asn1_tai;
+  asn1_tai.plmn_id = aoi_plmn.to_bytes();
+  asn1_tai.tac.from_number(7);
+  asn1_aoi.list_of_tai_sin_ao_i.push_back(asn1_tai);
+
+  asn1::xnap::cellsin_ao_i_item_s asn1_cell;
+  asn1_cell.plmn_id = aoi_plmn.to_bytes();
+  asn1_cell.ng_ran_cell_id.set_nr().from_number(1);
+  asn1_aoi.list_of_cellsin_ao_i.push_back(asn1_cell);
+
+  asn1::xnap::global_ng_ran_nodesin_ao_i_item_s asn1_ran_node;
+  auto&                                         asn1_gnb = asn1_ran_node.global_ng_ran_node_id.set_gnb();
+  asn1_gnb.plmn_id                                       = aoi_plmn.to_bytes();
+  asn1_gnb.gnb_id.set_gnb_id().from_number(411, 22);
+  asn1_aoi.list_of_ran_nodesin_ao_i.push_back(asn1_ran_node);
+
+  asn1_info.area_of_interest.push_back(asn1_aoi);
+  return asn1_info;
+}
+
+/// An area of interest with a valid PLMN in every list is converted.
+TEST(xnap_asn1_converters_test, location_report_info_with_valid_plmns_is_converted)
+{
+  expected<location_report_request> req = asn1_to_location_report_info(generate_asn1_location_report_info());
+
+  ASSERT_TRUE(req.has_value());
+  ASSERT_EQ(req.value().area_of_interest_list.size(), 1);
+  const area_of_interest& aoi = req.value().area_of_interest_list[0].aio;
+  ASSERT_EQ(aoi.tai_list.size(), 1);
+  ASSERT_EQ(aoi.cell_list.size(), 1);
+  ASSERT_EQ(aoi.ran_node_list.size(), 1);
+  EXPECT_EQ(aoi.tai_list[0].plmn_id, aoi_plmn);
+  EXPECT_EQ(aoi.cell_list[0].plmn_id, aoi_plmn);
+  EXPECT_EQ(aoi.ran_node_list[0].plmn_id, aoi_plmn);
+}
+
+/// An area of interest with an invalid PLMN in any of its lists is reported as an error.
+TEST(xnap_asn1_converters_test, location_report_info_with_invalid_plmn_is_rejected)
+{
+  const uint32_t invalid_plmn = 0xffffff;
+
+  asn1::xnap::location_report_info_s invalid_tai = generate_asn1_location_report_info();
+  invalid_tai.area_of_interest[0].list_of_tai_sin_ao_i[0].plmn_id.from_number(invalid_plmn);
+  EXPECT_FALSE(asn1_to_location_report_info(invalid_tai).has_value());
+
+  asn1::xnap::location_report_info_s invalid_cell = generate_asn1_location_report_info();
+  invalid_cell.area_of_interest[0].list_of_cellsin_ao_i[0].plmn_id.from_number(invalid_plmn);
+  EXPECT_FALSE(asn1_to_location_report_info(invalid_cell).has_value());
+
+  asn1::xnap::location_report_info_s invalid_gnb = generate_asn1_location_report_info();
+  invalid_gnb.area_of_interest[0].list_of_ran_nodesin_ao_i[0].global_ng_ran_node_id.gnb().plmn_id.from_number(
+      invalid_plmn);
+  EXPECT_FALSE(asn1_to_location_report_info(invalid_gnb).has_value());
+}
