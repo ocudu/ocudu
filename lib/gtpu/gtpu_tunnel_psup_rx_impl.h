@@ -87,7 +87,8 @@ protected:
     }
 
     // Limit UE to AMBR.
-    if (not config.ignore_ue_ambr && not config.ue_ambr_limiter->consume(pdu.buf.length())) {
+    if (not config.ignore_ue_ambr && pdu.hdr.message_type == GTPU_MSG_DATA_PDU &&
+        not config.ue_ambr_limiter->consume(pdu.buf.length())) {
       if (not config.warn_on_drop) {
         logger.log_info("Dropped GTP-U PDU. UE went over UE-AMBR");
       } else {
