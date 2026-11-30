@@ -408,10 +408,10 @@ and does not make the remainder invalid. The harness takes at most 16 steps from
 | 13   | NGAP PDU from the AMF, the payload, pointed at the UE                                                      |
 
 Only the RRC messages of steps 0 to 2 and 12 and the NGAP messages of step 13 are mutated; the other steps are messages
-the harness builds, which start a procedure that the messages after them then answer. Most UL-DCCH messages are only handled while a procedure waits for
-them: a `UECapabilityInformation`, for example, only reaches the capability decoding after the `UECapabilityEnquiry` of
-step 4, and a `RRCReconfigurationComplete` only completes something after step 5, 6 or 7. A single message per input
-cannot express that, and neither can the bring-up states alone.
+the harness builds, which start a procedure that the messages after them then answer. Most UL-DCCH messages are only
+handled while a procedure waits for them: a `UECapabilityInformation`, for example, only reaches the capability decoding
+after the `UECapabilityEnquiry` of step 4, and a `RRCReconfigurationComplete` only completes something after step 5, 6
+or 7. A single message per input cannot express that, and neither can the bring-up states alone.
 
 The RRC transaction IDs the CU-CP uses are deterministic per UE, so the seeds answer each procedure with the ID it
 expects; see `tests/fuzz/cu_cp/seeds.py`.
@@ -698,7 +698,7 @@ docker run --rm --privileged \
             -DENABLE_BACKWARD=OFF \
             -DENABLE_WERROR=OFF
         ninja -C /build fuzz_targets
-        PATH=/build/tests/fuzz/mac:/build/tests/fuzz/ofh:/build/tests/fuzz/ngap:/build/tests/fuzz/rrc:/build/tests/fuzz/gtpu:/build/tests/fuzz/e1ap:/build/tests/fuzz/f1ap:\$PATH \
+        PATH=/build/tests/fuzz/mac:/build/tests/fuzz/ofh:/build/tests/fuzz/ngap:/build/tests/fuzz/rrc:/build/tests/fuzz/cu_cp:/build/tests/fuzz/gtpu:/build/tests/fuzz/e1ap:/build/tests/fuzz/f1ap:\$PATH \
             FUZZ_OUTPUT_DIR=/findings \
             FUZZ_CORPUS_DIR=/build/tests/fuzz/corpus \
             tests/fuzz/run_fuzzers.sh

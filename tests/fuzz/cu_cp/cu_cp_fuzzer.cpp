@@ -140,6 +140,10 @@ void inject_ngap_pdu(const fuzz_ue& ue, span<const uint8_t> payload)
   }
   g_state->amf.push_tx_pdu(msg);
   g_state->drain();
+  // A HandoverRequest creates a target UE for an NG handover from another gNB, which the UE must not follow.
+  for (handover_target& target : g_state->handover_targets) {
+    target.from_amf = true;
+  }
 }
 
 void run_step(fuzz_ue& ue, const step& s)

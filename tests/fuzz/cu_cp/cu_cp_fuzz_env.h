@@ -491,6 +491,8 @@ struct handover_target {
   /// PCI and SSB ARFCN of the target cell, from which the UE derives the keys it uses there.
   pci_t    pci;
   unsigned ssb_arfcn;
+  /// Whether a HandoverRequest of the AMF created the target, for an NG handover the UE takes no part in.
+  bool from_amf = false;
 };
 
 /// Build the CellGroupConfig a DU reports for the target UE of a handover: the one of the test helpers, with the
@@ -1118,7 +1120,12 @@ private:
   /// PDCP entities that start over, which is what the CU-CP expects from the RRCReconfigurationComplete on.
   void follow_handover()
   {
+    std::vector<handover_target> amf_targets;
     for (const handover_target& target : state.handover_targets) {
+      if (target.from_amf) {
+        amf_targets.push_back(target);
+        continue;
+      }
       if (not cu_ue_id.has_value() or state.released_du_ue_ids.count(to_underlying(target.du_ue_id)) != 0) {
         // The handover failed before the UE could move.
         continue;
@@ -1133,7 +1140,8 @@ private:
         srb2_pdcp = make_srb_pdcp(srb_id_t::srb2);
       }
     }
-    state.handover_targets.clear();
+    // The targets of the AMF stay until the UE is destroyed, which releases them.
+    state.handover_targets = std::move(amf_targets);
   }
 
   /// Whether the UE is still up and known to the AMF, so that an AMF message can address it.
