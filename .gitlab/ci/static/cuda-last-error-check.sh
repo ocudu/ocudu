@@ -30,7 +30,16 @@ if [ -n "${peeks}" ]; then
   exit_code=1
 fi
 
-discards=$(echo "${files}" | tr '\n' '\0' | xargs -0 grep -Hn '^[[:space:]]*\(::\)\?cudaGetLastError[[:space:]]*()[[:space:]]*;')
+# A discard is a call whose result nobody takes, wherever the statement sits on the line. What is
+# not a discard is blanked out first: commented-out text, and the forms that do take the result,
+# which are (void), an assignment and a return. A line carrying both a deliberate discard and a
+# forgotten one is therefore still reported.
+call='(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;'
+discards=$(echo "${files}" | tr '\n' '\0' | xargs -0 grep -HnE "${call}" |
+    sed -E 's;/\*[^*]*\*/;;g' |
+    sed -E 's;//.*;;' |
+    sed -E "s/(\(void\)|=|return)[[:space:]]*${call}//g" |
+    grep -E "${call}")
 if [ -n "${discards}" ]; then
   echo "${discards}"
   echo "::error::A discarded cudaGetLastError() has to say so, write (void)cudaGetLastError()"

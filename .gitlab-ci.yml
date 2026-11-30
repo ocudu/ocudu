@@ -359,6 +359,10 @@ cuda-last-error:
           - "apps/**/*gpu*"
           - cmake/modules/add_cuda_test.cmake
           - cmake/modules/FindVkFFT.cmake
+          # The check itself, so that a change to it is checked by it.
+          - .gitlab/ci/static/cuda-last-error-check.sh
+          - .gitlab/ci-shared/static.yml
+          - .gitlab-ci.yml
   needs:
     - job: trigger static
       optional: true
