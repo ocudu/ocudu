@@ -35,8 +35,9 @@ static trp_information_failure_t create_trp_info_failure(const f1ap_cause_t& cau
 
 /// \brief Creates common type TRP info response.
 /// \param[in] asn1_resp The ASN.1 TRP info response.
-/// \return The TRP info response PDU.
-static trp_information_response_t create_trp_info_response(const asn1::f1ap::trp_info_resp_s& asn1_resp);
+/// \return The TRP info response PDU, or an error that describes the invalid IE.
+static expected<trp_information_response_t, std::string>
+create_trp_info_response(const asn1::f1ap::trp_info_resp_s& asn1_resp);
 
 /// \brief Convert the DL PRS muting pattern from ASN.1 to common type.
 static dl_prs_muting_pattern_t
@@ -116,8 +117,15 @@ f1ap_trp_information_exchange_procedure::handle_procedure_outcome()
     logger.warning(
         "\"{}\" failed. Cause: {}", name(), get_cause_str(du_pdu_response.error().value.trp_info_fail()->cause));
   } else {
-    procedure_outcome = create_trp_info_response(du_pdu_response.value().value.trp_info_resp());
-    logger.info("\"{}\" finished successfully", name());
+    expected<trp_information_response_t, std::string> resp =
+        create_trp_info_response(du_pdu_response.value().value.trp_info_resp());
+    if (not resp.has_value()) {
+      procedure_outcome = make_unexpected(create_trp_info_failure(f1ap_cause_radio_network_t::unspecified));
+      logger.warning("\"{}\" failed. Cause: {}", name(), resp.error());
+    } else {
+      procedure_outcome = std::move(resp.value());
+      logger.info("\"{}\" finished successfully", name());
+    }
   }
 
   // Send response to CU-CP.
@@ -132,7 +140,7 @@ trp_information_failure_t create_trp_info_failure(const f1ap_cause_t& cause)
   return fail;
 }
 
-trp_information_response_t create_trp_info_response(const asn1::f1ap::trp_info_resp_s& asn1_resp)
+expected<trp_information_response_t, std::string> create_trp_info_response(const asn1::f1ap::trp_info_resp_s& asn1_resp)
 {
   trp_information_response_t resp;
 
@@ -152,10 +160,14 @@ trp_information_response_t create_trp_info_response(const asn1::f1ap::trp_info_r
         trp_info_type_resp_item = asn1_trp_info_type_resp_item.pci_nr();
       } else if (asn1_trp_info_type_resp_item.type().value ==
                  asn1::f1ap::trp_info_type_resp_item_c::types_opts::options::ng_ran_cgi) {
-        nr_cell_global_id_t cgi = {};
-        cgi.nci = nr_cell_identity::create(asn1_trp_info_type_resp_item.ng_ran_cgi().nr_cell_id.to_number()).value();
-        cgi.plmn_id = plmn_identity::from_bytes(asn1_trp_info_type_resp_item.ng_ran_cgi().plmn_id.to_bytes()).value();
-        trp_info_type_resp_item = cgi;
+        const asn1::f1ap::nr_cgi_s&   asn1_cgi = asn1_trp_info_type_resp_item.ng_ran_cgi();
+        expected<nr_cell_global_id_t> cgi      = cgi_from_asn1(asn1_cgi);
+        if (not cgi.has_value()) {
+          return make_unexpected(fmt::format("Invalid NR CGI in TRP information. plmn={} nci={:#x}",
+                                             asn1_cgi.plmn_id.to_string(),
+                                             asn1_cgi.nr_cell_id.to_number()));
+        }
+        trp_info_type_resp_item = cgi.value();
       } else if (asn1_trp_info_type_resp_item.type().value ==
                  asn1::f1ap::trp_info_type_resp_item_c::types_opts::options::nr_arfcn) {
         trp_info_type_resp_item = asn1_trp_info_type_resp_item.nr_arfcn();
