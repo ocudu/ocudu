@@ -146,7 +146,11 @@ protected:
       }
 
       logger.log_info("Received GTP-U end marker. qos={}", pdu_session_info.qos_flow_id);
+      if (reordering_timer.is_running()) {
+        deliver_all_sdus();
+      }
       lower_dn.on_end_marker_received(pdu_session_info.qos_flow_id);
+      stop();
       return;
     }
 
@@ -264,6 +268,25 @@ protected:
       deliver_sdu(sdu_info);
       rx_window.remove_sn(st.rx_deliv);
 
+      // Update RX_DELIV
+      st.rx_deliv = st.rx_deliv + 1;
+    }
+  }
+
+  void deliver_all_sdus()
+  {
+    if (!rx_state.has_value()) {
+      logger.log_error("Invalid state to deliver all SDUs. rx_state=[{}]", rx_state);
+      return;
+    }
+    auto& st = *rx_state;
+
+    while (st.rx_deliv != st.rx_next) {
+      if (rx_window.has_sn(st.rx_deliv)) {
+        gtpu_rx_sdu_info& sdu_info = rx_window[st.rx_deliv];
+        deliver_sdu(sdu_info);
+        rx_window.remove_sn(st.rx_deliv);
+      }
       // Update RX_DELIV
       st.rx_deliv = st.rx_deliv + 1;
     }
