@@ -45,7 +45,7 @@ TEST(ofh_uplane_prach_data_flow_notifier, empty_context_does_not_notify)
 
   sender.notify_prach(slot);
 
-  ASSERT_TRUE(repo->get(slot).empty());
+  ASSERT_EQ(repo->get_reception_info(slot).nof_re, 0U);
   ASSERT_FALSE(notifier->has_new_uplink_symbol_function_been_called());
   ASSERT_FALSE(notifier->has_new_prach_function_been_called());
 }
@@ -80,7 +80,7 @@ TEST(ofh_uplane_prach_data_flow_notifier, unwritten_buffer_does_not_notify)
   repo->process_pending_contexts();
   sender.notify_prach(slot);
 
-  ASSERT_FALSE(repo->get(slot).empty());
+  ASSERT_NE(repo->get_reception_info(slot).nof_re, 0U);
   ASSERT_FALSE(notifier->has_new_uplink_symbol_function_been_called());
   ASSERT_FALSE(notifier->has_new_prach_function_been_called());
 }
@@ -116,7 +116,7 @@ TEST(ofh_uplane_prach_data_flow_notifier, completed_long_prach_buffer_triggers_n
   repo->add(
       context, prach_buffer_pool->get(), ocudulog::fetch_basic_logger("TEST"), make_prach_occasion_mappings(0, 1));
   repo->process_pending_contexts();
-  ASSERT_FALSE(repo->get(slot).empty());
+  ASSERT_NE(repo->get_reception_info(slot).nof_re, 0U);
 
   // Fill the grid.
   ASSERT_TRUE(repo->write_iq(slot, port, symbol, 0, samples));
@@ -124,7 +124,7 @@ TEST(ofh_uplane_prach_data_flow_notifier, completed_long_prach_buffer_triggers_n
   sender.notify_prach(slot);
 
   // Assert that the context is cleared when it is notified.
-  ASSERT_TRUE(repo->get(slot).empty());
+  ASSERT_EQ(repo->get_reception_info(slot).nof_re, 0U);
 
   // Assert the notification.
   ASSERT_FALSE(notifier->has_new_uplink_symbol_function_been_called());
@@ -161,7 +161,7 @@ TEST(ofh_uplane_prach_data_flow_notifier, completed_short_prach_buffer_triggers_
   repo->add(
       context, prach_buffer_pool->get(), ocudulog::fetch_basic_logger("TEST"), make_prach_occasion_mappings(0, 12));
   repo->process_pending_contexts();
-  ASSERT_FALSE(repo->get(slot).empty());
+  ASSERT_NE(repo->get_reception_info(slot).nof_re, 0U);
 
   // Fill the grid.
   for (unsigned i = 0; i != 12; ++i) {
@@ -171,7 +171,7 @@ TEST(ofh_uplane_prach_data_flow_notifier, completed_short_prach_buffer_triggers_
   sender.notify_prach(slot);
 
   // Assert that the context is cleared when it is notified.
-  ASSERT_TRUE(repo->get(slot).empty());
+  ASSERT_EQ(repo->get_reception_info(slot).nof_re, 0U);
 
   // Assert the notification.
   ASSERT_FALSE(notifier->has_new_uplink_symbol_function_been_called());

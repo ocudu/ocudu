@@ -47,6 +47,13 @@ prach_buffer_context make_buffer_context(prach_format_type format, unsigned nof_
                               .nof_preamble_indices  = 64};
 }
 
+/// Returns true if every RE of the given PRACH buffer symbol of the first port holds the given value.
+bool symbol_holds(const prach_buffer& buffer, unsigned i_td_occasion, unsigned i_symbol, cbf16_t value)
+{
+  span<const cbf16_t> symbol = buffer.get_symbol(0, i_td_occasion, 0, i_symbol);
+  return std::all_of(symbol.begin(), symbol.end(), [value](cbf16_t re) { return re == value; });
+}
+
 } // namespace
 
 TEST(prach_context_test, symbol_is_written_to_the_occasion_it_belongs_to)
@@ -63,10 +70,8 @@ TEST(prach_context_test, symbol_is_written_to_the_occasion_it_belongs_to)
   bool written = context.write_iq(0, 4, 0, samples);
 
   EXPECT_TRUE(written);
-  EXPECT_EQ(buffer.get_symbol(0, 2, 0, 0)[0], cbf16_t(1, 0));
-  EXPECT_EQ(buffer.get_symbol(0, 0, 0, 0)[0], cbf16_t(0, 0));
-  EXPECT_TRUE(context.get_symbol_re_written(4)[0].all());
-  EXPECT_TRUE(context.get_symbol_re_written(0)[0].none());
+  EXPECT_TRUE(symbol_holds(buffer, 2, 0, cbf16_t(1, 0)));
+  EXPECT_TRUE(symbol_holds(buffer, 0, 0, cbf16_t(0, 0)));
 }
 
 TEST(prach_context_test, buffer_is_complete_only_when_every_occasion_is_written)
@@ -92,6 +97,7 @@ TEST(prach_context_test, symbol_between_two_occasions_is_dropped)
 {
   prach_short_buffer_pool pool;
   shared_prach_buffer     buffer_ptr = pool.get();
+  prach_buffer&           buffer     = *buffer_ptr;
   std::vector<cbf16_t>    samples(buffer_ptr->get_sequence_length(), cbf16_t(1, 0));
   prach_slot_context      context(
       make_prach_occasion_mappings(0, 4, 6, 2), make_buffer_context(prach_format_type::C2, 2), std::move(buffer_ptr));
@@ -100,13 +106,14 @@ TEST(prach_context_test, symbol_between_two_occasions_is_dropped)
   EXPECT_FALSE(context.write_iq(0, 4, 0, samples));
   // Symbol 6 is symbol 0 of occasion 1.
   EXPECT_TRUE(context.write_iq(0, 6, 0, samples));
-  EXPECT_TRUE(context.get_symbol_re_written(6)[0].all());
+  EXPECT_TRUE(symbol_holds(buffer, 1, 0, cbf16_t(1, 0)));
 }
 
 TEST(prach_context_test, buffer_with_gaps_is_complete_only_when_every_occasion_is_written)
 {
   prach_short_buffer_pool pool;
   shared_prach_buffer     buffer_ptr = pool.get();
+  prach_buffer&           buffer     = *buffer_ptr;
   std::vector<cbf16_t>    samples(buffer_ptr->get_sequence_length(), cbf16_t(1, 0));
   // Two C2 occasions: PRACH Symbols 0-3 and 6-9.
   prach_slot_context context(
@@ -118,7 +125,7 @@ TEST(prach_context_test, buffer_with_gaps_is_complete_only_when_every_occasion_i
   EXPECT_FALSE(context.try_getting_complete_prach_buffer().has_value());
 
   ASSERT_TRUE(context.write_iq(0, 9, 0, samples));
-  EXPECT_TRUE(context.get_symbol_re_written(9)[0].all());
+  EXPECT_TRUE(symbol_holds(buffer, 1, 3, cbf16_t(1, 0)));
   EXPECT_TRUE(context.try_getting_complete_prach_buffer().has_value());
 }
 
@@ -145,8 +152,7 @@ TEST(prach_context_test, occasions_are_counted_from_a_non_zero_start_symbol)
 
   // The three occasions span symbols 2 to 7, so symbol 6 is symbol 0 of occasion 2.
   EXPECT_TRUE(context.write_iq(0, 6, 0, samples));
-  EXPECT_EQ(buffer.get_symbol(0, 2, 0, 0)[0], cbf16_t(1, 0));
-  EXPECT_TRUE(context.get_symbol_re_written(6)[0].all());
+  EXPECT_TRUE(symbol_holds(buffer, 2, 0, cbf16_t(1, 0)));
   // Symbol 1 precedes the first occasion and symbol 8 follows the last one.
   EXPECT_FALSE(context.write_iq(0, 1, 0, samples));
   EXPECT_FALSE(context.write_iq(0, 8, 0, samples));

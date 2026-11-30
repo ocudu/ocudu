@@ -387,9 +387,9 @@ TEST_F(ofh_uplink_request_handler_impl_fixture, short_preamble_context_is_stored
   handler.handle_prach_occasion(context, prach_pool->get());
   ul_prach_repo->process_pending_contexts();
 
-  const prach_slot_context stored_entry = ul_prach_repo->get(context.slot);
-  ASSERT_FALSE(stored_entry.empty());
-  ASSERT_EQ(stored_entry.get_context().nof_td_occasions, 1U);
+  auto stored_entry = ul_prach_repo->pop_prach_buffer(context.slot);
+  ASSERT_TRUE(stored_entry.has_value());
+  ASSERT_EQ(stored_entry->context.nof_td_occasions, 1U);
 }
 
 TEST_F(ofh_uplink_request_handler_impl_fixture, handle_late_prach_request_does_not_generate_cplane_message)
@@ -415,7 +415,7 @@ TEST_F(ofh_uplink_request_handler_impl_fixture, handle_late_prach_request_does_n
   // Assert data flow.
   ASSERT_FALSE(data_flow_prach->has_enqueue_section_type_1_method_been_called());
   ASSERT_FALSE(data_flow_prach->has_enqueue_section_type_3_method_been_called());
-  ASSERT_TRUE(ul_prach_repo->get(context.slot).empty());
+  ASSERT_FALSE(ul_prach_repo->pop_prach_buffer(context.slot).has_value());
   ASSERT_FALSE(notifier_spy.is_downlink_late());
   ASSERT_FALSE(notifier_spy.is_downlink_late());
   ASSERT_FALSE(notifier_spy.is_uplink_late());
@@ -571,12 +571,12 @@ TEST_F(ofh_uplink_request_handler_impl_fixture, stored_context_keeps_every_occas
   prach_buffer_context context = make_a1_context(3);
   handle_prach_request(context, true, true);
 
-  const prach_slot_context stored_entry = ul_prach_repo->get(context.slot);
-  ASSERT_FALSE(stored_entry.empty());
-  EXPECT_EQ(stored_entry.get_context().nof_td_occasions, 3U);
+  auto stored_entry = ul_prach_repo->pop_prach_buffer(context.slot);
+  ASSERT_TRUE(stored_entry.has_value());
+  EXPECT_EQ(stored_entry->context.nof_td_occasions, 3U);
 }
 
-TEST_F(ofh_uplink_request_handler_impl_fixture, stored_occasion_mappings_match_the_requested_prach_symbols)
+TEST_F(ofh_uplink_request_handler_impl_fixture, stored_occasions_match_the_requested_prach_symbols)
 {
   // Format A1 has back-to-back occasions, while format C2 has four PRACH Symbols every six symbols, leaving a gap of
   // two symbols between occasions.
@@ -590,17 +590,31 @@ TEST_F(ofh_uplink_request_handler_impl_fixture, stored_occasion_mappings_match_t
   for (const auto& [context, expected] : test_cases) {
     handle_prach_request(context, true, true);
 
-    span<const data_flow_cplane_scheduling_prach_context> messages     = data_flow_prach->get_prach_contexts();
-    const prach_slot_context                              stored_entry = ul_prach_repo->get(context.slot);
-    span<const prach_occasion_mapping>                    occasions    = stored_entry.get_occasion_mappings();
+    span<const data_flow_cplane_scheduling_prach_context> messages = data_flow_prach->get_prach_contexts();
     ASSERT_EQ(messages.size(), expected.size()) << "format=" << to_string(context.format);
-    ASSERT_EQ(occasions.size(), expected.size()) << "format=" << to_string(context.format);
+
+    // The repository accepts exactly the requested symbols, each one written with its own value.
+    std::vector<cbf16_t> samples(ul_prach_repo->get_reception_info(context.slot).nof_re);
+    for (unsigned symbol = 0; symbol != MAX_NSYMB_PER_SLOT; ++symbol) {
+      bool requested = std::any_of(expected.begin(), expected.end(), [symbol](const ofdm_symbol_range& range) {
+        return range.contains(symbol);
+      });
+      std::fill(samples.begin(), samples.end(), cbf16_t(symbol + 1, 0));
+      EXPECT_EQ(ul_prach_repo->write_iq(context.slot, 0, symbol, 0, samples), requested)
+          << "format=" << to_string(context.format) << " symbol=" << symbol;
+    }
+
+    auto stored_entry = ul_prach_repo->pop_prach_buffer(context.slot);
+    ASSERT_TRUE(stored_entry.has_value());
+    const prach_buffer& buffer = *stored_entry->buffer;
 
     for (unsigned i_occasion = 0; i_occasion != expected.size(); ++i_occasion) {
-      EXPECT_EQ(occasions[i_occasion].ofh_symbols, expected[i_occasion])
-          << "format=" << to_string(context.format) << " occasion=" << i_occasion;
-      EXPECT_EQ(occasions[i_occasion].metadata.td_occasion, i_occasion)
-          << "format=" << to_string(context.format) << " occasion=" << i_occasion;
+      // Each requested symbol lands in the PRACH buffer occasion with the same index as its C-Plane message.
+      for (unsigned i_symbol = 0, e = expected[i_occasion].length(); i_symbol != e; ++i_symbol) {
+        EXPECT_EQ(buffer.get_symbol(0, i_occasion, 0, i_symbol)[0],
+                  cbf16_t(expected[i_occasion].start() + i_symbol + 1, 0))
+            << "format=" << to_string(context.format) << " occasion=" << i_occasion << " symbol=" << i_symbol;
+      }
       EXPECT_EQ(messages[i_occasion].start_symbol, expected[i_occasion].start())
           << "format=" << to_string(context.format) << " occasion=" << i_occasion;
       EXPECT_EQ(messages[i_occasion].nof_repetitions, expected[i_occasion].length())
@@ -624,9 +638,9 @@ TEST_F(ofh_uplink_request_handler_impl_fixture, single_message_and_single_occasi
   EXPECT_EQ(messages[0].nof_repetitions, 2U);
   EXPECT_EQ(messages[0].uplane_symbols, ofdm_symbol_range(0, 2));
 
-  const prach_slot_context stored_entry = ul_prach_repo->get(context.slot);
-  ASSERT_FALSE(stored_entry.empty());
-  EXPECT_EQ(stored_entry.get_context().nof_td_occasions, 1U);
+  auto stored_entry = ul_prach_repo->pop_prach_buffer(context.slot);
+  ASSERT_TRUE(stored_entry.has_value());
+  EXPECT_EQ(stored_entry->context.nof_td_occasions, 1U);
 }
 
 TEST_F(ofh_uplink_request_handler_impl_fixture, single_occasion_is_requested_when_enabled_without_prach_cplane)
@@ -637,9 +651,9 @@ TEST_F(ofh_uplink_request_handler_impl_fixture, single_occasion_is_requested_whe
   EXPECT_FALSE(data_flow_prach->has_enqueue_section_type_3_method_been_called());
   EXPECT_TRUE(data_flow_prach->get_prach_contexts().empty());
 
-  const prach_slot_context stored_entry = ul_prach_repo->get(context.slot);
-  ASSERT_FALSE(stored_entry.empty());
-  EXPECT_EQ(stored_entry.get_context().nof_td_occasions, 1U);
+  auto stored_entry = ul_prach_repo->pop_prach_buffer(context.slot);
+  ASSERT_TRUE(stored_entry.has_value());
+  EXPECT_EQ(stored_entry->context.nof_td_occasions, 1U);
 }
 
 TEST_F(ofh_uplink_request_handler_impl_fixture, single_occasion_message_is_unchanged_when_enabled)

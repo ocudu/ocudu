@@ -95,9 +95,6 @@ public:
     return std::all_of(re_written.begin(), re_written.end(), [](const auto& port) { return port.all(); });
   }
 
-  /// Returns the REs written, indexed by port.
-  span<const bounded_bitset<prach_constants::LONG_SEQUENCE_LENGTH>> get_re_written() const { return re_written; }
-
 private:
   span<cbf16_t> get_buffer_symbol(prach_buffer& buffer, unsigned port) const
   {
@@ -141,10 +138,10 @@ public:
   prach_slot_context() = default;
 
   /// Builds one symbol context per symbol of the given occasion mappings and zeroes their PRACH buffer symbols.
-  prach_slot_context(span<const prach_occasion_mapping> occasions_,
+  prach_slot_context(span<const prach_occasion_mapping> occasions,
                      const prach_buffer_context&        context,
                      shared_prach_buffer                buffer) :
-    context_info({.context = context, .buffer = std::move(buffer)}), occasions(occasions_.begin(), occasions_.end())
+    context_info({.context = context, .buffer = std::move(buffer)})
   {
     prach_preamble_information preamble_info =
         is_long_preamble(context.format)
@@ -159,6 +156,8 @@ public:
 
     // Build the mapping between received OFH symbols and the respective PRACH buffer context.
     for (const prach_occasion_mapping& occasion : occasions) {
+      first_ofh_symbol = std::min(first_ofh_symbol, occasion.ofh_symbols.start());
+
       uint8_t buffer_symbol = 0;
       for (uint8_t ofh_symbol = occasion.ofh_symbols.start(), end = occasion.ofh_symbols.stop(); ofh_symbol != end;
            ++ofh_symbol) {
@@ -169,49 +168,24 @@ public:
     }
   }
 
-  prach_slot_context(const prach_slot_context& other) { *this = other; }
-
-  prach_slot_context& operator=(const prach_slot_context& other)
-  {
-    context_info.context = other.context_info.context;
-    context_info.buffer  = other.context_info.buffer.clone();
-    occasions            = other.occasions;
-    symbols              = other.symbols;
-    nof_re               = other.nof_re;
-    offset_to_first_re   = other.offset_to_first_re;
-    return *this;
-  }
-
   prach_slot_context(prach_slot_context&& other)            = default;
   prach_slot_context& operator=(prach_slot_context&& other) = default;
 
   /// Returns true if this context holds no PRACH buffer.
   bool empty() const { return context_info.buffer == nullptr; }
 
-  /// Returns the PRACH buffer context.
-  const prach_buffer_context& get_context() const { return context_info.context; }
-
-  /// Returns the occasion mappings filled by this context.
-  span<const prach_occasion_mapping> get_occasion_mappings() const { return occasions; }
-
   /// Returns the parameters needed to place the received PRBs, or an empty result if there is no PRACH buffer.
   prach_reception_info get_reception_info() const
   {
-    if (empty() || occasions.empty()) {
+    if (empty() || symbols.empty()) {
       return {};
     }
 
     return {.nof_re             = nof_re,
             .offset_to_first_re = offset_to_first_re,
             .nof_ports          = context_info.buffer->get_max_nof_ports(),
-            .first_ofh_symbol   = occasions.front().ofh_symbols.start(),
+            .first_ofh_symbol   = first_ofh_symbol,
             .is_long_format     = is_long_preamble(context_info.context.format)};
-  }
-
-  /// Returns the REs written in the given symbol of the slot, indexed by port.
-  span<const bounded_bitset<prach_constants::LONG_SEQUENCE_LENGTH>> get_symbol_re_written(unsigned ofh_symbol) const
-  {
-    return symbols[ofh_symbol].get_re_written();
   }
 
   /// \brief Writes the given IQ data in the given symbol of the slot and port.
@@ -254,14 +228,14 @@ public:
 private:
   /// PRACH buffer and its context.
   prach_context_information context_info;
-  /// Occasion mappings filled by this context.
-  prach_occasion_mappings occasions;
   /// Reception context of each requested OFH symbol of the slot, indexed by that symbol.
   slotted_array<prach_symbol_context, MAX_NSYMB_PER_SLOT> symbols;
   /// Number of REs of one PRACH symbol.
   unsigned nof_re = 0;
   /// Offset to the first PRACH RE.
   unsigned offset_to_first_re = 0;
+  /// First requested symbol of the slot.
+  uint8_t first_ofh_symbol = MAX_NSYMB_PER_SLOT;
 };
 
 /// PRACH context repository.
@@ -334,13 +308,6 @@ public:
   {
     std::lock_guard<std::mutex> lock(mutex);
     return entry(slot).get_reception_info();
-  }
-
-  /// Returns a copy of the entry of the repository for the given slot.
-  prach_slot_context get(slot_point slot) const
-  {
-    std::lock_guard<std::mutex> lock(mutex);
-    return entry(slot);
   }
 
   /// \brief Tries to pop a complete PRACH buffer from the repository.
