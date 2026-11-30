@@ -9,6 +9,7 @@
 #include "ocudu/adt/expected.h"
 #include "ocudu/support/cli11_utils.h"
 #include "ocudu/support/error_handling.h"
+#include <limits>
 
 using namespace ocudu;
 
@@ -16,7 +17,7 @@ static void configure_cli11_main_pool_threads_args(CLI::App& app, main_thread_po
 {
   add_option(app, "--nof_threads", config.nof_threads, "Number of threads for processing upper PHY and upper layers.")
       ->capture_default_str()
-      ->check(CLI::Number);
+      ->check(CLI::Range(1U, std::numeric_limits<unsigned>::max()));
   add_option(app, "--task_queue_size", config.task_queue_size, "Main thread pool task queue size.")
       ->capture_default_str()
       ->check(CLI::Number);

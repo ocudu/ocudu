@@ -3,3 +3,4 @@
 # SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 add_subdirectory(remote_control)
+add_subdirectory(worker_manager)

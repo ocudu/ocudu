@@ -10,13 +10,26 @@ using namespace ocudu;
 
 bool ocudu::validate_expert_execution_appconfig(const expert_execution_appconfig& config)
 {
-  // Ensure the number of non-real time threads does not exceed the number of CPU cores
+  // Ensure the number of non-real time threads does not exceed the number of CPU cores.
   auto&    cpu_desc  = cpu_architecture_info::get();
   uint32_t nof_cores = cpu_desc.get_host_nof_available_cpus();
-  if (config.threads.main_pool.nof_threads and config.threads.main_pool.nof_threads.value() > nof_cores) {
-    fmt::print("Invalid expert execution config: main_pool.nof_threads={} must not exceed nof_cores={}\n",
-               config.threads.main_pool.nof_threads.value(),
+  if (config.threads.main_pool.nof_threads.has_value() && (*config.threads.main_pool.nof_threads > nof_cores)) {
+    fmt::print("Invalid expert execution config: the main pool number of threads (i.e., {}) must not exceed the number "
+               "of available CPU cores (i.e., {})\n",
+               *config.threads.main_pool.nof_threads,
                nof_cores);
+    return false;
+  }
+
+  // Ensure the main pool affinity mask, if set, has at least a CPU for each main pool thread.
+  const os_sched_affinity_bitmask& main_pool_mask = config.affinities.main_pool_cpu_cfg.mask;
+  if (config.threads.main_pool.nof_threads.has_value() && main_pool_mask.any() &&
+      (*config.threads.main_pool.nof_threads > main_pool_mask.count())) {
+    fmt::print("Invalid expert execution config: the main pool number of threads (i.e., {}) must not exceed the {} "
+               "CPUs in the main pool affinity mask (i.e., {})\n",
+               *config.threads.main_pool.nof_threads,
+               main_pool_mask.count(),
+               span<const size_t>(main_pool_mask.get_cpu_ids()));
     return false;
   }
 
