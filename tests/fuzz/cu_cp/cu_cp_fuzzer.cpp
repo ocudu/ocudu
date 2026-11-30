@@ -138,11 +138,12 @@ void inject_ngap_pdu(const fuzz_ue& ue, span<const uint8_t> payload)
   if (const std::optional<ran_ue_id_t> ran_ue_id = ue.get_ran_ue_id(); ran_ue_id.has_value()) {
     set_ue_ids(msg.pdu, ran_ue_id.value(), fuzz_ue::get_amf_ue_id());
   }
+  const size_t nof_targets = g_state->handover_targets.size();
   g_state->amf.push_tx_pdu(msg);
   g_state->drain();
   // A HandoverRequest creates a target UE for an NG handover from another gNB, which the UE must not follow.
-  for (handover_target& target : g_state->handover_targets) {
-    target.from_amf = true;
+  for (size_t i = nof_targets, e = g_state->handover_targets.size(); i != e; ++i) {
+    g_state->handover_targets[i].from_amf = true;
   }
 }
 

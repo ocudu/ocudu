@@ -57,7 +57,7 @@ if (NOT Python3_Interpreter_FOUND)
     message(WARNING "Python3 not found, the fuzz seed corpus will not be generated")
 endif ()
 
-# Further seeds files the seeds file loads can follow SEEDS_FILE, so that the corpus is regenerated when they change.
+# List the seeds files that SEEDS_FILE loads after it, so that the corpus is regenerated when they change.
 function(add_fuzz_corpus NAME SEEDS_FILE)
     if (NOT Python3_Interpreter_FOUND)
         return()
