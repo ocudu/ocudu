@@ -30,14 +30,15 @@ if [ -n "${peeks}" ]; then
   exit_code=1
 fi
 
-# A discard is a call whose result nobody takes, wherever the statement sits on the line. What is
-# not a discard is blanked out first: comments and string literals, and the forms that do take the
-# result, which are (void), an assignment and a return. The blanking reads each file from its first
-# line, because a block comment opened on one line hides the lines that follow it. A line carrying
-# both a deliberate discard and a forgotten one is therefore still reported, and the report quotes
-# the line as it is written.
+# A discard is a call whose result nobody takes, wherever the statement sits. What is not a discard
+# is blanked out first: comments, string literals and character literals, and the forms that do take
+# the result, which are (void), an assignment and a return. The blanking reads each file from its
+# first line, because a block comment opened on one line hides the lines that follow it, and it
+# carries the unfinished statement from one line to the next, because an assignment can put the call
+# on a line of its own. A line carrying both a deliberate discard and a forgotten one is therefore
+# still reported, and the report quotes the line as it is written.
 discards=$(echo "${files}" | tr '\n' '\0' | xargs -0 awk '
-function strip(line,   res, quote, block, comment, first, kind, ch) {
+function strip(line,   res, quote, apos, block, comment, first, kind, ch, term) {
   res = ""
   while (length(line) > 0) {
     if (in_block) {
@@ -45,11 +46,12 @@ function strip(line,   res, quote, block, comment, first, kind, ch) {
       if (first == 0) {
         return res
       }
-      line    = substr(line, first + 2)
+      line     = substr(line, first + 2)
       in_block = 0
       continue
     }
     quote   = index(line, "\"")
+    apos    = index(line, "\047")
     block   = index(line, "/*")
     comment = index(line, "//")
     first   = 0
@@ -57,6 +59,10 @@ function strip(line,   res, quote, block, comment, first, kind, ch) {
     if (quote > 0) {
       first = quote
       kind  = "quote"
+    }
+    if (apos > 0 && (first == 0 || apos < first)) {
+      first = apos
+      kind  = "apos"
     }
     if (block > 0 && (first == 0 || block < first)) {
       first = block
@@ -78,6 +84,7 @@ function strip(line,   res, quote, block, comment, first, kind, ch) {
       in_block = 1
       continue
     }
+    term = (kind == "quote") ? "\"" : "\047"
     line = substr(line, first + 1)
     while (length(line) > 0) {
       ch = substr(line, 1, 1)
@@ -86,7 +93,7 @@ function strip(line,   res, quote, block, comment, first, kind, ch) {
         continue
       }
       line = substr(line, 2)
-      if (ch == "\"") {
+      if (ch == term) {
         break
       }
     }
@@ -94,13 +101,25 @@ function strip(line,   res, quote, block, comment, first, kind, ch) {
   }
   return res
 }
+function unfinished(text,   i, ch) {
+  for (i = length(text); i >= 1; i--) {
+    ch = substr(text, i, 1)
+    if (ch == ";" || ch == "{" || ch == "}") {
+      return substr(text, i + 1)
+    }
+  }
+  return text
+}
 FNR == 1 {
   in_block = 0
+  carry    = ""
 }
 {
-  code = strip($0)
-  gsub(/(\(void\)|=|return)[[:space:]]*(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;/, "", code)
-  if (code ~ /(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;/) {
+  statement = carry " " strip($0)
+  carry     = unfinished(statement)
+  taken     = statement
+  gsub(/(\(void\)|=|return)[[:space:]]*(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;/, "", taken)
+  if (taken ~ /(::)?cudaGetLastError[[:space:]]*\([[:space:]]*\)[[:space:]]*;/) {
     printf "%s:%d:%s\n", FILENAME, FNR, $0
   }
 }
