@@ -285,13 +285,14 @@ void data_flow_cplane_scheduling_commands_impl::enqueue_section_type_3_prach_mes
   unsigned bytes_written = cp_builder->build_prach_mixed_numerology_message(ofh_buffer, ofh_ctrl_params);
   unsigned eaxc          = context.eaxc;
 
+  // The entry spans the PRACH symbols of every occasion of the slot, as the messages of all occasions share it.
   prach_cplane_context_repo->add(slot,
                                  eaxc,
                                  {ofh_ctrl_params.radio_hdr.filter_index,
-                                  ofh_ctrl_params.radio_hdr.start_symbol,
+                                  context.uplane_symbols.start(),
                                   ofh_ctrl_params.section_fields.common_fields.prb_start,
                                   ofh_ctrl_params.section_fields.common_fields.nof_prb,
-                                  ofh_ctrl_params.section_fields.common_fields.nof_symbols});
+                                  static_cast<uint8_t>(context.uplane_symbols.length())});
 
   // Add eCPRI header.
   span<uint8_t> ecpri_buffer = buffer.subspan(ether_hdr_size.value(), ecpri_hdr_size.value() + bytes_written);

@@ -25,6 +25,8 @@ struct uplink_request_handler_impl_config {
   unsigned sector;
   /// PRACH Contol-Plane enabled flag.
   bool is_prach_cp_enabled;
+  /// Requests every PRACH time-domain occasion of a slot, one Control-Plane message per occasion.
+  bool is_prach_multiple_td_occasions_enabled = false;
   /// PRACH eAxC.
   static_vector<unsigned, MAX_NOF_SUPPORTED_EAXC> prach_eaxc;
   /// Uplink data eAxC.
@@ -81,6 +83,7 @@ public:
 private:
   ocudulog::basic_logger&                                 logger;
   const bool                                              is_prach_cp_enabled;
+  const bool                                              is_prach_multiple_td_occasions_enabled;
   const cyclic_prefix                                     cp;
   const std::optional<tdd_ul_dl_config_common>            tdd_config;
   const static_vector<unsigned, MAX_NOF_SUPPORTED_EAXC>   prach_eaxc;

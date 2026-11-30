@@ -8,6 +8,7 @@
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ofh/serdes/ofh_message_decoder_properties.h"
 #include "ocudu/ofh/serdes/ofh_uplane_message_decoder.h"
+#include "ocudu/phy/support/support_factories.h"
 #include "ocudu/ran/prach/prach_preamble_information.h"
 #include <gtest/gtest.h>
 #include <tuple>
@@ -200,4 +201,140 @@ TEST_P(data_flow_uplane_uplink_prach_impl_fixture, prbs_outside_prach_range_does
 
   ASSERT_FALSE(notifier->has_new_uplink_symbol_function_been_called());
   ASSERT_FALSE(notifier->has_new_prach_function_been_called());
+}
+
+namespace {
+
+/// Fixture with a PRACH slot holding three time-domain occasions of format A1.
+class data_flow_uplane_uplink_prach_multiple_occasions_fixture : public ::testing::Test
+{
+protected:
+  static constexpr unsigned nof_td_occasions  = 3;
+  static constexpr unsigned nof_burst_symbols = 6;
+  static constexpr unsigned eaxc              = 5;
+  // PRBs scheduled for format A1 when PRACH and PUSCH use 15 kHz.
+  static constexpr unsigned nof_prach_prbs = 12;
+
+  const static_vector<unsigned, MAX_NOF_SUPPORTED_EAXC> ul_eaxc = {5, 1, 2, 3};
+  slot_point                                            slot{0, 0, 1};
+  std::unique_ptr<prach_buffer_pool>                    prach_pool;
+  shared_prach_buffer                                   buffer;
+  std::shared_ptr<uplink_cplane_context_repository> cplane_repo = std::make_shared<uplink_cplane_context_repository>(1);
+  std::shared_ptr<prach_context_repository>         prach_repo  = std::make_shared<prach_context_repository>(1);
+  uplane_rx_symbol_notifier_spy*                    notifier;
+  uplane_message_decoder_spy*                       uplane_decoder;
+  std::unique_ptr<data_flow_uplane_uplink_prach_impl> data_flow;
+
+  data_flow_uplane_uplink_prach_multiple_occasions_fixture()
+  {
+    std::vector<std::unique_ptr<prach_buffer>> buffers;
+    buffers.push_back(create_prach_buffer_short(1, nof_td_occasions, 1));
+    prach_pool = std::make_unique<prach_buffer_pool>(buffers);
+    buffer     = prach_pool->get();
+
+    prach_buffer_context buffer_context{.ports            = {0},
+                                        .slot             = slot,
+                                        .start_symbol     = 0,
+                                        .format           = prach_format_type::A1,
+                                        .nof_td_occasions = nof_td_occasions,
+                                        .nof_fd_occasions = 1,
+                                        .pusch_scs        = subcarrier_spacing::kHz15};
+    prach_repo->add(
+        buffer_context, buffer.clone(), ocudulog::fetch_basic_logger("TEST"), make_prach_occasion_mappings(0, 2, 2, 3));
+    prach_repo->process_pending_contexts();
+
+    // The C-Plane entry spans the whole burst: (3 - 1) * 2 + 2 symbols.
+    ul_cplane_context context = {.filter_index = filter_index_type::ul_prach_preamble_short,
+                                 .start_symbol = 0,
+                                 .prb_start    = 0,
+                                 .nof_prb      = nof_prach_prbs,
+                                 .nof_symbols  = nof_burst_symbols};
+    cplane_repo->add(slot, eaxc, context);
+
+    data_flow_uplane_uplink_prach_impl_dependencies dependencies;
+    dependencies.logger                    = &ocudulog::fetch_basic_logger("TEST");
+    dependencies.prach_cplane_context_repo = cplane_repo;
+    dependencies.prach_context_repo        = prach_repo;
+    auto notifier_ptr                      = std::make_shared<uplane_rx_symbol_notifier_spy>();
+    notifier                               = notifier_ptr.get();
+    dependencies.notifier                  = std::move(notifier_ptr);
+    auto decoder_ptr                       = std::make_unique<uplane_message_decoder_spy>();
+    uplane_decoder                         = decoder_ptr.get();
+    dependencies.uplane_decoder            = std::move(decoder_ptr);
+
+    data_flow = std::make_unique<data_flow_uplane_uplink_prach_impl>(
+        data_flow_uplane_uplink_prach_impl_config{.sector                    = 0,
+                                                  .is_prach_cplane_enabled   = true,
+                                                  .ignore_prach_start_symbol = false,
+                                                  .are_metrics_enabled       = false,
+                                                  .prach_eaxcs               = ul_eaxc},
+        std::move(dependencies));
+  }
+
+  /// Feeds the data flow with a U-Plane message of the given symbol carrying unit samples.
+  void receive_symbol(unsigned symbol_id)
+  {
+    uplane_message_decoder_results results = {
+        .params   = {.direction    = data_direction::uplink,
+                     .slot         = slot,
+                     .filter_index = filter_index_type::ul_prach_preamble_short,
+                     .symbol_id    = static_cast<uint8_t>(symbol_id)},
+        .sections = {
+            {.is_every_rb_used = true, .use_current_symbol_number = true, .start_prb = 0, .nof_prbs = nof_prach_prbs}}};
+    results.sections.back().iq_samples.resize(nof_prach_prbs * NOF_SUBCARRIERS_PER_RB, cbf16_t(1, 0));
+    uplane_decoder->set_results(results);
+
+    data_flow->decode_type1_message(eaxc, {}, true);
+  }
+
+  unsigned nof_dropped_messages()
+  {
+    rx_data_flow_perf_metrics metrics;
+    data_flow->get_metrics_collector().collect_metrics(metrics);
+    return metrics.nof_dropped_messages;
+  }
+};
+
+} // namespace
+
+TEST_F(data_flow_uplane_uplink_prach_multiple_occasions_fixture, uplane_symbol_of_a_later_occasion_is_accepted)
+{
+  // Format A1 occupies two symbols per occasion, so symbol 4 is symbol 0 of occasion 2.
+  receive_symbol(4);
+
+  ASSERT_EQ(nof_dropped_messages(), 0U);
+  ASSERT_EQ(buffer->get_symbol(0, 2, 0, 0)[0], cbf16_t(1, 0));
+  ASSERT_EQ(buffer->get_symbol(0, 0, 0, 0)[0], cbf16_t(0, 0));
+  ASSERT_FALSE(notifier->has_new_prach_function_been_called());
+}
+
+TEST_F(data_flow_uplane_uplink_prach_multiple_occasions_fixture, uplane_symbol_past_the_cplane_window_is_dropped)
+{
+  // A C-Plane window one symbol shorter than the burst. Symbol 5 still belongs to occasion 2 of the PRACH context, so
+  // only the C-Plane check can drop it.
+  ul_cplane_context shorter_window = {.filter_index = filter_index_type::ul_prach_preamble_short,
+                                      .start_symbol = 0,
+                                      .prb_start    = 0,
+                                      .nof_prb      = nof_prach_prbs,
+                                      .nof_symbols  = nof_burst_symbols - 1};
+  cplane_repo->add(slot, eaxc, shorter_window);
+
+  receive_symbol(nof_burst_symbols - 1);
+
+  ASSERT_EQ(nof_dropped_messages(), 1U);
+  ASSERT_EQ(buffer->get_symbol(0, 2, 0, 1)[0], cbf16_t(0, 0));
+  ASSERT_FALSE(notifier->has_new_prach_function_been_called());
+}
+
+TEST_F(data_flow_uplane_uplink_prach_multiple_occasions_fixture, prach_is_notified_after_the_last_symbol_of_the_burst)
+{
+  for (unsigned symbol = 0; symbol != nof_burst_symbols - 1; ++symbol) {
+    receive_symbol(symbol);
+    ASSERT_FALSE(notifier->has_new_prach_function_been_called());
+  }
+
+  receive_symbol(nof_burst_symbols - 1);
+
+  ASSERT_EQ(nof_dropped_messages(), 0U);
+  ASSERT_TRUE(notifier->has_new_prach_function_been_called());
 }

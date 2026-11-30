@@ -52,6 +52,7 @@ public:
     info.filter_type                                      = context.filter_type;
     info.start_symbol                                     = context.start_symbol;
     info.time_offset                                      = context.time_offset;
+    prach_contexts.push_back(context);
   }
 
   data_flow_message_encoding_metrics_collector* get_metrics_collector() override { return nullptr; }
@@ -74,11 +75,15 @@ public:
   /// Returns the information of every enqueued section type 1 message, in enqueueing order.
   span<const spy_info> get_section_type_1_calls() const { return section_type_1_calls; }
 
+  /// Returns the context of every enqueued section type 3 PRACH message, in enqueueing order.
+  span<const data_flow_cplane_scheduling_prach_context> get_prach_contexts() const { return prach_contexts; }
+
 private:
-  bool                  has_enqueue_section_type_1_message_method_been_called = false;
-  bool                  has_enqueue_section_type_3_message_method_been_called = false;
-  spy_info              info;
-  std::vector<spy_info> section_type_1_calls;
+  bool                                                   has_enqueue_section_type_1_message_method_been_called = false;
+  bool                                                   has_enqueue_section_type_3_message_method_been_called = false;
+  spy_info                                               info;
+  std::vector<spy_info>                                  section_type_1_calls;
+  std::vector<data_flow_cplane_scheduling_prach_context> prach_contexts;
 };
 
 } // namespace testing

@@ -75,6 +75,9 @@ struct sector_configuration {
 
   /// Enables the Control-Plane PRACH message signalling.
   bool is_prach_control_plane_enabled = false;
+  /// Requests every PRACH time-domain occasion of a slot, one Control-Plane message per occasion and PRACH eAxC.
+  /// Requires the PRACH Control-Plane, otherwise only the first occasion is processed.
+  bool is_prach_multiple_td_occasions_enabled = false;
   /// Ignore the start symbol value received in the PRACH U-Plane packets.
   bool ignore_prach_start_symbol = false;
   /// If set to true, the payload size encoded in a eCPRI header is ignored.

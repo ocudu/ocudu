@@ -49,6 +49,9 @@ struct transmitter_config {
   static_vector<unsigned, MAX_NOF_SUPPORTED_EAXC> prach_eaxc;
   /// PRACH Contol-Plane enabled flag.
   bool is_prach_cp_enabled;
+  /// Requests every PRACH time-domain occasion of a slot, one Control-Plane message per occasion and PRACH eAxC.
+  /// Requires the PRACH Control-Plane, otherwise only the first occasion is processed.
+  bool is_prach_multiple_td_occasions_enabled = false;
   /// Destination MAC address.
   ether::mac_address mac_dst_address;
   /// Source MAC address.
