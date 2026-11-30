@@ -40,10 +40,13 @@ public:
   bool on_ul_nas_transport_message(const cu_cp_ul_nas_transport& msg) override
   {
     logger.info("Received UL NAS Transport message");
+    ++nof_ul_nas_transport_msgs;
     return true;
   }
 
   bool initial_ue_msg_received = false;
+  /// Number of UL NAS Transport messages the RRC UE forwarded.
+  unsigned nof_ul_nas_transport_msgs = 0;
 
 private:
   bool                    ue_context_release_outcome = false;

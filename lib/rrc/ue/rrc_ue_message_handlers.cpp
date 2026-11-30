@@ -266,7 +266,7 @@ void rrc_ue_impl::handle_pdu(const srb_id_t srb_id, byte_buffer rrc_pdu, bool in
   switch (ul_dcch_msg.msg.c1().type().value) {
     case ul_dcch_msg_type_c::c1_c_::types_opts::options::ul_info_transfer:
       // P=+ AI=- CI=-
-      handle_ul_info_transfer(ul_dcch_msg.msg.c1().ul_info_transfer().crit_exts.ul_info_transfer());
+      handle_ul_info_transfer(ul_dcch_msg.msg.c1().ul_info_transfer());
       break;
     case ul_dcch_msg_type_c::c1_c_::types_opts::rrc_setup_complete:
       // P=+ AI=NA CI=NA
@@ -387,9 +387,14 @@ void rrc_ue_impl::handle_security_mode_complete(const asn1::rrc_nr::security_mod
   srb1.enable_tx_security(security::integrity_enabled::on, security::ciphering_enabled::on, sec_cfg);
 }
 
-void rrc_ue_impl::handle_ul_info_transfer(const ul_info_transfer_ies_s& ul_info_transfer)
+void rrc_ue_impl::handle_ul_info_transfer(const ul_info_transfer_s& msg)
 {
-  on_ul_nas_pdu(ul_info_transfer.ded_nas_msg.copy());
+  if (msg.crit_exts.type().value != ul_info_transfer_s::crit_exts_c_::types_opts::ul_info_transfer) {
+    logger.log_warning("Ignoring ULInformationTransfer. Cause: Unsupported critical extension");
+    return;
+  }
+
+  on_ul_nas_pdu(msg.crit_exts.ul_info_transfer().ded_nas_msg.copy());
 }
 
 void rrc_ue_impl::on_ul_nas_pdu(byte_buffer nas_pdu)
