@@ -140,6 +140,11 @@ protected:
 
     // Handle End-Marker if received.
     if (pdu.hdr.message_type == GTPU_MSG_END_MARKER) {
+      if (pdu_session_info.qos_flow_id == qos_flow_id_t::invalid) {
+        logger.log_warning("Ignoring GTP-U end marker. Cause: invalid QoS flow id", pdu_session_info.qos_flow_id);
+        return;
+      }
+
       logger.log_info("Received GTP-U end marker. qos={}", pdu_session_info.qos_flow_id);
       lower_dn.on_end_marker_received(pdu_session_info.qos_flow_id);
       return;
