@@ -178,3 +178,91 @@ TEST_F(pucch_alloc_reach_ul_grant_limits_test, test_csi_max_ul_allocations_reach
   ASSERT_FALSE(alloc_csi_opportunity(t_bench.get_main_ue()));
   ASSERT_EQ(0U, slot_grid.result_reader().ul().pucchs().size());
 }
+
+///////   Test UL grants reserved for common HARQ-ACK PUCCH.    ///////
+
+class pucch_alloc_common_grant_reserve_test : public ::testing::Test, public pucch_allocator_base_test
+{
+public:
+  pucch_alloc_common_grant_reserve_test() :
+    pucch_allocator_base_test(test_bench_params{
+        .pucch_ded_params       = {.res_set_size = 8U, .nof_cell_res_set_configs = 2U, .nof_cell_csi_resources = 16U},
+        .pucch_res_common       = 11,
+        .n_cces                 = 1,
+        .max_pucchs_per_slot    = max_pucchs,
+        .max_ul_grants_per_slot = max_ul_grants})
+  {
+  }
+
+protected:
+  // Allocates the dedicated HARQ-ACK of new UEs until it fails and returns the number of successful allocations.
+  unsigned fill_with_ded_harq_acks()
+  {
+    unsigned nof_allocs = 0;
+    while (true) {
+      t_bench.add_ue();
+      if (not alloc_ded_harq_ack(t_bench.get_ue(t_bench.last_added_ue_idx)).has_value()) {
+        return nof_allocs;
+      }
+      ++nof_allocs;
+    }
+  }
+
+  static constexpr unsigned max_pucchs          = 16U;
+  static constexpr unsigned max_ul_grants       = 20U;
+  static constexpr unsigned nof_reserved_grants = 2U;
+};
+
+TEST_F(pucch_alloc_common_grant_reserve_test, ded_harq_ack_leaves_pucch_grants_for_common_harq_ack)
+{
+  auto& slot_grid = t_bench.res_grid[t_bench.k0 + default_k1];
+
+  ASSERT_EQ(fill_with_ded_harq_acks(), max_pucchs - nof_reserved_grants);
+  ASSERT_EQ(slot_grid.result_reader().ul().pucchs().size(), max_pucchs - nof_reserved_grants);
+
+  for (unsigned i = 0; i != nof_reserved_grants; ++i) {
+    t_bench.add_ue();
+    ASSERT_TRUE(alloc_common_harq_ack(t_bench.get_ue(t_bench.last_added_ue_idx)).has_value());
+  }
+  ASSERT_EQ(slot_grid.result_reader().ul().pucchs().size(), max_pucchs);
+
+  t_bench.add_ue();
+  ASSERT_FALSE(alloc_common_harq_ack(t_bench.get_ue(t_bench.last_added_ue_idx)).has_value());
+}
+
+TEST_F(pucch_alloc_common_grant_reserve_test, ded_harq_ack_leaves_ul_grants_for_common_harq_ack)
+{
+  auto& slot_grid = t_bench.res_grid[t_bench.k0 + default_k1];
+
+  // Leave room for fewer PUCCHs than max_pucchs, so that the UL grant limit is the binding one.
+  static constexpr unsigned nof_puschs = max_ul_grants - max_pucchs + 4U;
+  for (unsigned n = 0; n != nof_puschs; ++n) {
+    ASSERT_NE(slot_grid.result_builder().ul().puschs().emplace_back(), nullptr);
+  }
+  const unsigned max_pucchs_with_puschs = max_ul_grants - nof_puschs;
+
+  ASSERT_EQ(fill_with_ded_harq_acks(), max_pucchs_with_puschs - nof_reserved_grants);
+
+  for (unsigned i = 0; i != nof_reserved_grants; ++i) {
+    t_bench.add_ue();
+    ASSERT_TRUE(alloc_common_harq_ack(t_bench.get_ue(t_bench.last_added_ue_idx)).has_value());
+  }
+  ASSERT_EQ(slot_grid.result_reader().ul().pucchs().size(), max_pucchs_with_puschs);
+}
+
+TEST_F(pucch_alloc_common_grant_reserve_test, ded_harq_ack_multiplexed_on_existing_grant_ignores_reserve)
+{
+  // Fill the slot up to the reserve with CSI grants of different UEs.
+  std::vector<du_ue_index_t> csi_ues;
+  for (unsigned i = 0; i != max_pucchs - nof_reserved_grants; ++i) {
+    t_bench.add_ue();
+    ASSERT_TRUE(alloc_csi_opportunity(t_bench.get_ue(t_bench.last_added_ue_idx)));
+    csi_ues.push_back(t_bench.last_added_ue_idx);
+  }
+  auto& slot_grid = t_bench.res_grid[t_bench.k0 + default_k1];
+  ASSERT_EQ(slot_grid.result_reader().ul().pucchs().size(), max_pucchs - nof_reserved_grants);
+
+  // A HARQ-ACK multiplexed on the existing CSI grant of the UE does not need a new grant.
+  ASSERT_TRUE(alloc_ded_harq_ack(t_bench.get_ue(csi_ues.front())).has_value());
+  ASSERT_EQ(slot_grid.result_reader().ul().pucchs().size(), max_pucchs - nof_reserved_grants);
+}

@@ -308,14 +308,18 @@ private:
                                    const alloc_context&                alloc_ctx) const;
 
   /// Returns whether there is space for new PUCCH grants in the given scheduler result.
-  bool is_there_space_for_new_pucch_grants(sched_slot_result_reader slot_result, unsigned nof_grants_to_allocate) const;
+  bool is_there_space_for_new_pucch_grants(sched_slot_result_reader slot_result,
+                                           unsigned                 nof_grants_to_allocate,
+                                           bool                     is_ded_harq_ack) const;
 
   // \brief Ring of PUCCH allocations indexed by slot.
   circular_vector<slot_context, true> slots_ctx;
 
-  const cell_configuration&                     cell_cfg;
-  const unsigned                                max_pucch_grants_per_slot;
-  const unsigned                                max_ul_grants_per_slot;
+  const cell_configuration& cell_cfg;
+  const unsigned            max_pucch_grants_per_slot;
+  const unsigned            max_ul_grants_per_slot;
+  /// Grants per slot that dedicated HARQ-ACK allocations cannot use.
+  const unsigned                                nof_reserved_common_grants;
   const cell_pucch_res_config&                  cell_resources;
   const pucch_resource_builder_params&          res_params;
   const std::optional<csi_report_configuration> csi_report_cfg;
