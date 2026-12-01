@@ -9,6 +9,7 @@
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include "ocudu/scheduler/config/scheduler_ue_config_validator.h"
 #include "ocudu/scheduler/rrm/cell_rrm_config.h"
+#include <functional>
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -117,6 +118,49 @@ TEST_F(cg_dmrs_validator_test, cg_type2_requires_the_dmrs_maximum_length_of_the_
 
   // A CG Type 1 does not use the DCI.
   ASSERT_TRUE(validate(dmrs_max_length::len2, cg_builder_params::cg_type::type1).has_value());
+}
+
+/// Checks that the CG resources of the cell request agree with the CG parameters of the cell.
+class cg_cell_request_validator_test : public ::testing::Test
+{
+protected:
+  scheduler_expert_config sched_cfg = config_helpers::make_default_scheduler_expert_config();
+
+  /// Validates a CG UE of a cell whose request carries the given CG resources.
+  error_type<std::string> validate(cg_builder_params::cg_type                                            type,
+                                   const std::function<void(sched_cell_configuration_request_message&)>& edit)
+  {
+    du_cell_group_config_pool                cfg_pool;
+    sched_cell_configuration_request_message cell_req =
+        sched_config_helper::make_default_sched_cell_configuration_request();
+    cell_req.ran.init_bwp.cg_cfg = cg_builder_params{.type = type};
+    cell_req.rrm                 = make_cell_rrm_config(cell_req.ran);
+    edit(cell_req);
+
+    const cell_configuration&         cell_cfg = cfg_pool.add_cell(sched_cfg, cell_req);
+    sched_ue_creation_request_message ue_req =
+        sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
+    return config_validators::validate_sched_ue_creation_request_message(ue_req, cell_cfg);
+  }
+};
+
+TEST_F(cg_cell_request_validator_test, cell_request_with_inconsistent_cg_resources_is_invalid)
+{
+  const auto expect_invalid = [](const error_type<std::string>& result) {
+    ASSERT_FALSE(result.has_value());
+    ASSERT_NE(result.error().find("Configured Grant"), std::string::npos) << result.error();
+  };
+
+  // No CG resources.
+  expect_invalid(validate(cg_builder_params::cg_type::type1,
+                          [](sched_cell_configuration_request_message& req) { req.rrm.cg.reset(); }));
+  // A Type 1 CG without grant.
+  expect_invalid(validate(cg_builder_params::cg_type::type1,
+                          [](sched_cell_configuration_request_message& req) { req.rrm.cg->type1.reset(); }));
+  // A Type 2 CG with a grant.
+  expect_invalid(validate(cg_builder_params::cg_type::type2, [](sched_cell_configuration_request_message& req) {
+    req.rrm.cg->type1 = cell_cg_rrm_config::type1_grant{};
+  }));
 }
 
 /// Checks the Type 2 requirement for a UE-specific SearchSpace monitored with DCI format 0_1, which is the only format

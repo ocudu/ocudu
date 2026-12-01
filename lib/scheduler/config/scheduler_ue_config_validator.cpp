@@ -25,7 +25,10 @@ validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& r
   VERIFY(cell_cfg.params.init_bwp.cg_cfg.has_value(),
          "UE is configured with a Configured Grant, but the cell has no Configured Grant configured");
   const auto& cell_cg_cfg = cell_cfg.params.init_bwp.cg_cfg.value();
-  const auto& cg_cfg      = cell_cfg.bwp_res[to_bwp_id(0)].ul().cg.value();
+
+  VERIFY(cell_cfg.bwp_res[to_bwp_id(0)].ul().cg.has_value(),
+         "UE is configured with a Configured Grant, but the cell request has no Configured Grant resources");
+  const auto& cg_cfg = cell_cfg.bwp_res[to_bwp_id(0)].ul().cg.value();
 
   // NOTE: the actual HARQ timeout (in slots) is the configured_grant_timer multiplied by the CG period in slot.
   VERIFY(CG_TIMER <= cg_cfg.nof_harq_processes,
@@ -35,6 +38,8 @@ validate_cg_cfg(const serving_cell_config& serv_cell_cfg, const ue_rrm_config& r
          cg_cfg.nof_harq_processes);
 
   const bool type2 = cell_cg_cfg.is_type2();
+  VERIFY(cg_cfg.type1.has_value() != type2,
+         "The Configured Grant resources of the cell request must have a grant for Type 1 and none for Type 2");
   if (type2) {
     // The size of the Antenna ports field of the activation DCI follows the DM-RS configuration of the dedicated
     // pusch-Config, while its row is taken from the table of the CG DM-RS configuration. Both tables must be the same.

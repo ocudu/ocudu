@@ -166,6 +166,24 @@ TEST_F(ue_configuration_test, when_resource_allocation_type_0_is_configured_then
   ASSERT_EQ(ss.dci_sz.format0_1_ue_size->frequency_resource, units::bits(get_nof_rbgs(ul_bwp_crbs, rbg_size::config1)));
 }
 
+TEST_F(ue_configuration_test, when_cell_pusch_has_dmrs_max_length_2_then_dci_antenna_ports_field_follows_it)
+{
+  const auto antenna_ports_size = [&](dmrs_max_length len) {
+    msg.rrm.pusch.dmrs_max_len = len;
+    du_cell_group_config_pool pool;
+    const cell_configuration& cell_cfg = pool.add_cell(sched_cfg, msg);
+    ue_cell_configuration     ue_cfg{to_rnti(0x4601), cell_cfg, pool.add_ue(ue_create_msg).cells[cell_cfg.cell_index]};
+    const search_space_info&  ss = ue_cfg.search_space(to_search_space_id(2));
+    EXPECT_TRUE(ss.dci_sz.format0_1_ue_size.has_value());
+    return ss.dci_sz.format0_1_ue_size->antenna_ports;
+  };
+
+  // TS 38.212, Section 7.3.1.1.2: with the transform precoder disabled and the DM-RS type 1, the field has 3 bits for a
+  // maximum length of 1, and 4 bits for 2.
+  ASSERT_EQ(antenna_ports_size(dmrs_max_length::len1), units::bits(3));
+  ASSERT_EQ(antenna_ports_size(dmrs_max_length::len2), units::bits(4));
+}
+
 TEST_F(ue_configuration_test, when_reconfiguration_is_received_then_ue_updates_logical_channel_states)
 {
   // Test Preamble.

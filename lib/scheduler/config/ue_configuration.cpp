@@ -201,7 +201,7 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
       }
     }
     dci_sz_cfg.pusch_dmrs_A_type                 = dmrs_config_type::type1;
-    dci_sz_cfg.pusch_dmrs_A_max_len              = dmrs_max_length::len1;
+    dci_sz_cfg.pusch_dmrs_A_max_len              = cell_pusch.dmrs_max_len;
     dci_sz_cfg.ul_harq_process_number_field_size = static_cast<unsigned>(ue_pusch->dci_harq_field_size);
   }
   if (init_bwp.ul.ded() != nullptr) {
