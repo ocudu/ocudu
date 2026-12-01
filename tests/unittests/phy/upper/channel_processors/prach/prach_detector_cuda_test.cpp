@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
+#include "../../../../../../lib/phy/upper/channel_processors/prach/prach_detector_cuda_impl.h"
+#include "ocudu/cuda/adt/cuda_stream.h"
+#include "ocudu/cuda/prach/prach_detector_backend.h"
 #include "ocudu/phy/support/support_factories.h"
 #include "ocudu/phy/upper/channel_processors/prach/factories.h"
 #include "ocudu/phy/upper/channel_processors/prach/prach_detector.h"
@@ -13,6 +16,7 @@
 #include <complex>
 #include <gtest/gtest.h>
 #include <random>
+#include <string>
 
 using namespace ocudu;
 
@@ -96,18 +100,27 @@ const prach_detection_result::preamble_indication* find_preamble(const prach_det
   return nullptr;
 }
 
-/// Detector pair used by every test: the generic detector and the accelerated one falling back to an
-/// instance of it.
+/// Detector pair used by every test: the generic detector and the accelerated one.
 struct detector_pair {
   std::unique_ptr<prach_detector> cpu;
   std::unique_ptr<prach_detector> gpu;
+  /// Says why the accelerated detector could not be built, and is empty when it was.
+  std::string error;
 };
 
+/// \brief Creates the pair of detectors a test compares.
+///
+/// The accelerated detector is built here rather than taken from prach_detector_factory_cuda,
+/// because that factory answers a detector that cannot take its stream or its backend with an
+/// instance of the generic detector, and what it returns then cannot be told apart from the
+/// accelerated detector. A test given that instance would compare the generic detector against
+/// itself and pass. The stream and the backend are taken here instead, and a test that cannot have
+/// them fails and says so.
 detector_pair create_detectors(const prach_detector_cuda_configuration& config)
 {
   std::shared_ptr<dft_processor_factory> dft_factory = create_dft_processor_factory_fftw_fast();
   if (dft_factory == nullptr) {
-    return {};
+    return {nullptr, nullptr, "No FFTW DFT processor factory is available"};
   }
   std::shared_ptr<prach_generator_factory> generator_factory = create_prach_generator_factory_sw();
 
@@ -118,13 +131,30 @@ detector_pair create_detectors(const prach_detector_cuda_configuration& config)
   std::shared_ptr<prach_detector_factory> cpu_factory =
       create_prach_detector_factory_sw(dft_factory, generator_factory, cpu_config);
 
-  std::shared_ptr<prach_detector_factory> gpu_factory =
-      create_prach_detector_factory_cuda(cpu_factory, generator_factory, config);
-  if (gpu_factory == nullptr) {
-    return {};
+  // The production entry point reports an unavailable backend by returning no factory.
+  if (create_prach_detector_factory_cuda(cpu_factory, generator_factory, config) == nullptr) {
+    return {nullptr, nullptr, "No CUDA device is available for the PRACH detector"};
   }
 
-  return {cpu_factory->create(), gpu_factory->create()};
+  // Detection has a deadline within the slot it arrives in, so it is submitted on a high-priority
+  // stream, as prach_detector_factory_cuda submits it.
+  cuda::cuda_expected<cuda::cuda_stream> stream = cuda::cuda_stream::create(cuda::cuda_stream_priority::high);
+  if (!stream.has_value()) {
+    return {nullptr, nullptr, stream.error()};
+  }
+
+  cuda::cuda_expected<cuda::prach_detector_backend> backend = cuda::prach_detector_backend::create();
+  if (!backend.has_value()) {
+    return {nullptr, nullptr, backend.error()};
+  }
+
+  return {cpu_factory->create(),
+          std::make_unique<prach_detector_cuda_impl>(generator_factory->create(),
+                                                     cpu_factory->create(),
+                                                     std::move(backend.value()),
+                                                     std::move(stream.value()),
+                                                     config),
+          {}};
 }
 
 class prach_detector_cuda_fixture : public ::testing::TestWithParam<test_case>
@@ -135,7 +165,7 @@ class prach_detector_cuda_fixture : public ::testing::TestWithParam<test_case>
 TEST_P(prach_detector_cuda_fixture, matches_cpu_detection_for_known_preamble)
 {
   detector_pair detectors = create_detectors(always_offload);
-  ASSERT_NE(detectors.gpu, nullptr) << "No CUDA device is available for the PRACH detector";
+  ASSERT_NE(detectors.gpu, nullptr) << detectors.error;
 
   test_case                     test   = GetParam();
   std::unique_ptr<prach_buffer> buffer = create_test_buffer(test);
@@ -169,7 +199,7 @@ TEST_P(prach_detector_cuda_fixture, matches_cpu_detection_for_known_preamble)
 TEST(prach_detector_cuda, zero_input_does_not_create_false_preamble)
 {
   detector_pair detectors = create_detectors(always_offload);
-  ASSERT_NE(detectors.gpu, nullptr) << "No CUDA device is available for the PRACH detector";
+  ASSERT_NE(detectors.gpu, nullptr) << detectors.error;
 
   test_case                     test{prach_format_type::B4, prach_subcarrier_spacing::kHz30, 14, 2, 20};
   std::unique_ptr<prach_buffer> buffer = create_test_buffer(test);
@@ -204,13 +234,13 @@ TEST(prach_detector_cuda, applies_the_configured_threshold_scaling)
   // The preamble is one the default threshold finds, so a scaling this large hides it from both
   // detectors. A device that kept the unscaled threshold would still report it.
   detector_pair raised = create_detectors(raised_threshold);
-  ASSERT_NE(raised.gpu, nullptr) << "No CUDA device is available for the PRACH detector";
+  ASSERT_NE(raised.gpu, nullptr) << raised.error;
   EXPECT_TRUE(raised.cpu->detect(*buffer, config).preambles.empty());
   EXPECT_TRUE(raised.gpu->detect(*buffer, config).preambles.empty());
 
   // The same occasion at the default scaling, which shows the preamble is there to be found.
   detector_pair defaults = create_detectors(always_offload);
-  ASSERT_NE(defaults.gpu, nullptr);
+  ASSERT_NE(defaults.gpu, nullptr) << defaults.error;
   prach_detection_result found = defaults.gpu->detect(*buffer, config);
   EXPECT_NE(find_preamble(found, test.target_preamble), nullptr);
 }
@@ -218,7 +248,7 @@ TEST(prach_detector_cuda, applies_the_configured_threshold_scaling)
 TEST(prach_detector_cuda, awgn_false_alarm_rate_matches_cpu)
 {
   detector_pair detectors = create_detectors(always_offload);
-  ASSERT_NE(detectors.gpu, nullptr) << "No CUDA device is available for the PRACH detector";
+  ASSERT_NE(detectors.gpu, nullptr) << detectors.error;
 
   test_case                     test{prach_format_type::zero, prach_subcarrier_spacing::kHz1_25, 0, 1, 0};
   prach_detector::configuration config = make_detector_config(test);
@@ -256,7 +286,7 @@ TEST(prach_detector_cuda, awgn_false_alarm_rate_matches_cpu)
 TEST(prach_detector_cuda, narrowed_preamble_range_regenerates_the_root_sequences)
 {
   detector_pair detectors = create_detectors(always_offload);
-  ASSERT_NE(detectors.gpu, nullptr) << "No CUDA device is available for the PRACH detector";
+  ASSERT_NE(detectors.gpu, nullptr) << detectors.error;
 
   test_case                     test{prach_format_type::zero, prach_subcarrier_spacing::kHz1_25, 0, 1, 40};
   std::unique_ptr<prach_buffer> buffer = create_test_buffer(test);
@@ -287,7 +317,7 @@ TEST(prach_detector_cuda, occasion_below_the_offload_limit_matches_the_generic_d
 {
   // Limits no occasion in this test can reach.
   detector_pair detectors = create_detectors({.min_short_preamble_work = 4096, .min_long_preamble_work = 4096});
-  ASSERT_NE(detectors.gpu, nullptr) << "No CUDA device is available for the PRACH detector";
+  ASSERT_NE(detectors.gpu, nullptr) << detectors.error;
 
   test_case                     test{prach_format_type::zero, prach_subcarrier_spacing::kHz1_25, 0, 1, 12, 8};
   std::unique_ptr<prach_buffer> buffer = create_test_buffer(test);
