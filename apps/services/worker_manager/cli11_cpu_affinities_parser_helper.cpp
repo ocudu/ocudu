@@ -30,9 +30,20 @@ static error_type<std::string> is_valid_cpu_index(unsigned cpu_idx)
   return default_success_t();
 }
 
+/// Returns the given string without leading and trailing whitespace.
+static std::string_view trim_whitespace(std::string_view value)
+{
+  auto first = value.find_first_not_of(" \t");
+  if (first == std::string_view::npos) {
+    return {};
+  }
+  auto last = value.find_last_not_of(" \t");
+  return value.substr(first, last - first + 1);
+}
+
 static expected<unsigned, std::string> parse_one_cpu(const std::string& value)
 {
-  expected<int, std::string> result = parse_int<int>(value);
+  expected<int, std::string> result = parse_int<int>(trim_whitespace(value));
 
   if (not result.has_value()) {
     return make_unexpected(fmt::format("Could not parse '{}' string as a CPU index", value));
@@ -68,6 +79,17 @@ static expected<interval<unsigned, true>, std::string> parse_cpu_range(const std
 
   if (range[1] <= range[0]) {
     return make_unexpected(fmt::format("Invalid CPU core range detected [{}-{}]", range[0], range[1]));
+  }
+
+  // The endpoints are already validated, ensure all the CPUs in between are available too.
+  os_sched_affinity_bitmask range_mask;
+  // Add 1 to the stop value as the fill method excludes the end position.
+  range_mask.fill(range[0], range[1] + 1);
+  auto invalid_cpus = range_mask.subtract(os_sched_affinity_bitmask::available_cpus());
+  if (not invalid_cpus.empty()) {
+    return make_unexpected(fmt::format("Invalid CPU cores selected {}. Valid CPU ids: {}",
+                                       span<const size_t>(invalid_cpus),
+                                       span<const size_t>(os_sched_affinity_bitmask::available_cpus().get_cpu_ids())));
   }
 
   return interval<unsigned, true>(range[0], range[1]);
