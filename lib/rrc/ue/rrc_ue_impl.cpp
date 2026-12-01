@@ -177,6 +177,17 @@ void rrc_ue_impl::request_coarse_ue_location()
     return;
   }
 
+  context.coarse_location_request_pending = true;
+  cu_cp_ue_notifier.schedule_async_task(launch_async<rrc_ue_information_procedure>(
+      context, *this, cu_cp_notifier, cu_cp_ue_notifier, *event_mng, logger));
+}
+
+void rrc_ue_impl::request_rlf_report()
+{
+  if (not context.rlf_report_request_pending) {
+    return;
+  }
+
   cu_cp_ue_notifier.schedule_async_task(launch_async<rrc_ue_information_procedure>(
       context, *this, cu_cp_notifier, cu_cp_ue_notifier, *event_mng, logger));
 }

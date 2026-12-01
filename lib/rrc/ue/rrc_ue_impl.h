@@ -174,6 +174,8 @@ private:
   void on_ul_nas_pdu(byte_buffer nas_pdu) override;
 
   // helpers
+  /// Schedules the request for the RLF report the UE indicated, if any.
+  void request_rlf_report();
   void handle_illegal_pdu_integrity(const char* msg, bool integrity_verified);
 
   rrc_ue_logger                   logger;

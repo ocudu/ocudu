@@ -230,3 +230,51 @@ void ocudu::ocucp::store_coarse_ue_location(std::optional<coarse_ue_location>& c
     cu_cp_notifier.on_ue_location_update();
   }
 }
+
+bool ocudu::ocucp::has_rlf_info_available(const asn1::rrc_nr::rrc_setup_complete_s& msg)
+{
+  using namespace asn1::rrc_nr;
+  if (msg.crit_exts.type().value != rrc_setup_complete_s::crit_exts_c_::types_opts::rrc_setup_complete) {
+    return false;
+  }
+  const rrc_setup_complete_ies_s& ies = msg.crit_exts.rrc_setup_complete();
+  return ies.non_crit_ext_present and ies.non_crit_ext.ue_meass_available_r16_present and
+         ies.non_crit_ext.ue_meass_available_r16.rlf_info_available_r16_present;
+}
+
+bool ocudu::ocucp::has_rlf_info_available(const asn1::rrc_nr::rrc_reest_complete_s& msg)
+{
+  using namespace asn1::rrc_nr;
+  if (msg.crit_exts.type().value != rrc_reest_complete_s::crit_exts_c_::types_opts::rrc_reest_complete) {
+    return false;
+  }
+  const rrc_reest_complete_ies_s& ies = msg.crit_exts.rrc_reest_complete();
+  return ies.non_crit_ext_present and ies.non_crit_ext.ue_meass_available_r16_present and
+         ies.non_crit_ext.ue_meass_available_r16.rlf_info_available_r16_present;
+}
+
+bool ocudu::ocucp::has_rlf_info_available(const asn1::rrc_nr::rrc_resume_complete_s& msg)
+{
+  using namespace asn1::rrc_nr;
+  if (msg.crit_exts.type().value != rrc_resume_complete_s::crit_exts_c_::types_opts::rrc_resume_complete) {
+    return false;
+  }
+  const rrc_resume_complete_ies_s& ies = msg.crit_exts.rrc_resume_complete();
+  return ies.non_crit_ext_present and ies.non_crit_ext.ue_meass_available_r16_present and
+         ies.non_crit_ext.ue_meass_available_r16.rlf_info_available_r16_present;
+}
+
+bool ocudu::ocucp::has_rlf_info_available(const asn1::rrc_nr::rrc_recfg_complete_s& msg)
+{
+  using namespace asn1::rrc_nr;
+  if (msg.crit_exts.type().value != rrc_recfg_complete_s::crit_exts_c_::types_opts::rrc_recfg_complete) {
+    return false;
+  }
+  const rrc_recfg_complete_ies_s& ies = msg.crit_exts.rrc_recfg_complete();
+  if (not ies.non_crit_ext_present or not ies.non_crit_ext.non_crit_ext_present or
+      not ies.non_crit_ext.non_crit_ext.non_crit_ext_present) {
+    return false;
+  }
+  const rrc_recfg_complete_v1610_ies_s& v1610 = ies.non_crit_ext.non_crit_ext.non_crit_ext;
+  return v1610.ue_meass_available_r16_present and v1610.ue_meass_available_r16.rlf_info_available_r16_present;
+}

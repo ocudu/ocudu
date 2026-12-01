@@ -272,6 +272,8 @@ void rrc_ue_impl::handle_pdu(const srb_id_t srb_id, byte_buffer rrc_pdu, bool in
       break;
     case ul_dcch_msg_type_c::c1_c_::types_opts::rrc_setup_complete:
       // P=+ AI=NA CI=NA
+      // AS security is not active yet, so the RLF report is requested after Security Mode Complete.
+      context.rlf_report_request_pending |= has_rlf_info_available(ul_dcch_msg.msg.c1().rrc_setup_complete());
       handle_rrc_transaction_complete(ul_dcch_msg, ul_dcch_msg.msg.c1().rrc_setup_complete().rrc_transaction_id);
       break;
     case ul_dcch_msg_type_c::c1_c_::types_opts::security_mode_complete:
@@ -297,7 +299,9 @@ void rrc_ue_impl::handle_pdu(const srb_id_t srb_id, byte_buffer rrc_pdu, bool in
       break;
     case ul_dcch_msg_type_c::c1_c_::types_opts::rrc_recfg_complete:
       // P=+ AI=- CI=- (Info: Unprotected in response to RRCConnectionReconfiguration prior to security activation.)
+      context.rlf_report_request_pending |= has_rlf_info_available(ul_dcch_msg.msg.c1().rrc_recfg_complete());
       handle_rrc_transaction_complete(ul_dcch_msg, ul_dcch_msg.msg.c1().rrc_recfg_complete().rrc_transaction_id);
+      request_rlf_report();
       break;
     case ul_dcch_msg_type_c::c1_c_::types_opts::rrc_reest_complete:
       // P=- AI=- CI=-
@@ -305,7 +309,9 @@ void rrc_ue_impl::handle_pdu(const srb_id_t srb_id, byte_buffer rrc_pdu, bool in
         handle_illegal_pdu_integrity(ul_dcch_msg.msg.c1().type().to_string(), integrity_verified);
         return;
       }
+      context.rlf_report_request_pending |= has_rlf_info_available(ul_dcch_msg.msg.c1().rrc_reest_complete());
       handle_rrc_transaction_complete(ul_dcch_msg, ul_dcch_msg.msg.c1().rrc_reest_complete().rrc_transaction_id);
+      request_rlf_report();
       break;
     case ul_dcch_msg_type_c::c1_c_::types_opts::rrc_resume_complete:
       // P=- AI=- CI=-
@@ -313,7 +319,9 @@ void rrc_ue_impl::handle_pdu(const srb_id_t srb_id, byte_buffer rrc_pdu, bool in
         handle_illegal_pdu_integrity(ul_dcch_msg.msg.c1().type().to_string(), integrity_verified);
         return;
       }
+      context.rlf_report_request_pending |= has_rlf_info_available(ul_dcch_msg.msg.c1().rrc_resume_complete());
       handle_rrc_transaction_complete(ul_dcch_msg, ul_dcch_msg.msg.c1().rrc_resume_complete().rrc_transaction_id);
+      request_rlf_report();
       break;
     case ul_dcch_msg_type_c::c1_c_::types_opts::meas_report:
       // P=- AI=- CI=- (Info: Never sent unprotected to protect privacy of the UE.)
@@ -590,6 +598,9 @@ async_task<bool> rrc_ue_impl::handle_security_mode_complete_expected(uint8_t tra
 
     logger.log_debug("Received RRC Security Mode Complete");
     handle_security_mode_complete(transaction.response().msg.c1().security_mode_complete());
+
+    // An RLF report indicated in RRCSetupComplete waits for AS security, TS 38.331 sec. 5.7.10.2.
+    request_rlf_report();
 
     CORO_RETURN(true);
   });

@@ -58,4 +58,10 @@ void store_coarse_ue_location(std::optional<coarse_ue_location>& coarse_location
                               rrc_ue_context_update_notifier&    cu_cp_notifier,
                               rrc_ue_logger&                     logger);
 
+/// Returns whether a Complete message indicates an RLF report held by the UE, TS 38.331 sec. 6.2.2.
+bool has_rlf_info_available(const asn1::rrc_nr::rrc_setup_complete_s& msg);
+bool has_rlf_info_available(const asn1::rrc_nr::rrc_reest_complete_s& msg);
+bool has_rlf_info_available(const asn1::rrc_nr::rrc_resume_complete_s& msg);
+bool has_rlf_info_available(const asn1::rrc_nr::rrc_recfg_complete_s& msg);
+
 } // namespace ocudu::ocucp

@@ -15,13 +15,12 @@
 
 namespace ocudu::ocucp {
 
-/// \brief Requests the coarse UE location from the UE, TS 38.300 sec. 16.14.8.
+/// \brief Requests the coarse UE location and/or the RLF report from the UE, TS 38.331 sec. 5.7.10.
 ///
-/// Runs the UEInformationRequest/UEInformationResponse exchange of TS 38.331 sec. 5.7.10 with coarseLocationRequest
-/// set. The response carries coarseLocationInfo only "if available", so the outcome is a position or nothing.
+/// Sends what is pending in the UE context when the procedure runs: a coarse location request (TS 38.300 sec. 16.14.8)
+/// and an RLF report the UE indicated. Each answer is optional, so the outcome may be nothing.
 ///
-/// The caller decides whether the serving cell is one whose location is worth asking for, and runs this only once AS
-/// security is established, which is what sec. 16.14.8 allows the request from.
+/// The request goes out only once AS security is established.
 class rrc_ue_information_procedure
 {
 public:
@@ -41,7 +40,10 @@ private:
   void send_rrc_ue_information_request();
 
   /// Decodes coarseLocationInfo from the response and stores it in the UE context.
-  void store_coarse_location(const asn1::rrc_nr::ue_info_resp_r16_s& ue_info_resp);
+  void store_coarse_location(const asn1::rrc_nr::ue_info_resp_r16_ies_s& ies);
+
+  /// Logs the summary of the RLF report in the response, if any.
+  void log_rlf_report(const asn1::rrc_nr::ue_info_resp_r16_ies_s& ies);
 
   rrc_ue_context_t& context;
 
@@ -51,6 +53,8 @@ private:
   rrc_ue_event_manager&                       event_mng;         // event manager for the RRC UE entity
   rrc_ue_logger&                              logger;
 
+  bool                      request_coarse_location = false;
+  bool                      request_rlf_report      = false;
   std::chrono::milliseconds procedure_timeout{0};
   rrc_transaction           transaction;
 };

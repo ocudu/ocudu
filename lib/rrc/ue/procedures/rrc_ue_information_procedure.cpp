@@ -5,6 +5,7 @@
 
 #include "rrc_ue_information_procedure.h"
 #include "ue/rrc_ue_helpers.h"
+#include "ue/rrc_ue_rlf_report.h"
 #include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
 
 using namespace ocudu;
@@ -40,6 +41,14 @@ void rrc_ue_information_procedure::operator()(coro_context<async_task<void>>& ct
     CORO_EARLY_RETURN();
   }
 
+  // Read now rather than when queued: an earlier run may have sent the pending requests in between.
+  request_coarse_location = context.coarse_location_request_pending;
+  request_rlf_report      = context.rlf_report_request_pending;
+  if (not request_coarse_location and not request_rlf_report) {
+    logger.log_debug("Skipping \"{}\". Cause: nothing to request", name());
+    CORO_EARLY_RETURN();
+  }
+
   logger.log_info("\"{}\" started...", name());
   transaction = event_mng.transactions.create_transaction(procedure_timeout);
 
@@ -67,7 +76,16 @@ void rrc_ue_information_procedure::operator()(coro_context<async_task<void>>& ct
     CORO_EARLY_RETURN();
   }
 
-  store_coarse_location(response.msg_class_ext().c2().ue_info_resp_r16());
+  if (response.msg_class_ext().c2().ue_info_resp_r16().crit_exts.type().value !=
+      ue_info_resp_r16_s::crit_exts_c_::types_opts::ue_info_resp_r16) {
+    logger.log_warning("Unsupported UEInformationResponse critical extension");
+    CORO_EARLY_RETURN();
+  }
+
+  if (request_coarse_location) {
+    store_coarse_location(response.msg_class_ext().c2().ue_info_resp_r16().crit_exts.ue_info_resp_r16());
+  }
+  log_rlf_report(response.msg_class_ext().c2().ue_info_resp_r16().crit_exts.ue_info_resp_r16());
 
   logger.log_info("\"{}\" finished successfully", name());
   CORO_RETURN();
@@ -80,25 +98,43 @@ void rrc_ue_information_procedure::send_rrc_ue_information_request()
   ue_info_request.rrc_transaction_id     = transaction.id();
 
   // coarseLocationRequest lives in the v1700 extension, so the extension has to be marked present as well.
-  ue_info_request_r16_ies_s& ies                       = ue_info_request.crit_exts.set_ue_info_request_r16();
-  ies.non_crit_ext_present                             = true;
-  ies.non_crit_ext.coarse_location_request_r17_present = true;
+  ue_info_request_r16_ies_s& ies = ue_info_request.crit_exts.set_ue_info_request_r16();
+  if (request_coarse_location) {
+    ies.non_crit_ext_present                             = true;
+    ies.non_crit_ext.coarse_location_request_r17_present = true;
+  }
+
+  // The UE discards its report once delivered, so it is asked for once, TS 38.331 sec. 5.7.10.3.
+  ies.rlf_report_req_r16_present          = request_rlf_report;
+  context.rlf_report_request_pending      = false;
+  context.coarse_location_request_pending = false;
 
   rrc_ue.on_new_dl_dcch(srb_id_t::srb1, dl_dcch_msg);
 }
 
-void rrc_ue_information_procedure::store_coarse_location(const ue_info_resp_r16_s& ue_info_resp)
+void rrc_ue_information_procedure::store_coarse_location(const ue_info_resp_r16_ies_s& ies)
 {
-  if (ue_info_resp.crit_exts.type().value != ue_info_resp_r16_s::crit_exts_c_::types_opts::ue_info_resp_r16) {
-    logger.log_warning("Unsupported UEInformationResponse critical extension");
-    return;
-  }
-
-  const ue_info_resp_r16_ies_s& ies = ue_info_resp.crit_exts.ue_info_resp_r16();
   if (not ies.non_crit_ext_present) {
     logger.log_debug("No coarse UE location reported. Cause: the UE did not include the v1700 extension");
     return;
   }
 
   store_coarse_ue_location(context.coarse_location, ies.non_crit_ext.coarse_location_info_r17, cu_cp_notifier, logger);
+}
+
+void rrc_ue_information_procedure::log_rlf_report(const ue_info_resp_r16_ies_s& ies)
+{
+  if (not ies.rlf_report_r16_present) {
+    if (request_rlf_report) {
+      logger.log_debug("No RLF report received. Cause: the UE did not include one");
+    }
+    return;
+  }
+
+  std::optional<rlf_report_summary> summary = summarize_rlf_report(ies.rlf_report_r16, context.cell.cgi.plmn_id);
+  if (not summary.has_value()) {
+    logger.log_debug("Ignoring E-UTRA RLF report");
+    return;
+  }
+  logger.log_info("RLF report: {}", *summary);
 }

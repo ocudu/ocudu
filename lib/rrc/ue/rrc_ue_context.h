@@ -62,6 +62,10 @@ public:
   bool                                reestablishment_ongoing = false;
   /// Last coarse UE location reported by the UE.
   std::optional<coarse_ue_location> coarse_location;
+  /// Whether a coarse location request waits to be sent.
+  bool coarse_location_request_pending = false;
+  /// Whether a request for the RLF report the UE indicated waits to be sent.
+  bool rlf_report_request_pending = false;
   /// Packed LocationMeasurementInfo of the ongoing location measurements of the UE (TS 38.331 section 5.5.6).
   std::optional<byte_buffer> location_meas_info;
   // NAS messages received while UE is in RRC Inactive, to be sent after successful resume.
