@@ -67,3 +67,10 @@ TEST_F(worker_manager_appconfig_validator_test, nof_threads_without_main_pool_cp
   config.threads.main_pool.nof_threads = nof_required_cpus;
   ASSERT_TRUE(validate_expert_execution_appconfig(config));
 }
+
+TEST_F(worker_manager_appconfig_validator_test, round_robin_pinning_without_main_pool_cpus_is_invalid)
+{
+  expert_execution_appconfig config;
+  config.affinities.main_pool_cpu_cfg.pinning_policy = sched_affinity_mask_policy::round_robin;
+  ASSERT_FALSE(validate_expert_execution_appconfig(config));
+}

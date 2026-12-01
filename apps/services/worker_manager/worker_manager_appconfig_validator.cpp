@@ -33,5 +33,14 @@ bool ocudu::validate_expert_execution_appconfig(const expert_execution_appconfig
     return false;
   }
 
+  // Ensure the round-robin pinning policy has a main pool affinity mask to distribute the threads over.
+  if ((config.affinities.main_pool_cpu_cfg.pinning_policy == sched_affinity_mask_policy::round_robin) &&
+      main_pool_mask.none()) {
+    fmt::print("Invalid expert execution config: the main pool pinning policy (i.e., {}) requires a main pool "
+               "affinity mask\n",
+               to_string(config.affinities.main_pool_cpu_cfg.pinning_policy));
+    return false;
+  }
+
   return true;
 }
