@@ -199,6 +199,7 @@ public:
     ocudu_assert(st != bearer_context_state_t::suspended, "Trying to suspend already suspended bearer context");
     st = bearer_context_state_t::suspended;
     pdu_session_manager.suspend();
+    ue_inactivity_timer.stop();
   }
 
   void resume()
@@ -207,6 +208,9 @@ public:
     st = bearer_context_state_t::active;
     pdu_session_manager.resume();
     resume_requested = false;
+    if (ue_inactivity_timer.is_valid()) {
+      ue_inactivity_timer.run();
+    }
   }
 
   /// \brief Flags the removal of this UE context as pending to avoid duplication.
@@ -235,7 +239,13 @@ private:
   /// therefore it handovers the handling to control executor.
   void on_ue_inactivity_timer_expired()
   {
+    // [Implementation-defined] Repeat the notification while the UE stays inactive.
+    ue_inactivity_timer.run();
+
     if (!ue_exec_mapper->ctrl_executor().execute([this]() mutable {
+          if (is_suspended()) {
+            return;
+          }
           e1ap_bearer_context_inactivity_notification msg = {};
           msg.ue_index                                    = index;
           e1ap.handle_bearer_context_inactivity_notification(msg);

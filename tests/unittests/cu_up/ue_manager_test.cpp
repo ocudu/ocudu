@@ -63,6 +63,16 @@ protected:
                                                                   test_logger});
   }
 
+  void tick(std::chrono::milliseconds duration)
+  {
+    for (unsigned i = 0, e = duration.count(); i != e; ++i) {
+      timers.tick();
+      worker.run_pending_tasks();
+    }
+  }
+
+  void tick_inactivity_timeout() { tick(inactivity_timeout); }
+
   void TearDown() override
   {
     // flush logger after each test
@@ -76,8 +86,8 @@ protected:
   dummy_xnu_session_manager                                   xnu_session_mngr;
   std::unique_ptr<gtpu_teid_pool>                             gtpu_f1u_allocator;
   std::unique_ptr<gtpu_tunnel_common_tx_upper_layer_notifier> gtpu_tx_notifier;
-  std::unique_ptr<e1ap_interface>                             e1ap1;
-  std::unique_ptr<e1ap_interface>                             e1ap2;
+  std::unique_ptr<dummy_e1ap>                                 e1ap1;
+  std::unique_ptr<dummy_e1ap>                                 e1ap2;
   std::unique_ptr<cu_up_manager_pdcp_interface>               pdcp_ctrl_handler;
   std::unique_ptr<cu_up_executor_mapper>                      cu_up_exec_mapper;
   dummy_inner_f1u_bearer                                      f1u_bearer;
@@ -94,6 +104,7 @@ protected:
   manual_task_worker                                          worker;
 
   const uint32_t                          max_nof_ues = 16384;
+  const std::chrono::seconds              inactivity_timeout{1};
   async_task<void>                        t;
   std::optional<lazy_task_launcher<void>> t_launcher;
 };
@@ -136,6 +147,40 @@ TEST_F(ue_manager_test, when_ue_are_deleted_ue_db_is_empty)
     t_launcher.emplace(t);
   }
   ASSERT_EQ(ue_mng->get_nof_ues(), 0);
+}
+
+TEST_F(ue_manager_test, when_ue_stays_inactive_inactivity_notification_is_repeated)
+{
+  ue_cfg.ue_inactivity_timeout = inactivity_timeout;
+  ue_context* ue               = ue_mng->add_ue(e1ap1->get_e1_index(), ue_cfg);
+  ASSERT_NE(ue, nullptr);
+
+  tick_inactivity_timeout();
+  ASSERT_EQ(e1ap1->nof_inactivity_notifications, 1);
+
+  // The UE context is not released, so the CU-UP sends the notification again after the next timeout.
+  tick_inactivity_timeout();
+  ASSERT_EQ(e1ap1->nof_inactivity_notifications, 2);
+}
+
+TEST_F(ue_manager_test, when_bearer_context_is_resumed_inactivity_notification_is_sent_one_timeout_later)
+{
+  ue_cfg.ue_inactivity_timeout = inactivity_timeout;
+  ue_context* ue               = ue_mng->add_ue(e1ap1->get_e1_index(), ue_cfg);
+  ASSERT_NE(ue, nullptr);
+
+  const std::chrono::milliseconds half_timeout = std::chrono::milliseconds{inactivity_timeout} / 2;
+
+  ue->suspend();
+  tick(inactivity_timeout + half_timeout);
+  ASSERT_EQ(e1ap1->nof_inactivity_notifications, 0);
+
+  // The resume starts a full inactivity timeout.
+  ue->resume();
+  tick(inactivity_timeout - std::chrono::milliseconds{1});
+  ASSERT_EQ(e1ap1->nof_inactivity_notifications, 0);
+  tick(std::chrono::milliseconds{1});
+  ASSERT_EQ(e1ap1->nof_inactivity_notifications, 1);
 }
 
 TEST_F(ue_manager_test, when_ues_come_from_different_cps_different_e1_indexes_are_used)

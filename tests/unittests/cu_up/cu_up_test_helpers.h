@@ -372,6 +372,7 @@ public:
   void
   handle_bearer_context_inactivity_notification(const ocuup::e1ap_bearer_context_inactivity_notification& msg) override
   {
+    ++nof_inactivity_notifications;
   }
 
   bool connect_to_cu_cp() override { return true; }
@@ -396,6 +397,7 @@ public:
   void handle_dl_data_notification_required(cu_up_ue_index_t ue_index) override {}
 
   cu_up_e1_index_t e1_index;
+  unsigned         nof_inactivity_notifications = 0;
 };
 
 inline e1ap_message generate_bearer_context_setup_request(unsigned cu_cp_ue_e1ap_id)
