@@ -99,7 +99,9 @@ inline dci_ul_format get_ul_dci_format(const search_space_configuration& ss_cfg)
 ///
 /// \param sl Slot in which the SearchSpace is being monitored.
 /// \param ss_cfg SearchSpace configuration.
-/// \param ssb_idx SS/PBCH block index. SearchSpace#0 has one monitoring occasion per SS/PBCH block (TS 38.213,
+/// \param ssb_idx SS/PBCH block index. This selects the SS/PBCH block whose monitoring occasion
+/// is used for SearchSpace#0, which has one monitoring occasion per SS/PBCH block (TS 38.213,
+/// clause 13); ignored for any other SearchSpace.
 /// clause 13), and this selects it; ignored for any other SearchSpace.
 /// \return true if the SearchSpace is being monitored. False, otherwise.
 inline bool is_pdcch_monitoring_active(slot_point sl, const search_space_configuration& ss_cfg, unsigned ssb_idx = 0)
