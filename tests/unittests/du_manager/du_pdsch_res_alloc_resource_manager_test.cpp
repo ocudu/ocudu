@@ -54,7 +54,7 @@ TEST_P(du_pdsch_res_alloc_resource_manager_test, when_ue_capabilities_are_unknow
   cell_group_config ue = make_ue();
   pdsch_mng.alloc_resources(ue);
 
-  ASSERT_EQ(get_pdsch_rrm(ue).res_alloc, resource_allocation::resource_allocation_type_1);
+  ASSERT_EQ(get_pdsch_rrm(ue).res_alloc, resource_allocation::type_1);
 }
 
 TEST_P(du_pdsch_res_alloc_resource_manager_test, when_ue_supports_dynamic_switch_then_configured_type_is_used)
@@ -75,14 +75,14 @@ TEST_P(du_pdsch_res_alloc_resource_manager_test, when_ue_does_not_support_dynami
 
   // Resource allocation type 0 is mandatory for UEs, while the dynamic switch is a UE capability.
   const resource_allocation expected =
-      GetParam() == resource_allocation::dynamic_switch ? resource_allocation::resource_allocation_type_1 : GetParam();
+      GetParam() == resource_allocation::dynamic_switch ? resource_allocation::type_1 : GetParam();
   ASSERT_EQ(get_pdsch_rrm(ue).res_alloc, expected);
 }
 
 INSTANTIATE_TEST_SUITE_P(du_pdsch_res_alloc_resource_manager_test,
                          du_pdsch_res_alloc_resource_manager_test,
-                         ::testing::Values(resource_allocation::resource_allocation_type_0,
-                                           resource_allocation::resource_allocation_type_1,
+                         ::testing::Values(resource_allocation::type_0,
+                                           resource_allocation::type_1,
                                            resource_allocation::dynamic_switch));
 
 /// Tests the PDSCH values of a UE that depend on the capabilities of the UE.

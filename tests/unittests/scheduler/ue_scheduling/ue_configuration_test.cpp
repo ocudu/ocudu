@@ -148,8 +148,8 @@ TEST_F(ue_configuration_test, when_td_alloc_list_r16_is_configured_then_dci_tdra
 TEST_F(ue_configuration_test, when_resource_allocation_type_0_is_configured_then_dci_frequency_field_size_is_nof_rbgs)
 {
   msg.rrm.pdsch.rbg_sz                                    = rbg_size::config2;
-  ue_create_msg.cfg.cells->at(0).ded->rrm.pdsch.res_alloc = resource_allocation::resource_allocation_type_0;
-  ue_create_msg.cfg.cells->at(0).ded->rrm.pusch.res_alloc = resource_allocation::resource_allocation_type_0;
+  ue_create_msg.cfg.cells->at(0).ded->rrm.pdsch.res_alloc = resource_allocation::type_0;
+  ue_create_msg.cfg.cells->at(0).ded->rrm.pusch.res_alloc = resource_allocation::type_0;
 
   const cell_configuration& cell_cfg = add_cell();
   ue_cell_configuration ue_cfg{to_rnti(0x4601), cell_cfg, cfg_pool.add_ue(ue_create_msg).cells[cell_cfg.cell_index]};

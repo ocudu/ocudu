@@ -1695,7 +1695,7 @@ TEST_P(ue_grid_allocator_ra_type0_test, when_a_free_interval_fits_the_grant_then
 
 TEST_P(ue_grid_allocator_ra_type0_test, when_only_type0_is_configured_then_small_grants_use_whole_rbgs)
 {
-  const ue& u = add_ue_with_res_alloc(resource_allocation::resource_allocation_type_0);
+  const ue& u = add_ue_with_res_alloc(resource_allocation::type_0);
   ASSERT_TRUE(run_until([&]() { allocate_dl_newtx_grant(slice_ues[u.ue_index], units::bytes{20}, false); },
                         [&]() { return ue_pdsch(u.crnti) != nullptr; }));
 
@@ -1746,7 +1746,7 @@ TEST_P(ue_grid_allocator_ra_type0_test, when_type0_newtx_is_retransmitted_then_r
 
 TEST_P(ue_grid_allocator_ra_type0_test, when_type0_only_grant_budget_is_below_rbg_size_then_a_whole_rbg_is_allocated)
 {
-  const ue& u = add_ue_with_res_alloc(resource_allocation::resource_allocation_type_0);
+  const ue& u = add_ue_with_res_alloc(resource_allocation::type_0);
 
   ASSERT_TRUE(run_until(
       [&]() {
@@ -1771,7 +1771,7 @@ TEST_P(ue_grid_allocator_ra_type0_test, when_type0_only_grant_budget_is_below_rb
 TEST_P(ue_grid_allocator_ra_type0_test, when_ue_rb_limit_is_not_a_multiple_of_rbg_size_then_type0_grant_and_retx_fit_it)
 {
   const unsigned max_ue_rbs = 2 * to_underlying(P) + 1;
-  const ue&      u          = add_ue_with_res_alloc(resource_allocation::resource_allocation_type_0, max_ue_rbs);
+  const ue&      u          = add_ue_with_res_alloc(resource_allocation::type_0, max_ue_rbs);
   ue_cell&       ue_cc      = ues[u.ue_index].get_pcell();
   ASSERT_TRUE(run_until([&]() { allocate_dl_newtx_grant(slice_ues[u.ue_index], units::bytes{100000}, false); },
                         [&]() { return ue_pdsch(u.crnti) != nullptr; }));
@@ -2974,7 +2974,7 @@ protected:
 
 TEST_P(ue_grid_allocator_csi_rs_qam64_test, pdsch_rate_matched_around_csi_rs_does_not_exceed_max_effective_code_rate)
 {
-  const ue&                      u           = add_ue(resource_allocation::resource_allocation_type_1);
+  const ue&                      u           = add_ue(resource_allocation::type_1);
   const std::vector<csi_rs_info> csi_rs_list = make_eight_port_csi_rs();
 
   const dl_msg_alloc* grant = allocate_pdsch_with_csi_rs(u, csi_rs_list);
@@ -2985,7 +2985,7 @@ TEST_P(ue_grid_allocator_csi_rs_qam64_test, pdsch_rate_matched_around_csi_rs_doe
 TEST_P(ue_grid_allocator_csi_rs_qam64_test,
        non_contiguous_pdsch_rate_matched_around_csi_rs_does_not_exceed_max_effective_code_rate)
 {
-  const ue&                      u           = add_ue(resource_allocation::resource_allocation_type_0);
+  const ue&                      u           = add_ue(resource_allocation::type_0);
   const std::vector<csi_rs_info> csi_rs_list = make_eight_port_csi_rs();
 
   const dl_msg_alloc* grant = allocate_pdsch_with_csi_rs(u, csi_rs_list, true);
@@ -3003,7 +3003,7 @@ protected:
 
 TEST_P(ue_grid_allocator_csi_rs_qam256_test, pdsch_rate_matched_around_csi_rs_does_not_exceed_max_effective_code_rate)
 {
-  const ue&                      u           = add_ue(resource_allocation::resource_allocation_type_1);
+  const ue&                      u           = add_ue(resource_allocation::type_1);
   const std::vector<csi_rs_info> csi_rs_list = make_eight_port_csi_rs();
 
   const dl_msg_alloc* grant = allocate_pdsch_with_csi_rs(u, csi_rs_list);
@@ -3023,7 +3023,7 @@ protected:
 
 TEST_P(ue_grid_allocator_csi_rs_qam256_mcs20_test, mcs_is_lowered_according_to_the_csi_rs_overhead)
 {
-  const ue& u = add_ue(resource_allocation::resource_allocation_type_1);
+  const ue& u = add_ue(resource_allocation::type_1);
 
   const dl_msg_alloc* grant = allocate_pdsch_with_csi_rs(u, make_eight_port_csi_rs());
   ASSERT_NE(grant, nullptr);
@@ -3035,7 +3035,7 @@ TEST_P(ue_grid_allocator_csi_rs_qam256_mcs20_test, mcs_is_lowered_according_to_t
 
 TEST_P(ue_grid_allocator_csi_rs_qam256_mcs20_test, mcs_is_lowered_with_any_csi_rs_overhead)
 {
-  const ue& u = add_ue(resource_allocation::resource_allocation_type_1);
+  const ue& u = add_ue(resource_allocation::type_1);
 
   const dl_msg_alloc* grant = allocate_pdsch_with_csi_rs(u, make_single_port_csi_rs());
   ASSERT_NE(grant, nullptr);
@@ -3056,7 +3056,7 @@ protected:
 
 TEST_P(ue_grid_allocator_csi_rs_qam64_mcs17_test, mcs_with_a_higher_spectral_efficiency_is_skipped)
 {
-  const ue& u = add_ue(resource_allocation::resource_allocation_type_1);
+  const ue& u = add_ue(resource_allocation::type_1);
 
   const dl_msg_alloc* grant = allocate_pdsch_with_csi_rs(u, make_single_port_csi_rs());
   ASSERT_NE(grant, nullptr);

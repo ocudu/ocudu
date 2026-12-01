@@ -74,7 +74,7 @@ struct ue_pusch_config {
   /// MCS table of the PUSCH of the UE.
   pusch_mcs_table mcs_table = pusch_mcs_table::qam64;
   /// Resource allocation type of the PUSCH of the UE.
-  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  resource_allocation res_alloc = resource_allocation::type_1;
   /// Number of bits of the HARQ process number field of the DCI formats 0_1 and 0_2.
   harq_process_num_field_size dci_harq_field_size = harq_process_num_field_size::n4;
 
@@ -133,7 +133,7 @@ struct ue_pdsch_config {
   /// VRB-to-PRB mapping of the UE PDSCH, when scheduled by the DCI format 1_1.
   vrb_to_prb::mapping_type interleaving = vrb_to_prb::mapping_type::non_interleaved;
   /// Resource allocation type of the DCI format 1_1.
-  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  resource_allocation res_alloc = resource_allocation::type_1;
   /// Number of bits of the HARQ process number field of the DCI format 1_1.
   harq_process_num_field_size dci_harq_field_size = harq_process_num_field_size::n4;
 

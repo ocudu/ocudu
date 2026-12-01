@@ -173,7 +173,7 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
   dci_sz_cfg.pusch_tx_scheme              = std::nullopt;
   dci_sz_cfg.ptrs_uplink_configured       = false;
   dci_sz_cfg.dynamic_beta_offsets         = false;
-  dci_sz_cfg.pusch_res_allocation_type    = resource_allocation::resource_allocation_type_1;
+  dci_sz_cfg.pusch_res_allocation_type    = resource_allocation::type_1;
   const cell_pusch_res_config& cell_pusch = ue_cell_cfg.cell_cfg_common.bwp_res[init_bwp.id].ul().pusch;
   const ue_pusch_config*       ue_pusch   = init_bwp.ul.ue_cfg() != nullptr ? &init_bwp.ul.ue_cfg()->pusch : nullptr;
   // Without dedicated configuration, the UE uses the transform precoding of the msg3.
@@ -183,14 +183,14 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
   if (ue_pusch != nullptr) {
     dci_sz_cfg.pusch_tx_scheme = ue_pusch->tx_cfg;
     switch (ue_pusch->res_alloc) {
-      case resource_allocation::resource_allocation_type_0: {
-        dci_sz_cfg.pusch_res_allocation_type = resource_allocation::resource_allocation_type_0;
+      case resource_allocation::type_0: {
+        dci_sz_cfg.pusch_res_allocation_type = resource_allocation::type_0;
         // TODO: Once rbg-Size is declared in PUSCH-Config, use the value from config.
         dci_sz_cfg.nof_ul_rb_groups = get_nof_rbgs(active_ul_bwp.crbs, rbg_size::config1);
         break;
       }
-      case resource_allocation::resource_allocation_type_1: {
-        dci_sz_cfg.pusch_res_allocation_type = resource_allocation::resource_allocation_type_1;
+      case resource_allocation::type_1: {
+        dci_sz_cfg.pusch_res_allocation_type = resource_allocation::type_1;
         break;
       }
       case resource_allocation::dynamic_switch: {
@@ -252,18 +252,18 @@ static dci_size_config get_dci_size_config(const ue_cell_configuration& ue_cell_
   dci_sz_cfg.rm_pattern_group1      = false;
   dci_sz_cfg.rm_pattern_group2      = false;
   dci_sz_cfg.pdsch_two_codewords    = false;
-  dci_sz_cfg.pdsch_res_allocation_type = resource_allocation::resource_allocation_type_1;
+  dci_sz_cfg.pdsch_res_allocation_type = resource_allocation::type_1;
   if (ue_pdsch != nullptr) {
     switch (ue_pdsch->res_alloc) {
-      case resource_allocation::resource_allocation_type_0: {
-        dci_sz_cfg.pdsch_res_allocation_type = resource_allocation::resource_allocation_type_0;
+      case resource_allocation::type_0: {
+        dci_sz_cfg.pdsch_res_allocation_type = resource_allocation::type_0;
         dci_sz_cfg.nof_dl_rb_groups          = get_nof_rbgs(active_dl_bwp.crbs, cell_pdsch.rbg_sz);
         break;
       }
-      case resource_allocation::resource_allocation_type_1: {
-        dci_sz_cfg.pdsch_res_allocation_type = resource_allocation::resource_allocation_type_1;
+      case resource_allocation::type_1: {
+        dci_sz_cfg.pdsch_res_allocation_type = resource_allocation::type_1;
         // NOTE: dci_sz_cfg.interleaved_vrb_prb_mapping is expected to be set (true or false depends on
-        // ue_pdsch) in case of \ref  resource_allocation_type_1.
+        // ue_pdsch) in case of \ref resource_allocation::type_1.
         dci_sz_cfg.interleaved_vrb_prb_mapping = ue_pdsch->interleaving != vrb_to_prb::mapping_type::non_interleaved;
         break;
       }

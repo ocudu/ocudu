@@ -21,7 +21,7 @@ using dci_payload = bounded_bitset<pdcch_constants::MAX_DCI_PAYLOAD_SIZE, true>;
 
 /// \brief Resource allocation type for DCI formats 0_1 and 1_1.
 /// \remark See TS 38.214 Sections 5.1.2.2 and 6.1.2.2.
-enum class resource_allocation { resource_allocation_type_0, resource_allocation_type_1, dynamic_switch };
+enum class resource_allocation { type_0, type_1, dynamic_switch };
 
 /// Dynamic resource allocation indicator for DCI formats 0_1 and 1_1.
 enum class dynamic_resource_allocation { type_0, type_1 };
@@ -862,7 +862,7 @@ struct dci_0_1_configuration {
   /// Set as per TS 38.212 Table 7.3.1.1.1-3 and TS 38.214 Section 6.3 if the higher layer parameter \e frequencyHopping
   /// (see TS 38.331 Section 6.3.2, Information Element \e PUSCH-Config) and resource allocation type 1 are configured,
   /// i.e., if \ref dci_size_config::frequency_hopping_configured is set to \c true and \ref
-  /// dci_size_config::pusch_res_allocation_type is not set to \c resource_allocation_type_0 when computing the DCI
+  /// dci_size_config::pusch_res_allocation_type is not set to \c resource_allocation::type_0 when computing the DCI
   /// sizes. Otherwise, leave it unset.
   std::optional<unsigned> frequency_hopping_flag;
   /// Modulation and coding scheme - 5 bits as per TS 38.214 Section 6.1.4.1.

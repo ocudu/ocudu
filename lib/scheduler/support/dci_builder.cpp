@@ -295,14 +295,14 @@ void ocudu::build_dci_f1_1_c_rnti(dci_dl_info&                  dci,
   const dci_sizes&       dci_sz     = ss_info.dci_sz;
 
   if (vrbs.is_type0()) {
-    ocudu_assert(dci_sz_cfg.pdsch_res_allocation_type != resource_allocation::resource_allocation_type_1,
+    ocudu_assert(dci_sz_cfg.pdsch_res_allocation_type != resource_allocation::type_1,
                  "Resource allocation type 0 is not configured");
     ocudu_assert(not enable_interleaving, "Resource allocation type 0 requires non-interleaved VRB-to-PRB mapping");
     // See 38.214, clause 5.1.2.2.1 - The RBG bitmap maps RBG 0 to the MSB.
     const nominal_rbg_size P = get_nominal_rbg_size(active_dl_bwp.crbs.length(), ss_info.cell_pdsch->rbg_sz);
     f1_1.frequency_resource  = convert_vrbs_to_rbgs(vrbs.type0(), active_dl_bwp.crbs, P).to_uint64();
   } else {
-    ocudu_assert(dci_sz_cfg.pdsch_res_allocation_type != resource_allocation::resource_allocation_type_0,
+    ocudu_assert(dci_sz_cfg.pdsch_res_allocation_type != resource_allocation::type_0,
                  "Resource allocation type 1 is not configured");
     // See 38.212, clause 7.3.1.2.2 - N^{DL,BWP}_RB for C-RNTI.
     f1_1.frequency_resource = ra_frequency_type1_get_riv(

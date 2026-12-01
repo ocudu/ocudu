@@ -897,7 +897,7 @@ protected:
 
 TEST_F(scheduler_policy_ra_type0_test, when_slice_has_fewer_rbs_than_an_rbg_then_type0_only_ue_is_not_given_a_pdcch)
 {
-  const ue&          u        = add_ue(make_ue_req(resource_allocation::resource_allocation_type_0));
+  const ue&          u        = add_ue(make_ue_req(resource_allocation::type_0));
   const crb_interval bwp_crbs = cell_cfg.params.dl_cfg_common.init_dl_bwp.generic_params.crbs;
   ASSERT_GT(to_underlying(get_nominal_rbg_size(bwp_crbs.length(), rbg_size::config1)),
             cell_cfg.expert_cfg.ue.pdsch_crb_limits.length());
@@ -911,7 +911,7 @@ TEST_F(scheduler_policy_ra_type0_test, when_slice_has_fewer_rbs_than_an_rbg_then
 
 TEST_F(scheduler_policy_ra_type0_test, when_slice_has_fewer_rbs_than_an_rbg_then_type1_ue_is_still_scheduled)
 {
-  const ue& u = add_ue(make_ue_req(resource_allocation::resource_allocation_type_1));
+  const ue& u = add_ue(make_ue_req(resource_allocation::type_1));
   push_dl_bs(u.ue_index, LCID_MIN_DRB, 1000);
 
   ASSERT_TRUE(
@@ -933,9 +933,9 @@ protected:
 
 TEST_F(scheduler_policy_ra_type0_interleaving_test, when_cell_uses_interleaving_then_ue_with_type0_is_rejected)
 {
-  ASSERT_EQ(cfg_mng.add_ue(make_ue_req(resource_allocation::resource_allocation_type_0)), nullptr);
+  ASSERT_EQ(cfg_mng.add_ue(make_ue_req(resource_allocation::type_0)), nullptr);
   ASSERT_EQ(cfg_mng.add_ue(make_ue_req(resource_allocation::dynamic_switch)), nullptr);
-  ASSERT_NE(cfg_mng.add_ue(make_ue_req(resource_allocation::resource_allocation_type_1)), nullptr);
+  ASSERT_NE(cfg_mng.add_ue(make_ue_req(resource_allocation::type_1)), nullptr);
 }
 
 INSTANTIATE_TEST_SUITE_P(scheduler_policy,

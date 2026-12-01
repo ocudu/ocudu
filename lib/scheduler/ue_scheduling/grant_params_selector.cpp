@@ -246,7 +246,7 @@ static std::optional<dl_sched_context> get_dl_sched_context(const slice_ue&     
   // The UE configuration validator rejects resource allocation type 0 in cells with interleaved VRB-to-PRB mapping.
   ocudu_sanity_check(not interleaving_enabled or ss.get_dl_dci_format() != dci_dl_format::f1_1 or
                          ss.bwp->dl.ue_cfg() == nullptr or
-                         ss.bwp->dl.ue_cfg()->pdsch.res_alloc == resource_allocation::resource_allocation_type_1,
+                         ss.bwp->dl.ue_cfg()->pdsch.res_alloc == resource_allocation::type_1,
                      "PDSCH resource allocation type 0 is not supported with interleaved VRB-to-PRB mapping");
 
   // For a newTx, link adaptation decides how many Rel-16 PDSCH repetitions to request, or nullopt for a single
@@ -389,7 +389,7 @@ static resource_allocation get_dl_resource_allocation(const search_space_info& s
   // Resource allocation type 0 is only available in DCI format 1_1 and with non-interleaved VRB-to-PRB mapping, as per
   // TS 38.212, Section 7.3.1.2.2, and TS 38.214, Section 5.1.2.3.
   if (ue_dl == nullptr or ss_info.get_dl_dci_format() != dci_dl_format::f1_1 or interleaving_enabled) {
-    return resource_allocation::resource_allocation_type_1;
+    return resource_allocation::type_1;
   }
   return ue_dl->pdsch.res_alloc;
 }
@@ -431,12 +431,12 @@ static vrb_alloc find_available_vrbs(const search_space_info& ss_info,
                                      unsigned                 nof_rbs_remaining)
 {
   const resource_allocation res_alloc = get_dl_resource_allocation(ss_info, interleaving_enabled);
-  if (res_alloc == resource_allocation::resource_allocation_type_0) {
+  if (res_alloc == resource_allocation::type_0) {
     return find_available_rbgs(ss_info, used_vrbs, target_nof_rbs, nof_rbs_remaining);
   }
 
   const vrb_interval vrbs = rb_helper::find_empty_interval_of_length(used_vrbs, target_nof_rbs);
-  if (res_alloc == resource_allocation::resource_allocation_type_1 or vrbs.length() >= target_nof_rbs) {
+  if (res_alloc == resource_allocation::type_1 or vrbs.length() >= target_nof_rbs) {
     return vrbs;
   }
 
@@ -450,7 +450,7 @@ static vrb_alloc find_available_vrbs(const search_space_info& ss_info,
 
 unsigned sched_helper::get_min_newtx_dl_nof_vrbs(const search_space_info& ss_info, bool interleaving_enabled)
 {
-  if (get_dl_resource_allocation(ss_info, interleaving_enabled) != resource_allocation::resource_allocation_type_0) {
+  if (get_dl_resource_allocation(ss_info, interleaving_enabled) != resource_allocation::type_0) {
     return 1;
   }
   const crb_interval bwp_crbs = ss_info.bwp->dl.cfg().crbs;
@@ -482,12 +482,12 @@ vrb_alloc sched_helper::compute_retx_dl_vrbs(const dl_sched_context&  decision_c
   // In case of Retx, the #VRBs need to stay the same.
   const unsigned            nof_rbs   = decision_ctxt.expected_nof_rbs;
   const resource_allocation res_alloc = get_dl_resource_allocation(ss_info, interleaving_enabled);
-  if (res_alloc != resource_allocation::resource_allocation_type_0) {
+  if (res_alloc != resource_allocation::type_0) {
     const vrb_interval vrbs = rb_helper::find_empty_interval_of_length(used_vrbs, nof_rbs);
     if (vrbs.length() == nof_rbs) {
       return vrbs;
     }
-    if (res_alloc == resource_allocation::resource_allocation_type_1) {
+    if (res_alloc == resource_allocation::type_1) {
       return vrb_interval{};
     }
   }

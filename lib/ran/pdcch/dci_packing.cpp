@@ -136,12 +136,12 @@ static unsigned freq_resource_assignment_size(resource_allocation     res_alloca
 {
   unsigned freq_resource_size = 0;
   switch (res_allocation_type) {
-    case resource_allocation::resource_allocation_type_0:
+    case resource_allocation::type_0:
       // For resource allocation type 0, the field size is the number of UL/DL RBG, as per TS 38.214 Section 6.1.2.2.1 /
       // 5.1.2.2.1.
       freq_resource_size = nof_rb_groups.value();
       break;
-    case resource_allocation::resource_allocation_type_1:
+    case resource_allocation::type_1:
       // For resource allocation type 1, the field size is derived from the bandwidth of the active BWP, as per
       // TS 38.212 Section 7.3.1.
       freq_resource_size = log2_ceil(nof_prb_bwp * (nof_prb_bwp + 1) / 2);
@@ -391,10 +391,10 @@ static dci_0_1_size dci_f0_1_bits_before_padding(const dci_size_config& dci_conf
   sizes.total += sizes.time_resource;
 
   // Frequency hopping flag - 0 or 1 bit.
-  sizes.freq_hopping_flag = (dci_config.pusch_res_allocation_type != resource_allocation::resource_allocation_type_0) &&
-                                    dci_config.frequency_hopping_configured
-                                ? units::bits(1)
-                                : units::bits(0);
+  sizes.freq_hopping_flag =
+      (dci_config.pusch_res_allocation_type != resource_allocation::type_0) && dci_config.frequency_hopping_configured
+          ? units::bits(1)
+          : units::bits(0);
   sizes.total += sizes.freq_hopping_flag;
 
   // Modulation and coding scheme - 5 bits.
@@ -505,8 +505,8 @@ static dci_1_1_size dci_f1_1_bits_before_padding(const dci_size_config& dci_conf
   // configured or if interleaved VRB-to-PRB mapping is not configured by high layers". In the following,
   // dci_config.interleaved_vrb_prb_mapping (if present) is used to determine if the interleaved VRB-to-PRB mapping is
   // configured by high layers; dci_config.interleaved_vrb_prb_mapping is not required to be present for
-  // resource_allocation_type_0.
-  sizes.vrb_prb_mapping = (dci_config.pdsch_res_allocation_type != resource_allocation::resource_allocation_type_0) &&
+  // resource_allocation::type_0.
+  sizes.vrb_prb_mapping = (dci_config.pdsch_res_allocation_type != resource_allocation::type_0) &&
                                   dci_config.interleaved_vrb_prb_mapping.value()
                               ? units::bits(1)
                               : units::bits(0);
@@ -1648,7 +1648,7 @@ error_type<std::string> ocudu::validate_dci_size_config(const dci_size_config& c
     }
 
     // Requirements for UL resource allocation type 0.
-    if (config.pusch_res_allocation_type != resource_allocation::resource_allocation_type_1) {
+    if (config.pusch_res_allocation_type != resource_allocation::type_1) {
       // Number of UL RBGs is required, and must not exceed the valid range.
       if (!config.nof_ul_rb_groups.has_value()) {
         return make_unexpected("The number of UL RBGs is required for resource allocation type 0.");
@@ -1660,7 +1660,7 @@ error_type<std::string> ocudu::validate_dci_size_config(const dci_size_config& c
     }
 
     // Requirements for DL resource allocation type 0.
-    if (config.pdsch_res_allocation_type != resource_allocation::resource_allocation_type_1) {
+    if (config.pdsch_res_allocation_type != resource_allocation::type_1) {
       // Number of DL RBGs is required, and must not exceed the valid range.
       if (!config.nof_dl_rb_groups.has_value()) {
         return make_unexpected("The number of DL RBGs is required for resource allocation type 0.");
@@ -1672,7 +1672,7 @@ error_type<std::string> ocudu::validate_dci_size_config(const dci_size_config& c
     }
 
     // Requirements for DL resource allocation type 1.
-    if (config.pdsch_res_allocation_type != resource_allocation::resource_allocation_type_0) {
+    if (config.pdsch_res_allocation_type != resource_allocation::type_0) {
       // Interleaved VRB to PRB mapping flag is required.
       if (!config.interleaved_vrb_prb_mapping.has_value()) {
         return make_unexpected("Interleaved VRB to PRB mapping flag is required for PDSCH resource allocation type 1.");

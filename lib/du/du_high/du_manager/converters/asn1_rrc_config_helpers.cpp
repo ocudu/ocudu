@@ -1207,10 +1207,10 @@ static void calculate_pdsch_config_diff(asn1::rrc_nr::pdsch_cfg_s&   out,
 
   // Resource Allocation type.
   switch (dest_ue.res_alloc) {
-    case resource_allocation::resource_allocation_type_0:
+    case resource_allocation::type_0:
       out.res_alloc = pdsch_cfg_s::res_alloc_opts::res_alloc_type0;
       break;
-    case resource_allocation::resource_allocation_type_1:
+    case resource_allocation::type_1:
       out.res_alloc = pdsch_cfg_s::res_alloc_opts::res_alloc_type1;
       break;
     case resource_allocation::dynamic_switch:
@@ -2077,10 +2077,10 @@ static void calculate_pusch_config_diff(asn1::rrc_nr::pusch_cfg_s&   out,
   }
 
   switch (dest_ue.res_alloc) {
-    case resource_allocation::resource_allocation_type_0:
+    case resource_allocation::type_0:
       out.res_alloc = pusch_cfg_s::res_alloc_opts::res_alloc_type0;
       break;
-    case resource_allocation::resource_allocation_type_1:
+    case resource_allocation::type_1:
       out.res_alloc = pusch_cfg_s::res_alloc_opts::res_alloc_type1;
       break;
     case resource_allocation::dynamic_switch:

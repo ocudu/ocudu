@@ -493,7 +493,7 @@ protected:
     }
 
     if (dci_config.frequency_hopping_configured &&
-        (dci_config.pusch_res_allocation_type != resource_allocation::resource_allocation_type_0)) {
+        (dci_config.pusch_res_allocation_type != resource_allocation::type_0)) {
       // Set the frequency hopping flag.
       uniform_distribution flag_dist{0, 1};
       config.frequency_hopping_flag = static_cast<bool>(flag_dist(rgen));
@@ -1631,6 +1631,6 @@ INSTANTIATE_TEST_SUITE_P(DciPacking,
                              // UL PT-RS configured.
                              ::testing::Values(false, true),
                              // UL/DL resource allocation type.
-                             ::testing::Values(resource_allocation::resource_allocation_type_0,
-                                               resource_allocation::resource_allocation_type_1,
+                             ::testing::Values(resource_allocation::type_0,
+                                               resource_allocation::type_1,
                                                resource_allocation::dynamic_switch)));

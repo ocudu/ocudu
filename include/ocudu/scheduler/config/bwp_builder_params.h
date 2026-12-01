@@ -40,7 +40,7 @@ struct pdsch_builder_params {
   /// VRB-to-PRB mapping type for PDSCH. The field vrb-ToPRB-Interleaver applies to DCI format 1_1.
   vrb_to_prb::mapping_type interleaving_bundle_size{vrb_to_prb::mapping_type::non_interleaved};
   /// Preferred PDSCH frequency domain resource allocation type. The field resourceAllocation applies to DCI format 1_1.
-  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  resource_allocation res_alloc = resource_allocation::type_1;
   /// RBG size configuration for PDSCH resource allocation type 0.
   rbg_size rbg_sz = rbg_size::config1;
   /// \c xOverhead of the \c PDSCH-ServingCellConfig. Assumed by the PDSCH scheduling, as per TS 38.214,

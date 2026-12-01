@@ -276,7 +276,7 @@ struct du_high_unit_pdsch_config {
   /// \brief Frequency domain resource allocation type for PDSCH transmissions scheduled on dedicated search spaces.
   ///
   /// UEs that do not support the dynamic switch between types 0 and 1 use type 1 instead.
-  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  resource_allocation res_alloc = resource_allocation::type_1;
   /// RBG size configuration for PDSCH resource allocation type 0.
   rbg_size rbg_sz = rbg_size::config1;
   /// Limits the maximum rank UEs can report. It must not exceed the number of transmit antennas.

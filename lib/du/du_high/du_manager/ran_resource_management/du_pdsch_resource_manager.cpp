@@ -123,7 +123,7 @@ du_pdsch_resource_manager::select_res_alloc(du_cell_index_t                     
   }
 
   // Default to resource allocation type 1 if the UE capabilities are not available.
-  return resource_allocation::resource_allocation_type_1;
+  return resource_allocation::type_1;
 }
 
 unsigned du_pdsch_resource_manager::select_max_mimo_layers(du_cell_index_t                             cell_idx,

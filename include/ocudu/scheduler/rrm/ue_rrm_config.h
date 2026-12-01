@@ -73,7 +73,7 @@ struct ue_pdsch_rrm_config {
   /// VRB-to-PRB mapping of the PDSCH. See TS 38.331, \c vrb-ToPRB-Interleaver.
   vrb_to_prb::mapping_type interleaving = vrb_to_prb::mapping_type::non_interleaved;
   /// Resource allocation type of the PDSCH for DCI format 1_1. See TS 38.331, \c resourceAllocation.
-  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  resource_allocation res_alloc = resource_allocation::type_1;
   /// Number of bits of the HARQ process number field of the DCI format 1_1.
   harq_process_num_field_size dci_harq_field_size = harq_process_num_field_size::n4;
   /// Maximum number of PDSCH repetitions of the UE. A value of 1 means no repetitions. See TS 38.331, \c
@@ -101,7 +101,7 @@ struct ue_pusch_rrm_config {
   /// Codebook-based transmission of the PUSCH, with the maximum rank and the codebook subset of the UE.
   tx_scheme_codebook tx_cfg;
   /// Resource allocation type of the PUSCH.
-  resource_allocation res_alloc = resource_allocation::resource_allocation_type_1;
+  resource_allocation res_alloc = resource_allocation::type_1;
   /// Number of bits of the HARQ process number field of the DCI formats 0_1 and 0_2.
   harq_process_num_field_size dci_harq_field_size = harq_process_num_field_size::n4;
   /// Maximum number of PUSCH repetitions of the UE. A value of 1 means that the UE has no repetitions.
