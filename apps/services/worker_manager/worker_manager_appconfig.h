@@ -13,6 +13,8 @@ namespace ocudu {
 struct cpu_affinities_appconfig {
   /// Main thread pool workers CPU affinity mask.
   os_sched_affinity_config main_pool_cpu_cfg = {sched_affinity_mask_types::main, {}, sched_affinity_mask_policy::mask};
+  /// IO broker thread CPU affinity mask.
+  os_sched_affinity_bitmask io_broker_cpus;
 };
 
 /// Main thread configuration for the application.

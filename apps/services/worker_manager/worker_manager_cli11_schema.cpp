@@ -38,6 +38,12 @@ static void configure_cli11_cpu_affinities_args(CLI::App& app, cpu_affinities_ap
 
   add_option_function<std::string>(
       app,
+      "--io_broker_cpus",
+      [&config](const std::string& value) { parse_affinity_mask(config.io_broker_cpus, value, "io_broker_cpus"); },
+      "CPU cores assigned to the IO broker thread");
+
+  add_option_function<std::string>(
+      app,
       "--main_pool_pinning",
       [&config](const std::string& value) {
         config.main_pool_cpu_cfg.pinning_policy = to_affinity_mask_policy(value);

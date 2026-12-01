@@ -48,7 +48,7 @@ io_broker_epoll::io_broker_epoll(const io_broker_config& config) :
   // start thread to handle epoll events.
   std::promise<void> p;
   std::future<void>  fut = p.get_future();
-  thread                 = unique_thread(config.thread_name, config.thread_prio, [this, &p]() {
+  thread                 = unique_thread(config.thread_name, config.thread_prio, config.cpu_mask, [this, &p]() {
     running = true;
     p.set_value();
     thread_loop();

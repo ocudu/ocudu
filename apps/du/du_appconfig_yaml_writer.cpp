@@ -35,6 +35,10 @@ static void fill_du_appconfig_expert_execution_section(YAML::Node node, const ex
           fmt::format("{:n}", span<const size_t>(config.affinities.main_pool_cpu_cfg.mask.get_cpu_ids()));
     }
     affinities_node["main_pool_pinning"] = to_string(config.affinities.main_pool_cpu_cfg.pinning_policy);
+    if (config.affinities.io_broker_cpus.any()) {
+      affinities_node["io_broker_cpus"] =
+          fmt::format("{:n}", span<const size_t>(config.affinities.io_broker_cpus.get_cpu_ids()));
+    }
   }
 
   {

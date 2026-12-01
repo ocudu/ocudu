@@ -248,11 +248,9 @@ int main(int argc, char** argv)
 
   worker_manager workers{worker_manager_cfg};
 
-  // Set layer-specific pcap options.
-  const auto& main_pool_cpu_mask = du_low_cfg.expert_execution_cfg.affinities.main_pool_cpu_cfg.mask;
-
   // Create IO broker.
-  io_broker_config           io_broker_cfg(os_thread_realtime_priority::min() + 5, main_pool_cpu_mask);
+  io_broker_config           io_broker_cfg(os_thread_realtime_priority::min() + 5,
+                                 du_low_cfg.expert_execution_cfg.affinities.io_broker_cpus);
   std::unique_ptr<io_broker> epoll_broker = create_io_broker(io_broker_type::epoll, io_broker_cfg);
 
   // Create time source that ticks the timers.

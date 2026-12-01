@@ -474,12 +474,13 @@ void worker_manager::create_du_low_executors(const worker_manager_config::du_low
 
   // Instantiate workers for the DU-low.
   if (not rt_mode) {
+    // The PHY worker is not pinned, as it only runs in non realtime mode.
     create_prio_worker("phy_worker",
                        "phy_exec",
                        task_worker_queue_size,
                        concurrent_queue_policy::locking_mpsc,
                        std::nullopt,
-                       main_pool_affinity_mng.calcute_affinity_mask(sched_affinity_mask_types::main),
+                       {},
                        os_thread_realtime_priority::no_realtime());
 
     // Get common physical layer executor.
