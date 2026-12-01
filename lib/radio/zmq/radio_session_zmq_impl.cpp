@@ -32,6 +32,22 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
     return;
   }
 
+  // Select the socket role from the device arguments. An absent key selects the legacy role.
+  radio_zmq_role role = radio_zmq_role::legacy;
+  std::string    role_error;
+  if (!parse_radio_zmq_role(config.args, role, role_error)) {
+    // A session created without the configuration validator only reports that it failed, so print the reason too.
+    fmt::println("{}", role_error);
+    logger.error("{}", role_error);
+    return;
+  }
+  // Log only a role other than the default one.
+  if (role != radio_zmq_role::legacy) {
+    logger.info("ZMQ role is {}: this side {} the TCP connections.",
+                to_string(role),
+                (role == radio_zmq_role::listen) ? "waits for" : "opens");
+  }
+
   unsigned nof_streams = config.tx_streams.size();
 
   // Debug log level is only available if verbose keyword is in the device arguments.
@@ -51,6 +67,7 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
     // Prepare transmit stream configuration.
     radio_zmq_tx_stream::stream_description tx_stream_config = {
         .socket_type = ZMQ_REP,
+        .role        = role,
         .address =
             [&tx_radio_stream_config]() {
               std::vector<std::string> address;
@@ -72,6 +89,7 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
     // Prepare receive stream configuration.
     radio_zmq_rx_stream::stream_description rx_stream_config = {
         .socket_type = ZMQ_REQ,
+        .role        = role,
         .address =
             [&rx_radio_stream_config]() {
               std::vector<std::string> address;

@@ -155,7 +155,9 @@ struct trx_ocudu_session_context {
   std::array<std::string, RADIO_MAX_NOF_PORTS> tx_port_args;
   std::array<std::string, RADIO_MAX_NOF_PORTS> rx_port_args;
   std::string                                  factory_str;
-  ocudulog::basic_levels                       log_level;
+  /// ZMQ socket role from the optional "zmq_role" parameter. Empty selects the driver default.
+  std::string            zmq_role;
+  ocudulog::basic_levels log_level;
   /// Radio factory.
   std::unique_ptr<radio_factory> factory;
   /// Radio session.
@@ -437,6 +439,9 @@ static int trx_ocudu_start(TRXState* s1, const TRXDriverParams* p)
   configuration.sampling_rate_Hz           = sampling_rate_Hz;
   configuration.log_level                  = context.log_level;
   configuration.otw_format                 = context.otw_format;
+  if (!context.zmq_role.empty()) {
+    configuration.args = "zmq_role=" + context.zmq_role;
+  }
 
   // Map TRX ports into streams.
   for (int stream = 0, tx_port_count = 0, rx_port_count = 0; stream < context.rf_port_count; stream++) {
@@ -648,6 +653,13 @@ int trx_driver_init(TRXState* s1)
       context.rx_port_args[port] = std::string(rx_port_char);
       free(rx_port_char);
     }
+  }
+
+  // Parse the ZMQ socket role. The ZMQ driver checks the value when it creates the session.
+  char* zmq_role_char = trx_get_param_string(s1, "zmq_role");
+  if (zmq_role_char != nullptr) {
+    context.zmq_role = std::string(zmq_role_char);
+    free(zmq_role_char);
   }
 
   // Parse logging level.

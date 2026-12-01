@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 #include "radio_zmq_rx_channel.h"
+#include "radio_zmq_socket.h"
 #include "ocudu/ocuduvec/zero.h"
 #include "ocudu/support/synchronization/sync_event.h"
 #include <atomic>
@@ -82,10 +83,12 @@ bool radio_zmq_rx_channel::open_socket()
     return false;
   }
 
-  // Connect socket.
-  logger.info("Connecting to address {}.", description.address);
-  if (::zmq_connect(sock, description.address.c_str()) == -1) {
-    logger.error("Failed to bind receiver socket ({}). {}.", description.address, ::zmq_strerror(::zmq_errno()));
+  // Bind or connect the socket depending on the role.
+  if (description.role == radio_zmq_role::listen) {
+    if (!radio_zmq_bind_socket(sock, description.address, logger, "receiver")) {
+      return false;
+    }
+  } else if (!radio_zmq_connect_socket(sock, description.address, logger, "receiver")) {
     return false;
   }
 
@@ -287,8 +290,8 @@ void radio_zmq_rx_channel::run_async()
   }
 
   // A reply that the peer sent before leaving has been received by now. If the request is still pending, its reply
-  // never comes, and the socket cannot send another request, so it is replaced by a new one that connects to the next
-  // peer.
+  // never comes, and the socket cannot send another request, so it is replaced by a new one that binds or connects
+  // again for the next peer.
   if (state_fsm.has_disconnected()) {
     logger.info("Peer disconnected, requesting data again.");
     close_socket();

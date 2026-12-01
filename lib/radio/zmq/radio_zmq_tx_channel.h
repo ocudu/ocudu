@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "radio_zmq_role.h"
 #include "radio_zmq_tx_channel_fsm.h"
 #include "ocudu/adt/blocking_queue.h"
 #include "ocudu/adt/complex.h"
@@ -55,6 +56,8 @@ public:
   struct channel_description {
     /// Indicates the socket type.
     int socket_type;
+    /// Indicates whether the sockets bind or connect.
+    radio_zmq_role role;
     /// Indicates the address to bind.
     std::string address;
     /// Stream identifier.

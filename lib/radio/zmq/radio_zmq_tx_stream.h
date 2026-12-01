@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "radio_zmq_role.h"
 #include "radio_zmq_tx_align_interface.h"
 #include "radio_zmq_tx_channel.h"
 #include "ocudu/gateways/baseband/baseband_gateway_timestamp.h"
@@ -33,6 +34,8 @@ public:
   struct stream_description {
     /// Indicates the socket type.
     int socket_type;
+    /// Indicates whether the sockets bind or connect.
+    radio_zmq_role role;
     /// Indicates the addresses to bind. The number of elements indicate the number of channels.
     std::vector<std::string> address;
     /// Stream identifier.

@@ -239,6 +239,58 @@ const std::vector<test_case_t> radio_zmq_validator_test_data = {
        return config;
      },
      "Power ramping is not supported by the ZMQ radio.\n"},
+    {[] {
+       radio_configuration::radio config = radio_base_config;
+       config.args                       = "zmq_role=legacy";
+       return config;
+     },
+     ""},
+    {[] {
+       radio_configuration::radio config               = radio_base_config;
+       config.args                                     = "zmq_role=listen";
+       config.rx_streams.front().channels.front().args = "tcp://127.0.0.1:1235";
+       return config;
+     },
+     ""},
+    {[] {
+       radio_configuration::radio config               = radio_base_config;
+       config.args                                     = "zmq_role=connect";
+       config.tx_streams.front().channels.front().args = "tcp://localhost:1234";
+       config.rx_streams.front().channels.front().args = "tcp://localhost:1235";
+       return config;
+     },
+     ""},
+    {[] {
+       radio_configuration::radio config               = radio_base_config;
+       config.args                                     = "verbose, zmq_role = listen ";
+       config.rx_streams.front().channels.front().args = "tcp://127.0.0.1:1235";
+       return config;
+     },
+     ""},
+    {[] {
+       radio_configuration::radio config = radio_base_config;
+       config.args                       = "my_zmq_role=server";
+       return config;
+     },
+     ""},
+    {[] {
+       radio_configuration::radio config = radio_base_config;
+       config.args                       = "zmq_role=server";
+       return config;
+     },
+     "Invalid value 'server' for the device argument 'zmq_role'. Valid values are: legacy, listen, connect.\n"},
+    {[] {
+       radio_configuration::radio config = radio_base_config;
+       config.args                       = "zmq_role=";
+       return config;
+     },
+     "Invalid value '' for the device argument 'zmq_role'. Valid values are: legacy, listen, connect.\n"},
+    {[] {
+       radio_configuration::radio config = radio_base_config;
+       config.args                       = "zmq_role=listen,zmq_role=listen";
+       return config;
+     },
+     "The device argument 'zmq_role' is set more than once.\n"},
 };
 
 class RadioZmqValidatorFixture : public ::testing::TestWithParam<test_case_t>

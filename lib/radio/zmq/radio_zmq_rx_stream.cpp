@@ -24,6 +24,7 @@ radio_zmq_rx_stream::radio_zmq_rx_stream(void*                         zmq_conte
   for (unsigned channel_id = 0, channel_id_end = config.address.size(); channel_id != channel_id_end; ++channel_id) {
     // Prepare configuration.
     radio_zmq_rx_channel::channel_description channel_description = {.socket_type    = config.socket_type,
+                                                                     .role           = config.role,
                                                                      .address        = config.address[channel_id],
                                                                      .stream_id      = config.stream_id,
                                                                      .channel_id     = channel_id,

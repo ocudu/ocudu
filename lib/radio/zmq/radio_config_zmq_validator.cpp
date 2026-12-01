@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 #include "radio_config_zmq_validator.h"
+#include "radio_zmq_role.h"
 #include "fmt/base.h"
 #include <regex>
 
@@ -124,6 +125,13 @@ static bool validate_otw_format(radio_configuration::over_the_wire_format otw_fo
 bool radio_config_zmq_config_validator::is_configuration_valid(const radio_configuration::radio& config) const
 {
   if (!validate_clock_sources(config.clock)) {
+    return false;
+  }
+
+  radio_zmq_role role = radio_zmq_role::legacy;
+  std::string    role_error;
+  if (!parse_radio_zmq_role(config.args, role, role_error)) {
+    fmt::print("{}\n", role_error);
     return false;
   }
 

@@ -99,11 +99,25 @@ protected:
     return sock;
   }
 
+  /// Creates a socket of the given type connected to the test endpoint. It is closed at the end of the test if still
+  /// open.
+  void* connect_peer(int type)
+  {
+    void* sock = ::zmq_socket(context, type);
+    EXPECT_NE(sock, nullptr);
+    peers.push_back(sock);
+    int timeout = peer_timeout_ms;
+    ::zmq_setsockopt(sock, ZMQ_RCVTIMEO, &timeout, sizeof(timeout));
+    EXPECT_EQ(::zmq_connect(sock, endpoint.c_str()), 0) << "Failed to connect " << endpoint;
+    return sock;
+  }
+
   /// Creates and starts a channel that requests samples from the test endpoint.
-  void start_channel()
+  void start_channel(radio_zmq_role role = radio_zmq_role::legacy)
   {
     radio_zmq_rx_channel::channel_description config = {};
     config.socket_type                               = ZMQ_REQ;
+    config.role                                      = role;
     config.address                                   = endpoint;
     config.channel_id_str                            = "radio_zmq_rx_channel_test";
     config.log_level                                 = ocudulog::basic_levels::warning;
@@ -156,6 +170,32 @@ TEST_F(RadioZmqRxChannelFixture, recovers_when_the_peer_dies_without_replying)
 
   // A new peer on the same endpoint must receive a new request and be able to stream.
   void* second_peer = create_peer(ZMQ_REP);
+  ASSERT_EQ(::zmq_recv(second_peer, &request, sizeof(request), 0), 1) << "The channel did not send a new request.";
+
+  std::vector<cf_t> block(block_size, cf_t(1.0F, -2.0F));
+  ASSERT_EQ(::zmq_send(second_peer, block.data(), block.size() * sizeof(cf_t), 0),
+            static_cast<int>(block.size() * sizeof(cf_t)));
+
+  std::vector<cf_t> samples(block_size);
+  channel->receive(samples);
+  EXPECT_EQ(samples, block);
+
+  channel->stop();
+  close_peer(second_peer);
+}
+
+TEST_F(RadioZmqRxChannelFixture, listening_channel_recovers_when_the_peer_dies_without_replying)
+{
+  // The channel binds the endpoint. The first peer connects, receives the request and dies without replying.
+  start_channel(radio_zmq_role::listen);
+  void*   first_peer = connect_peer(ZMQ_REP);
+  uint8_t request    = 0;
+  ASSERT_EQ(::zmq_recv(first_peer, &request, sizeof(request), 0), 1);
+  close_peer(first_peer);
+
+  // The reopened channel binds the endpoint again. A new peer that connects must receive a new request and be able to
+  // stream.
+  void* second_peer = connect_peer(ZMQ_REP);
   ASSERT_EQ(::zmq_recv(second_peer, &request, sizeof(request), 0), 1) << "The channel did not send a new request.";
 
   std::vector<cf_t> block(block_size, cf_t(1.0F, -2.0F));

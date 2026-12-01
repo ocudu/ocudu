@@ -7,8 +7,10 @@ set(SOURCES_ZMQ
         radio_config_zmq_validator.cpp
         radio_factory_zmq_impl.cpp
         radio_session_zmq_impl.cpp
+        radio_zmq_role.cpp
         radio_zmq_rx_channel.cpp
         radio_zmq_rx_stream.cpp
+        radio_zmq_socket.cpp
         radio_zmq_tx_channel.cpp
         radio_zmq_tx_stream.cpp)
 add_library(ocudu_radio_zmq STATIC ${SOURCES_ZMQ})
