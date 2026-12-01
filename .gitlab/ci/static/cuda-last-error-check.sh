@@ -32,13 +32,14 @@ fi
 
 # A discard is a call whose result nobody takes, wherever the statement sits. What is not a discard
 # is blanked out first: comments, string literals and character literals, and the forms that do take
-# the result, which are (void), an assignment and a return. The blanking reads each file from its
-# first line, because a block comment opened on one line hides the lines that follow it, and it
-# carries the unfinished statement from one line to the next, because an assignment can put the call
-# on a line of its own. A line carrying both a deliberate discard and a forgotten one is therefore
-# still reported, and the report quotes the line as it is written.
+# the result, which are (void), an assignment and a return. A character literal is known by its
+# shape, so an apostrophe that separates the digits of a number is ordinary text. The blanking reads
+# each file from its first line, because a block comment opened on one line hides the lines that
+# follow it, and it carries the unfinished statement from one line to the next, because an
+# assignment can put the call on a line of its own. A line carrying both a deliberate discard and a
+# forgotten one is therefore still reported, and the report quotes the line as it is written.
 discards=$(echo "${files}" | tr '\n' '\0' | xargs -0 awk '
-function strip(line,   res, quote, apos, block, comment, first, kind, ch, term) {
+function strip(line,   res, quote, apos, block, comment, first, kind, ch, held) {
   res = ""
   while (length(line) > 0) {
     if (in_block) {
@@ -84,7 +85,17 @@ function strip(line,   res, quote, apos, block, comment, first, kind, ch, term) 
       in_block = 1
       continue
     }
-    term = (kind == "quote") ? "\"" : "\047"
+    if (kind == "apos") {
+      held = literal(substr(line, first))
+      if (held == 0) {
+        res  = res substr(line, first, 1)
+        line = substr(line, first + 1)
+        continue
+      }
+      line = substr(line, first + held)
+      res  = res " "
+      continue
+    }
     line = substr(line, first + 1)
     while (length(line) > 0) {
       ch = substr(line, 1, 1)
@@ -93,13 +104,22 @@ function strip(line,   res, quote, apos, block, comment, first, kind, ch, term) 
         continue
       }
       line = substr(line, 2)
-      if (ch == term) {
+      if (ch == "\"") {
         break
       }
     }
     res = res " "
   }
   return res
+}
+function literal(text) {
+  if (text ~ ("^\047\\\\.\047")) {
+    return 4
+  }
+  if (text ~ ("^\047[^\047\\\\]\047")) {
+    return 3
+  }
+  return 0
 }
 function unfinished(text,   i, ch) {
   for (i = length(text); i >= 1; i--) {
