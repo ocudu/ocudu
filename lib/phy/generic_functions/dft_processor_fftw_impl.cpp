@@ -6,7 +6,9 @@
 #include "dft_processor_fftw_impl.h"
 #include "ocudu/ocuduvec/conversion.h"
 #include "ocudu/support/ocudu_assert.h"
+#include <fcntl.h>
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace ocudu;
@@ -43,26 +45,67 @@ static void dft_processor_fftw_import_wisdom(const char* full_path)
   std::fclose(fd);
 }
 
+/// \brief Exports the FFTW wisdom to a file shared by concurrent processes.
+///
+/// Truncates, writes and flushes the file while holding an exclusive \c lockf lock. A concurrent import takes the same
+/// lock, so it never reads an empty or partial file. Creates the file if it does not exist. Returns silently if the
+/// file cannot be opened.
+///
+/// \note \c lockf locks belong to the process, so they do not exclude threads of the same process. The caller holds
+/// \c dft_processor_fftw_impl::mutex_init for that.
+///
+/// \param[in] full_path Path of the wisdom file.
 static void dft_processor_fftw_export_wisdom(const char* full_path)
 {
-  // Open wisdom file for writing. If it does not exist, create a new file.
-  std::FILE* fd = std::fopen(full_path, "w");
+  // Permissions of a newly created file, corresponds to 0666.
+  static constexpr mode_t open_create_permission_flags = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH;
 
+  // Open the wisdom file for reading and writing, or create it. Do not truncate it before taking the lock, as other
+  // processes may be reading it. For this reason, do not use fopen() with mode "w".
+  int fd_num = ::open(full_path, O_RDWR | O_CREAT, open_create_permission_flags);
+  if (fd_num < 0) {
+    return;
+  }
+
+  // Wrap the descriptor in a stream, as FFTW exports the wisdom to a FILE pointer. fdopen() never truncates the file.
+  // Mode "r+" matches the O_RDWR access of the descriptor. From here on, std::fclose(fd) also closes fd_num.
+  std::FILE* fd = ::fdopen(fd_num, "r+");
   if (fd == nullptr) {
+    ::close(fd_num);
     return;
   }
 
-  // Lock and export wisdom file.
-  if (lockf(fileno(fd), F_LOCK, 0) == -1) {
-    fmt::print(stderr, "Error locking FFTW wisdom file.\n");
+  // Lock the bytes in the range [0, inf), that is, the whole file. The offset is 0 right after opening the file.
+  // Closing the file releases the lock, so the error paths below only need std::fclose(fd).
+  if (::lockf(fd_num, F_LOCK, 0) == -1) {
+    fmt::print(stderr, "Error locking FFTW wisdom file: {}.\n", ::strerror(errno));
     std::fclose(fd);
     return;
   }
-  fftwf_export_wisdom_to_file(fd);
-  if (lockf(fileno(fd), F_ULOCK, 0) == -1) {
-    fmt::print(stderr, "Error unlocking FFTW wisdom file.\n");
+
+  // Discard the previous wisdom, as a shorter export would otherwise leave stale bytes at the end of the file.
+  if (::ftruncate(fd_num, 0) == -1) {
+    fmt::print(stderr, "Error truncating FFTW wisdom file: {}.\n", ::strerror(errno));
     std::fclose(fd);
     return;
+  }
+
+  // Export the wisdom to the stream buffer. FFTW only calls fwrite(), so part or all of the data may still be in the
+  // buffer when it returns.
+  fftwf_export_wisdom_to_file(fd);
+
+  // Write the buffered data to the file while the lock is held. Without this, std::fclose(fd) writes it after the
+  // unlock, and a concurrent import may read an empty or partial file.
+  if (std::fflush(fd) != 0) {
+    fmt::print(stderr, "Error writing FFTW wisdom file: {}.\n", ::strerror(errno));
+  }
+
+  // Go back to offset 0, as lockf() unlocks from the current offset and the flush moved it to the end of the file.
+  std::rewind(fd);
+
+  // Unlock the bytes in the range [0, inf), the same range that was locked.
+  if (::lockf(fd_num, F_ULOCK, 0) == -1) {
+    fmt::print(stderr, "Error unlocking FFTW wisdom file: {}.\n", ::strerror(errno));
   }
   std::fclose(fd);
 }
