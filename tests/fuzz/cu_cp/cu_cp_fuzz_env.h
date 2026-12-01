@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "lib/xnap/procedures/ngran_node_cfg_update_asn1_helpers.h"
 #include "tests/test_doubles/e1ap/e1ap_cu_cp_test_messages.h"
 #include "tests/test_doubles/f1ap/f1ap_test_message_validators.h"
 #include "tests/test_doubles/f1ap/f1ap_test_messages.h"
@@ -226,6 +227,7 @@ private:
   {
   public:
     explicit tx_notifier(fuzz_xnc_peer& parent_) : parent(parent_) {}
+    ~tx_notifier() override { parent.rx_pdu_notifier.reset(); }
 
     [[nodiscard]] bool on_new_message(const xnap_message& msg) override
     {
@@ -606,6 +608,21 @@ inline xnap_message make_xn_setup_response()
       nr_cell_global_id_t{plmn_identity::test_value(), make_xn_peer_nci()});
 }
 
+/// Build the answer the peer gives to a non UE-associated request of the CU-CP. Returns nothing for any other message.
+///
+/// An NG-RAN Node Configuration Update, which the CU-CP sends when the cells of its DUs change, is acknowledged, as in
+/// TS 38.423 section 8.4.2. Unanswered, it would stay pending until its guard timer expires, so an injected
+/// acknowledgement would reach it or not depending on the inputs run before.
+inline std::optional<xnap_message> make_xnc_peer_answer(const xnap_message& msg)
+{
+  if (msg.pdu.type().value == asn1::xnap::xnap_pdu_c::types_opts::init_msg and
+      msg.pdu.init_msg().value.type().value ==
+          asn1::xnap::xnap_elem_procs_o::init_msg_c::types_opts::ngran_node_cfg_upd) {
+    return generate_asn1_ngran_node_cfg_update_ack();
+  }
+  return std::nullopt;
+}
+
 /// Build the CellGroupConfig a DU reports for the target UE of a handover: the one of the test helpers, with the
 /// reconfigurationWithSync that moves the UE to the target cell (TS 38.331 section 5.3.5.5.2).
 inline byte_buffer make_handover_cell_group_config(rnti_t crnti)
@@ -775,6 +792,9 @@ struct fuzz_state {
   /// XnAP IDs of the handovers of the input, which the messages of the Xn-C peer are pointed at.
   xn_handover_ids xn_ids;
 
+  /// Number of non UE-associated requests of the CU-CP the Xn-C peer answered.
+  unsigned nof_xnc_peer_answers = 0;
+
   /// Security context matching the one the CU-CP derives for every UE.
   security::security_context sec_ctxt = make_security_context();
 
@@ -860,8 +880,10 @@ struct fuzz_state {
     xnap_message xnap_dummy;
     while (xnc_peer.try_pop_rx_pdu(xnap_dummy)) {
     }
-    // Without the XN Setup, a MeasurementReport naming the cell of the peer would start an NG handover instead.
-    if (!xnc_peer.connected() or !xnc_peer.auto_responses_sent()) {
+    // Without the XN Setup, a MeasurementReport naming the cell of the peer would start an NG handover instead. The
+    // NG-RAN Node Configuration Update reporting the cells of the DU has to be acknowledged, so that every CU-CP
+    // starts with no XnAP procedure pending.
+    if (!xnc_peer.connected() or !xnc_peer.auto_responses_sent() or nof_xnc_peer_answers != 1) {
       std::abort();
     }
   }
@@ -948,6 +970,11 @@ private:
     xnap_message xnap_pdu;
     while (xnc_peer.try_pop_rx_pdu(xnap_pdu)) {
       record_xn_handover_ids(xnap_pdu);
+      if (std::optional<xnap_message> answer = make_xnc_peer_answer(xnap_pdu); answer.has_value()) {
+        xnc_peer.push_tx_pdu(answer.value());
+        ++nof_xnc_peer_answers;
+        answered = true;
+      }
     }
     if (du != nullptr) {
       f1ap_message f1ap_pdu;

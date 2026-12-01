@@ -363,13 +363,13 @@ CU-CP rejects the message at the UE lookup before a procedure runs. Only initiat
 is the direction the AMF sends. A message that fails to decode is dropped, as the CU-CP never sees it in production.
 
 The Xn-C peer serves one cell, PCI 4, which the measurement configuration makes a neighbour of the first cell of the DU,
-so that a `MeasurementReport` naming it starts a handover of the UE over XnAP. The peer answers only the XN Setup; the
-rest of a handover is up to the input. Its `HandoverRequestAcknowledge` is a step of its own, built by the harness,
-because the `HandoverCommand` it carries is larger than a step payload. An XnAP message of a handover is pointed at the
-handover of the input by a rewrite of the NG-RAN node UE XnAP IDs: a message of the target, such as the
-`UEContextRelease`, at the handover of the UE to the peer, and a message of the source, such as the `SNStatusTransfer`,
-at the last handover from the peer into the CU-CP. A `HandoverRequest` of the peer starts such a handover, whose target
-UE the UE of the input does not move to.
+so that a `MeasurementReport` naming it starts a handover of the UE over XnAP. The peer answers the XN Setup and
+acknowledges the NG-RAN Node Configuration Update, which reports the cells of the DU; the rest of a handover is up to
+the input. Its `HandoverRequestAcknowledge` is a step of its own, built by the harness, because the `HandoverCommand` it
+carries is larger than a step payload. An XnAP message of a handover is pointed at the handover of the input by a
+rewrite of the NG-RAN node UE XnAP IDs: a message of the target, such as the `UEContextRelease`, at the handover of the
+UE to the peer, and a message of the source, such as the `SNStatusTransfer`, at the last handover from the peer into the
+CU-CP. A `HandoverRequest` of the peer starts such a handover, whose target UE the UE of the input does not move to.
 
 A UE is created and released for every input, so a crash reproduces from its input file alone. The UE pool is capped at
 8, which turns a UE that fails to be released into an immediate failure to create the next one rather than a slow leak.
