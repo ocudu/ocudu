@@ -13,23 +13,26 @@ using namespace ocudu;
 // Computes how many UEs the cell can serve with a Type-2 CG: the number of CG resources that fit in the frequency
 // domain, times the number of slot offsets within the CG period that are usable for CG. This mirrors the size of the
 // resource pool that the scheduler's cg_type2_resource_manager builds for the same cell.
-static unsigned compute_max_nof_cg_ues(const ran_cell_config& cell_cfg)
+static unsigned compute_max_nof_cg_ues(const ran_cell_config& cell_cfg, const cell_cg_rrm_config& cell_cg)
 {
-  return config_helpers::compute_cg_type2_freq_resources(cell_cfg).size() *
+  return config_helpers::compute_cg_type2_freq_resources(cell_cfg, cell_cg.nof_rbs_per_ue).size() *
          config_helpers::compute_cg_usable_slot_offsets(cell_cfg).size();
 }
 
-configured_grant_type2_rrm::cell_context::cell_context(const ran_cell_config& cell_cfg_) :
-  cell_cg(config_helpers::make_cell_cg_rrm_config(cell_cfg_)), max_nof_ues(compute_max_nof_cg_ues(cell_cfg_))
+configured_grant_type2_rrm::cell_context::cell_context(const ran_cell_config&    cell_cfg_,
+                                                       const cell_cg_rrm_config& cell_cg_) :
+  cell_cg(cell_cg_), max_nof_ues(compute_max_nof_cg_ues(cell_cfg_, cell_cg_))
 {
 }
 
-void configured_grant_type2_rrm::add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg)
+void configured_grant_type2_rrm::add_cell(du_cell_index_t           cell_idx,
+                                          const ran_cell_config&    cell_cfg,
+                                          const cell_cg_rrm_config& cell_cg)
 {
   // NOTE: the consistency of the CG parameters (i.e. that the number of RBs required per UE does not exceed the
   // maximum number of RBs reserved for CG in the cell) is enforced by the DU cell configuration validator, before it is
   // fed to this function.
-  cells.emplace(cell_idx, cell_cfg);
+  cells.emplace(cell_idx, cell_cfg, cell_cg);
 }
 
 void configured_grant_type2_rrm::rem_cell(du_cell_index_t cell_idx)

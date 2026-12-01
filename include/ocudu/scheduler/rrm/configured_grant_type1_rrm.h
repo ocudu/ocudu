@@ -18,7 +18,7 @@ namespace ocudu {
 class configured_grant_type1_rrm : public configured_grant_rrm
 {
 public:
-  void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg) override;
+  void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg, const cell_cg_rrm_config& cell_cg) override;
 
   void rem_cell(du_cell_index_t cell_idx) override;
 
@@ -28,14 +28,13 @@ public:
 
 private:
   struct cell_context {
-    explicit cell_context(const ran_cell_config& cell_cfg_);
+    cell_context(const ran_cell_config& cell_cfg_, const cell_cg_rrm_config& cell_cg_);
 
     std::optional<unsigned> find_optimal_cg_offset() const;
 
     const ran_cell_config cell_cfg;
     // Contains the cell parameters of the Configured Grant configuration.
     const cell_cg_rrm_config cell_cg;
-    const unsigned           nof_rbs_per_ue;
     // Slot offsets, within the CG period, that CG resources can be placed at: full-UL slots (in TDD) that carry no
     // PRACH occasion on any of their occurrences. The offsets outside this list are never allocated, so the two
     // vectors below hold no meaningful state at their indices.

@@ -37,7 +37,7 @@ protected:
       auto req                = sched_config_helper::make_default_sched_cell_configuration_request(builder_params);
       req.ran.init_bwp.cg_cfg = cg_cfg;
       if (cg_cfg.has_value()) {
-        req.rrm.cg = config_helpers::make_cell_cg_rrm_config(req.ran);
+        req.rrm.cg = make_cell_cg_rrm_config(req.ran);
       }
       return req;
     }()),

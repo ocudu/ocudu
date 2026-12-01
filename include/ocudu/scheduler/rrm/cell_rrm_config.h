@@ -109,11 +109,14 @@ struct cell_cg_rrm_config {
   std::optional<type1_grant> type1;
   /// Beta offsets of the UCI multiplexed on the configured grant PUSCH.
   beta_offsets uci_beta_offsets;
+  /// Number of PRBs of the grant of each UE. It follows from the grant size or bitrate and the MCS.
+  unsigned nof_rbs_per_ue;
 
   bool operator==(const cell_cg_rrm_config& other) const
   {
     return periodicity == other.periodicity and nof_harq_processes == other.nof_harq_processes and
-           type1 == other.type1 and uci_beta_offsets == other.uci_beta_offsets;
+           type1 == other.type1 and uci_beta_offsets == other.uci_beta_offsets and
+           nof_rbs_per_ue == other.nof_rbs_per_ue;
   }
 };
 
@@ -157,6 +160,10 @@ make_ue_pusch_td_alloc_list(span<const pusch_time_domain_resource_allocation> ce
 
 /// Generates the CSI resources that the RRM allocates to the UEs of a cell.
 cell_csi_rrm_config make_cell_csi_rrm_config(const ran_cell_config& cell_cfg);
+
+/// \brief Generates the cell values of the Configured Grant configuration from the cell-level CG parameters.
+/// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
+cell_cg_rrm_config make_cell_cg_rrm_config(const ran_cell_config& cell_cfg);
 
 /// Generates the cell resources that the RRM allocates to the UEs of a cell.
 cell_rrm_config make_cell_rrm_config(const ran_cell_config& cell_cfg);

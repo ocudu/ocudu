@@ -110,7 +110,8 @@ protected:
     cell_params(make_cell_cfg_params(GetParam())),
     cell_cfg_list({make_cg_du_cell_config(cell_params, cg_params)})
   {
-    cg_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list.front().ran);
+    cg_res_mng.add_cell(
+        to_du_cell_index(0), cell_cfg_list.front().ran, make_cell_cg_rrm_config(cell_cfg_list.front().ran));
   }
 
   // Creates a ue_cell_config for a new UE PCell, then calls build_ue_cg_config.
@@ -219,7 +220,7 @@ TEST_P(configured_grant_type1_rrm_test, single_ue_cg_config_is_fully_populated)
   const auto& ue_cg = ue->rrm.cg.value();
 
   // Verify cg_builder_params are reflected in the CG configuration of the cell.
-  const cell_cg_rrm_config cell_cg = config_helpers::make_cell_cg_rrm_config(cell_cfg_list.front().ran);
+  const cell_cg_rrm_config cell_cg = make_cell_cg_rrm_config(cell_cfg_list.front().ran);
   EXPECT_EQ(cell_cg.periodicity, cg_params.periodicity);
   EXPECT_EQ(cell_cg.nof_harq_processes, cg_params.nof_harq_processes);
   ASSERT_TRUE(cell_cg.type1.has_value());
@@ -424,7 +425,7 @@ TEST(configured_grant_type1_rrm_tdd_test, allocation_is_refused_when_no_offset_s
                                                        cg_builder_params{.periodicity = cg_periodicity::sl16});
 
   configured_grant_type1_rrm res_mng;
-  res_mng.add_cell(to_du_cell_index(0), du_cfg.ran);
+  res_mng.add_cell(to_du_cell_index(0), du_cfg.ran, make_cell_cg_rrm_config(du_cfg.ran));
 
   ue_cell_config ue_cell_cfg = config_helpers::make_default_ue_cell_config(du_cfg.ran);
   ue_cell_cfg.rrm.cg.reset();
@@ -445,7 +446,7 @@ TEST(configured_grant_rrm_no_ul_config_test, ue_without_ul_config_is_skipped)
                                                          cg_builder_params{.type = type});
 
     std::unique_ptr<configured_grant_rrm> res_mng = create_configured_grant_rrm(du_cfg.ran);
-    res_mng->add_cell(to_du_cell_index(0), du_cfg.ran);
+    res_mng->add_cell(to_du_cell_index(0), du_cfg.ran, make_cell_cg_rrm_config(du_cfg.ran));
 
     ue_cell_config ue_cell_cfg = config_helpers::make_default_ue_cell_config(du_cfg.ran);
     ue_cell_cfg.serv_cell_cfg.ul_config.reset();

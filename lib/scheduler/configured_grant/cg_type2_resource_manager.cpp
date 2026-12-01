@@ -19,7 +19,9 @@ cg_type2_resource_manager::cg_type2_resource_manager(const cell_configuration& c
   // Compute the CRB block of each CG resource. Each resource takes the next block of CRBs, so that two UEs activated
   // on the same slot offset, which are necessarily handed two different resource ids, never end up transmitting on the
   // same RBs.
-  const std::vector<crb_interval> cg_res_crbs = config_helpers::compute_cg_type2_freq_resources(cell_cfg.params);
+  ocudu_assert(cell_cfg.bwp_res[to_bwp_id(0)].ul().cg.has_value(), "Configured Grant must be configured");
+  const std::vector<crb_interval> cg_res_crbs = config_helpers::compute_cg_type2_freq_resources(
+      cell_cfg.params, cell_cfg.bwp_res[to_bwp_id(0)].ul().cg->nof_rbs_per_ue);
   cg_resource_list.reserve(cg_res_crbs.size());
   for (unsigned n = 0, sz = cg_res_crbs.size(); n != sz; ++n) {
     cg_resource_list.push_back({n, cg_res_crbs[n]});

@@ -172,6 +172,36 @@ static cell_pusch_rrm_config make_cell_pusch_rrm_config(const ran_cell_config& c
   return pusch;
 }
 
+cell_cg_rrm_config ocudu::make_cell_cg_rrm_config(const ran_cell_config& cell_cfg)
+{
+  ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
+  const cg_builder_params& cg_params = cell_cfg.init_bwp.cg_cfg.value();
+
+  cell_cg_rrm_config cfg{
+      .periodicity        = cg_params.periodicity,
+      .nof_harq_processes = static_cast<uint8_t>(cg_params.nof_harq_processes),
+      .uci_beta_offsets = cg_params.uci_beta_offsets.value_or(config_helpers::make_default_uci_on_pusch_beta_offsets()),
+      .nof_rbs_per_ue   = 0};
+
+  // A Type 2 CG has no RRC-configured grant.
+  if (not cg_params.is_type2()) {
+    // Pick the PUSCH time-domain resource that does not overlap the SRS. The cell configuration validator rejects a
+    // cell in which no such resource exists, so falling back to index 0 here would silently place the CG PUSCH on top
+    // of the SRS instead.
+    const std::optional<unsigned> cg_td_res_idx = config_helpers::find_cg_pusch_td_res_idx(cell_cfg);
+    ocudu_assert(cg_td_res_idx.has_value(),
+                 "No PUSCH time domain resource of the cell avoids the SRS symbols, so no CG PUSCH can be configured");
+    cfg.type1 =
+        cell_cg_rrm_config::type1_grant{.time_domain_allocation = static_cast<uint8_t>(cg_td_res_idx.value_or(0U)),
+                                        .mcs                    = static_cast<uint8_t>(cg_params.mcs),
+                                        .bwp_nof_rbs = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length()};
+  }
+
+  cfg.nof_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg, cfg);
+
+  return cfg;
+}
+
 cell_rrm_config ocudu::make_cell_rrm_config(const ran_cell_config& cell_cfg)
 {
   return cell_rrm_config{.pucch = make_cell_pucch_rrm_config(cell_cfg),
@@ -179,6 +209,6 @@ cell_rrm_config ocudu::make_cell_rrm_config(const ran_cell_config& cell_cfg)
                          .csi   = make_cell_csi_rrm_config(cell_cfg),
                          .pusch = make_cell_pusch_rrm_config(cell_cfg),
                          .cg    = cell_cfg.init_bwp.cg_cfg.has_value()
-                                      ? std::make_optional(config_helpers::make_cell_cg_rrm_config(cell_cfg))
+                                      ? std::make_optional(make_cell_cg_rrm_config(cell_cfg))
                                       : std::nullopt};
 }

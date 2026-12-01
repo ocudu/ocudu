@@ -61,7 +61,8 @@ static std::optional<cell_cg_res_config> make_cell_cg_res_config(const std::opti
   }
   cell_cg_res_config cfg{.periodicity        = cg->periodicity,
                          .nof_harq_processes = cg->nof_harq_processes,
-                         .uci_beta_offsets   = cg->uci_beta_offsets};
+                         .uci_beta_offsets   = cg->uci_beta_offsets,
+                         .nof_rbs_per_ue     = cg->nof_rbs_per_ue};
   if (cg->type1.has_value()) {
     cfg.type1 = cell_cg_res_config::type1_grant{.time_domain_allocation = cg->type1->time_domain_allocation,
                                                 .mcs                    = cg->type1->mcs,

@@ -118,7 +118,7 @@ du_ran_resource_manager_impl::du_ran_resource_manager_impl(span<const du_cell_co
     srs_res_mng->add_cell(cell_idx, cell.ran);
     csi_res_mng.add_cell(cell_idx, cell.ran);
     if (cell.ran.init_bwp.cg_cfg.has_value()) {
-      cg_res_mng->add_cell(cell_idx, cell.ran);
+      cg_res_mng->add_cell(cell_idx, cell.ran, cell_rrm_cfgs.back().cg.value());
     }
 
     // The resource pools of a cell do not change during the lifetime of this class, so the capacity of the cell can be

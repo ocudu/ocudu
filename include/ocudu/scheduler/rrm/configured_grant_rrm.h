@@ -9,6 +9,7 @@
 
 namespace ocudu {
 
+struct cell_cg_rrm_config;
 struct ran_cell_config;
 struct ue_cell_config;
 
@@ -20,7 +21,7 @@ public:
   virtual ~configured_grant_rrm() = default;
 
   /// \brief Register a cell with the CG resource manager.
-  virtual void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg) {}
+  virtual void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg, const cell_cg_rrm_config& cell_cg) {}
 
   /// \brief Deregister a cell from the CG resource manager.
   virtual void rem_cell(du_cell_index_t cell_idx) {}

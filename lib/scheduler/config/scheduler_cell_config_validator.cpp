@@ -282,9 +282,14 @@ static error_type<std::string> validate_sib1_cfg(const sched_cell_configuration_
 
 static error_type<std::string> validate_cg_cfg(const sched_cell_configuration_request_message& msg)
 {
+  VERIFY(msg.rrm.cg.has_value() == msg.ran.init_bwp.cg_cfg.has_value(),
+         "The Configured Grant of the RRM configuration must be set if and only if the cell has a Configured Grant "
+         "configured");
   if (not msg.ran.init_bwp.cg_cfg.has_value()) {
     return {};
   }
+  VERIFY(msg.rrm.cg->type1.has_value() != msg.ran.init_bwp.cg_cfg->is_type2(),
+         "The grant of the Configured Grant of the RRM configuration must be set for Type 1 and absent for Type 2");
 
   // A Type 2 CG is activated by a DCI format 0_1 scrambled with the CS-RNTI, which needs a UE-specific SearchSpace
   // monitored with that format. The UE dedicated PDCCH configuration is taken from the cell one, so without such a
@@ -312,9 +317,8 @@ static error_type<std::string> validate_cg_cfg(const sched_cell_configuration_re
   // Verify that the CG parameters are consistent, i.e. the number of RBs required per UE (derived from the CG grant
   // size or bitrate and the MCS) does not exceed the maximum number of RBs reserved for CG in the cell. Otherwise, no
   // CG resources could ever be allocated to any UE.
-  const cell_cg_rrm_config cell_cg        = config_helpers::make_cell_cg_rrm_config(msg.ran);
-  const unsigned           nof_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(msg.ran, cell_cg);
-  const unsigned           max_cg_rbs     = msg.ran.init_bwp.cg_cfg.value().max_nof_cell_cg_rbs;
+  const unsigned nof_rbs_per_ue = msg.rrm.cg->nof_rbs_per_ue;
+  const unsigned max_cg_rbs     = msg.ran.init_bwp.cg_cfg.value().max_nof_cell_cg_rbs;
   VERIFY(nof_rbs_per_ue <= max_cg_rbs,
          "The Configured Grant size/bitrate requires {} RBs per UE at the configured MCS, which exceeds the maximum "
          "of {} RBs reserved for CG in the cell. No CG resources could be allocated to any UE",

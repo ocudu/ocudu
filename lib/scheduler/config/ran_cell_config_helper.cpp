@@ -525,35 +525,6 @@ std::optional<unsigned> config_helpers::find_cg_pusch_td_res_idx(const ran_cell_
   return std::nullopt;
 }
 
-cell_cg_rrm_config config_helpers::make_cell_cg_rrm_config(const ran_cell_config& cell_cfg)
-{
-  ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
-  const cg_builder_params& cg_params = cell_cfg.init_bwp.cg_cfg.value();
-
-  cell_cg_rrm_config cfg{.periodicity        = cg_params.periodicity,
-                         .nof_harq_processes = static_cast<uint8_t>(cg_params.nof_harq_processes),
-                         .uci_beta_offsets   = cg_params.uci_beta_offsets.value_or(
-                             config_helpers::make_default_uci_on_pusch_beta_offsets())};
-
-  // A Type 2 CG has no RRC-configured grant.
-  if (cg_params.is_type2()) {
-    return cfg;
-  }
-
-  // Pick the PUSCH time-domain resource that does not overlap the SRS. The cell configuration validator rejects a cell
-  // in which no such resource exists, so falling back to index 0 here would silently place the CG PUSCH on top of the
-  // SRS instead.
-  const std::optional<unsigned> cg_td_res_idx = config_helpers::find_cg_pusch_td_res_idx(cell_cfg);
-  ocudu_assert(cg_td_res_idx.has_value(),
-               "No PUSCH time domain resource of the cell avoids the SRS symbols, so no CG PUSCH can be configured");
-  cfg.type1 =
-      cell_cg_rrm_config::type1_grant{.time_domain_allocation = static_cast<uint8_t>(cg_td_res_idx.value_or(0U)),
-                                      .mcs                    = static_cast<uint8_t>(cg_params.mcs),
-                                      .bwp_nof_rbs = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length()};
-
-  return cfg;
-}
-
 unsigned config_helpers::compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_cfg, const cell_cg_rrm_config& cg_cfg)
 {
   ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
@@ -623,7 +594,8 @@ unsigned config_helpers::compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_
   return prbs_tbs.nof_prbs;
 }
 
-std::vector<crb_interval> config_helpers::compute_cg_type2_freq_resources(const ran_cell_config& cell_cfg)
+std::vector<crb_interval> config_helpers::compute_cg_type2_freq_resources(const ran_cell_config& cell_cfg,
+                                                                          unsigned               nof_cg_rbs_per_ue)
 {
   ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
 
@@ -637,8 +609,6 @@ std::vector<crb_interval> config_helpers::compute_cg_type2_freq_resources(const 
   const unsigned nof_non_pucch_crbs = high_edge_first_crb - low_edge_last_crb - 1;
 
   // Calculate the RBs per CG resource and the number of CG resources that fit in the CG band.
-  const cell_cg_rrm_config cell_cg           = config_helpers::make_cell_cg_rrm_config(cell_cfg);
-  const unsigned           nof_cg_rbs_per_ue = config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg, cell_cg);
   ocudu_assert(nof_cg_rbs_per_ue > 0, "The number of PRBs required per CG UE must be positive");
   if (nof_cg_rbs_per_ue == 0) {
     return {};

@@ -19,7 +19,7 @@ namespace ocudu {
 class configured_grant_type2_rrm : public configured_grant_rrm
 {
 public:
-  void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg) override;
+  void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg, const cell_cg_rrm_config& cell_cg) override;
 
   void rem_cell(du_cell_index_t cell_idx) override;
 
@@ -29,7 +29,7 @@ public:
 
 private:
   struct cell_context {
-    explicit cell_context(const ran_cell_config& cell_cfg_);
+    cell_context(const ran_cell_config& cell_cfg_, const cell_cg_rrm_config& cell_cg_);
 
     // Contains the cell parameters of the Configured Grant configuration.
     const cell_cg_rrm_config cell_cg;

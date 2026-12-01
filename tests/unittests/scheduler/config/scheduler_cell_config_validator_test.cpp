@@ -121,6 +121,7 @@ static error_type<std::string> validate_cg_type2(const Modifier& modify)
 {
   sched_cell_configuration_request_message msg = sched_config_helper::make_default_sched_cell_configuration_request();
   msg.ran.init_bwp.cg_cfg                      = cg_builder_params{.type = cg_builder_params::cg_type::type2};
+  msg.rrm.cg                                   = make_cell_cg_rrm_config(msg.ran);
   modify(*msg.ran.init_bwp.pdcch_cfg);
   return config_validators::validate_sched_cell_configuration_request_message(
       msg, config_helpers::make_default_scheduler_expert_config());
@@ -144,4 +145,53 @@ TEST(scheduler_cell_config_validator_test, cg_type2_without_a_dci_f0_1_search_sp
   });
   ASSERT_FALSE(result.has_value());
   ASSERT_NE(result.error().find("DCI format 0_1"), std::string::npos) << result.error();
+}
+
+/// Validates a cell with a CG of the given type, after \c modify has been applied to the cell request.
+template <typename Modifier>
+static error_type<std::string> validate_cg_request(cg_builder_params::cg_type type, const Modifier& modify)
+{
+  sched_cell_configuration_request_message msg = sched_config_helper::make_default_sched_cell_configuration_request();
+  msg.ran.init_bwp.cg_cfg                      = cg_builder_params{.type = type};
+  msg.rrm                                      = make_cell_rrm_config(msg.ran);
+  modify(msg);
+  return config_validators::validate_sched_cell_configuration_request_message(
+      msg, config_helpers::make_default_scheduler_expert_config());
+}
+
+TEST(scheduler_cell_config_validator_test, cell_with_a_cg_and_without_cg_resources_in_the_rrm_is_invalid)
+{
+  const auto result = validate_cg_request(cg_builder_params::cg_type::type1,
+                                          [](sched_cell_configuration_request_message& msg) { msg.rrm.cg.reset(); });
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("Configured Grant"), std::string::npos) << result.error();
+}
+
+TEST(scheduler_cell_config_validator_test, cell_without_a_cg_and_with_cg_resources_in_the_rrm_is_invalid)
+{
+  sched_cell_configuration_request_message msg = sched_config_helper::make_default_sched_cell_configuration_request();
+  msg.ran.init_bwp.cg_cfg                      = cg_builder_params{.type = cg_builder_params::cg_type::type1};
+  msg.rrm                                      = make_cell_rrm_config(msg.ran);
+  msg.ran.init_bwp.cg_cfg.reset();
+
+  const auto result = config_validators::validate_sched_cell_configuration_request_message(
+      msg, config_helpers::make_default_scheduler_expert_config());
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("Configured Grant"), std::string::npos) << result.error();
+}
+
+TEST(scheduler_cell_config_validator_test, cell_whose_cg_grant_in_the_rrm_does_not_match_the_cg_type_is_invalid)
+{
+  // A Type 1 CG without grant.
+  auto result = validate_cg_request(cg_builder_params::cg_type::type1,
+                                    [](sched_cell_configuration_request_message& msg) { msg.rrm.cg->type1.reset(); });
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("Configured Grant"), std::string::npos) << result.error();
+
+  // A Type 2 CG with a grant.
+  result = validate_cg_request(cg_builder_params::cg_type::type2, [](sched_cell_configuration_request_message& msg) {
+    msg.rrm.cg->type1 = cell_cg_rrm_config::type1_grant{};
+  });
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("Configured Grant"), std::string::npos) << result.error();
 }

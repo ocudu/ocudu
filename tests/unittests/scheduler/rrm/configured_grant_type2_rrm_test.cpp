@@ -48,7 +48,7 @@ class configured_grant_type2_rrm_test : public ::testing::TestWithParam<cg_type2
 protected:
   configured_grant_type2_rrm_test() : cfg_mng(make_builder_params()), cell_cfg(*cfg_mng.add_cell(make_cell_req()))
   {
-    cg_res_mng.add_cell(to_du_cell_index(0), cell_cfg.params);
+    cg_res_mng.add_cell(to_du_cell_index(0), cell_cfg.params, make_cell_cg_rrm_config(cell_cfg.params));
   }
 
   static cell_config_builder_params make_builder_params()
@@ -74,7 +74,7 @@ protected:
     req.ran.init_bwp.cg_cfg = cg_builder_params{.periodicity         = cg_periodicity::sl40,
                                                 .type                = cg_builder_params::cg_type::type2,
                                                 .max_nof_cell_cg_rbs = GetParam().max_nof_cell_cg_rbs};
-    req.rrm.cg              = config_helpers::make_cell_cg_rrm_config(req.ran);
+    req.rrm.cg              = make_cell_cg_rrm_config(req.ran);
     return req;
   }
 
@@ -166,7 +166,7 @@ TEST_P(configured_grant_type2_rrm_test, admitted_ues_get_a_type2_cg_config)
 
   ASSERT_TRUE(ue->serv_cell_cfg.ul_config.has_value());
   ASSERT_TRUE(ue->rrm.cg.has_value());
-  const cell_cg_rrm_config cg_cfg = config_helpers::make_cell_cg_rrm_config(cell_cfg.params);
+  const cell_cg_rrm_config cg_cfg = make_cell_cg_rrm_config(cell_cfg.params);
   EXPECT_EQ(cg_cfg.periodicity, cg_periodicity::sl40);
   // Type 2 CG: the grant is given by DCI at activation, not by RRC.
   EXPECT_FALSE(cg_cfg.type1.has_value());
@@ -268,7 +268,7 @@ TEST_P(configured_grant_type2_rrm_test, removed_cell_is_skipped_and_re_adding_it
   EXPECT_FALSE(ue_on_removed_cell.rrm.cg.has_value());
 
   // The UEs of the previous incarnation of the cell no longer count against it.
-  cg_res_mng.add_cell(to_du_cell_index(0), cell_cfg.params);
+  cg_res_mng.add_cell(to_du_cell_index(0), cell_cfg.params, make_cell_cg_rrm_config(cell_cfg.params));
   EXPECT_EQ(admit_until_refused(to_du_cell_index(0)), nof_allocated);
 }
 
@@ -276,7 +276,7 @@ TEST_P(configured_grant_type2_rrm_test, removed_cell_is_skipped_and_re_adding_it
 TEST_P(configured_grant_type2_rrm_test, cells_keep_independent_ue_counts)
 {
   // Register a second cell with the same configuration, hence the same capacity.
-  cg_res_mng.add_cell(to_du_cell_index(1), cell_cfg.params);
+  cg_res_mng.add_cell(to_du_cell_index(1), cell_cfg.params, make_cell_cg_rrm_config(cell_cfg.params));
 
   const unsigned nof_allocated = fill_cell();
   ASSERT_GT(nof_allocated, 0U);
@@ -323,7 +323,7 @@ TEST(configured_grant_type2_rrm_capacity_test, cell_without_usable_cg_offset_adm
       cg_builder_params{.periodicity = cg_periodicity::sl16, .type = cg_builder_params::cg_type::type2};
 
   configured_grant_type2_rrm res_mng;
-  res_mng.add_cell(to_du_cell_index(0), du_cfg.ran);
+  res_mng.add_cell(to_du_cell_index(0), du_cfg.ran, make_cell_cg_rrm_config(du_cfg.ran));
 
   ue_cell_config ue_cell_cfg = config_helpers::make_default_ue_cell_config(du_cfg.ran);
   ue_cell_cfg.rrm.cg.reset();

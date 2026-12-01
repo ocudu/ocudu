@@ -30,10 +30,10 @@ static std::vector<crb_bitmap> build_alloc_grid(const ran_cell_config& cell_cfg)
   return std::vector<crb_bitmap>(cg_period_sl, pucch_crbs);
 }
 
-configured_grant_type1_rrm::cell_context::cell_context(const ran_cell_config& cell_cfg_) :
+configured_grant_type1_rrm::cell_context::cell_context(const ran_cell_config&    cell_cfg_,
+                                                       const cell_cg_rrm_config& cell_cg_) :
   cell_cfg(cell_cfg_),
-  cell_cg(config_helpers::make_cell_cg_rrm_config(cell_cfg_)),
-  nof_rbs_per_ue(config_helpers::compute_nof_cg_prbs_per_ue(cell_cfg_, cell_cg)),
+  cell_cg(cell_cg_),
   usable_cg_offsets(config_helpers::compute_cg_usable_slot_offsets(cell_cfg_)),
   cg_alloc_grid(build_alloc_grid(cell_cfg_)),
   nof_rbs_allocated(cg_alloc_grid.size(), 0U),
@@ -50,7 +50,7 @@ std::optional<unsigned> configured_grant_type1_rrm::cell_context::find_optimal_c
   std::optional<unsigned> optimal_offset;
   for (unsigned offset : usable_cg_offsets) {
     // Not enough room left at this offset to fit one more UE.
-    if (nof_rbs_allocated[offset] + nof_rbs_per_ue > max_cg_rbs or cg_alloc_grid[offset].all()) {
+    if (nof_rbs_allocated[offset] + cell_cg.nof_rbs_per_ue > max_cg_rbs or cg_alloc_grid[offset].all()) {
       continue;
     }
     // All the UEs placed on this offset recur on the same slots of the CG slot wheel, whose per-slot list is bounded.
@@ -67,12 +67,14 @@ std::optional<unsigned> configured_grant_type1_rrm::cell_context::find_optimal_c
   return optimal_offset;
 }
 
-void configured_grant_type1_rrm::add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg)
+void configured_grant_type1_rrm::add_cell(du_cell_index_t           cell_idx,
+                                          const ran_cell_config&    cell_cfg,
+                                          const cell_cg_rrm_config& cell_cg)
 {
   // NOTE: the consistency of the CG parameters (i.e. that the number of RBs required per UE does not exceed the
   // maximum number of RBs reserved for CG in the cell) is enforced by the DU cell configuration validator, before it is
   // fed to this function.
-  cells.emplace(cell_idx, cell_cfg);
+  cells.emplace(cell_idx, cell_cfg, cell_cg);
 }
 
 void configured_grant_type1_rrm::rem_cell(du_cell_index_t cell_idx)
@@ -110,9 +112,10 @@ bool configured_grant_type1_rrm::build_ue_cg_config(ue_cell_config& ue_cell_cfg)
   const unsigned offset_val = offset.value();
 
   // Choose RBs.
-  crb_interval cg_rbs = rb_helper::find_empty_interval_of_length(cell.cg_alloc_grid[offset_val], cell.nof_rbs_per_ue);
+  crb_interval cg_rbs =
+      rb_helper::find_empty_interval_of_length(cell.cg_alloc_grid[offset_val], cell.cell_cg.nof_rbs_per_ue);
 
-  if (cg_rbs.length() < cell.nof_rbs_per_ue) {
+  if (cg_rbs.length() < cell.cell_cg.nof_rbs_per_ue) {
     return false;
   }
 

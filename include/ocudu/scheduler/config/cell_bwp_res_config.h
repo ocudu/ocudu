@@ -162,11 +162,14 @@ struct cell_cg_res_config {
   std::optional<type1_grant> type1;
   /// Beta offsets of the UCI multiplexed on the configured grant PUSCH.
   beta_offsets uci_beta_offsets;
+  /// Number of PRBs of the grant of each UE.
+  unsigned nof_rbs_per_ue;
 
   bool operator==(const cell_cg_res_config& other) const
   {
     return periodicity == other.periodicity and nof_harq_processes == other.nof_harq_processes and
-           type1 == other.type1 and uci_beta_offsets == other.uci_beta_offsets;
+           type1 == other.type1 and uci_beta_offsets == other.uci_beta_offsets and
+           nof_rbs_per_ue == other.nof_rbs_per_ue;
   }
 };
 

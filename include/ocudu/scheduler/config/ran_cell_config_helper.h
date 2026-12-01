@@ -76,10 +76,6 @@ bool is_cg_pusch_td_res_usable(const pusch_time_domain_resource_allocation& td, 
 /// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
 std::optional<unsigned> find_cg_pusch_td_res_idx(const ran_cell_config& cell_cfg);
 
-/// \brief Builds the cell values of the Configured Grant configuration from the cell-level CG parameters.
-/// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
-cell_cg_rrm_config make_cell_cg_rrm_config(const ran_cell_config& cell_cfg);
-
 /// \brief Computes the number of PRBs required per UE by a Configured Grant, derived from the CG grant size or
 /// bitrate and the configured MCS.
 /// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
@@ -91,9 +87,10 @@ unsigned compute_nof_cg_prbs_per_ue(const ran_cell_config& cell_cfg, const cell_
 /// max_nof_cell_cg_rbs; it is split into contiguous blocks of the number of PRBs a UE requires, one block per CG
 /// resource. Two UEs activated on the same slot offset are handed two different resources, so the blocks returned by
 /// this function never overlap.
+/// \param[in] nof_cg_rbs_per_ue Number of PRBs of the grant of each UE, see \ref cell_cg_rrm_config::nof_rbs_per_ue.
 /// \return The CRB block of each CG resource, indexed by resource id. Empty if no CG resource fits in the cell.
 /// \remark This function must only be called if the cell has CG enabled (i.e. \c cell_cfg.init_bwp.cg_cfg is set).
-std::vector<crb_interval> compute_cg_type2_freq_resources(const ran_cell_config& cell_cfg);
+std::vector<crb_interval> compute_cg_type2_freq_resources(const ran_cell_config& cell_cfg, unsigned nof_cg_rbs_per_ue);
 
 /// \brief Computes the slot offsets, within the CG period, that the Configured Grant resources of a cell can be
 /// placed at. Applies to both CG types.

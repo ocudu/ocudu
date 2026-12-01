@@ -133,6 +133,10 @@ protected:
                                       NOF_OFDM_SYM_PER_SLOT_NORMAL_CP -
                                           cell_req.ran.init_bwp.srs_cfg.max_nof_symbols.value());
     }
+    // Set before the CG configuration and the cell RRM resources, which are derived from the PUSCH time domain list.
+    if (cg_params.extra_pusch_td_alloc) {
+      cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list.push_back(extra_pusch_td_res);
+    }
     if (cg_params.cell_cg_enabled) {
       cell_req.ran.init_bwp.cg_cfg = cg_builder_params{
           .periodicity         = cg_params.periodicity,
@@ -142,7 +146,6 @@ protected:
           .max_nof_cell_cg_rbs = cg_params.max_nof_cell_cg_rbs,
           .uci_beta_offsets    = cg_params.cg_uci_beta_offsets,
       };
-      cell_req.rrm.cg = config_helpers::make_cell_cg_rrm_config(cell_req.ran);
     }
     if (cg_params.pucch_rep_enabled) {
       // SINR thresholds that no SINR estimate reaches, so that n4 repetitions are always recommended.
@@ -154,9 +157,6 @@ protected:
     }
     // The cell RRM resources depend on the PUCCH parameters, so they are generated after all the changes to them.
     cell_req.rrm = make_cell_rrm_config(cell_req.ran);
-    if (cg_params.extra_pusch_td_alloc) {
-      cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list.push_back(extra_pusch_td_res);
-    }
     if (ntn_cs_koffset_.count() != 0 or ntn_k_mac_.count() != 0) {
       cell_req.ran.ntn_params.emplace();
       cell_req.ran.ntn_params->ntn_cfg.cell_specific_koffset = ntn_cs_koffset_;
