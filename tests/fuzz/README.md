@@ -371,8 +371,8 @@ and the coverage of a corpus replay would then depend on the order of the inputs
 
 An NGAP message can also change state of the CU-CP that is not tied to the UE: after an `OverloadStart`, for example,
 the CU-CP rejects the `RRCSetupRequest` of every new UE until an `OverloadStop` arrives. After an input with an NGAP
-step, the harness therefore tears the CU-CP down and builds a new one, which costs little next to running the input.
-The other inputs keep the CU-CP.
+step, the harness therefore tears the CU-CP down and builds a new one, which costs little next to running the input. The
+other inputs keep the CU-CP.
 
 #### Input format of the full-stack fuzzer
 
