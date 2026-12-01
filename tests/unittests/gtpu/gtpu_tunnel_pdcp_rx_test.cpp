@@ -104,14 +104,15 @@ private:
 public:
 };
 
-class gtpu_tunnel_rx_lower_dummy : public gtpu_tunnel_pdcp_rx_lower_layer_notifier
+class gtpu_tunnel_rx_lower_dummy final : public gtpu_tunnel_pdcp_rx_lower_layer_notifier
 {
 public:
-  void on_new_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) final
+  void on_new_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) override
   {
     rx_tpdus.push_back(std::move(tpdu));
     rx_pdcp_pdu_nums.push_back(pdcp_pdu_number);
   }
+  void on_end_marker_received() override {}
 
   void clear()
   {

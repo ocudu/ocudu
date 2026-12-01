@@ -35,6 +35,13 @@ void gtpu_tunnel_pdcp_rx_impl::handle_pdu(gtpu_dissected_pdu&& pdu, const sockad
     return;
   }
 
+  // Handle End-Marker if received.
+  if (pdu.hdr.message_type == GTPU_MSG_END_MARKER) {
+    logger.log_info("Received GTP-U end marker");
+    lower_dn.on_end_marker_received();
+    return;
+  }
+
   size_t      pdu_len              = pdu.buf.length();
   gtpu_teid_t teid                 = pdu.hdr.teid;
   uint32_t    pdcp_pdu_number      = 0;

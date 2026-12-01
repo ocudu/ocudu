@@ -142,10 +142,16 @@ public:
   pdcp_tx_upper_data_interface& operator=(pdcp_tx_upper_data_interface&&)      = delete;
 
   /// Handle the incoming SDU.
-  virtual void handle_sdu(byte_buffer sdu, std::optional<uint32_t> sn = std::nullopt) = 0;
+  virtual void handle_sdu(byte_buffer sdu) = 0;
+
+  /// Handle a forwarded SDU with our without a SN.
+  virtual void handle_forwarded_sdu(byte_buffer sdu, std::optional<uint32_t> sn = std::nullopt) = 0;
 
   /// Handle the reception of the end-marker on upper-layers and stop the forwarding.
   virtual void handle_end_marker() = 0;
+
+  /// TODO.
+  virtual void stop_target_dl_forwarding() = 0;
 };
 
 /// This interface represents the control SAP of the transmitting side of a PDCP entity.
@@ -212,6 +218,9 @@ public:
   /// When using AM, this will forward all un-acked SDUs to the target. Any SDU that reaches the PDCP after calling this
   /// function, will also be forwarded to the tunnel.
   virtual void start_dl_forwarding(pdcp_tx_forward_notifier* tx_forward) = 0;
+
+  /// TODO.
+  virtual void start_target_dl_forwarding() = 0;
 };
 
 /// This interface represents the control upper layer that the

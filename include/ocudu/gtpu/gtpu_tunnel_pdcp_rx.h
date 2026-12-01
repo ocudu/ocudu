@@ -49,6 +49,9 @@ public:
   /// \param tpdu T-PDU (PDCP SDU) to be passed down.
   /// \param pdcp_pdu_number PDCP PDU number. Conveys a 12-bit PDCP SN or a 18-bit PDCP SN.
   virtual void on_new_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) = 0;
+
+  /// TODO.
+  virtual void on_end_marker_received() = 0;
 };
 
 } // namespace ocudu

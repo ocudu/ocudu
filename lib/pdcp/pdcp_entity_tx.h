@@ -149,6 +149,9 @@ public:
 
   void handle_end_marker() override;
 
+  void start_target_dl_forwarding() override;
+  void stop_target_dl_forwarding() override;
+
   /// Get the TX SN size.
   pdcp_rlc_mode get_rlc_mode() const override { return cfg.rlc_mode; }
 
@@ -169,7 +172,8 @@ public:
   //
   // SDU/PDU handlers
   //
-  void handle_sdu(byte_buffer buf, std::optional<uint32_t> sn = std::nullopt) override;
+  void handle_sdu(byte_buffer buf) override;
+  void handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> sn = std::nullopt) override;
 
   void handle_transmit_notification(uint32_t notif_sn) override;
   void handle_delivery_notification(uint32_t notif_sn) override;
@@ -308,9 +312,12 @@ private:
   /// when destroying DRB.
   pdcp_crypto_token_manager token_mngr;
 
-  bool                     buffering        = false;
-  bool                     suspended        = false;
-  bool                     resume_requested = false;
+  bool buffering        = false;
+  bool suspended        = false;
+  bool resume_requested = false;
+
+  enum class target_forwarding_st { not_forwarding, buffering, forwarding } target_fwd_st;
+
   ring_buffer<byte_buffer> sdu_buffer{2048};
 
   struct forward_sdu_info {

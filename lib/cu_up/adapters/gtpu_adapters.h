@@ -91,7 +91,7 @@ public:
   void on_new_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) override
   {
     if (!pdcp_handler) {
-      logger.debug("Dropped DL forwarded GTP-U SDU. PDCP DRB not connected.");
+      logger.warning("Dropped DL forwarded GTP-U SDU. PDCP DRB not connected.");
       return;
     }
 #if 0
@@ -101,6 +101,15 @@ public:
     // When the end-marker handling is correctly implemented, we can start forwarding PDUs.
     pdcp_handler->handle_sdu(std::move(tpdu), pdcp_pdu_number);
 #endif
+  }
+
+  void on_end_marker_received() override
+  {
+    if (!pdcp_handler) {
+      logger.warning("Dropped DL forwarded GTP-U SDU. PDCP DRB not connected.");
+      return;
+    }
+    pdcp_handler->stop_target_dl_forwarding();
   }
 
 private:
