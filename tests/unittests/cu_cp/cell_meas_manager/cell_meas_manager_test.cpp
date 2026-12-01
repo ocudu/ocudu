@@ -1712,3 +1712,119 @@ TEST_F(cell_meas_manager_test, when_serving_cell_is_removed_then_removal_only_co
   EXPECT_TRUE(rem_cfg.value().meas_obj_to_add_mod_list.empty());
   EXPECT_FALSE(rem_cfg.value().meas_obj_to_rem_list.empty());
 }
+
+/// Fixture for A3 reports on a frequency shared by the serving cell and neighbors of two other gNBs.
+class cell_meas_manager_a3_target_test : public cell_meas_manager_test
+{
+protected:
+  cell_meas_manager_a3_target_test()
+  {
+    create_manager_with_foreign_neighbors_on_serving_frequency();
+    ue_index = ue_mng.add_ue(uint_to_cu_cp_du_index(0));
+    EXPECT_NE(ue_index, cu_cp_ue_index_t::invalid);
+    EXPECT_TRUE(ue_mng.set_plmn(ue_index, plmn_identity::test_value()));
+    EXPECT_TRUE(manager->get_measurement_config(ue_index, nci_serving).has_value());
+  }
+
+  /// Returns the measId the measurement config created for the A3 report of the given neighbor.
+  meas_id_t find_meas_id(nr_cell_identity nci)
+  {
+    for (const auto& [meas_id, ctxt] : ue_mng.get_measurement_context(ue_index).meas_id_to_meas_context) {
+      if (ctxt.nci == nci) {
+        return meas_id;
+      }
+    }
+    return meas_id_t::invalid;
+  }
+
+  /// Builds a report of the given measId in which the given PCI is stronger than the serving cell.
+  static rrc_meas_results make_report(meas_id_t meas_id, pci_t reported_pci)
+  {
+    rrc_meas_results results;
+    results.meas_id = meas_id;
+    rrc_meas_result_serv_mo serv_mo;
+    serv_mo.serv_cell_id                                                          = 0;
+    serv_mo.meas_result_serving_cell.pci                                          = 1;
+    serv_mo.meas_result_serving_cell.cell_results.results_ssb_cell.emplace().rsrp = 40;
+    results.meas_result_serving_mo_list.emplace(serv_mo.serv_cell_id, serv_mo);
+    rrc_meas_result_nr neighbor_result;
+    neighbor_result.pci                                          = reported_pci;
+    neighbor_result.cell_results.results_ssb_cell.emplace().rsrp = 60;
+    results.meas_result_neigh_cells.emplace().meas_result_list_nr.push_back(neighbor_result);
+    return results;
+  }
+
+  const gnb_id_t         neighbor_gnb_id_1{0x19c, 32};
+  const gnb_id_t         neighbor_gnb_id_2{0x19d, 32};
+  const nr_cell_identity nci_serving    = nr_cell_identity::create(gnb_id_t{0x19b, 32}, 0).value();
+  const nr_cell_identity nci_neighbor_1 = nr_cell_identity::create(neighbor_gnb_id_1, 0).value();
+  const nr_cell_identity nci_neighbor_2 = nr_cell_identity::create(neighbor_gnb_id_2, 0).value();
+  cu_cp_ue_index_t       ue_index       = cu_cp_ue_index_t::invalid;
+};
+
+TEST_F(cell_meas_manager_a3_target_test, when_a3_report_names_another_neighbor_of_the_frequency_then_it_is_the_target)
+{
+  // Every measId of the frequency triggers on any of its cells, so the report of one neighbor's measId may name the
+  // other neighbor.
+  meas_id_t meas_id = find_meas_id(nci_neighbor_1);
+  ASSERT_NE(meas_id, meas_id_t::invalid);
+
+  manager->report_measurement(ue_index, make_report(meas_id, 3));
+
+  ASSERT_EQ(mobility_manager.nof_notifications, 1U);
+  EXPECT_EQ(mobility_manager.last_pci, 3U);
+  EXPECT_EQ(mobility_manager.last_nci, nci_neighbor_2);
+  EXPECT_EQ(mobility_manager.last_gnb_id, neighbor_gnb_id_2);
+
+  meas_id = find_meas_id(nci_neighbor_2);
+  ASSERT_NE(meas_id, meas_id_t::invalid);
+
+  manager->report_measurement(ue_index, make_report(meas_id, 2));
+
+  ASSERT_EQ(mobility_manager.nof_notifications, 2U);
+  EXPECT_EQ(mobility_manager.last_pci, 2U);
+  EXPECT_EQ(mobility_manager.last_nci, nci_neighbor_1);
+  EXPECT_EQ(mobility_manager.last_gnb_id, neighbor_gnb_id_1);
+}
+
+TEST_F(cell_meas_manager_a3_target_test,
+       when_a3_report_names_a_reused_pci_then_the_neighbor_of_the_serving_cell_is_the_target)
+{
+  // The neighbor of the other cell of the serving gNB has PCI 2 as well, but is no neighbor of the serving cell.
+  meas_id_t meas_id = find_meas_id(nci_neighbor_1);
+  ASSERT_NE(meas_id, meas_id_t::invalid);
+
+  manager->report_measurement(ue_index, make_report(meas_id, 2));
+
+  ASSERT_EQ(mobility_manager.nof_notifications, 1U);
+  EXPECT_EQ(mobility_manager.last_nci, nci_neighbor_1);
+  EXPECT_EQ(mobility_manager.last_gnb_id, neighbor_gnb_id_1);
+}
+
+TEST_F(cell_meas_manager_a3_target_test, when_a3_report_names_no_neighbor_of_the_serving_cell_then_it_is_ignored)
+{
+  meas_id_t meas_id = find_meas_id(nci_neighbor_1);
+  ASSERT_NE(meas_id, meas_id_t::invalid);
+
+  // PCI 5 is no cell of the frequency.
+  manager->report_measurement(ue_index, make_report(meas_id, 5));
+
+  EXPECT_EQ(mobility_manager.nof_notifications, 0U);
+}
+
+TEST_F(cell_meas_manager_a3_target_test, when_a3_report_has_only_a_best_neighbor_on_the_serving_mo_then_it_is_ignored)
+{
+  meas_id_t meas_id = find_meas_id(nci_neighbor_1);
+  ASSERT_NE(meas_id, meas_id_t::invalid);
+
+  // measResultBestNeighCell only reports on the serving cells of other measurement objects, so it does not name the
+  // target of an A3 report.
+  rrc_meas_results report = make_report(meas_id, 3);
+  report.meas_result_serving_mo_list[0].meas_result_best_neigh_cell =
+      report.meas_result_neigh_cells->meas_result_list_nr[0];
+  report.meas_result_neigh_cells.reset();
+
+  manager->report_measurement(ue_index, report);
+
+  EXPECT_EQ(mobility_manager.nof_notifications, 0U);
+}

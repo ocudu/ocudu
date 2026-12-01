@@ -222,10 +222,16 @@ public:
     return true;
   }
 
+  /// Returns a MeasurementReport of meas_id 2 in which the external cell (pci=3) is the best neighbor.
+  static byte_buffer make_meas_report_for_external_cell()
+  {
+    return make_byte_buffer("000800410004015f741fe0806bf183fcfa74ff48").value();
+  }
+
   [[nodiscard]] bool send_rrc_measurement_report_and_await_handover_required(
       gnb_cu_ue_f1ap_id_t f1ap_cu_ue_id,
       gnb_du_ue_f1ap_id_t f1ap_du_ue_id,
-      byte_buffer         rrc_meas_report = make_byte_buffer("000800410004015f741fe0804bf183fcaa6e9699").value())
+      byte_buffer         rrc_meas_report = make_meas_report_for_external_cell())
   {
     // Inject UL RRC Message (containing RRC Measurement Report) and wait for Handover Required.
     get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
@@ -252,10 +258,9 @@ public:
     return true;
   }
 
-  [[nodiscard]] bool send_rrc_measurement_report(
-      gnb_cu_ue_f1ap_id_t f1ap_cu_ue_id,
-      gnb_du_ue_f1ap_id_t f1ap_du_ue_id,
-      byte_buffer         rrc_meas_report = make_byte_buffer("000800410004015f741fe0804bf183fcaa6e9699").value())
+  [[nodiscard]] bool send_rrc_measurement_report(gnb_cu_ue_f1ap_id_t f1ap_cu_ue_id,
+                                                 gnb_du_ue_f1ap_id_t f1ap_du_ue_id,
+                                                 byte_buffer rrc_meas_report = make_meas_report_for_external_cell())
   {
     // Inject UL RRC Message (containing RRC Measurement Report).
     get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
@@ -1260,9 +1265,10 @@ TEST_F(cu_cp_inter_cu_ng_handover_test, when_zigzag_handover_is_performed_then_h
 
   // ... and now this CU-CP is the source.
 
-  // Inject RRC Measurement Report and await Handover Required.
+  // Inject RRC Measurement Report, in which the external cell (pci=3) is the strongest neighbor, and await Handover
+  // Required.
   ASSERT_TRUE(send_rrc_measurement_report_and_await_handover_required(
-      cu_ue_id, du_ue_id, make_byte_buffer("000100410004025d341920802baa834c215630c9").value()));
+      cu_ue_id, du_ue_id, make_byte_buffer("000100410004025d341920806baa834c306625e5").value()));
 
   // Check that metrics contain the requested handover preparation.
   auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();

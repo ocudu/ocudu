@@ -120,6 +120,12 @@ private:
 
   void store_measurement_results(cu_cp_ue_index_t ue_index, const rrc_meas_results& meas_results);
 
+  /// \brief Finds the cell with the given PCI among the cells of the meas_ids of the UE on the given measurement
+  /// object. Returns nullptr if there is none.
+  const serving_cell_meas_config* find_configured_neighbor(const cell_meas_manager_ue_context& ue_meas_ctxt,
+                                                           meas_obj_id_t                       meas_obj_id,
+                                                           pci_t                               pci) const;
+
   cell_meas_manager_config             cfg;
   cell_meas_mobility_manager_notifier& mobility_mng_notifier;
   ue_manager&                          ue_mng;

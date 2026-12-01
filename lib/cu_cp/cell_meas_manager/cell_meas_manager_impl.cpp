@@ -724,38 +724,50 @@ void cell_meas_manager::report_measurement(cu_cp_ue_index_t ue_index, const rrc_
       }
     }
   } else {
-    // For meas_id with e.g. A3 event configured:
-
-    // Iterate through serving cell results and check if best neighbor is reported.
-    for (const auto& serv_cell : meas_results.meas_result_serving_mo_list) {
-      if (serv_cell.meas_result_best_neigh_cell.has_value()) {
-        // Report this cell.
-        if (serv_cell.meas_result_best_neigh_cell.value().pci.has_value()) {
-          mobility_mng_notifier.on_neighbor_better_than_spcell(
-              ue_index,
-              meas_ctxt.nci.gnb_id(meas_ctxt.gnb_id_bit_length),
-              meas_ctxt.nci,
-              serv_cell.meas_result_best_neigh_cell.value().pci.value(),
-              serving_cell.serving_cell_cfg.plmn,
-              serving_cell.serving_cell_cfg.tac);
-          return;
-        }
-      }
-    }
-
-    // Find the strongest neighbor cell.
-    std::optional<pci_t> strongest_neighbor = find_strongest_neighbor(ue_index, meas_results, logger);
-    if (strongest_neighbor.has_value()) {
-      // Report cell.
-      mobility_mng_notifier.on_neighbor_better_than_spcell(ue_index,
-                                                           meas_ctxt.nci.gnb_id(meas_ctxt.gnb_id_bit_length),
-                                                           meas_ctxt.nci,
-                                                           *strongest_neighbor,
-                                                           serving_cell.serving_cell_cfg.plmn,
-                                                           serving_cell.serving_cell_cfg.tac);
+    // For meas_id with e.g. A3 event configured: the UE reports any cell of the frequency, not only the cell the
+    // meas_id was created for, so the target is the configured neighbor with the reported PCI. The cells that
+    // triggered the report are in measResultNeighCells. measResultBestNeighCell is only set for the serving cells of
+    // other measurement objects (TS 38.331 section 5.5.5.1), so it does not name the target.
+    std::optional<pci_t> target_pci = find_strongest_neighbor(ue_index, meas_results, logger);
+    if (!target_pci.has_value()) {
       return;
     }
+
+    const serving_cell_meas_config* target_cell =
+        find_configured_neighbor(ue_meas_context, meas_ctxt.meas_obj_id, target_pci.value());
+    if (target_cell == nullptr) {
+      logger.info("ue={}: Ignoring measurement result for meas_id={}. Cause: No configured neighbor with pci={}",
+                  ue_index,
+                  fmt::underlying(meas_results.meas_id),
+                  target_pci.value());
+      return;
+    }
+    mobility_mng_notifier.on_neighbor_better_than_spcell(ue_index,
+                                                         target_cell->nci.gnb_id(target_cell->gnb_id_bit_length),
+                                                         target_cell->nci,
+                                                         target_pci.value(),
+                                                         target_cell->plmn,
+                                                         target_cell->tac);
   }
+}
+
+const serving_cell_meas_config*
+cell_meas_manager::find_configured_neighbor(const cell_meas_manager_ue_context& ue_meas_ctxt,
+                                            meas_obj_id_t                       meas_obj_id,
+                                            pci_t                               pci) const
+{
+  // Only the cells of the meas_ids, i.e. the configured neighbors of the serving cell: a PCI may be reused by other
+  // cells of the frequency.
+  for (const auto& [meas_id, meas_ctxt] : ue_meas_ctxt.meas_id_to_meas_context) {
+    if (meas_ctxt.meas_obj_id != meas_obj_id || meas_ctxt.pci != pci) {
+      continue;
+    }
+    auto cell_it = cfg.cells.find(meas_ctxt.nci);
+    if (cell_it != cfg.cells.end()) {
+      return &cell_it->second.serving_cell_cfg;
+    }
+  }
+  return nullptr;
 }
 
 void cell_meas_manager::generate_measurement_objects_for_serving_cells()
