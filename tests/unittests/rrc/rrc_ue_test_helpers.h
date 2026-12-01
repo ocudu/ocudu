@@ -398,11 +398,13 @@ protected:
   }
 
   void add_ue_reestablishment_context(cu_cp_ue_index_t                               ue_index,
-                                      std::optional<rrc_ue_cap_rat_container_list_t> capabilities = std::nullopt)
+                                      std::optional<rrc_ue_cap_rat_container_list_t> capabilities = std::nullopt,
+                                      uint8_t                                        ncc          = 0)
   {
     rrc_ue_reestablishment_context_response reest_context = {};
     reest_context.ue_index                                = ue_index;
     reest_context.sec_context = generate_security_context(ue_mng.find_ue(allocated_ue_index)->get_security_manager());
+    reest_context.sec_context.ncc       = ncc;
     reest_context.old_ue_fully_attached = true;
     reest_context.capabilities_list     = std::move(capabilities);
 

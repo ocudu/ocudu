@@ -5,8 +5,10 @@
 
 #include "rrc_ue_test_helpers.h"
 #include "tests/ocudu_test_requirements.h"
+#include "tests/test_doubles/f1ap/f1ap_test_messages.h"
 #include "tests/test_doubles/rrc/rrc_test_messages.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
 #include "ocudu/ran/cu_cp_types.h"
 #include <gtest/gtest.h>
 
@@ -106,6 +108,29 @@ TEST_F(rrc_ue_reest,
 
   receive_reestablishment_complete();
   ASSERT_EQ(rrc_ue->get_rrc_state(), rrc_state::connected);
+}
+
+TEST_F(rrc_ue_reest, when_old_ue_holds_a_nonzero_ncc_then_rrc_reestablishment_signals_it)
+{
+  OCUDU_TEST_REQUIREMENTS("CU-GEN-3");
+
+  // After an N2 handover the UE holds the NCC of the AMF-provided {NH, NCC} pair, e.g. 2. The RRC Reestablishment must
+  // signal that NCC, or the UE derives K_gNB vertically and the integrity check of the message fails.
+  static constexpr uint8_t ncc = 2;
+
+  cu_cp_ue_index_t old_ue_index = uint_to_ue_index(0);
+  add_ue_reestablishment_context(old_ue_index, std::nullopt, ncc);
+  receive_valid_reestablishment_request(1, to_rnti(0x4601));
+  ASSERT_EQ(get_last_srb(), srb_id_t::srb1);
+
+  byte_buffer                 raw_pdu = test_helpers::extract_dl_dcch_msg(get_srb1_pdu());
+  asn1::rrc_nr::dl_dcch_msg_s dl_dcch;
+  {
+    asn1::cbit_ref bref(raw_pdu);
+    ASSERT_EQ(asn1::unpack(dl_dcch, bref), asn1::OCUDUASN_SUCCESS);
+  }
+  ASSERT_EQ(dl_dcch.msg.c1().type().value, asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::rrc_reest);
+  EXPECT_EQ(dl_dcch.msg.c1().rrc_reest().crit_exts.rrc_reest().next_hop_chaining_count, ncc);
 }
 
 TEST_F(rrc_ue_reest, when_ue_answers_rrc_reestablishment_with_another_message_then_ue_is_not_connected)

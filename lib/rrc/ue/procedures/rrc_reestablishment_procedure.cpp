@@ -389,7 +389,9 @@ void rrc_reestablishment_procedure::send_rrc_reestablishment()
   dl_dcch_msg.msg.set_c1().set_rrc_reest();
   asn1::rrc_nr::rrc_reest_s& rrc_reest = dl_dcch_msg.msg.c1().rrc_reest();
   rrc_reest.rrc_transaction_id         = transaction.id();
-  rrc_reest.crit_exts.set_rrc_reest();
+  // Signal the NCC that goes with the new K_gNB (TS 33.501 section 6.11). It is not always 0, e.g. after an N2
+  // handover the UE holds the NCC of the AMF-provided {NH, NCC}.
+  rrc_reest.crit_exts.set_rrc_reest().next_hop_chaining_count = cu_cp_ue_notifier.get_security_context().ncc;
 
   rrc_ue_reest_notifier.on_new_dl_dcch(srb_id_t::srb1, dl_dcch_msg);
 }
