@@ -351,7 +351,10 @@ void uci_allocator_impl::multiplex_uci_on_pusch(ul_sched_info&                pu
   if (pucch_uci.harq_ack_nof_bits != 0) {
     uci.harq.emplace(uci_info::harq_info());
     uci.harq->harq_ack_nof_bits = pucch_uci.harq_ack_nof_bits;
-    update_uci_on_pusch_harq_offsets(*uci.harq, ue_cell_cfg.pusch_uci_beta_offsets());
+    ocudu_assert(not configured_grant or ue_cell_cfg.has_cg(), "Missing configuration for Configured Grant");
+    // As per TS 38.213, Section 9.3, a configured grant PUSCH uses the beta offsets of CG-UCI-OnPUSCH.
+    update_uci_on_pusch_harq_offsets(
+        *uci.harq, configured_grant ? ue_cell_cfg.cg_cfg().uci_beta_offsets : ue_cell_cfg.pusch_uci_beta_offsets());
   }
 }
 

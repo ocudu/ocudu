@@ -229,6 +229,56 @@ TEST_P(cg_duplex_test, cg_pusch_absorbs_pucch_harq_ack)
   EXPECT_TRUE(found) << "No CG PUSCH with muxed HARQ-ACK UCI was observed within 200 slots";
 }
 
+/// Fixture of a cell whose CG PUSCH UCI beta offsets differ from the ones of the dynamic PUSCH.
+class cg_uci_beta_offsets_test : public configured_grant_scheduler_test
+{
+protected:
+  static constexpr uint8_t cg_ack_idx_1 = 5;
+  static constexpr uint8_t cg_ack_idx_2 = 6;
+  static constexpr uint8_t cg_ack_idx_3 = 7;
+
+  cg_uci_beta_offsets_test() : configured_grant_scheduler_test(make_params()) {}
+
+  static cg_test_params make_params()
+  {
+    cg_test_params params;
+    params.cg_uci_beta_offsets = beta_offsets{.beta_offset_ack_idx_1    = cg_ack_idx_1,
+                                              .beta_offset_ack_idx_2    = cg_ack_idx_2,
+                                              .beta_offset_ack_idx_3    = cg_ack_idx_3,
+                                              .beta_offset_csi_p1_idx_1 = 9,
+                                              .beta_offset_csi_p1_idx_2 = 9,
+                                              .beta_offset_csi_p2_idx_1 = 9,
+                                              .beta_offset_csi_p2_idx_2 = 9};
+    return params;
+  }
+};
+
+/// Test: the HARQ-ACK that is multiplexed on a CG PUSCH uses the beta offsets of the CG, not the ones of the dynamic
+/// PUSCH.
+TEST_F(cg_uci_beta_offsets_test, cg_pusch_harq_ack_uses_the_beta_offsets_of_the_cg)
+{
+  auto_uci = true;
+  auto_crc = true;
+  add_cg_ue();
+
+  bool found = false;
+  for (unsigned i = 0; i != static_cast<unsigned>(cg_params.periodicity) * 5; ++i) {
+    push_dl_buffer_state(dl_buffer_state_indication_message{to_du_ue_index(0), LCID_SRB1, 10000});
+    run_slot();
+
+    const ul_sched_info* cg_pusch = find_ue_pusch_with_harq_ack(cs_rnti, *last_sched_result());
+    if (cg_pusch == nullptr) {
+      continue;
+    }
+    found                   = true;
+    const unsigned nof_bits = cg_pusch->uci->harq->harq_ack_nof_bits;
+    const unsigned expected = nof_bits <= 2 ? cg_ack_idx_1 : (nof_bits <= 11 ? cg_ack_idx_2 : cg_ack_idx_3);
+    EXPECT_EQ(cg_pusch->uci->harq->beta_offset_harq_ack, expected);
+    break;
+  }
+  EXPECT_TRUE(found) << "No CG PUSCH with muxed HARQ-ACK UCI was observed";
+}
+
 /// Test: CG HARQs are freed by timeout before the next CG occasion for the same HARQ ID, so forced
 /// reuse never occurs. With configured_grant_timer=4 and nof_harq_procs=4, the timeout is
 /// 4 × period_slots, which equals nof_harq_procs × period_slots — exactly the CG reuse period.

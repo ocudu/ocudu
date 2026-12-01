@@ -49,6 +49,8 @@ struct cg_test_params {
   /// With a single entry, the time domain allocation index of a Type 2 activation DCI carries no information. A second,
   /// distinct entry makes a mismatch between the index in the DCI and the one the CG occasions use observable.
   bool extra_pusch_td_alloc = false;
+  /// UCI beta offsets of the CG PUSCH. When not set, the cell uses the default ones.
+  std::optional<beta_offsets> cg_uci_beta_offsets;
 };
 
 /// \brief Second PUSCH time domain resource allocation, added when \c cg_test_params::extra_pusch_td_alloc is set.
@@ -138,6 +140,7 @@ protected:
           .mcs                 = cg_params.mcs,
           .nof_harq_processes  = cg_params.nof_harq_procs,
           .max_nof_cell_cg_rbs = cg_params.max_nof_cell_cg_rbs,
+          .uci_beta_offsets    = cg_params.cg_uci_beta_offsets,
       };
       cell_req.rrm.cg = config_helpers::make_cell_cg_rrm_config(cell_req.ran);
     }
