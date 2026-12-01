@@ -131,7 +131,10 @@ struct ue_rrm_config {
   ue_csi_rrm_config   csi;
   ue_pdsch_rrm_config pdsch;
   ue_pusch_rrm_config pusch;
-  /// Configured grant of the UE. Absent if the UE has none.
+  /// \brief Configured grant of the UE. Absent if the UE has none.
+  ///
+  /// A Type 2 configured grant has no resources of the UE, because the activation DCI provides the grant. Thus, only
+  /// its presence matters, and its content is empty.
   std::optional<ue_cg_rrm_config> cg;
 
   bool operator==(const ue_rrm_config& other) const

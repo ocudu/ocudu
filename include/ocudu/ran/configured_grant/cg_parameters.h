@@ -49,7 +49,8 @@ constexpr uint8_t CG_TIMER = 4U;
 /// \brief Additional DMRS positions of the configured grant PUSCH.
 /// \remark [Implementation-defined] The value is not configurable.
 constexpr dmrs_additional_positions CG_DMRS_ADD_POS = dmrs_additional_positions::pos2;
-/// Maximum number of front-loaded DMRS symbols of the CG PUSCH.
+/// \brief Maximum number of front-loaded DMRS symbols of the CG PUSCH.
+/// \remark [Implementation-defined] The value is not configurable.
 constexpr dmrs_max_length CG_DMRS_MAX_LEN = dmrs_max_length::len1;
 
 /// \brief MCS table of the configured grant PUSCH, which uses CP-OFDM.

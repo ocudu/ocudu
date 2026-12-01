@@ -26,6 +26,7 @@ validator_result validate_pdcch_cfg(const serving_cell_config& ue_cell_cfg, cons
 
 /// \brief Validates PUSCH Config in \c sched_ue_creation_request_message used to create a UE.
 /// \param[in] ul_config Uplink configuration to be validated.
+/// \param[in] beta_offsets Beta offsets of the UCI multiplexed on the PUSCH of the cell.
 /// \param[in] has_csi determines whether the cell configures CSI.
 /// \return In case an invalid parameter is detected, returns a string containing an error message.
 validator_result validate_pusch_cfg(const uplink_config& ul_config, const beta_offsets& beta_offsets, bool has_csi);

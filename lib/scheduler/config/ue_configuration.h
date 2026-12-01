@@ -229,24 +229,25 @@ public:
                                : static_cast<unsigned>(x_overhead::not_set);
   }
 
-  /// Whether the UE has a configured grant.
+  /// Returns whether the UE has a configured grant.
   bool has_cg() const { return init_bwp().ul.ue_cfg() != nullptr and init_bwp().ul.ue_cfg()->cg.has_value(); }
 
-  /// Configured grant parameters of the cell, which are the same for all the UEs. Valid only if the UE has a CG.
+  /// Returns the configured grant parameters of the cell, which are the same for all the UEs. Valid only if the UE has
+  /// a CG.
   const cell_cg_res_config& cg_cfg() const
   {
     ocudu_assert(has_cg(), "The UE has no configured grant");
     return cell_cfg_common.bwp_res[to_bwp_id(0)].ul().cg.value();
   }
 
-  /// Configured grant resources of the UE. Valid only if the UE has a CG.
+  /// Returns the configured grant resources of the UE. Valid only if the UE has a CG.
   const ue_cg_config& ue_cg() const
   {
     ocudu_assert(has_cg(), "The UE has no configured grant");
     return init_bwp().ul.ue_cfg()->cg.value();
   }
 
-  /// Beta offsets of the UCI that the UE multiplexes on the PUSCH.
+  /// Returns the beta offsets of the UCI that the UE multiplexes on the PUSCH.
   const beta_offsets& pusch_uci_beta_offsets() const
   {
     return cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.uci_beta_offsets;

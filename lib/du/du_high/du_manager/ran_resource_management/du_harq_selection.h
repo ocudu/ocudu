@@ -8,13 +8,14 @@
 #include "ocudu/ran/harq_id.h"
 #include "ocudu/ran/nr_band.h"
 #include "ocudu/scheduler/rrm/ue_capability_summary.h"
+#include <cstdint>
 #include <optional>
 
 namespace ocudu {
 namespace odu {
 
 /// Direction of a HARQ process.
-enum class harq_direction { dl, ul };
+enum class harq_direction : uint8_t { dl, ul };
 
 /// \brief Gets the maximum number of HARQ processes that the UE reports for a band.
 ///

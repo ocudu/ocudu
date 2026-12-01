@@ -102,9 +102,9 @@ struct cell_cg_rrm_config {
   };
 
   /// Periodicity of the grant.
-  cg_periodicity periodicity = cg_periodicity::sl40;
+  cg_periodicity periodicity;
   /// Number of HARQ processes that the UE reserves for the configured grant.
-  uint8_t nof_harq_processes = 1;
+  uint8_t nof_harq_processes;
   /// Grant of a Type 1 configured grant. Absent for a Type 2 configured grant.
   std::optional<type1_grant> type1;
   /// Beta offsets of the UCI multiplexed on the configured grant PUSCH.

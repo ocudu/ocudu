@@ -190,12 +190,14 @@ unsigned
 du_pusch_resource_manager::select_max_nof_repetitions(du_cell_index_t                             cell_idx,
                                                       const std::optional<ue_capability_summary>& ue_caps) const
 {
+  constexpr unsigned NO_REPETITIONS = 1;
+
   const du_cell_config& cell_cfg = cell_cfg_list[cell_idx];
 
   // PUSCH repetitions are disabled for the cell.
   const unsigned max_rep = cell_cfg.ran.init_bwp.pusch.max_nof_repetitions;
-  if (max_rep <= 1) {
-    return 1;
+  if (max_rep <= NO_REPETITIONS) {
+    return NO_REPETITIONS;
   }
 
   // The UE must support \e pusch-RepetitionTypeA-r16 with non-shared spectrum channel access and
@@ -203,7 +205,7 @@ du_pusch_resource_manager::select_max_nof_repetitions(du_cell_index_t           
   const nr_band band = cell_cfg.ran.ul_carrier.band;
   if (not ue_caps.has_value() or not ue_caps->pusch_rep_type_a_supported or ue_caps->bands.count(band) == 0 or
       not ue_caps->bands.at(band).pusch_rep_type_a_avail_slot_supported) {
-    return 1;
+    return NO_REPETITIONS;
   }
 
   return max_rep;

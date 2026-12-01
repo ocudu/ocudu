@@ -2569,9 +2569,9 @@ static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out,
                                         const cell_cg_rrm_config&      cfg,
                                         const ue_cg_rrm_config&        ue_cg)
 {
-  // The CG PUSCH uses no frequency hopping, the MCS table 1, the transform precoder disabled and a single repetition.
-  // The resource allocation is of type 1, and the power control uses the closed loop 0 and the P0-PUSCH-Alpha set 0.
-  // Thus, the fields of these parameters are absent or have their default value.
+  // Implementation choice: the CG PUSCH uses no frequency hopping, the MCS table 1, the transform precoder disabled and
+  // a single repetition. The resource allocation is of type 1, and the power control uses the closed loop 0 and the
+  // P0-PUSCH-Alpha set 0. Thus, the fields of these parameters are absent or have their default value.
   make_asn1_rrc_dmrs_ul_for_pusch(out.cg_dmrs_cfg, CG_DMRS_ADD_POS, CG_DMRS_MAX_LEN, false);
 
   // UCI on PUSCH (CG-UCI-OnPUSCH carries only beta offsets, no scaling field).
@@ -2606,8 +2606,7 @@ static void make_asn1_rrc_cfg_grant_cfg(asn1::rrc_nr::cfg_grant_cfg_s& out,
         ra_frequency_type1_configuration{cfg.type1->bwp_nof_rbs, ue_cg.vrbs.start(), ue_cg.vrbs.length()});
     asn1_grant.freq_domain_alloc.from_number(riv);
 
-    // One layer on the DMRS port 0 of the type 1, with all the CDM groups without data, which is the antenna port that
-    // the scheduler uses.
+    // Implementation choice: one layer on the DMRS port 0 of the type 1, with all the CDM groups without data.
     constexpr bool trans_precoding = false;
     dmrs_port_mask cg_dmrs_ports(DMRS_MAX_NPORTS);
     cg_dmrs_ports.set(0);

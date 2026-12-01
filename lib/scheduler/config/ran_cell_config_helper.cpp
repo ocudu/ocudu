@@ -530,10 +530,10 @@ cell_cg_rrm_config config_helpers::make_cell_cg_rrm_config(const ran_cell_config
   ocudu_assert(cell_cfg.init_bwp.cg_cfg.has_value(), "This function cannot be called if CG is not set");
   const cg_builder_params& cg_params = cell_cfg.init_bwp.cg_cfg.value();
 
-  cell_cg_rrm_config cfg;
-  cfg.periodicity        = cg_params.periodicity;
-  cfg.nof_harq_processes = static_cast<uint8_t>(cg_params.nof_harq_processes);
-  cfg.uci_beta_offsets = cg_params.uci_beta_offsets.value_or(config_helpers::make_default_uci_on_pusch_beta_offsets());
+  cell_cg_rrm_config cfg{.periodicity        = cg_params.periodicity,
+                         .nof_harq_processes = static_cast<uint8_t>(cg_params.nof_harq_processes),
+                         .uci_beta_offsets   = cg_params.uci_beta_offsets.value_or(
+                             config_helpers::make_default_uci_on_pusch_beta_offsets())};
 
   // A Type 2 CG has no RRC-configured grant.
   if (cg_params.is_type2()) {
