@@ -628,15 +628,22 @@ inline std::optional<e1ap_message> make_bearer_context_answer(const e1ap_message
 /// by design.
 constexpr unsigned nof_timer_ticks = 4;
 
-/// CU-CP, AMF stub and mock DU, shared by every input.
-///
-/// Building a CU-CP and running F1 Setup costs far more than handling a message, so this is done
-/// once. The UE is what gets rebuilt per input.
-struct fuzz_state {
+/// Worker thread, executor and clock of the CU-CP. They outlive the CU-CP, which a harness can rebuild between inputs.
+struct fuzz_runtime {
   task_worker                    worker{"cu_cp_fuzz_wrkr", 1024};
   std::unique_ptr<task_executor> exec{std::make_unique<task_worker_executor>(worker)};
+  timer_manager                  timers{64};
+};
 
-  timer_manager    timers{64};
+/// CU-CP, AMF stub and mock DU.
+///
+/// Building a CU-CP and running F1 Setup costs far more than handling a message, so a harness keeps one across inputs
+/// and rebuilds only the UE, unless an input changed the state of the CU-CP that later inputs would see.
+struct fuzz_state {
+  task_worker&   worker;
+  task_executor* exec;
+  timer_manager& timers;
+
   fuzz_amf         amf;
   fuzz_xnc_gateway xnc_gw;
   null_dlt_pcap    pcap;
@@ -657,7 +664,7 @@ struct fuzz_state {
   /// Security context matching the one the CU-CP derives for every UE.
   security::security_context sec_ctxt = make_security_context();
 
-  fuzz_state()
+  explicit fuzz_state(fuzz_runtime& runtime) : worker(runtime.worker), exec(runtime.exec.get()), timers(runtime.timers)
   {
     cu_cp_configuration cfg;
 
@@ -730,6 +737,19 @@ struct fuzz_state {
     while (cu_up->try_pop_rx_pdu(e1ap_dummy)) {
     }
   }
+
+  ~fuzz_state()
+  {
+    // As cu_cp_test_environment does: the peers disconnect from a stopped CU-CP, which is still there to see it.
+    cu_cp_inst->stop();
+    du.reset();
+    cu_up.reset();
+    cu_cp_inst.reset();
+    worker.wait_pending_tasks();
+  }
+
+  fuzz_state(const fuzz_state&)            = delete;
+  fuzz_state& operator=(const fuzz_state&) = delete;
 
   /// Run queued CU-CP tasks, answer the peers' requests and advance the clock so that armed timers fire.
   void drain()

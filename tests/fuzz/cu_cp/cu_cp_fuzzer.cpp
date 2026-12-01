@@ -24,7 +24,8 @@
 /// input can mix the interfaces, which reaches the orderings between them that a harness injecting a
 /// single interface cannot, e.g. an NGAP procedure arriving while an RRC procedure waits for the UE.
 ///
-/// A UE is created and released for every input, so a crash reproduces from its input file alone.
+/// A UE is created and released for every input, and the CU-CP is rebuilt after an input that injected an NGAP
+/// message, so a crash reproduces from its input file alone.
 /// The UE can be driven up to and including AS security activation: the DU side runs PDCP TX
 /// entities keyed with the same AS keys the CU-CP derives, so a mutated payload carries a MAC-I the
 /// CU-CP accepts instead of being dropped on integrity failure. The CU-CP is configured with
@@ -51,8 +52,14 @@ using namespace ocucp::fuzz;
 
 namespace {
 
-fuzz_state*    g_state = nullptr;
+// Never destroyed: the loggers the CU-CP logs to are gone by the time static objects are destroyed.
+fuzz_runtime*  g_runtime = nullptr;
+fuzz_state*    g_state   = nullptr;
 std::once_flag g_init_flag;
+
+/// Whether the input injected a message of a peer, which can change node-level state of the CU-CP, such as the overload
+/// state an NGAP OverloadStart sets. The CU-CP is then rebuilt, so that the next input starts from the same state.
+bool g_node_state_changed = false;
 
 // ---------------------------------------------------------------------------
 // Input encoding
@@ -139,6 +146,7 @@ void inject_ngap_pdu(const fuzz_ue& ue, span<const uint8_t> payload)
     set_ue_ids(msg.pdu, ran_ue_id.value(), fuzz_ue::get_amf_ue_id());
   }
   const size_t nof_targets = g_state->handover_targets.size();
+  g_node_state_changed     = true;
   g_state->amf.push_tx_pdu(msg);
   g_state->drain();
   // A HandoverRequest creates a target UE for an NG handover from another gNB, which the UE must not follow.
@@ -213,10 +221,11 @@ void ensure_state()
     // has drained the log entries holding byte_buffers.
     (void)get_default_byte_buffer_segment_pool();
     (void)get_default_fallback_byte_buffer_segment_pool();
-    g_state = new fuzz_state();
+    g_runtime = new fuzz_runtime();
+    g_state   = new fuzz_state(*g_runtime);
 
     std::atexit([]() {
-      g_state->worker.stop();
+      g_runtime->worker.stop();
       // Drain pending log entries while the byte_buffer pool their arguments point into is still alive.
       ocudulog::flush();
     });
@@ -270,14 +279,22 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     return 0;
   }
 
-  fuzz_ue ue{*g_state};
-  if (!ue.is_valid()) {
-    return 0;
+  {
+    fuzz_ue ue{*g_state};
+    if (ue.is_valid()) {
+      ue.drive_to(decode_header(data[0]));
+      for (const step& s : steps) {
+        run_step(ue, s);
+      }
+    }
   }
-  ue.drive_to(decode_header(data[0]));
 
-  for (const step& s : steps) {
-    run_step(ue, s);
+  // The CU-CP is torn down here rather than before the next input, so that a crash in the teardown reproduces from
+  // the input that caused it.
+  if (g_node_state_changed) {
+    delete g_state;
+    g_state              = new fuzz_state(*g_runtime);
+    g_node_state_changed = false;
   }
 
   return 0;
