@@ -7,7 +7,8 @@
 Seed corpus of the full-stack CU-CP fuzz harness.
 
 The RRC and NGAP messages come from the seeds of the RRC and NGAP harnesses,
-which this file loads rather than repeating them.
+which this file loads rather than repeating them. The XnAP messages are
+defined here.
 
 Written to disk by tests/fuzz/gen_corpus.py, see CORPORA at the end of this file.
 """
@@ -61,6 +62,8 @@ AMF_UE_CONTEXT_RELEASE = 10
 DU_UE_CONTEXT_RELEASE = 11
 UL_DCCH_SRB1_UNPROTECTED = 12
 NGAP_PDU = 13
+XNAP_PDU = 14
+XN_HANDOVER_REQUEST_ACK = 15
 
 
 def steps(state: int, *items: tuple) -> bytes:
@@ -93,8 +96,8 @@ RRC_RECONFIGURATION_COMPLETE_3 = "0e00"
 RRC_RECONFIGURATION_COMPLETE_0 = "0800"
 
 # MeasurementReports for the measurement configuration of tests/fuzz/cu_cp/cu_cp_fuzz_env.h, which
-# the CU-CP numbers measId 1 for the periodic report and measId 2 and 3 for the A3 event on the
-# serving and on the external cell frequency. Each reports the serving cell at RSRP 50 and the
+# the CU-CP numbers measId 1 for the periodic report and measId 2, 3 and 4 for the A3 event on the
+# serving, the external cell and the Xn-C peer cell frequency. Each reports the serving cell at RSRP 50 and the
 # neighbour at RSRP 70, both in the serving MO and in the neighbour list.
 #
 # A3 report from PCI 0 naming PCI 2, the other cell of the DU: an intra-CU handover.
@@ -103,6 +106,9 @@ MEAS_REPORT_A3_TO_PCI_2 = "00410204005192012918100948c0"
 MEAS_REPORT_A3_TO_PCI_0 = "00410204025192002918100148c0"
 # A3 report naming PCI 3, the cell of another gNB: an inter-CU handover over NGAP.
 MEAS_REPORT_A3_TO_PCI_3 = "0042020400519201a918100d48c0"
+# A3 report for measId 4, on the frequency of the cell of the Xn-C peer, naming PCI 4, that cell:
+# an inter-CU handover over XnAP.
+MEAS_REPORT_A3_TO_PCI_4 = "00430204005192022918101148c0"
 # Periodic report naming PCI 2 above the handover offset.
 MEAS_REPORT_PERIODIC_TO_PCI_2 = "00400204005192012918100948c0"
 # A3 report for measId 7, which the CU-CP never configured.
@@ -301,8 +307,90 @@ MIXED_SEEDS = {
 }
 
 # ---------------------------------------------------------------------------
+# XnAP seeds
+# ---------------------------------------------------------------------------
+# Messages of the Xn-C peer, packed from the generators of
+# tests/unittests/xnap/xnap_test_messages.h. The harness points a message of a
+# handover at the handover of the input, so the XnAP UE IDs they carry do not
+# matter. The HandoverRequestAcknowledge is built by the harness, as the
+# HandoverCommand it carries is larger than a step payload.
+# ---------------------------------------------------------------------------
+XNAP_SEEDS = {
+    # HandoverRequest of the peer for a UE in the first cell of the DU, without the DRB-to-QoS-flow
+    # mapping, which would not fit a step.
+    "handover_request": (
+        "00000080f6000006004900020005000700020040004e00090000f11000066c0000000f00070000f11002004000530080"
+        "b8000107c07f00000118000c000000000000fe0d9f168ecba3379d8d9a1830b8230a07f827ac3c35c8a2a8b2c80e1118"
+        "dd6601803b9aca00303b9aca00000001402000000101f07f0000010000303900001000000900006100217b8680ce811d"
+        "1960097e360e1317000183f1300098a09a00000020400f13400389a00000000e268208010010134a0f00400000000000"
+        "00400000002470010400002596501004000025965000523880084040080101002004002008010520500058400e000c00"
+        "00f11000066c0000800000"
+    ),
+    # SNStatusTransfer of the peer, as the source of a handover into the CU-CP.
+    "sn_status_transfer": "0001401f000003004900020000004f00020005000c400c000000000000000000000000",
+    # HandoverCancel of the peer, as the source of a handover into the CU-CP.
+    "handover_cancel": "00024022000004004900020000004f4002000500074002080000a000090000f11000066c0000",
+    # HandoverPreparationFailure of the peer, as the target of a handover of the UE.
+    "handover_preparation_failure": "4000000f000002004940020000000740020d00",
+    # UEContextRelease of the peer, which ends a handover of the UE to it.
+    "ue_context_release": "0006000f000002004900020001004f00020000",
+    # RetrieveUEContextRequest of the peer for a UE that failed in the first cell of the DU.
+    "retrieve_ue_context_request": "00030022000004001b0002000500520005400010000000150002abcd001a00060000066c0000",
+    # XN Setup Response the CU-CP did not ask for.
+    "xn_setup_response": (
+        "20110046000003000e00080000f11000000674004b000d00000000070000f110000000200013002200000000040000f1"
+        "1000067400000000070000f110410009a7340000004d08e00010"
+    ),
+}
+
+XNAP_CU_CP_SEEDS = {"xnap_" + name: steps(CU_CP_SECURED, (XNAP_PDU, data)) for name, data in XNAP_SEEDS.items()}
+
+XNAP_CU_CP_SEEDS.update(
+    {
+        # A MeasurementReport naming the cell of the peer, the HandoverRequestAcknowledge of the peer, and the
+        # UEContextRelease that ends the handover once the UE arrived at the peer.
+        "xn_handover": steps(
+            CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+            (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+            (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_4),
+            (XN_HANDOVER_REQUEST_ACK, ""),
+            (XNAP_PDU, XNAP_SEEDS["ue_context_release"]),
+        ),
+        # The peer rejecting the handover of the UE.
+        "xn_handover_preparation_failure": steps(
+            CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+            (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+            (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_4),
+            (XNAP_PDU, XNAP_SEEDS["handover_preparation_failure"]),
+        ),
+        # The peer never answering, so that the CU-CP cancels the handover.
+        "xn_handover_preparation_timeout": steps(
+            CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+            (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+            (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_4),
+            (ADVANCE_TIME, "ff"),
+        ),
+        # The peer accepting the handover, and the UE never arriving at the peer.
+        "xn_handover_execution_timeout": steps(
+            CU_CP_AWAITING_RECONFIGURATION_COMPLETE,
+            (UL_DCCH_SRB1, RRC_RECONFIGURATION_COMPLETE_3),
+            (UL_DCCH_SRB1, MEAS_REPORT_A3_TO_PCI_4),
+            (XN_HANDOVER_REQUEST_ACK, ""),
+            (ADVANCE_TIME, "ff"),
+        ),
+        # A handover from the peer into the CU-CP, its SNStatusTransfer, and the peer cancelling it.
+        "xnap_incoming_handover_cancelled": steps(
+            CU_CP_SECURED,
+            (XNAP_PDU, XNAP_SEEDS["handover_request"]),
+            (XNAP_PDU, XNAP_SEEDS["sn_status_transfer"]),
+            (XNAP_PDU, XNAP_SEEDS["handover_cancel"]),
+        ),
+    }
+)
+
+# ---------------------------------------------------------------------------
 # Seeds of each fuzz target, with the name of its corpus sub-directory
 # ---------------------------------------------------------------------------
 CORPORA = {
-    "cu_cp_fuzzer": ("cu_cp", {**RRC_CU_CP_SEEDS, **NGAP_CU_CP_SEEDS, **MIXED_SEEDS}),
+    "cu_cp_fuzzer": ("cu_cp", {**RRC_CU_CP_SEEDS, **NGAP_CU_CP_SEEDS, **MIXED_SEEDS, **XNAP_CU_CP_SEEDS}),
 }

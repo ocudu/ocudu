@@ -348,19 +348,28 @@ AFL_FAST_CAL=1 afl-fuzz \
 ```
 
 > **Note:** Use `AFL_FAST_CAL=1` (persistent mode) or libFuzzer for throughput; in standard fork mode each child re-runs
-> the NG Setup and F1 Setup before processing its input.
+> the NG Setup, XN Setup and F1 Setup before processing its input.
 
-Injects RRC messages from the UE and NGAP messages from the AMF into a complete CU-CP with stub AMF, CU-UP and DU peers
-attached, so that the F1AP, PDCP, RRC, NGAP and CU-CP layers are exercised on every input. One input can mix both
-interfaces, which reaches the orderings between them, e.g. an NGAP procedure arriving while an RRC procedure waits for
-the UE. The F1AP wrapper and the PDCP PDU are scaffolding the harness builds; only the RRC messages inside are mutated.
-Fuzzing the F1AP wrapper itself belongs in a target under `tests/fuzz/f1ap`, and the NGAP ASN.1 layer alone in
-`ngap_pdu_decoder_fuzzer`.
+Injects RRC messages from the UE, NGAP messages from the AMF and XnAP messages from a neighbour gNB into a complete
+CU-CP with stub AMF, Xn-C peer, CU-UP and DU peers attached, so that the F1AP, PDCP, RRC, NGAP, XnAP and CU-CP layers
+are exercised on every input. One input can mix the interfaces, which reaches the orderings between them, e.g. an NGAP
+procedure arriving while an RRC procedure waits for the UE. The F1AP wrapper and the PDCP PDU are scaffolding the
+harness builds; only the RRC messages inside are mutated. Fuzzing the F1AP wrapper itself belongs in a target under
+`tests/fuzz/f1ap`, and the NGAP ASN.1 layer alone in `ngap_pdu_decoder_fuzzer`.
 
 An NGAP message is pointed at the UE by a rewrite of the AMF-UE-NGAP-ID and the RAN-UE-NGAP-ID that it carries. Both
 halves are necessary: most of NGAP is UE-associated, so without a UE, or with one that the message does not name, the
 CU-CP rejects the message at the UE lookup before a procedure runs. Only initiating messages are rewritten, because that
 is the direction the AMF sends. A message that fails to decode is dropped, as the CU-CP never sees it in production.
+
+The Xn-C peer serves one cell, PCI 4, which the measurement configuration makes a neighbour of the first cell of the DU,
+so that a `MeasurementReport` naming it starts a handover of the UE over XnAP. The peer answers only the XN Setup; the
+rest of a handover is up to the input. Its `HandoverRequestAcknowledge` is a step of its own, built by the harness,
+because the `HandoverCommand` it carries is larger than a step payload. An XnAP message of a handover is pointed at the
+handover of the input by a rewrite of the NG-RAN node UE XnAP IDs: a message of the target, such as the
+`UEContextRelease`, at the handover of the UE to the peer, and a message of the source, such as the `SNStatusTransfer`,
+at the last handover from the peer into the CU-CP. A `HandoverRequest` of the peer starts such a handover, whose target
+UE the UE of the input does not move to.
 
 A UE is created and released for every input, so a crash reproduces from its input file alone. The UE pool is capped at
 8, which turns a UE that fails to be released into an immediate failure to create the next one rather than a slow leak.
@@ -369,10 +378,10 @@ message it rejects, and the harness advances the clock until the CU-CP has relea
 holds the release back until its guard timer expires. A UE left behind would make every later input fail at admission,
 and the coverage of a corpus replay would then depend on the order of the inputs.
 
-An NGAP message can also change state of the CU-CP that is not tied to the UE: after an `OverloadStart`, for example,
-the CU-CP rejects the `RRCSetupRequest` of every new UE until an `OverloadStop` arrives. After an input with an NGAP
-step, the harness therefore tears the CU-CP down and builds a new one, which costs little next to running the input. The
-other inputs keep the CU-CP.
+An NGAP or XnAP message can also change state of the CU-CP that is not tied to the UE: after an `OverloadStart`, for
+example, the CU-CP rejects the `RRCSetupRequest` of every new UE until an `OverloadStop` arrives. After an input with an
+NGAP or XnAP step, the harness therefore tears the CU-CP down and builds a new one, which costs little next to running
+the input. The other inputs keep the CU-CP.
 
 #### Input format of the full-stack fuzzer
 
@@ -391,7 +400,7 @@ unlike `rrc_ue_fuzzer`: here PDCP derives that from the MAC-I the harness comput
 | 2     | AS security activated on SRB1, UE capabilities transferred, SRB2 created      |
 | 3     | As 2, plus a PDU session setup that awaits the `RRCReconfigurationComplete`   |
 
-Each step is a type byte, a length byte and that many bytes of payload. The type is taken modulo 14, so that every byte
+Each step is a type byte, a length byte and that many bytes of payload. The type is taken modulo 16, so that every byte
 value names a step. A truncated final step ends the sequence, so that a mutation that shortens the input drops one step
 and does not make the remainder invalid. The harness takes at most 16 steps from one input.
 
@@ -411,12 +420,15 @@ and does not make the remainder invalid. The harness takes at most 16 steps from
 | 11   | UE Context Release Request from the DU, as on a radio link failure, completed when the input ends          |
 | 12   | UL-DCCH message on SRB1, the payload, without integrity protection, as a `SecurityModeFailure` is sent     |
 | 13   | NGAP PDU from the AMF, the payload, pointed at the UE                                                      |
+| 14   | XnAP PDU from the Xn-C peer, the payload, pointed at the handover of the input                             |
+| 15   | `HandoverRequestAcknowledge` from the Xn-C peer, for the handover of the UE to the peer                    |
 
-Only the RRC messages of steps 0 to 2 and 12 and the NGAP messages of step 13 are mutated; the other steps are messages
-the harness builds, which start a procedure that the messages after them then answer. Most UL-DCCH messages are only
-handled while a procedure waits for them: a `UECapabilityInformation`, for example, only reaches the capability decoding
-after the `UECapabilityEnquiry` of step 4, and a `RRCReconfigurationComplete` only completes something after step 5, 6
-or 7. A single message per input cannot express that, and neither can the bring-up states alone.
+Only the RRC messages of steps 0 to 2 and 12, the NGAP messages of step 13 and the XnAP messages of step 14 are mutated;
+the other steps are messages the harness builds, which start a procedure that the messages after them then answer. Most
+UL-DCCH messages are only handled while a procedure waits for them: a `UECapabilityInformation`, for example, only
+reaches the capability decoding after the `UECapabilityEnquiry` of step 4, and a `RRCReconfigurationComplete` only
+completes something after step 5, 6 or 7. A single message per input cannot express that, and neither can the bring-up
+states alone.
 
 The RRC transaction IDs the CU-CP uses are deterministic per UE, so the seeds answer each procedure with the ID it
 expects; see `tests/fuzz/cu_cp/seeds.py`.

@@ -8,8 +8,9 @@ set_directory_properties(PROPERTIES LABELS "fuzz|cu_cp")
 # ---------------------------------------------------------------------------
 # Full-stack CU-CP fuzzer
 #
-# Injects RRC messages from the UE and NGAP messages from the AMF into a complete CU-CP, so that the
-# procedures of the CU-CP run on every input, also when several interfaces take part in one.
+# Injects RRC messages from the UE, NGAP messages from the AMF and XnAP messages from a neighbour gNB
+# into a complete CU-CP, so that the procedures of the CU-CP run on every input, also when several
+# interfaces take part in one.
 # ---------------------------------------------------------------------------
 add_executable(cu_cp_fuzzer
     cu_cp_fuzzer.cpp
@@ -21,12 +22,14 @@ target_link_libraries(cu_cp_fuzzer
     e1ap_test_doubles
     f1ap_test_doubles
     rrc_test_doubles
+    xnap_test_helpers
     ocudu_cu_cp
     ocudu_rrc
     ocudu_f1ap_common
     f1ap_asn1
     ngap_asn1
     e1ap_asn1
+    xnap_asn1
     rrc_nr_asn1
     ocudu_support
     ocudulog

@@ -4,32 +4,35 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 /// \file
-/// AFL++/libFuzzer harness injecting RRC and NGAP messages into a complete CU-CP.
+/// AFL++/libFuzzer harness injecting RRC, NGAP and XnAP messages into a complete CU-CP.
 ///
-/// A real CU-CP is built with stub AMF, CU-UP and DU peers attached, and the fuzz input travels the
+/// A real CU-CP is built with stub AMF, Xn-C peer, CU-UP and DU peers attached, and the fuzz input travels the
 /// full production receive paths:
 ///
 ///   RRC:  fuzz input -> F1AP UL RRC Message Transfer -> CU-CP UE lookup -> PDCP -> RRC ASN.1 UPER decode
 ///                    -> RRC UE state machine -> procedures -> DL message generation
 ///   NGAP: fuzz input -> NGAP ASN.1 PER decode -> NGAP validators -> procedure dispatcher
 ///                    -> procedure state machine -> response generation
+///   XnAP: fuzz input -> XnAP ASN.1 PER decode -> procedure dispatcher -> handover routines of the CU-CP
 ///
 /// The F1AP wrapper and the PDCP PDU are scaffolding built by the harness; only the RRC messages
 /// inside are mutated. Fuzzing the F1AP wrapper itself belongs in tests/fuzz/f1ap, and the NGAP ASN.1
 /// layer alone in tests/fuzz/ngap.
 ///
-/// An input is a sequence of steps. A step injects an RRC message from the UE or an NGAP message from
-/// the AMF, or has the AMF, the DU or the clock start a CU-CP procedure, so that the messages after it
-/// answer a procedure that waits for them: most UL-DCCH messages are only handled while one does. One
-/// input can mix the interfaces, which reaches the orderings between them that a harness injecting a
-/// single interface cannot, e.g. an NGAP procedure arriving while an RRC procedure waits for the UE.
+/// An input is a sequence of steps. A step injects an RRC message from the UE, an NGAP message from
+/// the AMF or an XnAP message from the Xn-C peer, or has the AMF, the DU, the Xn-C peer or the clock
+/// start or answer a CU-CP procedure, so that the messages after it answer a procedure that waits for
+/// them: most UL-DCCH messages are only handled while one does. One input can mix the interfaces,
+/// which reaches the orderings between them that a harness injecting a single interface cannot, e.g.
+/// an NGAP procedure arriving while an RRC procedure waits for the UE.
 ///
-/// A UE is created and released for every input, and the CU-CP is rebuilt after an input that injected an NGAP
-/// message, so a crash reproduces from its input file alone.
+/// A UE is created and released for every input, and the CU-CP is rebuilt after an input that
+/// injected an NGAP or XnAP message, so a crash reproduces from its input file alone.
 /// The UE can be driven up to and including AS security activation: the DU side runs PDCP TX
 /// entities keyed with the same AS keys the CU-CP derives, so a mutated payload carries a MAC-I the
 /// CU-CP accepts instead of being dropped on integrity failure. The CU-CP is configured with
-/// neighbour cells, so a MeasurementReport can hand the UE over, and the UE follows it to the target.
+/// neighbour cells, so a MeasurementReport can hand the UE over, and the UE follows it to a target in
+/// the DU.
 ///
 /// See tests/fuzz/README.md for the input layout, build instructions and run commands.
 
@@ -40,6 +43,7 @@
 #include "ocudu/ngap/ngap_message.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ran/rb_id.h"
+#include "ocudu/xnap/xnap_message.h"
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -87,6 +91,8 @@ enum class step_type : uint8_t {
   du_ue_context_release,
   ul_dcch_srb1_unprotected,
   ngap_pdu,
+  xnap_pdu,
+  xn_handover_request_ack,
   nof_steps
 };
 
@@ -151,8 +157,47 @@ void inject_ngap_pdu(const fuzz_ue& ue, span<const uint8_t> payload)
   g_state->drain();
   // A HandoverRequest creates a target UE for an NG handover from another gNB, which the UE must not follow.
   for (size_t i = nof_targets, e = g_state->handover_targets.size(); i != e; ++i) {
-    g_state->handover_targets[i].from_amf = true;
+    g_state->handover_targets[i].from_peer = true;
   }
+}
+
+/// Inject an XnAP PDU from the Xn-C peer.
+///
+/// As for NGAP, a PDU that fails to decode is dropped, and a message of a handover is pointed at the handover of the
+/// input.
+void inject_xnap_pdu(span<const uint8_t> payload)
+{
+  byte_buffer    buf{byte_buffer::fallback_allocation_tag{}, payload};
+  asn1::cbit_ref bref{buf};
+  xnap_message   msg{};
+  if (asn1::unpack(msg.pdu, bref) != asn1::OCUDUASN_SUCCESS) {
+    return;
+  }
+  set_xn_ue_ids(msg.pdu, g_state->xn_ids);
+  const size_t nof_targets = g_state->handover_targets.size();
+  g_node_state_changed     = true;
+  g_state->xnc_peer.push_tx_pdu(msg);
+  g_state->drain();
+  // A HandoverRequest creates a target UE for a handover from the peer, which the UE must not follow.
+  for (size_t i = nof_targets, e = g_state->handover_targets.size(); i != e; ++i) {
+    g_state->handover_targets[i].from_peer = true;
+  }
+}
+
+/// Accept the handover of the UE to the Xn-C peer, if the CU-CP asked for one, with the HandoverRequestAcknowledge of
+/// the peer (TS 38.423 section 8.2.1.2).
+///
+/// The acknowledgement is built by the harness, since the HandoverCommand it carries is larger than a step payload.
+void accept_xn_handover()
+{
+  if (not g_state->xn_ids.outgoing_local_id.has_value()) {
+    return;
+  }
+  xnap_message ack = generate_handover_request_ack(uint_to_local_xnap_ue_id(0), uint_to_peer_xnap_ue_id(0));
+  set_xn_ue_ids(ack.pdu, g_state->xn_ids);
+  g_node_state_changed = true;
+  g_state->xnc_peer.push_tx_pdu(ack);
+  g_state->drain();
 }
 
 void run_step(fuzz_ue& ue, const step& s)
@@ -206,6 +251,14 @@ void run_step(fuzz_ue& ue, const step& s)
       if (!s.payload.empty()) {
         inject_ngap_pdu(ue, s.payload);
       }
+      break;
+    case step_type::xnap_pdu:
+      if (!s.payload.empty()) {
+        inject_xnap_pdu(s.payload);
+      }
+      break;
+    case step_type::xn_handover_request_ack:
+      accept_xn_handover();
       break;
     case step_type::nof_steps:
       break;

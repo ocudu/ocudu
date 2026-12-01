@@ -21,6 +21,7 @@
 #include "tests/test_doubles/rrc/rrc_test_messages.h"
 #include "tests/test_doubles/security/security_test_keys.h"
 #include "tests/unittests/ngap/ngap_test_messages.h"
+#include "tests/unittests/xnap/xnap_test_messages.h"
 #include "ocudu/adt/byte_buffer.h"
 #include "ocudu/adt/mutexed_mpmc_queue.h"
 #include "ocudu/asn1/asn1_dispatch.h"
@@ -31,6 +32,7 @@
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
 #include "ocudu/asn1/rrc_nr/cell_group_config.h"
 #include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
+#include "ocudu/asn1/xnap/xnap_pdu_contents.h"
 #include "ocudu/cu_cp/cu_cp.h"
 #include "ocudu/cu_cp/cu_cp_configuration_helpers.h"
 #include "ocudu/cu_cp/cu_cp_factory.h"
@@ -52,7 +54,9 @@
 #include "ocudu/support/executors/inline_task_executor.h"
 #include "ocudu/support/executors/task_worker.h"
 #include "ocudu/support/timers.h"
+#include "ocudu/xnap/cu_cp_xnc_handler.h"
 #include "ocudu/xnap/gateways/xnc_connection_gateway.h"
+#include "ocudu/xnap/xnap_message.h"
 #include <algorithm>
 #include <cstdint>
 #include <memory>
@@ -168,19 +172,79 @@ inline std::optional<ngap_message> make_amf_answer(const ngap_message& msg)
 }
 
 // ---------------------------------------------------------------------------
-// fuzz_xnc_gateway - no-op Xn-C connection gateway
+// fuzz_xnc_peer - replaces the SCTP Xn-C gateway
 // ---------------------------------------------------------------------------
 
-class fuzz_xnc_gateway : public xnc_connection_gateway
+/// Thread-safe Xn-C peer gNB, which the CU-CP connects to when it starts.
+class fuzz_xnc_peer : public xnc_connection_gateway
 {
+  using pdu_queue = concurrent_queue<xnap_message,
+                                     concurrent_queue_policy::locking_mpmc,
+                                     concurrent_queue_wait_policy::condition_variable>;
+
 public:
+  fuzz_xnc_peer() : rx_pdus(512), pending_auto_tx(16) {}
+
   async_task<bool> connect_to_peer(std::vector<transport_layer_address> /*peer_addrs*/) override
   {
+    // The association comes up at once, as a real gateway reports SCTP_COMM_UP.
+    if (xnc_handler != nullptr and rx_pdu_notifier == nullptr) {
+      rx_pdu_notifier = xnc_handler->handle_new_xnc_cu_cp_connection(
+          std::make_unique<tx_notifier>(*this),
+          sctp_association_info{.assoc_id = 1, .peer_addr = transport_layer_address::create_from_string("127.0.0.2")});
+    }
     return launch_no_op_task(true);
   }
-  void                    attach_cu_cp(cu_cp_xnc_handler& /*handler*/) override {}
+  void                    attach_cu_cp(cu_cp_xnc_handler& handler) override { xnc_handler = &handler; }
   void                    stop() override {}
   std::optional<uint16_t> get_listen_port() const override { return std::nullopt; }
+
+  bool connected() const { return rx_pdu_notifier != nullptr; }
+
+  /// Close the association, as the CU-CP sees the peer go away.
+  void disconnect() { rx_pdu_notifier.reset(); }
+
+  /// Deliver a decoded XnAP message to the CU-CP (peer to CU-CP direction).
+  void push_tx_pdu(const xnap_message& msg)
+  {
+    if (rx_pdu_notifier) {
+      rx_pdu_notifier->on_new_message(msg);
+    }
+  }
+
+  /// Pre-queue a response the peer sends in reply to the next CU-CP message.
+  void enqueue_auto_response(const xnap_message& msg) { pending_auto_tx.push_blocking(msg); }
+
+  /// Whether the peer sent every pre-queued response.
+  bool auto_responses_sent() const { return pending_auto_tx.empty(); }
+
+  /// Pop the next PDU sent by the CU-CP to the peer. Returns false if empty.
+  bool try_pop_rx_pdu(xnap_message& pdu) { return rx_pdus.try_pop(pdu); }
+
+private:
+  class tx_notifier : public xnap_message_notifier
+  {
+  public:
+    explicit tx_notifier(fuzz_xnc_peer& parent_) : parent(parent_) {}
+
+    [[nodiscard]] bool on_new_message(const xnap_message& msg) override
+    {
+      xnap_message auto_resp;
+      if (parent.pending_auto_tx.try_pop(auto_resp)) {
+        parent.push_tx_pdu(auto_resp);
+      }
+      parent.rx_pdus.push_blocking(msg);
+      return true;
+    }
+
+  private:
+    fuzz_xnc_peer& parent;
+  };
+
+  cu_cp_xnc_handler*                     xnc_handler = nullptr;
+  std::unique_ptr<xnap_message_notifier> rx_pdu_notifier;
+  pdu_queue                              rx_pdus;
+  pdu_queue                              pending_auto_tx;
 };
 
 // ---------------------------------------------------------------------------
@@ -400,6 +464,19 @@ inline std::vector<test_helpers::served_cell_item_info> make_du_cells()
 /// over NGAP.
 constexpr pci_t external_cell_pci = 3;
 
+/// gNB of the Xn-C peer.
+constexpr gnb_id_t xn_peer_gnb_id = {fuzz_gnb_id.id + 2, fuzz_gnb_id.bit_length};
+
+/// PCI of the cell of the Xn-C peer, which the UE can report as a neighbour so that the CU-CP starts an inter-CU
+/// handover over XnAP.
+constexpr pci_t xn_peer_cell_pci = 4;
+
+/// Cell of the Xn-C peer.
+inline nr_cell_identity make_xn_peer_nci()
+{
+  return nr_cell_identity::create(xn_peer_gnb_id, 0).value();
+}
+
 /// Report configurations of the measurement configuration.
 inline const report_cfg_id_t periodic_report_cfg_id = uint_to_report_cfg_id(1);
 inline const report_cfg_id_t event_a3_report_cfg_id = uint_to_report_cfg_id(2);
@@ -421,6 +498,7 @@ inline cell_meas_manager_config make_meas_config()
   cell_1.serving_cell_cfg.nci               = du_cells[0].nci;
   cell_1.ncells.push_back({du_cells[1].nci, {event_a3_report_cfg_id}});
   cell_1.ncells.push_back({external_nci, {event_a3_report_cfg_id}});
+  cell_1.ncells.push_back({make_xn_peer_nci(), {event_a3_report_cfg_id}});
   cfg.cells.emplace(du_cells[0].nci, cell_1);
 
   cell_meas_config cell_2;
@@ -444,6 +522,16 @@ inline cell_meas_manager_config make_meas_config()
   external_cell.serving_cell_cfg.ssb_mtc = rrc_ssb_mtc{{rrc_periodicity_and_offset::periodicity_t::sf20, 0}, 5};
   external_cell.ncells.push_back({du_cells[0].nci, {event_a3_report_cfg_id}});
   cfg.cells.emplace(external_nci, external_cell);
+
+  // The cell of the Xn-C peer is on a frequency of its own: the CU-CP hands a UE over to the gNB of the cell whose
+  // frequency an A3 report is for, rather than to the gNB of the cell it names.
+  cell_meas_config xn_peer_cell                   = external_cell;
+  xn_peer_cell.serving_cell_cfg.gnb_id_bit_length = xn_peer_gnb_id.bit_length;
+  xn_peer_cell.serving_cell_cfg.nci               = make_xn_peer_nci();
+  xn_peer_cell.serving_cell_cfg.pci               = xn_peer_cell_pci;
+  xn_peer_cell.serving_cell_cfg.ssb_arfcn         = 621300;
+  xn_peer_cell.serving_cell_cfg.ssb_scs           = subcarrier_spacing::kHz30;
+  cfg.cells.emplace(make_xn_peer_nci(), xn_peer_cell);
 
   // A periodic report triggers a handover to a neighbour reported stronger than the serving cell.
   rrc_periodical_report_cfg periodical = {};
@@ -491,9 +579,32 @@ struct handover_target {
   /// PCI and SSB ARFCN of the target cell, from which the UE derives the keys it uses there.
   pci_t    pci;
   unsigned ssb_arfcn;
-  /// Whether a HandoverRequest of the AMF created the target, for an NG handover the UE takes no part in.
-  bool from_amf = false;
+  /// Whether a HandoverRequest of the AMF or the Xn-C peer created the target, for a handover from another gNB that
+  /// the UE takes no part in.
+  bool from_peer = false;
 };
+
+/// XnAP IDs of the handovers between the CU-CP and the Xn-C peer, which the messages of the peer address.
+struct xn_handover_ids {
+  /// NG-RAN node UE XnAP ID the CU-CP allocated for a handover of the UE to the peer.
+  std::optional<uint64_t> outgoing_local_id;
+  /// NG-RAN node UE XnAP IDs of the peer and of the CU-CP for a handover from the peer into the CU-CP.
+  std::optional<std::pair<uint64_t, uint64_t>> incoming_ids;
+};
+
+/// NG-RAN node UE XnAP ID the peer gives to a UE handed over to it.
+constexpr uint64_t xn_peer_ue_id = 1;
+
+/// Build the XN Setup Response of the peer, which serves its single cell (TS 38.423 section 8.4.1).
+inline xnap_message make_xn_setup_response()
+{
+  s_nssai_t               nssai{slice_service_type{1}, slice_differentiator{}};
+  supported_tracking_area ta{7, {plmn_item{plmn_identity::test_value(), {nssai}}}};
+  return generate_xn_setup_response_with_served_cell(
+      xnap_configuration{.gnb_id = xn_peer_gnb_id, .tai_support_list = {ta}},
+      xn_peer_cell_pci,
+      nr_cell_global_id_t{plmn_identity::test_value(), make_xn_peer_nci()});
+}
 
 /// Build the CellGroupConfig a DU reports for the target UE of a handover: the one of the test helpers, with the
 /// reconfigurationWithSync that moves the UE to the target cell (TS 38.331 section 5.3.5.5.2).
@@ -644,9 +755,9 @@ struct fuzz_state {
   task_executor* exec;
   timer_manager& timers;
 
-  fuzz_amf         amf;
-  fuzz_xnc_gateway xnc_gw;
-  null_dlt_pcap    pcap;
+  fuzz_amf      amf;
+  fuzz_xnc_peer xnc_peer;
+  null_dlt_pcap pcap;
 
   std::unique_ptr<cu_cp>      cu_cp_inst;
   std::unique_ptr<fuzz_du>    du;
@@ -660,6 +771,9 @@ struct fuzz_state {
 
   /// Handover target UEs the DU created, until the UE that moves to them collects them.
   std::vector<handover_target> handover_targets;
+
+  /// XnAP IDs of the handovers of the input, which the messages of the Xn-C peer are pointed at.
+  xn_handover_ids xn_ids;
 
   /// Security context matching the one the CU-CP derives for every UE.
   security::security_context sec_ctxt = make_security_context();
@@ -688,8 +802,13 @@ struct fuzz_state {
     std::vector<n2_connection_client*> n2_gws;
     n2_gws.push_back(&amf);
 
+    // Attach the stub Xn-C peer as the only XnAP peer.
+    cfg.xnap.peers.push_back(cu_cp_configuration::xnc_peer_configuration{
+        .peer_addrs = {transport_layer_address::create_from_string("127.0.0.2")}});
+    cfg.xnap.peer_to_gateway[uint_to_xnc_peer_index(0)] = uint_to_xnc_gateway_index(0);
+
     std::vector<xnc_connection_gateway*> xnc_gws;
-    xnc_gws.push_back(&xnc_gw);
+    xnc_gws.push_back(&xnc_peer);
 
     cu_cp_dependencies deps{.n2_gws            = std::move(n2_gws),
                             .ng_setup_notifier = nullptr,
@@ -700,8 +819,10 @@ struct fuzz_state {
 
     cu_cp_inst = create_cu_cp(cfg, deps);
 
-    // Pre-queue the NGSetupResponse so cu_cp->start() can complete the NG setup handshake.
+    // Pre-queue the NGSetupResponse and the XN Setup Response so cu_cp->start() can complete both setups.
     amf.enqueue_auto_response(generate_ng_setup_response());
+    xnc_peer.enqueue_auto_response(make_xn_setup_response());
+    xnc_peer.attach_cu_cp(cu_cp_inst->get_xnc_handler());
 
     cu_cp_inst->start();
     if (!cu_cp_inst->get_ng_handler().amfs_are_connected()) {
@@ -736,6 +857,13 @@ struct fuzz_state {
     e1ap_message e1ap_dummy;
     while (cu_up->try_pop_rx_pdu(e1ap_dummy)) {
     }
+    xnap_message xnap_dummy;
+    while (xnc_peer.try_pop_rx_pdu(xnap_dummy)) {
+    }
+    // Without the XN Setup, a MeasurementReport naming the cell of the peer would start an NG handover instead.
+    if (!xnc_peer.connected() or !xnc_peer.auto_responses_sent()) {
+      std::abort();
+    }
   }
 
   ~fuzz_state()
@@ -744,6 +872,7 @@ struct fuzz_state {
     cu_cp_inst->stop();
     du.reset();
     cu_up.reset();
+    xnc_peer.disconnect();
     cu_cp_inst.reset();
     worker.wait_pending_tasks();
   }
@@ -816,6 +945,10 @@ private:
         }
       }
     }
+    xnap_message xnap_pdu;
+    while (xnc_peer.try_pop_rx_pdu(xnap_pdu)) {
+      record_xn_handover_ids(xnap_pdu);
+    }
     if (du != nullptr) {
       f1ap_message f1ap_pdu;
       while (du->try_pop_request(f1ap_pdu)) {
@@ -836,6 +969,21 @@ private:
       }
     }
     return answered;
+  }
+
+  /// Record the XnAP IDs of a handover the CU-CP starts or accepts. The rest of the handover is up to the input.
+  void record_xn_handover_ids(const xnap_message& msg)
+  {
+    if (msg.pdu.type().value == asn1::xnap::xnap_pdu_c::types_opts::init_msg and
+        msg.pdu.init_msg().value.type().value == asn1::xnap::xnap_elem_procs_o::init_msg_c::types_opts::ho_request) {
+      xn_ids.outgoing_local_id = msg.pdu.init_msg().value.ho_request()->source_ng_ran_node_ue_xnap_id;
+    }
+    if (msg.pdu.type().value == asn1::xnap::xnap_pdu_c::types_opts::successful_outcome and
+        msg.pdu.successful_outcome().value.type().value ==
+            asn1::xnap::xnap_elem_procs_o::successful_outcome_c::types_opts::ho_request_ack) {
+      const auto& ack     = msg.pdu.successful_outcome().value.ho_request_ack();
+      xn_ids.incoming_ids = {ack->source_ng_ran_node_ue_xnap_id, ack->target_ng_ran_node_ue_xnap_id};
+    }
   }
 
   /// Create the target UE of a handover in the target cell the request names.
@@ -892,7 +1040,7 @@ public:
       request_release(source_du_ue_id, source_cu_ue_id);
     }
     // The UE follows only the handovers of the RRC fuzzer. A target the UE didn't move to, such as the one of a
-    // HandoverRequest of the AMF, stays in the CU-CP until it is released.
+    // HandoverRequest of the AMF or the Xn-C peer, stays in the CU-CP until it is released.
     for (const handover_target& target : state.handover_targets) {
       request_release(target.du_ue_id, target.cu_ue_id);
     }
@@ -904,6 +1052,7 @@ public:
       finish_release(target.du_ue_id, target.cu_ue_id);
     }
     state.handover_targets.clear();
+    state.xn_ids = {};
     drain_dl_pdus();
     // A release the CU-CP completes after its UE stopped waiting for it leaves its ID behind.
     state.released_du_ue_ids.clear();
@@ -1140,10 +1289,10 @@ private:
   /// PDCP entities that start over, which is what the CU-CP expects from the RRCReconfigurationComplete on.
   void follow_handover()
   {
-    std::vector<handover_target> amf_targets;
+    std::vector<handover_target> peer_targets;
     for (const handover_target& target : state.handover_targets) {
-      if (target.from_amf) {
-        amf_targets.push_back(target);
+      if (target.from_peer) {
+        peer_targets.push_back(target);
         continue;
       }
       if (not cu_ue_id.has_value() or state.released_du_ue_ids.count(to_underlying(target.du_ue_id)) != 0) {
@@ -1160,8 +1309,8 @@ private:
         srb2_pdcp = make_srb_pdcp(srb_id_t::srb2);
       }
     }
-    // The targets of the AMF stay until the UE is destroyed, which releases them.
-    state.handover_targets = std::move(amf_targets);
+    // The targets of the peers stay until the UE is destroyed, which releases them.
+    state.handover_targets = std::move(peer_targets);
   }
 
   /// Whether the UE is still up and known to the AMF, so that an AMF message can address it.
@@ -1462,6 +1611,87 @@ inline bool set_ue_ids(asn1::ngap::ngap_pdu_c& pdu, ran_ue_id_t ran_ue_id, amf_u
     return false;
   }
   return set_ue_ids(pdu.init_msg(), ran_ue_id, amf_ue_id);
+}
+
+// ---------------------------------------------------------------------------
+// XnAP UE identifier rewriting
+// ---------------------------------------------------------------------------
+
+/// Point an XnAP message of the peer at a handover of the input.
+///
+/// As for NGAP, a mutated message almost always names a UE XnAP ID that the CU-CP does not know, and is dropped before
+/// a procedure runs. A message of the target of a handover, such as the HandoverRequestAcknowledge, is pointed at the
+/// handover of the UE to the peer, and one of the source, such as the SNStatusTransfer, at the handover from the peer
+/// into the CU-CP. A HandoverRequest starts a handover of its own and keeps its IDs. Returns whether the message
+/// carries identifiers to set.
+inline bool set_xn_ue_ids(asn1::xnap::xnap_pdu_c& pdu, const xn_handover_ids& ids)
+{
+  using namespace asn1::xnap;
+  using init_types         = xnap_elem_procs_o::init_msg_c::types_opts;
+  using success_types      = xnap_elem_procs_o::successful_outcome_c::types_opts;
+  using unsuccess_types    = xnap_elem_procs_o::unsuccessful_outcome_c::types_opts;
+  const bool     outgoing  = ids.outgoing_local_id.has_value();
+  const bool     incoming  = ids.incoming_ids.has_value();
+  const uint64_t local_id  = ids.outgoing_local_id.value_or(0);
+  const uint64_t source_id = incoming ? ids.incoming_ids->first : 0;
+  const uint64_t target_id = incoming ? ids.incoming_ids->second : 0;
+
+  switch (pdu.type().value) {
+    case xnap_pdu_c::types_opts::init_msg: {
+      auto& value = pdu.init_msg().value;
+      switch (value.type().value) {
+        case init_types::ue_context_release:
+          if (outgoing) {
+            value.ue_context_release()->source_ng_ran_node_ue_xnap_id = local_id;
+            value.ue_context_release()->target_ng_ran_node_ue_xnap_id = xn_peer_ue_id;
+          }
+          return outgoing;
+        case init_types::ho_success:
+          if (outgoing) {
+            value.ho_success()->source_ng_ran_node_ue_xnap_id = local_id;
+            value.ho_success()->target_ng_ran_node_ue_xnap_id = xn_peer_ue_id;
+          }
+          return outgoing;
+        case init_types::conditional_ho_cancel:
+          if (outgoing) {
+            value.conditional_ho_cancel()->source_ng_ran_node_ue_xnap_id = local_id;
+            value.conditional_ho_cancel()->target_ng_ran_node_ue_xnap_id = xn_peer_ue_id;
+          }
+          return outgoing;
+        case init_types::ho_cancel:
+          if (incoming) {
+            value.ho_cancel()->source_ng_ran_node_ue_xnap_id = source_id;
+            if (value.ho_cancel()->target_ng_ran_node_ue_xnap_id_present) {
+              value.ho_cancel()->target_ng_ran_node_ue_xnap_id = target_id;
+            }
+          }
+          return incoming;
+        case init_types::sn_status_transfer:
+          if (incoming) {
+            value.sn_status_transfer()->source_ng_ran_node_ue_xnap_id = source_id;
+            value.sn_status_transfer()->target_ng_ran_node_ue_xnap_id = target_id;
+          }
+          return incoming;
+        default:
+          return false;
+      }
+    }
+    case xnap_pdu_c::types_opts::successful_outcome:
+      if (outgoing and pdu.successful_outcome().value.type().value == success_types::ho_request_ack) {
+        pdu.successful_outcome().value.ho_request_ack()->source_ng_ran_node_ue_xnap_id = local_id;
+        pdu.successful_outcome().value.ho_request_ack()->target_ng_ran_node_ue_xnap_id = xn_peer_ue_id;
+        return true;
+      }
+      return false;
+    case xnap_pdu_c::types_opts::unsuccessful_outcome:
+      if (outgoing and pdu.unsuccessful_outcome().value.type().value == unsuccess_types::ho_prep_fail) {
+        pdu.unsuccessful_outcome().value.ho_prep_fail()->source_ng_ran_node_ue_xnap_id = local_id;
+        return true;
+      }
+      return false;
+    default:
+      return false;
+  }
 }
 
 } // namespace ocudu::ocucp::fuzz
