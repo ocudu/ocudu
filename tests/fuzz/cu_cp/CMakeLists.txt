@@ -15,6 +15,7 @@ set_directory_properties(PROPERTIES LABELS "fuzz|cu_cp")
 add_executable(cu_cp_fuzzer
     cu_cp_fuzzer.cpp
     ${CMAKE_SOURCE_DIR}/tests/unittests/ngap/ngap_test_messages.cpp
+    ${CMAKE_SOURCE_DIR}/tests/unittests/xnap/xnap_test_messages.cpp
 )
 target_include_directories(cu_cp_fuzzer PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(cu_cp_fuzzer
@@ -22,7 +23,6 @@ target_link_libraries(cu_cp_fuzzer
     e1ap_test_doubles
     f1ap_test_doubles
     rrc_test_doubles
-    xnap_test_helpers
     ocudu_cu_cp
     ocudu_rrc
     ocudu_f1ap_common
