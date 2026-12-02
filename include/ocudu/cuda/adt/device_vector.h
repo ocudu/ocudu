@@ -6,6 +6,8 @@
 
 #include "ocudu/cuda/adt/cuda_error.h"
 #include <cstddef>
+#include <limits>
+#include <string>
 #include <utility>
 
 namespace ocudu {
@@ -50,6 +52,9 @@ public:
   {
     if (size == 0) {
       return device_vector<T>();
+    }
+    if (size > max_size()) {
+      return make_unexpected(block_too_large(size));
     }
 
     cuda_expected<void*> ptr = detail::device_allocate(size * sizeof(T));
@@ -105,6 +110,13 @@ public:
   /// Returns the number of elements the block has room for without allocating again.
   std::size_t capacity() const { return nof_reserved; }
 
+  /// \brief Returns the largest number of elements a block holds.
+  ///
+  /// The size of the block in bytes is this number of elements times the size of one, and that
+  /// product is what the device allocator is asked for. A larger count wraps it, so \ref create()
+  /// and \ref reserve() refuse one and leave the block as it is.
+  static constexpr std::size_t max_size() { return std::numeric_limits<std::size_t>::max() / sizeof(T); }
+
   /// \brief Makes room for \c new_capacity elements, leaving \ref size() as it is.
   ///
   /// A block with room for \c new_capacity elements already is left alone. Making room allocates a
@@ -118,6 +130,9 @@ public:
   {
     if (new_capacity <= nof_reserved) {
       return {};
+    }
+    if (new_capacity > max_size()) {
+      return make_unexpected(block_too_large(new_capacity));
     }
 
     cuda_expected<void*> reserved = detail::device_allocate(new_capacity * sizeof(T));
@@ -160,6 +175,13 @@ public:
   }
 
 private:
+  /// Describes a request for more elements than \ref max_size().
+  static std::string block_too_large(std::size_t nof_requested)
+  {
+    return "Device block of " + std::to_string(nof_requested) + " elements is past the " + std::to_string(max_size()) +
+           " a byte count holds";
+  }
+
   device_vector(T* ptr_, std::size_t nof_elements_, std::size_t nof_reserved_) :
     ptr(ptr_), nof_elements(nof_elements_), nof_reserved(nof_reserved_)
   {

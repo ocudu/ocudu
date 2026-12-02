@@ -10,8 +10,10 @@
 #include "ocudu/cuda/support/cuda_device.h"
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numeric>
 #include <thread>
 #include <vector>
@@ -298,6 +300,41 @@ TEST_F(cuda_adt_test, resize_below_the_capacity_keeps_the_allocation)
   ASSERT_EQ(block.value().data(), data);
   ASSERT_EQ(block.value().size(), 16);
   ASSERT_EQ(block.value().capacity(), 256);
+}
+
+TEST_F(cuda_adt_test, a_block_whose_byte_count_would_wrap_is_refused)
+{
+  using element = std::uint64_t;
+
+  // The block asks the allocator for its element count times the size of one element. A count
+  // past this one wraps that product, and the block would answer for far more memory than the
+  // allocator gave it.
+  std::size_t max_size = std::numeric_limits<std::size_t>::max() / sizeof(element);
+  ASSERT_EQ(device_vector<element>::max_size(), max_size);
+
+  EXPECT_FALSE(device_vector<element>::create(max_size + 1).has_value());
+  // This count wraps to a product of 8 bytes, which an allocator grants.
+  EXPECT_FALSE(device_vector<element>::create(max_size + 2).has_value());
+
+  // An empty block copies nothing when it grows, so the refusal is all that stands between the
+  // request and a block answering for max_size + 2 elements over an allocation of 8 bytes.
+  cuda_expected<device_vector<element>> empty = device_vector<element>::create(0);
+  ASSERT_TRUE(empty.has_value()) << empty.error();
+
+  EXPECT_FALSE(empty.value().reserve(max_size + 2).has_value());
+  EXPECT_FALSE(empty.value().resize(max_size + 2).has_value());
+  EXPECT_EQ(empty.value().capacity(), 0);
+  EXPECT_EQ(empty.value().size(), 0);
+
+  // A block holding elements is left holding them.
+  cuda_expected<device_vector<element>> block = device_vector<element>::create(4);
+  ASSERT_TRUE(block.has_value()) << block.error();
+
+  EXPECT_FALSE(block.value().reserve(max_size + 2).has_value());
+  EXPECT_FALSE(block.value().resize(max_size + 2).has_value());
+  EXPECT_EQ(block.value().size(), 4);
+  EXPECT_EQ(block.value().capacity(), 4);
+  EXPECT_EQ(block.value().size_bytes(), 4 * sizeof(element));
 }
 
 TEST_F(cuda_adt_test, asynchronous_round_trip_completes_after_synchronization)
