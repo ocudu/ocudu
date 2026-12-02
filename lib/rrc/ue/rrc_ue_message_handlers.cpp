@@ -225,6 +225,8 @@ void rrc_ue_impl::handle_rrc_resume_request(const asn1::rrc_nr::rrc_resume_reque
 void rrc_ue_impl::stop()
 {
   if (event_mng != nullptr) {
+    // Report the stop as a failure. A cancel means that an RRC Reestablishment takes over the UE context.
+    event_mng->cancel_all(protocol_transaction_failure::abnormal);
     event_mng->transactions.stop();
   }
 }

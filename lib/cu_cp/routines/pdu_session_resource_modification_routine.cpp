@@ -8,6 +8,7 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/cu_cp/ue_task_scheduler.h"
 #include "ocudu/ran/cause/e1ap_cause_converters.h"
+#include <algorithm>
 
 using namespace ocudu;
 using namespace ocudu::ocucp;
@@ -196,6 +197,34 @@ void pdu_session_resource_modification_routine::operator()(
 
     CORO_AWAIT_VALUE(rrc_reconfig_result, rrc_ue->handle_rrc_reconfiguration_request(rrc_reconfig_args));
 
+    // A cancel means that an RRC Reestablishment takes over the UE context. Keep the UE and remove the new DRBs,
+    // because the UE did not receive them. Release the UE if existing DRBs changed, because the CU-CP cannot restore
+    // them.
+    if (rrc_reconfig_result == rrc_procedure_outcome::cancelled) {
+      if (adds_drbs_only(next_config)) {
+        logger.info(
+            "ue={}: \"{}\" RRC reconfiguration cancelled. Removing the new DRBs", modify_request.ue_index, name());
+        CORO_AWAIT_VALUE(bearers_removed,
+                         remove_bearers_at_cu_up_and_du(e1ap_bearer_ctxt_mng,
+                                                        f1ap_ue_ctxt_mng,
+                                                        generate_bearer_context_removal_request(),
+                                                        generate_drb_release_request()));
+        if (bearers_removed) {
+          CORO_EARLY_RETURN(generate_cancelled_pdu_session_resource_modify_response());
+        }
+        logger.warning(
+            "ue={}: \"{}\" Could not remove the new DRBs. Releasing the UE", modify_request.ue_index, name());
+      } else {
+        logger.info("ue={}: \"{}\" RRC reconfiguration cancelled. Releasing the UE, because existing DRBs changed",
+                    modify_request.ue_index,
+                    name());
+      }
+      // Request the release before the RRC Reestablishment moves the UE context to the new UE.
+      CORO_AWAIT(cu_cp_notifier.handle_ue_context_release(
+          {modify_request.ue_index, {}, ngap_cause_radio_network_t::release_due_to_ngran_generated_reason}));
+      CORO_EARLY_RETURN(generate_cancelled_pdu_session_resource_modify_response());
+    }
+
     // Handle RRCReconfiguration result.
     if (!handle_rrc_reconfiguration_response(
             response_msg, modify_request, rrc_reconfig_result == rrc_procedure_outcome::success, logger)) {
@@ -217,6 +246,46 @@ void pdu_session_resource_modification_routine::operator()(
   }
   // We are done.
   CORO_RETURN(generate_pdu_session_resource_modify_response(true));
+}
+
+bool pdu_session_resource_modification_routine::adds_drbs_only(const up_config_update& config)
+{
+  if (not config.pdu_sessions_to_remove_list.empty()) {
+    return false;
+  }
+  return std::all_of(
+      config.pdu_sessions_to_modify_list.begin(), config.pdu_sessions_to_modify_list.end(), [](const auto& session) {
+        return session.second.drb_to_modify.empty() and session.second.drb_to_remove.empty();
+      });
+}
+
+e1ap_bearer_context_modification_request
+pdu_session_resource_modification_routine::generate_bearer_context_removal_request() const
+{
+  e1ap_bearer_context_modification_request request;
+  request.ue_index                                   = modify_request.ue_index;
+  e1ap_ng_ran_bearer_context_mod_request& ng_ran_req = request.ng_ran_bearer_context_mod_request.emplace();
+  for (const auto& [psi, session] : next_config.pdu_sessions_to_modify_list) {
+    e1ap_pdu_session_res_to_modify_item item;
+    item.pdu_session_id = psi;
+    for (const auto& [drb_id, drb] : session.drb_to_add) {
+      item.drb_to_rem_list_ng_ran.push_back(drb_id);
+    }
+    ng_ran_req.pdu_session_res_to_modify_list.emplace(psi, item);
+  }
+  return request;
+}
+
+f1ap_ue_context_modification_request pdu_session_resource_modification_routine::generate_drb_release_request() const
+{
+  f1ap_ue_context_modification_request request;
+  request.ue_index = modify_request.ue_index;
+  for (const auto& [psi, session] : next_config.pdu_sessions_to_modify_list) {
+    for (const auto& [drb_id, drb] : session.drb_to_add) {
+      request.drbs_to_be_released_list.push_back(drb_id);
+    }
+  }
+  return request;
 }
 
 static void fill_e1ap_pdu_session_res_to_modify_list(
@@ -517,12 +586,13 @@ bool handle_rrc_reconfiguration_response(ngap_pdu_session_resource_modify_respon
 
 // Helper to mark all PDU sessions that were requested to be set up as failed.
 static void mark_all_sessions_as_failed(ngap_pdu_session_resource_modify_response&      response_msg,
-                                        const ngap_pdu_session_resource_modify_request& modify_request)
+                                        const ngap_pdu_session_resource_modify_request& modify_request,
+                                        ngap_cause_t                                    cause)
 {
   for (const auto& modify_item : modify_request.pdu_session_res_modify_items) {
     ngap_pdu_session_resource_failed_to_modify_item failed_item;
     failed_item.pdu_session_id              = modify_item.pdu_session_id;
-    failed_item.unsuccessful_transfer.cause = ngap_cause_radio_network_t::unspecified;
+    failed_item.unsuccessful_transfer.cause = cause;
     response_msg.pdu_session_res_failed_to_modify_list.emplace(failed_item.pdu_session_id, failed_item);
   }
   // No PDU session modified can be successful at the same time.
@@ -550,7 +620,14 @@ pdu_session_resource_modification_routine::generate_pdu_session_resource_modify_
     }
   } else {
     logger.warning("ue={}: \"{}\" failed", modify_request.ue_index, name());
-    mark_all_sessions_as_failed(response_msg, modify_request);
+    mark_all_sessions_as_failed(response_msg, modify_request, ngap_cause_radio_network_t::unspecified);
   }
+  return response_msg;
+}
+
+ngap_pdu_session_resource_modify_response
+pdu_session_resource_modification_routine::generate_cancelled_pdu_session_resource_modify_response()
+{
+  mark_all_sessions_as_failed(response_msg, modify_request, ngap_cause_radio_network_t::interaction_with_other_proc);
   return response_msg;
 }

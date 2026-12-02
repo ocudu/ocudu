@@ -368,6 +368,25 @@ public:
     return true;
   }
 
+  /// Waits for the UE Context Modification Request that releases the given DRB at the DU, and answers it.
+  [[nodiscard]] bool await_drb_release_at_du_and_respond(drb_id_t drb_id)
+  {
+    f1ap_message f1ap_pdu;
+    if (not wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu) or
+        not test_helpers::is_valid_ue_context_modification_request(f1ap_pdu)) {
+      return false;
+    }
+    const auto& ue_ctxt_mod_req = f1ap_pdu.pdu.init_msg().value.ue_context_mod_request();
+    if (not ue_ctxt_mod_req->drbs_to_be_released_list_present or
+        ue_ctxt_mod_req->drbs_to_be_released_list.size() != 1 or
+        ue_ctxt_mod_req->drbs_to_be_released_list[0]->drbs_to_be_released_item().drb_id != to_underlying(drb_id)) {
+      return false;
+    }
+    get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_modification_response(
+        old_du_ue_id, int_to_gnb_cu_ue_f1ap_id(ue_ctxt_mod_req->gnb_cu_ue_f1ap_id), old_crnti));
+    return true;
+  }
+
   /// Returns the shortMAC-I of an RRC Reestablishment Request from a UE that reestablished once in the test cell.
   static std::string get_short_mac_i_after_first_reestablishment(rnti_t source_c_rnti)
   {
@@ -764,7 +783,32 @@ TEST_F(cu_cp_reestablishment_test,
   // Run Reestablishment. This should cancel the procedures of the old UE and succeed.
   auto du_ue_id2 = int_to_gnb_du_ue_f1ap_id(1);
   auto crnti2    = to_rnti(0x4602);
-  ASSERT_TRUE(reestablish_ue(du_idx, cu_up_idx, du_ue_id2, crnti2, old_crnti, old_pci)) << "Reestablishment failsed";
+  send_rrc_reestablishment_request(du_idx, du_ue_id2, crnti2, old_crnti, old_pci);
+
+  // The CU-CP removes the DRB of the new QoS flow at the CU-UP and at the DU.
+  ASSERT_TRUE(wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu));
+  {
+    const auto& ng_ran_req = e1ap_pdu.pdu.init_msg()
+                                 .value.bearer_context_mod_request()
+                                 ->sys_bearer_context_mod_request.ng_ran_bearer_context_mod_request();
+    ASSERT_EQ(ng_ran_req.pdu_session_res_to_modify_list.size(), 1);
+    ASSERT_EQ(ng_ran_req.pdu_session_res_to_modify_list[0].drb_to_rem_list_ng_ran.size(), 1);
+    ASSERT_EQ(ng_ran_req.pdu_session_res_to_modify_list[0].drb_to_rem_list_ng_ran[0].drb_id,
+              to_underlying(drb_id_t::drb2));
+  }
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_modification_response(gnb_cu_cp_ue_e1ap_id_t::min, cu_up_e1ap_id));
+  ASSERT_TRUE(await_drb_release_at_du_and_respond(drb_id_t::drb2));
+
+  // The CU-CP answers the PDU session modification with a failure.
+  ngap_message ngap_pdu;
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+
+  // The reestablishment completes.
+  ASSERT_TRUE(run_reestablishment_until_rrc_reconfiguration(du_idx, cu_up_idx, du_ue_id2, crnti2));
+  send_rrc_reconfiguration_complete_after_reestablishment(du_idx, du_ue_id2);
 
   // Check metrics for successful RRC connection re-establishment.
   auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
@@ -774,6 +818,142 @@ TEST_F(cu_cp_reestablishment_test,
   ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_reestablishments_with_ue_context, 1);
   // Old UE should not be removed at this stage.
   ASSERT_EQ(report.ues.size(), 1) << "Old UE should not be removed yet";
+
+  // The CU-CP does not ask the AMF to release the reestablished UE.
+  while (get_amf().try_pop_rx_pdu(ngap_pdu)) {
+    ASSERT_FALSE(test_helpers::is_valid_ue_context_release_request(ngap_pdu)) << "Reestablished UE release requested";
+  }
+}
+
+TEST_F(
+    cu_cp_reestablishment_test,
+    when_reestablishment_cancels_pdu_session_setup_of_old_ue_then_new_bearers_are_removed_and_no_ue_release_is_requested)
+{
+  // Attach UE 0x4601 with PDU session 1.
+  ASSERT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+  const ran_ue_id_t ran_ue_id = find_ue_context(du_idx, old_du_ue_id)->ran_ue_id.value();
+
+  // The AMF requests PDU session 2. The UE never acknowledges the RRC Reconfiguration.
+  const pdu_session_id_t psi2 = uint_to_pdu_session_id(2);
+  ASSERT_TRUE(send_pdu_session_resource_setup_request_and_await_bearer_context_modification_request(
+      generate_valid_pdu_session_resource_setup_request_message(
+          amf_ue_id, ran_ue_id, {{psi2, {pdu_session_type_t::ipv4, {{uint_to_qos_flow_id(1), 9}}}}}),
+      cu_up_idx));
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_ue_context_modification_request(
+      du_idx, cu_up_idx, old_du_ue_id, psi2, drb_id_t::drb2, uint_to_qos_flow_id(1)));
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_bearer_context_modification_request(
+      du_idx, cu_up_idx, old_du_ue_id, old_crnti));
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_rrc_reconfiguration(
+      du_idx, cu_up_idx, old_du_ue_id, {}, {{psi2, drb_id_t::drb2}}));
+
+  // The UE reestablishes. This cancels the PDU session setup of the old UE.
+  const gnb_du_ue_f1ap_id_t new_du_ue_id = int_to_gnb_du_ue_f1ap_id(1);
+  const rnti_t              new_crnti    = to_rnti(0x4602);
+  send_rrc_reestablishment_request(du_idx, new_du_ue_id, new_crnti, old_crnti, old_pci);
+
+  // The CU-CP removes PDU session 2 at the CU-UP and its DRB at the DU.
+  e1ap_message e1ap_pdu;
+  ASSERT_TRUE(wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu));
+  {
+    const auto& ng_ran_req = e1ap_pdu.pdu.init_msg()
+                                 .value.bearer_context_mod_request()
+                                 ->sys_bearer_context_mod_request.ng_ran_bearer_context_mod_request();
+    ASSERT_EQ(ng_ran_req.pdu_session_res_to_rem_list.size(), 1);
+    ASSERT_EQ(ng_ran_req.pdu_session_res_to_rem_list[0].pdu_session_id, to_underlying(psi2));
+  }
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_modification_response(gnb_cu_cp_ue_e1ap_id_t::min, cu_up_e1ap_id, {}, {}));
+  ASSERT_TRUE(await_drb_release_at_du_and_respond(drb_id_t::drb2));
+
+  // The CU-CP answers the PDU session setup with a failure for PDU session 2.
+  ngap_message ngap_pdu;
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi2}));
+
+  // The reestablishment completes, and the CU-CP does not ask the AMF to release the UE.
+  ASSERT_TRUE(run_reestablishment_until_rrc_reconfiguration(du_idx, cu_up_idx, new_du_ue_id, new_crnti));
+  send_rrc_reconfiguration_complete_after_reestablishment(du_idx, new_du_ue_id);
+  while (get_amf().try_pop_rx_pdu(ngap_pdu)) {
+    ASSERT_FALSE(test_helpers::is_valid_ue_context_release_request(ngap_pdu)) << "Reestablished UE release requested";
+  }
+}
+
+TEST_F(cu_cp_reestablishment_test,
+       when_cu_up_rejects_removal_of_bearers_of_cancelled_pdu_session_setup_then_ue_release_is_requested)
+{
+  // Attach UE 0x4601 with PDU session 1.
+  ASSERT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+  const ran_ue_id_t ran_ue_id = find_ue_context(du_idx, old_du_ue_id)->ran_ue_id.value();
+
+  // The AMF requests PDU session 2. The UE never acknowledges the RRC Reconfiguration.
+  const pdu_session_id_t psi2 = uint_to_pdu_session_id(2);
+  ASSERT_TRUE(send_pdu_session_resource_setup_request_and_await_bearer_context_modification_request(
+      generate_valid_pdu_session_resource_setup_request_message(
+          amf_ue_id, ran_ue_id, {{psi2, {pdu_session_type_t::ipv4, {{uint_to_qos_flow_id(1), 9}}}}}),
+      cu_up_idx));
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_ue_context_modification_request(
+      du_idx, cu_up_idx, old_du_ue_id, psi2, drb_id_t::drb2, uint_to_qos_flow_id(1)));
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_bearer_context_modification_request(
+      du_idx, cu_up_idx, old_du_ue_id, old_crnti));
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_rrc_reconfiguration(
+      du_idx, cu_up_idx, old_du_ue_id, {}, {{psi2, drb_id_t::drb2}}));
+
+  // The UE reestablishes, and the CU-UP rejects the removal of PDU session 2.
+  send_rrc_reestablishment_request(du_idx, int_to_gnb_du_ue_f1ap_id(1), to_rnti(0x4602), old_crnti, old_pci);
+  e1ap_message e1ap_pdu;
+  ASSERT_TRUE(wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_modification_failure(gnb_cu_cp_ue_e1ap_id_t::min, cu_up_e1ap_id));
+
+  // The CU-CP asks the AMF to release the UE and answers the PDU session setup with a failure.
+  ngap_message ngap_pdu;
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(ngap_pdu));
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi2}));
+}
+
+TEST_F(cu_cp_reestablishment_test,
+       when_reestablishment_cancels_modification_of_existing_drb_then_ue_release_is_requested)
+{
+  // Attach UE 0x4601 with PDU session 1.
+  ASSERT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+
+  // The AMF changes the 5QI of the existing QoS flow. The UE never acknowledges the RRC Reconfiguration.
+  const uint16_t new_five_qi = 7;
+  get_amf().push_tx_pdu(generate_valid_pdu_session_resource_modify_request_message(
+      amf_ue_id, ran_ue_id_t::min, pdu_session_id_t::min, {qos_flow_id_t::min}, {}, new_five_qi));
+  e1ap_message e1ap_pdu;
+  ASSERT_TRUE(wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_modification_response(gnb_cu_cp_ue_e1ap_id_t::min, cu_up_e1ap_id));
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_modification_request(f1ap_pdu));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_modification_response(
+      old_du_ue_id,
+      int_to_gnb_cu_ue_f1ap_id(f1ap_pdu.pdu.init_msg().value.ue_context_mod_request()->gnb_cu_ue_f1ap_id),
+      old_crnti));
+  ASSERT_TRUE(wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_modification_response(gnb_cu_cp_ue_e1ap_id_t::min, cu_up_e1ap_id));
+  ASSERT_TRUE(wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu));
+
+  // The UE reestablishes. The CU-CP cannot restore the old DRB configuration, so it asks the AMF to release the UE.
+  send_rrc_reestablishment_request(du_idx, int_to_gnb_du_ue_f1ap_id(1), to_rnti(0x4602), old_crnti, old_pci);
+  ngap_message ngap_pdu;
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(ngap_pdu));
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  ASSERT_FALSE(get_amf().try_pop_rx_pdu(ngap_pdu)) << "UE release requested twice";
 }
 
 TEST_F(cu_cp_reestablishment_test,

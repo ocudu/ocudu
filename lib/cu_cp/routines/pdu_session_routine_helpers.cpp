@@ -5,6 +5,7 @@
 
 #include "pdu_session_routine_helpers.h"
 #include "ocudu/asn1/rrc_nr/cell_group_config.h"
+#include "ocudu/support/async/coroutine.h"
 
 using namespace ocudu;
 using namespace ocudu::ocucp;
@@ -640,4 +641,32 @@ bool ocudu::ocucp::update_setup_list_with_ue_ctxt_setup_response(
                                 next_config.pdu_sessions_to_setup_list);
 
   return true;
+}
+
+async_task<bool>
+ocudu::ocucp::remove_bearers_at_cu_up_and_du(e1ap_bearer_context_manager&             e1ap_bearer_ctxt_mng,
+                                             f1ap_ue_context_manager&                 f1ap_ue_ctxt_mng,
+                                             e1ap_bearer_context_modification_request bearer_ctxt_mod_request,
+                                             f1ap_ue_context_modification_request     ue_ctxt_mod_request)
+{
+  return launch_async(
+      [&e1ap_bearer_ctxt_mng,
+       &f1ap_ue_ctxt_mng,
+       bearer_ctxt_mod_request  = std::move(bearer_ctxt_mod_request),
+       ue_ctxt_mod_request      = std::move(ue_ctxt_mod_request),
+       bearer_ctxt_mod_response = e1ap_bearer_context_modification_response{},
+       ue_ctxt_mod_response = f1ap_ue_context_modification_response{}](coro_context<async_task<bool>>& ctx) mutable {
+        CORO_BEGIN(ctx);
+
+        CORO_AWAIT_VALUE(bearer_ctxt_mod_response,
+                         e1ap_bearer_ctxt_mng.handle_bearer_context_modification_request(bearer_ctxt_mod_request));
+        if (not bearer_ctxt_mod_response.success) {
+          CORO_EARLY_RETURN(false);
+        }
+
+        CORO_AWAIT_VALUE(ue_ctxt_mod_response,
+                         f1ap_ue_ctxt_mng.handle_ue_context_modification_request(ue_ctxt_mod_request));
+
+        CORO_RETURN(ue_ctxt_mod_response.success);
+      });
 }

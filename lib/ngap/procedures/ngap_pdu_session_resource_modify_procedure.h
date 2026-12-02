@@ -30,6 +30,8 @@ public:
 private:
   /// Returns true if the response rejects an IMS voice QoS flow for the EPS fallback.
   bool has_eps_fallback_rejection() const;
+  /// Returns true if another procedure cancelled all failed PDU sessions of the response.
+  bool has_only_cancellation_failures() const;
 
   void combine_pdu_session_resource_modify_response();
 

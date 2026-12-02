@@ -60,6 +60,9 @@ private:
   ngap_pdu_session_resource_setup_response
   handle_pdu_session_resource_setup_result(bool success, ngap_cause_t cause = ngap_cause_radio_network_t::unspecified);
 
+  e1ap_bearer_context_modification_request generate_bearer_context_removal_request() const;
+  f1ap_ue_context_modification_request     generate_drb_release_request() const;
+
   const ngap_pdu_session_resource_setup_request setup_msg;
   const ue_configuration                        ue_cfg;
   const ocudu::security::sec_as_config          security_cfg;
@@ -89,6 +92,7 @@ private:
   e1ap_bearer_context_modification_response
                         bearer_context_modification_response; // to inform CU-UP about the new TEID for UL F1u traffic
   rrc_procedure_outcome rrc_reconfig_result = rrc_procedure_outcome::failure; // the final UE reconfiguration
+  bool                  bearers_removed     = false; // the removal of the new bearers after a cancellation
 };
 
 } // namespace ocudu::ocucp

@@ -38,6 +38,11 @@ private:
   void fill_initial_e1ap_bearer_context_modification_request(e1ap_bearer_context_modification_request& e1ap_request);
 
   ngap_pdu_session_resource_modify_response generate_pdu_session_resource_modify_response(bool success);
+  ngap_pdu_session_resource_modify_response generate_cancelled_pdu_session_resource_modify_response();
+
+  static bool                              adds_drbs_only(const up_config_update& config);
+  e1ap_bearer_context_modification_request generate_bearer_context_removal_request() const;
+  f1ap_ue_context_modification_request     generate_drb_release_request() const;
 
   const ngap_pdu_session_resource_modify_request modify_request; // the original request
 
@@ -64,6 +69,7 @@ private:
   e1ap_bearer_context_modification_response
                         bearer_context_modification_response; // to inform CU-UP about the new TEID for UL F1u traffic
   rrc_procedure_outcome rrc_reconfig_result = rrc_procedure_outcome::failure; // the final UE reconfiguration
+  bool                  bearers_removed     = false; // the removal of the new DRBs after a cancellation
 };
 
 } // namespace ocudu::ocucp

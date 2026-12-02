@@ -8,7 +8,9 @@
 #include "../up_resource_manager/up_resource_manager_impl.h"
 #include "ocudu/cu_cp/ue_configuration.h"
 #include "ocudu/e1ap/common/e1ap_types.h"
+#include "ocudu/e1ap/cu_cp/e1ap_cu_cp.h"
 #include "ocudu/e1ap/cu_cp/e1ap_cu_cp_bearer_context_update.h"
+#include "ocudu/f1ap/cu_cp/f1ap_cu.h"
 #include "ocudu/f1ap/cu_cp/f1ap_cu_ue_context_update.h"
 #include "ocudu/pdcp/pdcp_config.h"
 #include "ocudu/ran/cu_cp_pdu_session.h"
@@ -149,5 +151,14 @@ bool update_setup_list_with_ue_ctxt_setup_response(e1ap_bearer_context_modificat
                                                    const std::vector<f1ap_drb_setupmod>&     drb_setup_mod_list,
                                                    const up_config_update&                   next_config,
                                                    const ocudulog::basic_logger&             logger);
+
+/// \brief Removes bearers at the CU-UP and then releases DRBs at the DU.
+/// \param[in] bearer_ctxt_mod_request The request that removes the PDU sessions or DRBs at the CU-UP.
+/// \param[in] ue_ctxt_mod_request The request that releases the DRBs at the DU.
+/// \return True if the CU-UP and the DU accepted both requests, false otherwise.
+async_task<bool> remove_bearers_at_cu_up_and_du(e1ap_bearer_context_manager&             e1ap_bearer_ctxt_mng,
+                                                f1ap_ue_context_manager&                 f1ap_ue_ctxt_mng,
+                                                e1ap_bearer_context_modification_request bearer_ctxt_mod_request,
+                                                f1ap_ue_context_modification_request     ue_ctxt_mod_request);
 
 } // namespace ocudu::ocucp

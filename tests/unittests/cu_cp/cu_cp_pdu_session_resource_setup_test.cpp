@@ -456,6 +456,30 @@ TEST_F(cu_cp_pdu_session_resource_setup_test, when_rrc_reconfiguration_fails_the
 }
 
 TEST_F(cu_cp_pdu_session_resource_setup_test,
+       when_f1_removal_interrupts_rrc_reconfiguration_then_bearers_are_not_removed_with_bearer_context_modification)
+{
+  // Run the PDU session setup until the CU-CP sends the RRC Reconfiguration. The UE never acknowledges it.
+  ASSERT_TRUE(send_pdu_session_resource_setup_request_and_await_bearer_context_setup_request(
+      generate_valid_pdu_session_resource_setup_request_message(
+          ue_ctx->amf_ue_id.value(), ue_ctx->ran_ue_id.value(), {{psi, {pdu_session_type_t::ipv4, {{qfi, 9}}}}})));
+  ASSERT_TRUE(send_bearer_context_setup_response_and_await_ue_context_modification_request());
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_bearer_context_modification_request());
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_rrc_reconfiguration(
+      {}, {{psi, drb_id_t::drb1}}, std::vector<srb_id_t>{srb_id_t::srb2}, std::vector<drb_id_t>{drb_id_t::drb1}));
+
+  // The DU removes the F1 interface.
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_f1_removal_request(0));
+  ASSERT_TRUE(wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+
+  // The CU-CP resets the bearer context, and sends no Bearer Context Modification for the interrupted setup.
+  ASSERT_TRUE(wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  do {
+    ASSERT_FALSE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu))
+        << "Bearer Context Modification sent during the F1 removal";
+  } while (get_cu_up(cu_up_idx).try_pop_rx_pdu(e1ap_pdu));
+}
+
+TEST_F(cu_cp_pdu_session_resource_setup_test,
        when_second_session_setup_fails_at_ue_context_modification_then_ue_context_release_is_requested)
 {
   // Setup first PDU session so next setup uses bearer context modification path.

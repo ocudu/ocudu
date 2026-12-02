@@ -282,6 +282,25 @@ void pdu_session_resource_setup_routine::operator()(
 
     CORO_AWAIT_VALUE(rrc_reconfig_result, rrc_ue->handle_rrc_reconfiguration_request(rrc_reconfig_args));
 
+    // A cancel means that an RRC Reestablishment takes over the UE context. Keep the UE and remove the new bearers,
+    // because the UE did not receive them.
+    if (rrc_reconfig_result == rrc_procedure_outcome::cancelled) {
+      logger.info("ue={}: \"{}\" RRC reconfiguration cancelled. Removing the new bearers", setup_msg.ue_index, name());
+      CORO_AWAIT_VALUE(bearers_removed,
+                       remove_bearers_at_cu_up_and_du(e1ap_bearer_ctxt_mng,
+                                                      f1ap_ue_ctxt_mng,
+                                                      generate_bearer_context_removal_request(),
+                                                      generate_drb_release_request()));
+      if (not bearers_removed) {
+        logger.warning("ue={}: \"{}\" Could not remove the new bearers. Releasing the UE", setup_msg.ue_index, name());
+        // Request the release before the RRC Reestablishment moves the UE context to the new UE.
+        CORO_AWAIT(cu_cp_notifier.handle_ue_context_release(
+            {setup_msg.ue_index, {}, ngap_cause_radio_network_t::release_due_to_ngran_generated_reason}));
+      }
+      CORO_EARLY_RETURN(
+          handle_pdu_session_resource_setup_result(false, ngap_cause_radio_network_t::interaction_with_other_proc));
+    }
+
     // Handle RRCReconfiguration result.
     if (!handle_rrc_reconfiguration_response(
             response_msg, setup_msg, rrc_reconfig_result == rrc_procedure_outcome::success, logger)) {
@@ -308,6 +327,30 @@ void pdu_session_resource_setup_routine::operator()(
 
   // We are done, all good.
   CORO_RETURN(handle_pdu_session_resource_setup_result(true));
+}
+
+e1ap_bearer_context_modification_request
+pdu_session_resource_setup_routine::generate_bearer_context_removal_request() const
+{
+  e1ap_bearer_context_modification_request request;
+  request.ue_index                                   = setup_msg.ue_index;
+  e1ap_ng_ran_bearer_context_mod_request& ng_ran_req = request.ng_ran_bearer_context_mod_request.emplace();
+  for (const auto& [psi, session] : next_config.pdu_sessions_to_setup_list) {
+    ng_ran_req.pdu_session_res_to_rem_list.push_back(psi);
+  }
+  return request;
+}
+
+f1ap_ue_context_modification_request pdu_session_resource_setup_routine::generate_drb_release_request() const
+{
+  f1ap_ue_context_modification_request request;
+  request.ue_index = setup_msg.ue_index;
+  for (const auto& [psi, session] : next_config.pdu_sessions_to_setup_list) {
+    for (const auto& [drb_id, drb] : session.drb_to_add) {
+      request.drbs_to_be_released_list.push_back(drb_id);
+    }
+  }
+  return request;
 }
 
 /// \brief Processes the response of a Bearer Context Setup/Modification Request.
