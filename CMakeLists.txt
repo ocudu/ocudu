@@ -234,7 +234,7 @@ if (ENABLE_ASAN)
     # While RPATH is default, some systems (e.g. Ubuntu 18.04 and 20.04) use RUNPATH by default, which is non-transitive.
     # Since ASAN intercepts dlopen(), by which it replaces the dynamic string token "$ORIGIN" to its own location,
     # the RF plugins won't be found when using ASAN + RUNPATH in the top-level executable.
-    ADD_CXX_COMPILER_FLAG_IF_AVAILABLE("-Wl,--disable-new-dtags" HAVE_RPATH_FORCE)
+    add_link_options("-Wl,--disable-new-dtags")
 endif (ENABLE_ASAN)
 
 # The fuzz harnesses get -fsanitize=fuzzer in tests/fuzz, which instruments only their own sources. The AFL++ compiler
