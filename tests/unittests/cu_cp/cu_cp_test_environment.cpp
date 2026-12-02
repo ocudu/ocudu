@@ -1287,14 +1287,46 @@ bool cu_cp_test_environment::reestablish_ue(unsigned            du_idx,
                                             rnti_t              old_crnti,
                                             pci_t               old_pci)
 {
-  f1ap_message f1ap_pdu;
+  send_rrc_reestablishment_request(du_idx, new_du_ue_id, new_crnti, old_crnti, old_pci);
+  if (not run_reestablishment_until_rrc_reconfiguration(du_idx, cu_up_idx, new_du_ue_id, new_crnti)) {
+    return false;
+  }
+  send_rrc_reconfiguration_complete_after_reestablishment(du_idx, new_du_ue_id);
+  return true;
+}
 
+void cu_cp_test_environment::send_rrc_reconfiguration_complete_after_reestablishment(unsigned            du_idx,
+                                                                                     gnb_du_ue_f1ap_id_t new_du_ue_id)
+{
+  // EVENT: DU sends F1AP UL RRC Message Transfer (containing RRC Reconfiguration Complete).
+  byte_buffer pdu = test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_reconfiguration_complete(1U));
+  // > Prepend PDCP header and append MAC.
+  report_error_if_not(pdu.prepend(std::array<uint8_t, 2>{0x00U, 0x01U}), "bad alloc");
+  report_error_if_not(pdu.append(std::array<uint8_t, 4>{0xf1, 0x21, 0x02, 0x5e}), "bad alloc");
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+      new_du_ue_id, *this->find_ue_context(du_idx, new_du_ue_id)->cu_ue_id, srb_id_t::srb1, std::move(pdu)));
+}
+
+void cu_cp_test_environment::send_rrc_reestablishment_request(unsigned            du_idx,
+                                                              gnb_du_ue_f1ap_id_t new_du_ue_id,
+                                                              rnti_t              new_crnti,
+                                                              rnti_t              old_crnti,
+                                                              pci_t               old_pci)
+{
   // Send Initial UL RRC Message (containing RRC Reestablishment Request) to CU-CP.
   byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
       test_helpers::create_rrc_reestablishment_request(old_crnti, old_pci, "1111010001000010"));
   f1ap_message f1ap_init_ul_rrc_msg = test_helpers::generate_init_ul_rrc_message_transfer(
       new_du_ue_id, new_crnti, ue_plmn, {}, std::move(rrc_container));
   get_du(du_idx).push_ul_pdu(f1ap_init_ul_rrc_msg);
+}
+
+bool cu_cp_test_environment::run_reestablishment_until_rrc_reconfiguration(unsigned            du_idx,
+                                                                           unsigned            cu_up_idx,
+                                                                           gnb_du_ue_f1ap_id_t new_du_ue_id,
+                                                                           rnti_t              new_crnti)
+{
+  f1ap_message f1ap_pdu;
 
   // Wait for DL RRC message transfer (with RRC Reestablishment / RRC Setup / RRC Reject).
   bool result = this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu);
@@ -1389,14 +1421,6 @@ bool cu_cp_test_environment::reestablish_ue(unsigned            du_idx,
   report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu), "F1AP DL RRC Message NOT sent");
   report_fatal_error_if_not(test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu),
                             "Invalid DL RRC Message Transfer");
-
-  // EVENT: DU sends F1AP UL RRC Message Transfer (containing RRC Reconfiguration Complete).
-  pdu = test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_reconfiguration_complete(1U));
-  // > Prepend PDCP header and append MAC.
-  report_error_if_not(pdu.prepend(std::array<uint8_t, 2>{0x00U, 0x01U}), "bad alloc");
-  report_error_if_not(pdu.append(std::array<uint8_t, 4>{0xf1, 0x21, 0x02, 0x5e}), "bad alloc");
-  get_du(du_idx).push_ul_pdu(
-      test_helpers::generate_ul_rrc_message_transfer(new_du_ue_id, *old_ue.cu_ue_id, srb_id_t::srb1, std::move(pdu)));
 
   return true;
 }

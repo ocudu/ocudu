@@ -248,6 +248,24 @@ public:
                                     rnti_t              old_crnti,
                                     pci_t               old_pci);
 
+  /// Sends the RRC Reestablishment Request that starts reestablish_ue().
+  void send_rrc_reestablishment_request(unsigned            du_idx,
+                                        gnb_du_ue_f1ap_id_t new_du_ue_id,
+                                        rnti_t              new_crnti,
+                                        rnti_t              old_crnti,
+                                        pci_t               old_pci);
+
+  /// Runs the reestablishment that send_rrc_reestablishment_request() started, until the CU-CP sends the RRC
+  /// Reconfiguration.
+  /// \return True if the CU-CP sent the RRC Reconfiguration, false if RRC Setup/Reject was performed instead.
+  [[nodiscard]] bool run_reestablishment_until_rrc_reconfiguration(unsigned            du_idx,
+                                                                   unsigned            cu_up_idx,
+                                                                   gnb_du_ue_f1ap_id_t new_du_ue_id,
+                                                                   rnti_t              new_crnti);
+
+  /// Sends the RRC Reconfiguration Complete that ends reestablish_ue().
+  void send_rrc_reconfiguration_complete_after_reestablishment(unsigned du_idx, gnb_du_ue_f1ap_id_t new_du_ue_id);
+
   /// Tick the CU-CP clock.
   void tick();
 
