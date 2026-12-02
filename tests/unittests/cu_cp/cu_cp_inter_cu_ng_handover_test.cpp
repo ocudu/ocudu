@@ -326,7 +326,18 @@ public:
 
   [[nodiscard]] bool timeout_tng_reloc_overall_and_await_ue_context_release_request()
   {
-    if (tick_until(std::chrono::milliseconds(1200), [&]() { return false; }, false)) {
+    // TNGRELOCoverall is T301 + T304 + T311 + 1s. The test Handover Command carries T304 = 2000ms.
+    const std::chrono::milliseconds tng_reloc_overall = rrc_test_timer_values.t301 + std::chrono::milliseconds{2000} +
+                                                        rrc_test_timer_values.t311 + std::chrono::milliseconds{1000};
+
+    // The source keeps the UE while the UE may still access the target or reestablish.
+    if (tick_until(
+            tng_reloc_overall - std::chrono::milliseconds{100},
+            [&]() { return this->get_amf().try_pop_rx_pdu(ngap_pdu); },
+            false)) {
+      return false;
+    }
+    if (tick_until(std::chrono::milliseconds{200}, [&]() { return false; }, false)) {
       return false;
     }
 

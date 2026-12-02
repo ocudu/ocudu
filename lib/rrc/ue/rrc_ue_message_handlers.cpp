@@ -1283,9 +1283,9 @@ byte_buffer rrc_ue_impl::get_rrc_handover_command(const rrc_reconfiguration_proc
   return ho_cmd_pdu;
 }
 
-byte_buffer rrc_ue_impl::handle_rrc_handover_command(byte_buffer cmd)
+rrc_ue_handover_command_context rrc_ue_impl::handle_rrc_handover_command(byte_buffer cmd)
 {
-  byte_buffer ho_reconf_pdu = byte_buffer{};
+  rrc_ue_handover_command_context ho_cmd_ctxt;
 
   // Unpack HandoverCommand.
   asn1::rrc_nr::ho_cmd_s handover_command;
@@ -1293,7 +1293,7 @@ byte_buffer rrc_ue_impl::handle_rrc_handover_command(byte_buffer cmd)
 
   if (asn1::unpack(handover_command, bref) != asn1::OCUDUASN_SUCCESS) {
     logger.log_error("Couldn't unpack Handover Command RRC container");
-    return ho_reconf_pdu;
+    return ho_cmd_ctxt;
   }
 
   // Unpack RRCReconfiguration to new DL DCCH message.
@@ -1305,27 +1305,38 @@ byte_buffer rrc_ue_impl::handle_rrc_handover_command(byte_buffer cmd)
 
   if (asn1::unpack(rrc_recfg, bref2) != asn1::OCUDUASN_SUCCESS) {
     logger.log_error("Couldn't unpack RRC Reconfiguration container");
-    return ho_reconf_pdu;
+    return ho_cmd_ctxt;
+  }
+
+  // Extract T304 from the MasterCellGroup, so that the source can supervise the handover for as long as the UE tries.
+  if (rrc_recfg.crit_exts.type() == rrc_recfg_s::crit_exts_c_::types_opts::rrc_recfg and
+      rrc_recfg.crit_exts.rrc_recfg().non_crit_ext_present) {
+    asn1::rrc_nr::cell_group_cfg_s cell_group_cfg;
+    asn1::cbit_ref                 bref3(rrc_recfg.crit_exts.rrc_recfg().non_crit_ext.master_cell_group);
+    if (asn1::unpack(cell_group_cfg, bref3) == asn1::OCUDUASN_SUCCESS and cell_group_cfg.sp_cell_cfg_present and
+        cell_group_cfg.sp_cell_cfg.recfg_with_sync_present) {
+      ho_cmd_ctxt.t304 = std::chrono::milliseconds{cell_group_cfg.sp_cell_cfg.recfg_with_sync.t304.to_number()};
+    }
   }
 
   // Pack DL DCCH msg.
   rrc_ue_pdcp_notifier* srb1_notifier = context.get_pdcp_notifier(srb_id_t::srb1);
   if (srb1_notifier == nullptr) {
     logger.log_error("Can't pack handover command. {} is not set up", srb_id_t::srb1);
-    return ho_reconf_pdu;
+    return ho_cmd_ctxt;
   }
   pdcp_tx_result pdcp_packing_result = srb1_notifier->on_new_pdu(pack_into_pdu(dl_dcch_msg, "RRCReconfiguration"));
   if (!pdcp_packing_result.is_successful()) {
     logger.log_info("Requesting UE release. Cause: PDCP packing failed with {}",
                     pdcp_packing_result.get_failure_cause());
     on_ue_release_required(pdcp_packing_result.get_failure_cause());
-    return ho_reconf_pdu;
+    return ho_cmd_ctxt;
   }
 
-  ho_reconf_pdu = pdcp_packing_result.pop_pdu();
+  ho_cmd_ctxt.rrc_reconfig_pdu = pdcp_packing_result.pop_pdu();
 
   // Log Tx message.
-  log_rrc_message(logger, Tx, ho_reconf_pdu, dl_dcch_msg, srb_id_t::srb1, "DCCH DL");
+  log_rrc_message(logger, Tx, ho_cmd_ctxt.rrc_reconfig_pdu, dl_dcch_msg, srb_id_t::srb1, "DCCH DL");
 
-  return ho_reconf_pdu;
+  return ho_cmd_ctxt;
 }

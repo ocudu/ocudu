@@ -227,11 +227,15 @@ bool inter_cu_conditional_handover_target_execution_routine::initialize_reconfig
     return true;
   }
 
+  // Longest T304 (TS 38.331 section 6.3.2), for a cell without T304. A shorter guess could drop the UE.
+  static constexpr std::chrono::milliseconds max_t304{10000};
+
   // Fall back to T304 + 1s guard when no CHO window was signalled.
   std::optional<std::chrono::milliseconds> t304_ms = ue->get_rrc_ue()->get_cell_context().timers.t304;
   if (!t304_ms.has_value()) {
-    logger.warning("ue={}: T304 not configured in cell context, using default 2000ms", ue->get_ue_index());
-    t304_ms = std::chrono::milliseconds{2000};
+    logger.warning(
+        "ue={}: T304 not configured in cell context, using default {}ms", ue->get_ue_index(), max_t304.count());
+    t304_ms = max_t304;
   }
 
   reconf_timeout =

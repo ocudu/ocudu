@@ -9,14 +9,16 @@
 using namespace ocudu;
 using namespace ocucp;
 
-inter_cu_handover_source_routine::inter_cu_handover_source_routine(cu_cp_rrc_handover_command    command_,
-                                                                   ue_manager&                   ue_mng_,
-                                                                   du_processor_repository&      du_db_,
-                                                                   cu_up_processor_repository&   cu_up_db_,
-                                                                   ngap_control_message_handler& ngap_,
-                                                                   xnap_interface*               xnap_,
-                                                                   mobility_manager&             mobility_mng_,
-                                                                   ocudulog::basic_logger&       logger_) :
+inter_cu_handover_source_routine::inter_cu_handover_source_routine(
+    cu_cp_rrc_handover_command             command_,
+    ue_manager&                            ue_mng_,
+    du_processor_repository&               du_db_,
+    cu_up_processor_repository&            cu_up_db_,
+    ngap_control_message_handler&          ngap_,
+    xnap_interface*                        xnap_,
+    cu_cp_ue_context_manipulation_handler& cu_cp_handler_,
+    mobility_manager&                      mobility_mng_,
+    ocudulog::basic_logger&                logger_) :
   command(std::move(command_)),
   ue_index(command.ue_index),
   ue_mng(ue_mng_),
@@ -24,6 +26,7 @@ inter_cu_handover_source_routine::inter_cu_handover_source_routine(cu_cp_rrc_han
   cu_up_db(cu_up_db_),
   ngap(ngap_),
   xnap(xnap_),
+  cu_cp_handler(cu_cp_handler_),
   mobility_mng(mobility_mng_),
   logger(logger_)
 {
@@ -38,16 +41,16 @@ void inter_cu_handover_source_routine::operator()(coro_context<async_task<bool>>
   }
 
   // Unpack Handover Command PDU at RRC, to get RRC Reconfig PDU.
-  ho_reconfig_pdu =
+  ho_cmd_ctxt =
       ue_mng.find_du_ue(ue_index)->get_rrc_ue()->handle_rrc_handover_command(std::move(command.rrc_container));
-  if (ho_reconfig_pdu.empty()) {
+  if (ho_cmd_ctxt.rrc_reconfig_pdu.empty()) {
     logger.warning("ue={}: Could not unpack Handover Command PDU", ue_index);
     CORO_EARLY_RETURN(false);
   }
 
   // Send RRC Reconfiguration to UE.
   ue_context_mod_request.ue_index      = ue_index;
-  ue_context_mod_request.rrc_container = ho_reconfig_pdu.copy();
+  ue_context_mod_request.rrc_container = ho_cmd_ctxt.rrc_reconfig_pdu.copy();
 
   // Stop data transmission for the UE on the source DU (see TS 38.473 section 8.3.4.2).
   ue_context_mod_request.tx_action_ind = f1ap_tx_action_ind::stop;
@@ -60,6 +63,10 @@ void inter_cu_handover_source_routine::operator()(coro_context<async_task<bool>>
   if (not ue_context_mod_response.success) {
     CORO_EARLY_RETURN(false);
   }
+
+  // Start the timer only once the UE has the RRC Reconfiguration. Otherwise the UE stays in the source and must not be
+  // released.
+  initialize_reloc_overall_timer(ho_cmd_ctxt.t304);
 
   // Notify mobility manager about requested handover execution.
   ue_mng.find_du_ue(ue_index)->get_ue_context().inter_gnb_handover_execution_requested = true;
@@ -90,6 +97,32 @@ void inter_cu_handover_source_routine::operator()(coro_context<async_task<bool>>
   }
 
   CORO_RETURN(true);
+}
+
+void inter_cu_handover_source_routine::initialize_reloc_overall_timer(std::optional<std::chrono::milliseconds> t304)
+{
+  // Longest T304 (TS 38.331 section 6.3.2), for a HandoverCommand without reconfigurationWithSync. A shorter guess
+  // could release the UE while it still accesses the target.
+  static constexpr std::chrono::milliseconds max_t304{10000};
+
+  if (not t304.has_value()) {
+    logger.warning("ue={}: T304 not found in the Handover Command, using {}ms", ue_index, max_t304.count());
+    t304 = max_t304;
+  }
+
+  // TNGRELOCoverall (TS 38.413 section 8.4.1.2) and TXnRELOCoverall (TS 38.423 section 8.2.1.2) must outlast the UE's
+  // access to the target (T304) and a reestablishment after a failed handover (T311 + T301).
+  cu_cp_ue&                       ue            = *ue_mng.find_du_ue(ue_index);
+  const rrc_timers_t              source_timers = ue.get_rrc_ue()->get_cell_context().timers;
+  const std::chrono::milliseconds timeout =
+      source_timers.t301 + t304.value() + source_timers.t311 + std::chrono::milliseconds{1000};
+  const ngap_cause_radio_network_t cause = xnap != nullptr ? ngap_cause_radio_network_t::txnrelocoverall_expiry
+                                                           : ngap_cause_radio_network_t::tngrelocoverall_expiry;
+
+  cu_cp_handler.initialize_handover_ue_release_timer(
+      ue_index,
+      timeout,
+      cu_cp_ue_context_release_request{ue_index, ue.get_up_resource_manager().get_pdu_sessions(), cause});
 }
 
 void inter_cu_handover_source_routine::fill_e1ap_bearer_context_modification_request()

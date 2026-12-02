@@ -881,7 +881,7 @@ public:
     return {};
   }
 
-  byte_buffer handle_rrc_handover_command(byte_buffer cmd) override { return byte_buffer{}; }
+  rrc_ue_handover_command_context handle_rrc_handover_command(byte_buffer cmd) override { return {}; }
 
   byte_buffer get_rrc_handover_command(const rrc_reconfiguration_procedure_request& request,
                                        unsigned                                     transaction_id_) override

@@ -27,6 +27,7 @@
 #include "ocudu/support/async/async_task.h"
 #include "ocudu/support/async/protocol_transaction_manager.h"
 #include <chrono>
+#include <optional>
 #include <variant>
 
 namespace asn1::rrc_nr {
@@ -232,6 +233,14 @@ struct rrc_ue_handover_reconfiguration_context {
   byte_buffer rrc_ue_handover_reconfiguration_pdu;
 };
 
+/// RRC Reconfiguration a source UE has to receive for an inter-CU handover, taken from the target's HandoverCommand.
+struct rrc_ue_handover_command_context {
+  /// Packed RRC Reconfiguration to send to the UE. Empty if the HandoverCommand is invalid.
+  byte_buffer rrc_reconfig_pdu;
+  /// T304 of the reconfigurationWithSync, if the RRC Reconfiguration carries one.
+  std::optional<std::chrono::milliseconds> t304;
+};
+
 struct rrc_ue_cond_reconfiguration_context {
   unsigned    transaction_id;
   byte_buffer rrc_ue_cond_reconfiguration_pdu; // PDCP-protected outer RRC Reconfiguration
@@ -383,8 +392,8 @@ public:
 
   /// \brief Handle the handover command RRC PDU.
   /// \param[in] cmd The handover command RRC PDU.
-  /// \returns The handover RRC Reconfiguration PDU. If the handover command is invalid, the PDU is empty.
-  virtual byte_buffer handle_rrc_handover_command(byte_buffer cmd) = 0;
+  /// \returns The handover RRC Reconfiguration PDU and its T304. If the handover command is invalid, the PDU is empty.
+  virtual rrc_ue_handover_command_context handle_rrc_handover_command(byte_buffer cmd) = 0;
 
   /// \brief Handle the handover preparation info RRC PDU.
   /// \param[in] pdu The handover preparation info RRC PDU.

@@ -607,6 +607,40 @@ TEST_F(cu_cp_inter_cu_xn_handover_test, when_handover_succeeds_then_amf_releases
   ASSERT_EQ(report.ues.size(), 0) << "UE should be removed";
 }
 
+TEST_F(cu_cp_inter_cu_xn_handover_test,
+       when_txn_reloc_overall_expires_after_handover_command_then_source_requests_ue_context_release)
+{
+  // Attach UE.
+  ASSERT_TRUE(attach_ue());
+
+  // Run the source side of the handover until the SN Status Transfer.
+  ASSERT_TRUE(send_rrc_measurement_report_and_await_handover_request(
+      ue_ctx->cu_ue_id.value(), ue_ctx->du_ue_id.value(), source_local_xnap_ue_id, target_peer_xnap_ue_id));
+  ASSERT_TRUE(send_handover_request_ack_and_await_ue_context_modification_request(target_local_xnap_ue_id,
+                                                                                  target_peer_xnap_ue_id));
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_bearer_context_modification_request(
+      ue_ctx->cu_ue_id.value(), ue_ctx->du_ue_id.value()));
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_sn_status_transfer(ue_ctx->cu_cp_e1ap_id.value(),
+                                                                                     ue_ctx->cu_up_e1ap_id.value()));
+
+  // TXnRELOCoverall is T301 + T304 + T311 + 1s. The test Handover Command carries T304 = 2000ms.
+  const std::chrono::milliseconds txn_reloc_overall = rrc_test_timer_values.t301 + std::chrono::milliseconds{2000} +
+                                                      rrc_test_timer_values.t311 + std::chrono::milliseconds{1000};
+
+  // The source keeps the UE while the UE may still access the target or reestablish.
+  ASSERT_FALSE(tick_until(
+      txn_reloc_overall - std::chrono::milliseconds{100},
+      [&]() { return this->get_amf().try_pop_rx_pdu(ngap_pdu); },
+      false));
+  ASSERT_FALSE(tick_until(std::chrono::milliseconds{200}, [&]() { return false; }, false));
+
+  // Without an XNAP UE Context Release from the target, the source requests the release from the AMF.
+  ASSERT_TRUE(await_ngap_ue_context_release_request());
+  const auto& release_request = ngap_pdu.pdu.init_msg().value.ue_context_release_request();
+  ASSERT_EQ(release_request->cause.type(), asn1::ngap::cause_c::types_opts::radio_network);
+  ASSERT_EQ(release_request->cause.radio_network(), asn1::ngap::cause_radio_network_opts::txnrelocoverall_expiry);
+}
+
 ///////////////////////////////////////////////////////////////////////////////
 //                             Target CU-CP
 ///////////////////////////////////////////////////////////////////////////////

@@ -1579,8 +1579,6 @@ void cu_cp_impl::handle_transmission_of_handover_required()
 async_task<bool> cu_cp_impl::handle_new_rrc_handover_command(cu_cp_rrc_handover_command      command,
                                                              std::optional<xnc_peer_index_t> xnc_index)
 {
-  static constexpr std::chrono::milliseconds tng_reloc_overall_timeout{1000};
-
   const cu_cp_ue_index_t ue_index = command.ue_index;
 
   // Notify mobility manager metrics handler about the successful handover preparation.
@@ -1608,19 +1606,13 @@ async_task<bool> cu_cp_impl::handle_new_rrc_handover_command(cu_cp_rrc_handover_
     ue->set_xnc_peer_index(xnc_index.value());
   }
 
-  initialize_handover_ue_release_timer(
-      ue_index,
-      tng_reloc_overall_timeout,
-      cu_cp_ue_context_release_request{ue_index,
-                                       ue->get_up_resource_manager().get_pdu_sessions(),
-                                       ngap_cause_radio_network_t::tngrelocoverall_expiry});
-
   return launch_async<inter_cu_handover_source_routine>(std::move(command),
                                                         ue_mng,
                                                         du_db,
                                                         cu_up_db,
                                                         ngap->get_ngap_control_message_handler(),
                                                         xnap,
+                                                        *this,
                                                         mobility_mng,
                                                         logger);
 }
