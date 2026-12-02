@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
+#include "lib/scheduler/support/sched_result_helpers.h"
 #include "pucch_alloc_base_tester.h"
 #include "tests/ocudu_test_requirements.h"
 #include "uci_test_utils.h"
@@ -528,4 +529,74 @@ TEST_F(pucch_alloc_repetition_tdd_test, burst_skips_dl_only_slots_to_reach_the_n
   // No PUCCH grant should leak into the UL slot right after the burst.
   EXPECT_TRUE(
       test_helpers::find_ue_pucchs(t_bench.res_grid[18].result_reader().ul().pucchs().unsorted(), ue.crnti).empty());
+}
+
+///////   Test the grants reserved for the common HARQ-ACK of fallback UEs, with PUCCH repetition    ///////
+
+class pucch_alloc_repetition_reserve_test : public ::testing::Test, public pucch_allocator_base_test
+{
+public:
+  pucch_alloc_repetition_reserve_test() :
+    pucch_allocator_base_test({.pucch_ded_params       = make_rep_pucch_params(),
+                               .max_pucchs_per_slot    = max_pucchs,
+                               .max_ul_grants_per_slot = max_ul_grants,
+                               .ue_caps                = make_rep_supported_caps()}),
+    fallback_k1s(
+        t_bench.cell_cfg.init_bwp.ul.td_mapper().common_k1_candidates(t_bench.res_grid[t_bench.k0].slot.count()))
+  {
+  }
+
+protected:
+  void SetUp() override
+  {
+    ASSERT_NE(std::find(fallback_k1s.begin(), fallback_k1s.end(), k1_in_list()), fallback_k1s.end());
+    ASSERT_EQ(std::find(fallback_k1s.begin(), fallback_k1s.end(), k1_out_of_list()), fallback_k1s.end());
+    ASSERT_EQ(get_nof_ul_grants_reserved_for_common_pucch(max_pucchs, max_ul_grants), nof_reserved_grants);
+  }
+
+  unsigned k1_in_list() const { return default_k1; }
+  unsigned k1_out_of_list() const { return fallback_k1s.back() + 1U; }
+
+  // Fills the PUCCH slot of the given k1 with PUSCHs, until only the grants reserved for fallback are left.
+  void fill_slot_up_to_the_reserve(unsigned k1)
+  {
+    auto& slot_grid = t_bench.res_grid[t_bench.k0 + k1];
+    for (unsigned n = 0; n != max_ul_grants - nof_reserved_grants; ++n) {
+      ASSERT_NE(slot_grid.result_builder().ul().puschs().emplace_back(), nullptr);
+    }
+  }
+
+  std::optional<unsigned> alloc_ded_harq_ack_with_repetition(unsigned k1)
+  {
+    const ue& ue = t_bench.get_main_ue();
+    return t_bench.pucch_alloc.alloc_ded_harq_ack(t_bench.res_grid,
+                                                  ue.get_pcell().cfg(),
+                                                  t_bench.k0,
+                                                  k1,
+                                                  ue.get_pcell().ntn_koffset(),
+                                                  pucch_repetition_factor::n4);
+  }
+
+  static constexpr unsigned max_pucchs          = 16U;
+  static constexpr unsigned max_ul_grants       = 16U;
+  static constexpr unsigned nof_reserved_grants = 2U;
+
+  span<const uint8_t> fallback_k1s;
+};
+
+TEST_F(pucch_alloc_repetition_reserve_test, burst_anchored_outside_fallback_k1s_leaves_the_reserve_free)
+{
+  fill_slot_up_to_the_reserve(k1_out_of_list());
+
+  // The anchor slot only has the reserved grants left, so neither the burst nor a single-slot grant fits.
+  ASSERT_FALSE(alloc_ded_harq_ack_with_repetition(k1_out_of_list()).has_value());
+}
+
+TEST_F(pucch_alloc_repetition_reserve_test, burst_anchored_within_fallback_k1s_can_use_the_reserve)
+{
+  fill_slot_up_to_the_reserve(k1_in_list());
+
+  ASSERT_TRUE(alloc_ded_harq_ack_with_repetition(k1_in_list()).has_value());
+  const unsigned anchor = t_bench.k0 + k1_in_list();
+  expect_burst(t_bench, t_bench.get_main_ue(), {anchor, anchor + 1, anchor + 2, anchor + 3}, 1U);
 }

@@ -243,12 +243,14 @@ private:
   /// \param[in] anchor_delay Slot delay of the PUCCH occasion the burst must start at.
   /// \param[in] released_slots Slots whose PUCCH grants for this UE are released if the candidate gets committed, and
   /// which are therefore treated as free for this UE.
+  /// \param[in] reserve_for_fallback Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits.
   std::optional<harq_ack_burst_candidate> find_harq_ack_burst_candidate(cell_resource_allocator&     res_alloc,
                                                                         const ue_cell_configuration& ue_cell_cfg,
                                                                         const pucch_uci_bits&        bits,
                                                                         pucch_repetition_factor      max_rep_factor,
                                                                         unsigned                     anchor_delay,
-                                                                        span<const slot_point>       released_slots);
+                                                                        span<const slot_point>       released_slots,
+                                                                        bool reserve_for_fallback);
 
   /// \brief Determines the slots that a PUCCH transmission with \c nof_slots repetitions of a given resource, starting
   /// at the PUCCH occasion at \c anchor_delay, would be transmitted in.
@@ -257,13 +259,16 @@ private:
   /// host the resource; the UE skips over the slots that cannot and transmits the repetition later instead. The
   /// anchor slot, on the other hand, is dictated by the HARQ-ACK feedback timing and cannot be moved.
   ///
+  /// \param[in] reserve_for_fallback Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits.
+  ///
   /// \return The slots of the burst; \c std::nullopt if the resource cannot be used for all of them.
   std::optional<burst_slot_list> find_burst_slots(cell_resource_allocator& res_alloc,
                                                   const pucch_resource&    res,
                                                   unsigned                 nof_slots,
                                                   unsigned                 anchor_delay,
                                                   span<const slot_point>   released_slots,
-                                                  rnti_t                   rnti);
+                                                  rnti_t                   rnti,
+                                                  bool                     reserve_for_fallback);
 
   /// Allocates a HARQ-ACK-only PUCCH PDU carrying \c bits in every slot of a candidate burst.
   void commit_harq_ack_burst(cell_resource_allocator&        res_alloc,
@@ -307,10 +312,11 @@ private:
                                    const ue_grants*                    existing_ue_grants,
                                    const alloc_context&                alloc_ctx) const;
 
-  /// Returns whether there is space for new PUCCH grants in the given scheduler result.
+  /// \brief Returns whether there is space for new PUCCH grants in the given scheduler result.
+  /// \param[in] reserve_for_fallback Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits.
   bool is_there_space_for_new_pucch_grants(sched_slot_result_reader slot_result,
                                            unsigned                 nof_grants_to_allocate,
-                                           bool                     is_ded_harq_ack) const;
+                                           bool                     reserve_for_fallback) const;
 
   // \brief Ring of PUCCH allocations indexed by slot.
   circular_vector<slot_context, true> slots_ctx;
@@ -318,7 +324,7 @@ private:
   const cell_configuration& cell_cfg;
   const unsigned            max_pucch_grants_per_slot;
   const unsigned            max_ul_grants_per_slot;
-  /// Grants per slot that dedicated HARQ-ACK allocations cannot use.
+  /// Grants per slot that dedicated HARQ-ACK allocations, which fallback cannot precede, cannot use.
   const unsigned                                nof_reserved_common_grants;
   const cell_pucch_res_config&                  cell_resources;
   const pucch_resource_builder_params&          res_params;

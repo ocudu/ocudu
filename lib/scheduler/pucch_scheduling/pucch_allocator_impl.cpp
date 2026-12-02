@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "pucch_allocator_impl.h"
+#include "../config/time_domain_mapper.h"
 #include "../support/sched_result_helpers.h"
 #include "pucch_allocator_helpers.h"
 #include "pucch_collision_manager.h"
@@ -28,6 +29,8 @@ struct pucch_allocator_impl::alloc_context {
   alloc_type type;
   rnti_t     rnti;
   slot_point slot;
+  /// Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits for this allocation.
+  bool reserve_for_fallback = false;
 
   const char* type_str() const
   {
@@ -78,7 +81,7 @@ pucch_allocator_impl::pucch_allocator_impl(const cell_configuration& cell_cfg_,
   cell_cfg(cell_cfg_),
   max_pucch_grants_per_slot(max_pucchs_per_slot),
   max_ul_grants_per_slot(max_ul_grants_per_slot_),
-  nof_reserved_common_grants(get_nof_ul_grants_reserved_for_common_pucch(max_pucchs_per_slot)),
+  nof_reserved_common_grants(get_nof_ul_grants_reserved_for_common_pucch(max_pucchs_per_slot, max_ul_grants_per_slot_)),
   cell_resources(cell_cfg_.bwp_res[to_bwp_id(0)].ul().pucch),
   res_params(cell_cfg.params.init_bwp.pucch.resources),
   csi_report_cfg(get_csi_report_cfg(cell_cfg_.bwp_res[to_bwp_id(0)].dl())),
@@ -252,7 +255,16 @@ std::optional<unsigned> pucch_allocator_impl::alloc_ded_harq_ack(cell_resource_a
   const unsigned                anchor_delay     = res_alloc.cfg.ul_delay(k0 + k1 + ntn_koffset);
   cell_slot_resource_allocator& pucch_slot_alloc = res_alloc[anchor_delay];
   auto&                         slot_ctx         = slots_ctx[pucch_slot_alloc.slot.count()];
-  alloc_context alloc_ctx{alloc_context::alloc_type::ded_harq_ack, ue_cell_cfg.crnti, pucch_slot_alloc.slot};
+
+  // Fallback UEs are scheduled before the other UEs in a PDSCH slot. So, if fallback can use this k1 from this PDSCH
+  // slot, it had its chance at this PUCCH slot already, and the dedicated HARQ-ACK may use any grant left. Otherwise,
+  // fallback could not have reached the PUCCH slot yet, and the dedicated HARQ-ACK must leave the reserve free.
+  const span<const uint8_t> fallback_k1s =
+      cell_cfg.init_bwp.ul.td_mapper().common_k1_candidates(res_alloc[k0].slot.count());
+  const bool reserve_for_fallback = std::find(fallback_k1s.begin(), fallback_k1s.end(), k1) == fallback_k1s.end();
+
+  alloc_context alloc_ctx{
+      alloc_context::alloc_type::ded_harq_ack, ue_cell_cfg.crnti, pucch_slot_alloc.slot, reserve_for_fallback};
 
   ue_grants* existing_grants = slot_ctx.find_ue_grants(ue_cell_cfg.crnti);
   if (not can_allocate_pucch(pucch_slot_alloc, existing_grants, alloc_ctx)) {
@@ -630,7 +642,8 @@ pucch_allocator_impl::find_harq_ack_burst_candidate(cell_resource_allocator&    
                                                     const pucch_uci_bits&        bits,
                                                     pucch_repetition_factor      max_rep_factor,
                                                     unsigned                     anchor_delay,
-                                                    span<const slot_point>       released_slots)
+                                                    span<const slot_point>       released_slots,
+                                                    bool                         reserve_for_fallback)
 {
   // Repetition factors are static, per-PRI, cell-configured values. n1 is not searched here: a single-slot
   // transmission is not a repetition burst, and is allocated through the regular path instead, which also takes care
@@ -663,8 +676,13 @@ pucch_allocator_impl::find_harq_ack_burst_candidate(cell_resource_allocator&    
         continue;
       }
 
-      std::optional<burst_slot_list> slots = find_burst_slots(
-          res_alloc, res, static_cast<unsigned>(factor), anchor_delay, released_slots, ue_cell_cfg.crnti);
+      std::optional<burst_slot_list> slots = find_burst_slots(res_alloc,
+                                                              res,
+                                                              static_cast<unsigned>(factor),
+                                                              anchor_delay,
+                                                              released_slots,
+                                                              ue_cell_cfg.crnti,
+                                                              reserve_for_fallback);
       if (slots.has_value()) {
         return harq_ack_burst_candidate{.pri = pri, .slots = *slots};
       }
@@ -679,7 +697,8 @@ pucch_allocator_impl::find_burst_slots(cell_resource_allocator& res_alloc,
                                        unsigned                 nof_slots,
                                        unsigned                 anchor_delay,
                                        span<const slot_point>   released_slots,
-                                       rnti_t                   rnti)
+                                       rnti_t                   rnti,
+                                       bool                     reserve_for_fallback)
 {
   burst_slot_list slots;
   for (unsigned delay = anchor_delay; slots.size() != nof_slots and delay <= res_alloc.max_ul_slot_alloc_delay;
@@ -718,7 +737,7 @@ pucch_allocator_impl::find_burst_slots(cell_resource_allocator& res_alloc,
           std::any_of(sl.result_reader().ul().puschs().begin(),
                       sl.result_reader().ul().puschs().end(),
                       [rnti](const ul_sched_info& pusch) { return pusch.pusch_cfg.rnti == rnti; });
-      if (ue_has_pusch or not is_there_space_for_new_pucch_grants(sl.result_reader(), 1, true)) {
+      if (ue_has_pusch or not is_there_space_for_new_pucch_grants(sl.result_reader(), 1, reserve_for_fallback)) {
         return std::nullopt;
       }
     }
@@ -794,8 +813,8 @@ std::optional<unsigned> pucch_allocator_impl::try_alloc_harq_ack_burst(cell_reso
                                                                        span<const slot_point>       released_slots,
                                                                        const alloc_context&         alloc_ctx)
 {
-  const std::optional<harq_ack_burst_candidate> candidate =
-      find_harq_ack_burst_candidate(res_alloc, ue_cell_cfg, bits, max_rep_factor, anchor_delay, released_slots);
+  const std::optional<harq_ack_burst_candidate> candidate = find_harq_ack_burst_candidate(
+      res_alloc, ue_cell_cfg, bits, max_rep_factor, anchor_delay, released_slots, alloc_ctx.reserve_for_fallback);
   if (not candidate.has_value()) {
     return std::nullopt;
   }
@@ -900,9 +919,8 @@ pucch_allocator_impl::multiplex_and_allocate_pucch(cell_slot_resource_allocator&
   const unsigned nof_extra_grants = new_grants.nof_grants() >= old_grants.nof_grants(false)
                                         ? new_grants.nof_grants() - old_grants.nof_grants(false)
                                         : 0U;
-  if (not is_there_space_for_new_pucch_grants(pucch_slot_alloc.result_reader(),
-                                              nof_extra_grants,
-                                              alloc_ctx.type == alloc_context::alloc_type::ded_harq_ack)) {
+  if (not is_there_space_for_new_pucch_grants(
+          pucch_slot_alloc.result_reader(), nof_extra_grants, alloc_ctx.reserve_for_fallback)) {
     alloc_ctx.log_skipped_alloc(logger.info, "max number of UL/PUCCH grants reached");
     return std::nullopt;
   }
@@ -1277,7 +1295,7 @@ bool pucch_allocator_impl::can_allocate_fallback_pucch(const cell_slot_resource_
 
 bool pucch_allocator_impl::is_there_space_for_new_pucch_grants(sched_slot_result_reader slot_result,
                                                                unsigned                 nof_grants_to_allocate,
-                                                               bool                     is_ded_harq_ack) const
+                                                               bool                     reserve_for_fallback) const
 {
   if (nof_grants_to_allocate == 0) {
     return true;
@@ -1291,9 +1309,9 @@ bool pucch_allocator_impl::is_there_space_for_new_pucch_grants(sched_slot_result
       std::min(max_nof_pucch_grants,
                static_cast<int>(max_ul_grants_per_slot) - static_cast<int>(slot_result.ul().puschs().size()));
 
-  // Dedicated HARQ-ACK grants are allocated before the common HARQ-ACK grants of fallback UEs, which would otherwise
-  // find no grants left in slots loaded with dedicated PUCCHs.
-  if (is_ded_harq_ack) {
+  // Dedicated HARQ-ACK grants that fallback UEs cannot precede would otherwise leave no grants for the common HARQ-ACK
+  // of fallback UEs in slots loaded with dedicated PUCCHs.
+  if (reserve_for_fallback) {
     max_nof_pucch_grants -= static_cast<int>(nof_reserved_common_grants);
   }
 

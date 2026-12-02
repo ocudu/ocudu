@@ -17,13 +17,14 @@
 namespace ocudu {
 
 /// Number of PUCCH and UL grants per slot that only common PUCCH HARQ-ACK grants can use.
-inline unsigned get_nof_ul_grants_reserved_for_common_pucch(unsigned max_pucchs_per_slot)
+inline unsigned get_nof_ul_grants_reserved_for_common_pucch(unsigned max_pucchs_per_slot,
+                                                            unsigned max_ul_grants_per_slot)
 {
   // Fallback UEs reach a UL slot later than UEs in connected mode, as they are restricted to the k1 values of DCI
-  // format 1_0, so a few grants are kept for their HARQ-ACK. The reserve shrinks with the PUCCH limit, so that small
-  // limits are not dominated by it.
+  // format 1_0, so a few grants are kept for their HARQ-ACK. The reserve shrinks with the PUCCH and UL grant limits, so
+  // that small limits are not dominated by it.
   static constexpr unsigned max_reserved_grants = 4;
-  return std::min(max_reserved_grants, max_pucchs_per_slot / 8U);
+  return std::min({max_reserved_grants, max_pucchs_per_slot / 8U, max_ul_grants_per_slot / 8U});
 }
 
 /// Determine the space left for a new UCI PDU of a gived C-RNTI in the scheduler result.

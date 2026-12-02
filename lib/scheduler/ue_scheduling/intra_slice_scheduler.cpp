@@ -913,8 +913,8 @@ unsigned intra_slice_scheduler::max_puschs_to_alloc(const ul_ran_slice_candidate
 
   // The max UL grants-per-slot limit cannot be exceeded.
   // Note: The grants reserved for the common PUCCH HARQ-ACKs of fallback UEs are kept free.
-  const int nof_reserved_grants =
-      static_cast<int>(get_nof_ul_grants_reserved_for_common_pucch(expert_cfg.max_pucchs_per_slot));
+  const int nof_reserved_grants = static_cast<int>(
+      get_nof_ul_grants_reserved_for_common_pucch(expert_cfg.max_pucchs_per_slot, expert_cfg.max_ul_grants_per_slot));
   puschs_to_alloc = std::min(puschs_to_alloc,
                              static_cast<int>(expert_cfg.max_ul_grants_per_slot - pusch_res.ul().puschs().size() -
                                               pusch_res.ul().pucchs().size()) -
