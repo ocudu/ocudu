@@ -346,6 +346,27 @@ TEST_P(e2sm_kpm_indication, measurement_name_action_is_admitted)
   EXPECT_TRUE(e2sm_kpm_iface->action_supported(generate_e2sm_kpm_ric_action(definition)));
 }
 
+// The provider reports one Slice ID label per measurement, so a second label next to it is not admitted.
+TEST_P(e2sm_kpm_indication, slice_id_label_is_admitted_only_alone_in_its_measurement)
+{
+  e2sm_kpm_action_definition_s definition;
+  definition.ric_style_type = 1;
+  auto& format              = definition.action_definition_formats.set_action_definition_format1();
+  format.granul_period      = 10;
+  format.meas_info_list.resize(1);
+  auto& measurement = format.meas_info_list[0];
+  measurement.meas_type.set_meas_name().from_string("DRB.UEThpUl");
+  measurement.label_info_list.resize(1);
+  measurement.label_info_list[0].meas_label.slice_id_present = true;
+  measurement.label_info_list[0].meas_label.slice_id.sst.from_number(1);
+  EXPECT_TRUE(e2sm_kpm_iface->action_supported(generate_e2sm_kpm_ric_action(definition)));
+
+  measurement.label_info_list.resize(2);
+  measurement.label_info_list[1].meas_label.slice_id_present = true;
+  measurement.label_info_list[1].meas_label.slice_id.sst.from_number(2);
+  EXPECT_FALSE(e2sm_kpm_iface->action_supported(generate_e2sm_kpm_ric_action(definition)));
+}
+
 TEST_P(e2sm_kpm_indication, measurement_id_action_is_not_admitted)
 {
   e2sm_kpm_action_definition_s definition;

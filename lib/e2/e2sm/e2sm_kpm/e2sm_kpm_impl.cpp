@@ -99,6 +99,11 @@ bool e2sm_kpm_impl::process_action_def_meas_info_list(const meas_info_list_l&   
     std::string meas_identifier = meas_type.meas_name().to_string();
     for (uint32_t l = 0; l < meas_info_list[i].label_info_list.size(); l++) {
       const meas_label_s& meas_label = meas_info_list[i].label_info_list[l].meas_label;
+      // The provider reports a Slice ID label only when it is the only label of the measurement.
+      if (meas_label.slice_id_present and meas_info_list[i].label_info_list.size() > 1) {
+        logger.debug("The Slice ID label is only supported as the only label of a measurement -> do not admit action");
+        return false;
+      }
       if (du_meas_provider.is_metric_supported(meas_type, meas_label, level, cell_scope)) {
         admitted_value_type_labels[meas_identifier] = NO_LABEL;
       } else {

@@ -9,6 +9,20 @@ using namespace asn1::e2ap;
 using namespace asn1::e2sm;
 using namespace ocudu;
 
+/// Checks whether the label of a measurement is just a Slice ID (S-NSSAI).
+static bool is_slice_id_label(const meas_label_s& label)
+{
+  return label.slice_id_present and not label.no_label_present and not label.plmn_id_present and
+         not label.five_qi_present and not label.qfi_present and not label.qci_present and not label.qc_imax_present and
+         not label.qc_imin_present and not label.ar_pmax_present and not label.ar_pmin_present and
+         not label.bitrate_range_present and not label.layer_mu_mimo_present and not label.sum_present and
+         not label.dist_bin_x_present and not label.dist_bin_y_present and not label.dist_bin_z_present and
+         not label.pre_label_override_present and not label.start_end_ind_present and not label.min_present and
+         not label.max_present and not label.avg_present and not label.ssb_idx_present and
+         not label.non_go_b_b_fmode_idx_present and not label.mimo_mode_idx_present and
+         label.cell_global_id.get() == nullptr and label.beam_id.get() == nullptr;
+}
+
 e2sm_kpm_du_meas_provider_impl::e2sm_kpm_du_meas_provider_impl(odu::f1ap_ue_id_translator& f1ap_ue_id_translator_) :
   logger(ocudulog::fetch_basic_logger("E2SM-KPM")), f1ap_ue_id_provider(f1ap_ue_id_translator_)
 {
@@ -33,12 +47,12 @@ e2sm_kpm_du_meas_provider_impl::e2sm_kpm_du_meas_provider_impl(odu::f1ap_ue_id_t
   supported_metrics.emplace(
       "RRU.PrbUsedDl",
       e2sm_kpm_supported_metric_t{
-          NO_LABEL, E2_NODE_LEVEL | UE_LEVEL, true, &e2sm_kpm_du_meas_provider_impl::get_prb_used_dl});
+          NO_LABEL | SLICE_ID_LABEL, E2_NODE_LEVEL | UE_LEVEL, true, &e2sm_kpm_du_meas_provider_impl::get_prb_used_dl});
 
   supported_metrics.emplace(
       "RRU.PrbUsedUl",
       e2sm_kpm_supported_metric_t{
-          NO_LABEL, E2_NODE_LEVEL | UE_LEVEL, true, &e2sm_kpm_du_meas_provider_impl::get_prb_used_ul});
+          NO_LABEL | SLICE_ID_LABEL, E2_NODE_LEVEL | UE_LEVEL, true, &e2sm_kpm_du_meas_provider_impl::get_prb_used_ul});
 
   supported_metrics.emplace(
       "RRU.PrbTotDl",
@@ -141,6 +155,7 @@ void e2sm_kpm_du_meas_provider_impl::report_metrics(const scheduler_cell_metrics
   for (auto& ue_metric : cell_metrics.ue_metrics) {
     last_ue_metrics.push_back(ue_metric);
   }
+  last_slice_metrics = cell_metrics.slice_metrics;
   // Scheduler metrics are always delivered, RLC only when UEs are present to clear RLC history.
   clear_rlc_metrics();
 }
@@ -218,14 +233,19 @@ bool e2sm_kpm_du_meas_provider_impl::is_metric_supported(const asn1::e2sm::meas_
     logger.debug("Only measurement names are supported.");
     return false;
   }
-  if (!label.no_label_present) {
-    logger.debug("Currently only NO_LABEL metric supported.");
+  const bool slice_label = is_slice_id_label(label);
+  if ((!label.no_label_present and not slice_label) or (label.slice_id_present and not slice_label)) {
+    logger.debug("Currently only NO_LABEL and Slice ID labels are supported, and the Slice ID only on its own.");
+    return false;
+  }
+  if (slice_label and level == UE_LEVEL) {
+    logger.debug("The Slice ID label is not supported at UE level.");
     return false;
   }
 
   for (auto& metric : supported_metrics) {
     if (strcmp(meas_type.meas_name().to_string().c_str(), metric.first.c_str()) == 0) {
-      return true;
+      return not slice_label or (metric.second.supported_labels & SLICE_ID_LABEL) != 0;
     }
   }
 
@@ -444,13 +464,21 @@ bool e2sm_kpm_du_meas_provider_impl::get_prb_used_dl(const asn1::e2sm::label_inf
                                                      const std::optional<asn1::e2sm::cgi_c>       cell_global_id,
                                                      std::vector<asn1::e2sm::meas_record_item_c>& items)
 {
+  if (label_info_list.size() == 1 and is_slice_id_label(label_info_list[0].meas_label)) {
+    return get_slice_prb_used(label_info_list[0].meas_label.slice_id,
+                              ues,
+                              items,
+                              nof_dl_slots,
+                              &scheduler_slice_metrics::tot_pdsch_prbs_used);
+  }
+
   bool meas_collected = false;
   if (last_ue_metrics.empty()) {
     return handle_no_meas_data_available(ues, items, asn1::e2sm::meas_record_item_c::types::options::integer);
   }
   if ((label_info_list.size() > 1 or
        (label_info_list.size() == 1 and not label_info_list[0].meas_label.no_label_present))) {
-    logger.debug("Metric: RRU.PrbUsedDl supports only NO_LABEL label.");
+    logger.debug("Metric: RRU.PrbUsedDl supports only NO_LABEL and Slice ID labels.");
     return meas_collected;
   }
 
@@ -488,13 +516,21 @@ bool e2sm_kpm_du_meas_provider_impl::get_prb_used_ul(const asn1::e2sm::label_inf
                                                      const std::optional<asn1::e2sm::cgi_c>       cell_global_id,
                                                      std::vector<asn1::e2sm::meas_record_item_c>& items)
 {
+  if (label_info_list.size() == 1 and is_slice_id_label(label_info_list[0].meas_label)) {
+    return get_slice_prb_used(label_info_list[0].meas_label.slice_id,
+                              ues,
+                              items,
+                              nof_ul_slots,
+                              &scheduler_slice_metrics::tot_pusch_prbs_used);
+  }
+
   bool meas_collected = false;
   if (last_ue_metrics.empty()) {
     return handle_no_meas_data_available(ues, items, asn1::e2sm::meas_record_item_c::types::options::integer);
   }
   if ((label_info_list.size() > 1 or
        (label_info_list.size() == 1 and not label_info_list[0].meas_label.no_label_present))) {
-    logger.debug("Metric: RRU.PrbUsedUl supports only NO_LABEL label.");
+    logger.debug("Metric: RRU.PrbUsedUl supports only NO_LABEL and Slice ID labels.");
     return meas_collected;
   }
 
@@ -525,6 +561,44 @@ bool e2sm_kpm_du_meas_provider_impl::get_prb_used_ul(const asn1::e2sm::label_inf
   }
 
   return meas_collected;
+}
+
+bool e2sm_kpm_du_meas_provider_impl::get_slice_prb_used(const asn1::e2sm::s_nssai_s&                 slice_id,
+                                                        const std::vector<asn1::e2sm::ue_id_c>&      ues,
+                                                        std::vector<asn1::e2sm::meas_record_item_c>& items,
+                                                        unsigned                                     nof_slots,
+                                                        unsigned scheduler_slice_metrics::* tot_prbs_used)
+{
+  // The PRBs of a slice are reported for the whole cell, not for a UE.
+  if (not ues.empty()) {
+    logger.debug("Metric: PRBs used by a slice (Slice ID label) is not supported at UE level.");
+    return false;
+  }
+
+  // The scheduler reports a slice that has no UEs with zero PRBs, so a slice that is not reported does not exist.
+  // As per O-RAN.WG3.TS.E2SM-KPM-R005-v08.00 clause 8.3.11, a Slice ID with only the SST matches every SD of that SST,
+  // and an SD of 0xffffff (the default SD) matches only the slices without SD.
+  const slice_service_type            sst{static_cast<uint8_t>(slice_id.sst.to_number())};
+  std::optional<slice_differentiator> sd;
+  if (slice_id.sd_present) {
+    sd = slice_differentiator::create(slice_id.sd.to_number()).value();
+  }
+  std::optional<unsigned> slice_prbs;
+  for (const scheduler_slice_metrics& slice : last_slice_metrics) {
+    if (slice.member.has_value() and slice.member->s_nssai.sst == sst and
+        (not sd.has_value() or slice.member->s_nssai.sd == *sd)) {
+      slice_prbs = slice_prbs.value_or(0) + slice.*tot_prbs_used;
+    }
+  }
+
+  meas_record_item_c meas_record_item;
+  if (slice_prbs.has_value()) {
+    meas_record_item.set_integer() = nof_slots > 0 ? *slice_prbs / nof_slots : 0;
+  } else {
+    meas_record_item.set_no_value();
+  }
+  items.push_back(meas_record_item);
+  return true;
 }
 
 bool e2sm_kpm_du_meas_provider_impl::get_prb_use_perc_dl(const asn1::e2sm::label_info_list_l          label_info_list,

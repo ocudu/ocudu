@@ -93,6 +93,15 @@ private:
   metric_meas_getter_func_t get_prb_avail_ul;
   metric_meas_getter_func_t get_prb_used_dl;
   metric_meas_getter_func_t get_prb_used_ul;
+  /// \brief Gets the mean number of PRBs used by the slice of a Slice ID label, DL or UL depending on the arguments.
+  ///
+  /// The record has no value if the scheduler does not report a slice with that S-NSSAI.
+  bool get_slice_prb_used(const asn1::e2sm::s_nssai_s&                 slice_id,
+                          const std::vector<asn1::e2sm::ue_id_c>&      ues,
+                          std::vector<asn1::e2sm::meas_record_item_c>& items,
+                          unsigned                                     nof_slots,
+                          unsigned scheduler_slice_metrics::* tot_prbs_used);
+
   metric_meas_getter_func_t get_prb_use_perc_dl;
   metric_meas_getter_func_t get_prb_use_perc_ul;
   metric_meas_getter_func_t get_delay_ul;
@@ -112,6 +121,7 @@ private:
   unsigned                                           nof_ul_slots           = 0;
   unsigned                                           nof_ded_cell_preambles = 0;
   std::vector<scheduler_ue_metrics>                  last_ue_metrics;
+  std::vector<scheduler_slice_metrics>               last_slice_metrics;
   std::map<uint16_t, std::deque<rlc_metrics>>        ue_aggr_rlc_metrics;
   std::chrono::system_clock::time_point              last_rlc_metrics_clear_time = std::chrono::system_clock::now();
   size_t                                             max_rlc_metrics             = 1;
