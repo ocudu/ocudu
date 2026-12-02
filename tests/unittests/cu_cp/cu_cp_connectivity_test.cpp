@@ -915,6 +915,28 @@ TEST_F(
   ASSERT_TRUE(ret.has_value());
 }
 
+TEST_F(cu_cp_connectivity_test, when_cu_up_sends_e1ap_message_after_cu_cp_is_stopped_then_message_is_discarded)
+{
+  // Run NG setup to completion.
+  run_ng_setup();
+
+  // Setup CU-UP.
+  auto ret = connect_new_cu_up();
+  ASSERT_TRUE(ret.has_value());
+  unsigned cu_up_idx = ret.value();
+  ASSERT_TRUE(this->run_e1_setup(cu_up_idx));
+
+  // The CU-CP stop disconnects the CU-UP, while the E1 TNL association is still up.
+  get_cu_cp().stop();
+
+  // The CU-UP keeps sending E1AP PDUs while it tears down.
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_valid_cu_up_e1_setup_request());
+  run_on_cu_cp_worker([]() {});
+
+  e1ap_message e1ap_pdu;
+  ASSERT_FALSE(get_cu_up(cu_up_idx).try_pop_rx_pdu(e1ap_pdu));
+}
+
 TEST_F(cu_cp_connectivity_test,
        when_e1_release_request_is_received_and_no_ues_are_connected_then_release_response_is_sent)
 {

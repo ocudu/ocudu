@@ -53,6 +53,7 @@ public:
   {
     if (!connected()) {
       parent.logger.warning("Discarding CU-UP E1AP message. Cause: CU-UP connection has been closed.");
+      return;
     }
 
     // Forward message.
