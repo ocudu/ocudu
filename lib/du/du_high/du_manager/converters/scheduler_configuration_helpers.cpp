@@ -87,6 +87,7 @@ ocudu::odu::make_sched_cell_config_req(du_cell_index_t             cell_index,
 
   sched_cell_configuration_request_message sched_req{};
   sched_req.cell_index       = cell_index;
+  sched_req.nci              = du_cfg.nr_cgi.nci;
   sched_req.cell_group_index = (du_cell_group_index_t)cell_index; // No CA by default.
   sched_req.ran              = du_cfg.ran;
   sched_req.rrm              = rrm_cfg;

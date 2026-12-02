@@ -19,6 +19,7 @@ sched_config_helper::make_default_sched_cell_configuration_request(const cell_co
   config_helpers::cell_config_builder_params_extended params{params_input};
   sched_cell_configuration_request_message            sched_req{};
   sched_req.cell_index = to_du_cell_index(0);
+  sched_req.nci        = nr_cell_identity::create(gnb_id_t{411, 22}, 1).value();
   sched_req.ran        = config_helpers::make_default_ran_cell_config(params);
   sched_req.rrm        = make_cell_rrm_config(sched_req.ran);
 

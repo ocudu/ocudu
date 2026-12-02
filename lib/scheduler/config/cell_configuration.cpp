@@ -23,6 +23,7 @@ cell_configuration::cell_configuration(const scheduler_expert_config&           
   params(msg.ran),
   cell_index(msg.cell_index),
   cell_group_index(msg.cell_group_index),
+  nci(msg.nci),
   rrm_policy_members(msg.rrm_policy_members),
   max_nof_ue_contexts(msg.max_nof_ue_contexts),
   // Derived parameters.

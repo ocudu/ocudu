@@ -112,6 +112,26 @@ TEST_F(scheduler_metrics_handler_tester, metrics_sent_with_defined_periodicity)
   }
 }
 
+TEST_F(scheduler_metrics_handler_tester, reports_nci_even_when_cells_share_pci)
+{
+  auto request            = sched_config_helper::make_default_sched_cell_configuration_request();
+  request.cell_index      = to_du_cell_index(1);
+  request.nci             = nr_cell_identity::create(gnb_id_t{411, 22}, 2).value();
+  const auto* second_cell = cfg_mng.add_cell(request);
+  ASSERT_NE(second_cell, nullptr);
+  ASSERT_EQ(cell_cfg.params.pci, second_cell->params.pci);
+
+  test_scheduler_cell_metrics_notifier notifier;
+  notifier.period_slots = 1;
+  cell_metrics_handler second_metrics(*second_cell,
+                                      sched_cell_configuration_request_message::metrics_config{&notifier});
+  sched_result         result;
+  second_metrics.push_result(next_sl_tx, result, std::chrono::microseconds{0});
+  EXPECT_EQ(request.nci, notifier.last_report.nci);
+  EXPECT_NE(cell_cfg.nci, notifier.last_report.nci);
+  EXPECT_EQ(second_cell->params.pci, notifier.last_report.pci);
+}
+
 TEST_F(scheduler_metrics_handler_tester, when_ue_metrics_disabled_then_only_cell_metrics_are_reported)
 {
   test_scheduler_cell_metrics_notifier cell_only_notif;

@@ -8,6 +8,7 @@
 #include "ocudu/ran/drx_config.h"
 #include "ocudu/ran/du_types.h"
 #include "ocudu/ran/meas_gap_config.h"
+#include "ocudu/ran/nr_cell_identity.h"
 #include "ocudu/ran/rnti.h"
 #include "ocudu/ran/rrm.h"
 #include "ocudu/ran/slot_point.h"
@@ -36,6 +37,9 @@ struct sched_cell_configuration_request_message {
 
   /// Cell identifier internal to the DU.
   du_cell_index_t cell_index;
+
+  /// NCI of the cell, which identifies the cell in logs, traces and metrics.
+  nr_cell_identity nci;
 
   /// Cell group identifier internal to the DU.
   du_cell_group_index_t cell_group_index;

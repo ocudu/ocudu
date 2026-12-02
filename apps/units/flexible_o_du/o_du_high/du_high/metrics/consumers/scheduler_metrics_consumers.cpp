@@ -195,7 +195,7 @@ void scheduler_cell_metrics_consumer_log::handle_metric(const scheduler_metrics_
     // log cell-wide metrics
     fmt::format_to(
         std::back_inserter(buffer),
-        "Scheduler cell pci={} metrics:"
+        "Scheduler cell pci={} nci={:#x} metrics:"
         " total_dl_brate={}bps total_ul_brate={}bps nof_prbs={} nof_dl_slots={} nof_ul_slots={} "
         "total_prach_preambles={} "
         "two_step_prachs_detected={} "
@@ -208,6 +208,7 @@ void scheduler_cell_metrics_consumer_log::handle_metric(const scheduler_metrics_
         "late_ul_harqs={} "
         "pucch_tot_rb_usage_avg={:.3}",
         cell.pci,
+        cell.nci,
         float_to_eng_string(sum_dl_bitrate_kbps * 1e3, 2, false),
         float_to_eng_string(sum_ul_bitrate_kbps * 1e3, 2, false),
         cell.nof_prbs,

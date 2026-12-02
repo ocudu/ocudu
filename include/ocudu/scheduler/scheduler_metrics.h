@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ocudu/ran/du_types.h"
+#include "ocudu/ran/nr_cell_identity.h"
 #include "ocudu/ran/pci.h"
 #include "ocudu/ran/rnti.h"
 #include "ocudu/ran/rrm.h"
@@ -141,6 +142,8 @@ struct scheduler_cell_metrics {
   /// Maximum number of entries of \c slice_metrics: the RAN slices of the cell and those removed in the report period.
   static constexpr unsigned max_nof_slice_metrics = 2 * MAX_NOF_RAN_SLICE_IDS;
 
+  /// NCI of the cell for which the metrics are reported.
+  nr_cell_identity nci;
   /// Cell PCI for which the metrics are reported.
   pci_t pci;
   /// Slot at which the metrics started being tracked for this report.

@@ -36,6 +36,8 @@ public:
 
   const du_cell_index_t       cell_index;
   const du_cell_group_index_t cell_group_index;
+  /// NCI of the cell, which identifies the cell in logs, traces and metrics.
+  const nr_cell_identity nci;
   /// List of RRM Policy members configured for this cell.
   std::vector<slice_rrm_policy_config> rrm_policy_members;
   /// Number of UE contexts that the cell is expected to hold, including the UEs to be RRC Rejected.

@@ -496,6 +496,7 @@ void cell_metrics_handler::report_metrics()
   next_report->slice_metrics.insert(next_report->slice_metrics.end(), removed_slices.begin(), removed_slices.end());
   removed_slices.clear();
 
+  next_report->nci = cell_cfg.nci;
   next_report->pci = cell_cfg.params.pci;
   // The window of slots for a report should be [start, stop) = [last_slot_tx + 1 - period, last_slot_tx + 1).
   // e.g. if the report period is 10, and we are at slot 0.9 (the last slot of the report), then the start slot is
