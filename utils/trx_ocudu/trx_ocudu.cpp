@@ -660,6 +660,9 @@ int trx_driver_init(TRXState* s1)
   if (zmq_role_char != nullptr) {
     context.zmq_role = std::string(zmq_role_char);
     free(zmq_role_char);
+    if (context.factory_str != "zmq") {
+      ocudu_terminate("The zmq_role parameter is only supported by the zmq factory, not by {}.", context.factory_str);
+    }
   }
 
   // Parse logging level.

@@ -291,6 +291,25 @@ const std::vector<test_case_t> radio_zmq_validator_test_data = {
        return config;
      },
      "The device argument 'zmq_role' is set more than once.\n"},
+    {[] {
+       radio_configuration::radio config = radio_base_config;
+       config.args                       = "zmq_role=connect";
+       return config;
+     },
+     "The transmit socket connects in role connect and cannot use the wildcard host of tcp://*:1234.\n"},
+    {[] {
+       radio_configuration::radio config               = radio_base_config;
+       config.rx_streams.front().channels.front().args = "tcp://*:1235";
+       return config;
+     },
+     "The receive socket connects in role legacy and cannot use the wildcard host of tcp://*:1235.\n"},
+    {[] {
+       radio_configuration::radio config               = radio_base_config;
+       config.args                                     = "zmq_role=listen";
+       config.rx_streams.front().channels.front().args = "tcp://*:1235";
+       return config;
+     },
+     ""},
 };
 
 class RadioZmqValidatorFixture : public ::testing::TestWithParam<test_case_t>

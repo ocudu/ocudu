@@ -53,9 +53,9 @@ public:
   struct channel_description {
     /// Indicates the socket type.
     int socket_type;
-    /// Indicates whether the sockets bind or connect.
+    /// Indicates whether the socket binds or connects.
     radio_zmq_role role;
-    /// Indicates the address to bind.
+    /// Indicates the address to bind or connect.
     std::string address;
     /// Stream identifier.
     unsigned stream_id;

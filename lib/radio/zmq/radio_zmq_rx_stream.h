@@ -38,7 +38,7 @@ public:
     int socket_type;
     /// Indicates whether the sockets bind or connect.
     radio_zmq_role role;
-    /// Indicates the addresses to bind. The number of elements indicate the number of channels.
+    /// Indicates the addresses to bind or connect. The number of elements indicates the number of channels.
     std::vector<std::string> address;
     /// Stream identifier.
     unsigned stream_id;

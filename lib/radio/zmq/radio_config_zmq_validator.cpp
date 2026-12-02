@@ -97,6 +97,23 @@ static bool validate_stream(const radio_configuration::stream& stream)
   return true;
 }
 
+static bool
+validate_connect_addresses(const radio_configuration::stream& stream, const char* socket_name, radio_zmq_role role)
+{
+  // A wildcard host is only meaningful for a socket that binds.
+  for (const radio_configuration::channel& channel : stream.channels) {
+    if (channel.args.rfind("tcp://*:", 0) == 0) {
+      fmt::print("The {} socket connects in role {} and cannot use the wildcard host of {}.\n",
+                 socket_name,
+                 to_string(role),
+                 channel.args);
+      return false;
+    }
+  }
+
+  return true;
+}
+
 static bool validate_sampling_rate(double sampling_rate)
 {
   if (!std::isnormal(sampling_rate)) {
@@ -145,14 +162,22 @@ bool radio_config_zmq_config_validator::is_configuration_valid(const radio_confi
     return false;
   }
 
+  bool tx_connects = (role == radio_zmq_role::connect);
   for (const radio_configuration::stream& tx_stream : config.tx_streams) {
     if (!validate_stream(tx_stream)) {
       return false;
     }
+    if (tx_connects && !validate_connect_addresses(tx_stream, "transmit", role)) {
+      return false;
+    }
   }
 
+  bool rx_connects = (role != radio_zmq_role::listen);
   for (const radio_configuration::stream& rx_stream : config.rx_streams) {
     if (!validate_stream(rx_stream)) {
+      return false;
+    }
+    if (rx_connects && !validate_connect_addresses(rx_stream, "receive", role)) {
       return false;
     }
   }

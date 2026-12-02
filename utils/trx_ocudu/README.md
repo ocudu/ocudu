@@ -116,3 +116,4 @@ ru_sdr:
 ```
 
 An invalid or repeated `zmq_role` stops the gNB at configuration validation and makes the UE fail to start its session.
+A connecting port with a wildcard host, such as `tcp://*:5000`, also stops the gNB at configuration validation.
