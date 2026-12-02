@@ -250,11 +250,63 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
     upper_cn.on_resume_required();
   }
 
-  if (buffering) {
+  if (buffering || target_fwd_st == target_forwarding_st::buffering ||
+      target_fwd_st == target_forwarding_st::forwarding) {
     buffer_regular_sdu(std::move(buf));
     return;
   }
 
+  handle_sdu_impl(std::move(buf), std::nullopt);
+}
+
+void pdcp_entity_tx::handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> forward_sn)
+{
+  // Target forwarding buffering in place.
+  if (target_fwd_st == target_forwarding_st::buffering) {
+    buffer_forwarded_sdu(std::move(buf), forward_sn);
+    return;
+  }
+
+  // Forwarding finished, drop any incoming PDUs.
+  if (target_fwd_st == target_forwarding_st::not_forwarding) {
+    return;
+  }
+
+  if (not forward_sn) {
+    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={}", buf.length());
+  } else {
+    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={} sn={}", buf.length(), *forward_sn);
+  }
+
+  if (forward_sn.has_value()) {
+    expected<uint32_t> fwd_count = estimate_forwarded_sdu_count(*forward_sn);
+    if (!fwd_count.has_value()) {
+      logger.log_warning(
+          "Dropping forwarded SDU. Cause COUNT larger then TX_NEXT. sn={} tx_next={}", *forward_sn, st.tx_next);
+      metrics.add_lost_sdus(1);
+      return;
+    }
+    uint32_t pdu_count = fwd_count.value();
+    logger.log_debug("Forwarding SDU with estimated count={}", pdu_count);
+
+    // Update the PDCP state to the first forwarded SDU.
+    if (not fwd_state_updated) {
+      st.tx_next_ack     = pdu_count;
+      st.tx_trans        = pdu_count;
+      st.tx_trans_crypto = pdu_count;
+      st.tx_reord_crypto = pdu_count;
+      fwd_state_updated  = true;
+      logger.log_debug("Updated PDCP from forwarded SDU. st=[{}]", st);
+    }
+    handle_sdu_impl(std::move(buf), pdu_count);
+  } else {
+    logger.log_debug("Forwarding SDU without COUNT");
+    handle_sdu_impl(std::move(buf), std::nullopt);
+  }
+}
+
+void pdcp_entity_tx::handle_sdu_impl(byte_buffer buf, std::optional<uint32_t> fwd_count)
+{
   trace_point                           tx_tp           = up_tracer.now();
   std::chrono::steady_clock::time_point time_of_arrival = std::chrono::steady_clock::now();
 
@@ -283,9 +335,14 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
     }
   }
 
-  /// If this is a forwarded SDU, we need to estimate the COUNT
+  /// If this is a forwarded SDU with SN, we need to use the provided COUNT.
+  /// Otherwise, use the next available SN.
   uint32_t pdu_count;
-  pdu_count = st.tx_next;
+  if (not fwd_count.has_value()) {
+    pdu_count = st.tx_next;
+  } else {
+    pdu_count = *fwd_count;
+  }
 
   // The PDCP is not allowed to use the same COUNT value more than once for a given security key,
   // see TS 38.331, section 5.3.1.2. To avoid this, we notify the RRC once we exceed a "maximum"
@@ -321,7 +378,7 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
       .sdu                   = {}, // we will store a copy of the SDU here later if required.
       .count                 = pdu_count,
       .time_of_arrival       = time_of_arrival,
-      .tick_point_of_arrival = {} // set later only for finite discard timer
+      .tick_point_of_arrival = {}, // set later only for finite discard timer
   };
 
   // Start discard timer, if required.
@@ -375,16 +432,20 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
   }
 
   /// Prepare buffer info struct to pass to crypto executor.
-  pdcp_tx_buffer_info buf_info{.is_retx = false,
-                               .retx_id = retransmit_id,
-                               .count   = pdu_count,
-                               .buf     = std::move(buf),
-                               .token   = pdcp_crypto_token(token_mngr)};
+  pdcp_tx_buffer_info buf_info{
+      .is_retx = false,
+      .retx_id = retransmit_id,
+      .count   = pdu_count,
+      .buf     = std::move(buf),
+      .token   = pdcp_crypto_token(token_mngr),
+  };
 
   // Increment TX_NEXT. We do this before passing the SDU+Header
   // to the crypto executor, so that the reordering function has the updated state.
   // This only done for regular SDUs, not forwarded SDUs.
-  st.tx_next++;
+  if (not fwd_count.has_value()) {
+    st.tx_next++;
+  }
 
   // Apply security in crypto executor
   auto fn = [this, buf_info = std::move(buf_info)]() mutable { apply_security(std::move(buf_info)); };
@@ -395,7 +456,6 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
 
   up_tracer << trace_event{"pdcp_tx_pdu", tx_tp};
 }
-
 void pdcp_entity_tx::apply_reordering(pdcp_tx_buffer_info buf_info)
 {
   if (OCUDU_UNLIKELY(stopped)) {
@@ -480,49 +540,6 @@ void pdcp_entity_tx::apply_reordering(pdcp_tx_buffer_info buf_info)
     st.tx_reord_crypto = st.tx_next;
     crypto_reordering_timer.run();
     logger.log_debug("Started t-Reordering.");
-  }
-}
-
-void pdcp_entity_tx::handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> forward_sn)
-{
-  if (not forward_sn) {
-    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={}", buf.length());
-  } else {
-    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={} sn={}", buf.length(), *forward_sn);
-  }
-
-  // Target forwarding buffering in place.
-  if (target_fwd_st == target_forwarding_st::buffering) {
-    if (not forward_sn.has_value()) {
-      // TODO we should use the same buffer for forwarded SDUs with SN and without.
-      buffer_regular_sdu(std::move(buf));
-    } else {
-      buffer_forwarded_sdu(std::move(buf), *forward_sn);
-    }
-    return;
-  }
-
-  uint32_t pdu_count;
-  if (forward_sn.has_value()) {
-    expected<uint32_t> fwd_count = estimate_forwarded_sdu_count(*forward_sn);
-    if (!fwd_count.has_value()) {
-      logger.log_warning(
-          "Dropping forwarded SDU. Cause COUNT larger then TX_NEXT. sn={} tx_next={}", *forward_sn, st.tx_next);
-      metrics.add_lost_sdus(1);
-      return;
-    }
-    pdu_count = fwd_count.value();
-    logger.log_debug("Forwarding SDU with estimated count={}", pdu_count);
-
-    // Update the PDCP state to the first forwarded SDU.
-    if (not fwd_state_updated) {
-      st.tx_next_ack     = pdu_count;
-      st.tx_trans        = pdu_count;
-      st.tx_trans_crypto = pdu_count;
-      st.tx_reord_crypto = pdu_count;
-      fwd_state_updated  = true;
-      logger.log_debug("Updated PDCP from forwarded SDU. st=[{}]", st);
-    }
   }
 }
 
@@ -1658,7 +1675,7 @@ void pdcp_entity_tx::buffer_regular_sdu(byte_buffer buf)
   }
 }
 
-void pdcp_entity_tx::buffer_forwarded_sdu(byte_buffer buf, uint32_t sn)
+void pdcp_entity_tx::buffer_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> sn)
 {
   if (not forward_buffer.try_push(forward_sdu_info{std::move(buf), sn})) {
     if (cfg.custom.warn_on_drop) {
@@ -1668,6 +1685,12 @@ void pdcp_entity_tx::buffer_forwarded_sdu(byte_buffer buf, uint32_t sn)
     }
     metrics.add_lost_sdus(1);
     return;
+  }
+
+  if (not sn) {
+    logger.log_debug(buf.begin(), buf.end(), "Buffered forwarded SDU. sdu_len={}", buf.length());
+  } else {
+    logger.log_debug(buf.begin(), buf.end(), "Buffered forwarded SDU. sdu_len={} sn={}", buf.length(), *sn);
   }
 }
 
@@ -1712,6 +1735,17 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
   }
   st = {count, count, count, count, count};
   logger.log_info("Setted PDCP TX state. {}", st);
+
+  if (target_fwd_st == target_forwarding_st::buffering) {
+    target_fwd_st = target_forwarding_st::forwarding;
+  }
+
+  /// Now that we have the state set correctly, we can flush the forward buffer.
+  while (not forward_buffer.empty()) {
+    forward_sdu_info fwd = std::move(forward_buffer.top());
+    forward_buffer.pop();
+    handle_forwarded_sdu(std::move(fwd.buf), fwd.sn);
+  }
 }
 
 void pdcp_entity_tx::handle_end_marker()
@@ -1732,10 +1766,11 @@ void pdcp_entity_tx::start_target_dl_forwarding()
 void pdcp_entity_tx::stop_target_dl_forwarding()
 {
   fmt::println("Target got end-marker!!!");
-  while (not forward_buffer.empty()) {
-    forward_sdu_info fwd = std::move(forward_buffer.top());
-    forward_buffer.pop();
-    handle_forwarded_sdu(std::move(fwd.buf), fwd.sn);
-  }
   target_fwd_st = target_forwarding_st::not_forwarding;
+  /// Finished forwarding. Flush buffer for NG-U PDUs.
+  while (not sdu_buffer.empty()) {
+    byte_buffer buf = std::move(sdu_buffer.top());
+    sdu_buffer.pop();
+    handle_sdu(std::move(buf));
+  }
 }

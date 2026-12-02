@@ -230,7 +230,7 @@ public:
   // Buffering helpers.
   //
   void buffer_regular_sdu(byte_buffer buf);
-  void buffer_forwarded_sdu(byte_buffer buf, uint32_t sn);
+  void buffer_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> sn);
 
   /*
    * Testing helpers
@@ -321,11 +321,14 @@ private:
   ring_buffer<byte_buffer> sdu_buffer{2048};
 
   struct forward_sdu_info {
-    byte_buffer buf;
-    uint32_t    sn;
+    byte_buffer             buf;
+    std::optional<uint32_t> sn;
   };
   ring_buffer<forward_sdu_info> forward_buffer{2048};
   bool                          fwd_state_updated = false;
+
+  /// Common code for both forwarded SDUs and regular SDUs.
+  void handle_sdu_impl(byte_buffer sdu, std::optional<uint32_t> pdu_count);
 
   /// Apply ciphering and integrity protection to SDU+header buffer.
   /// It will pass this buffer to the crypto engine for parallization.

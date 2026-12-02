@@ -64,7 +64,6 @@ TEST_P(pdcp_tx_forward_test, when_forward_sdu_has_valid_sn_pdu_is_forwarded)
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
 
   // When forwarding is enabled, the PDCP will buffer SDUs until forwarding is finished.
-  pdcp_tx->begin_buffering();
   pdcp_tx->start_target_dl_forwarding();
 
   // State the PDCP will be set to.
@@ -104,17 +103,30 @@ TEST_P(pdcp_tx_forward_test, when_forward_sdu_has_valid_sn_pdu_is_forwarded)
   FLUSH_AND_ASSERT_EQ(0, pdcp_tx->nof_pdus_in_window());
   FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
-  // End the buffering. Buffered forwarded and regular SDUs should be flushed.
+  // Set the state of the PDCP forwarded from the source.
+  // Forwarded SDUs can be flushed now.
   pdcp_tx->set_count(fwd_count_info);
-  pdcp_tx->end_buffering();
 
   wait_pending_crypto();
   worker.run_pending_tasks();
 
   // We comput the size of the TX window as TX_NEXT - TX_NEXT_ACK.
-  // This is should be the COUNT set plus nof_sdus.
-  // FLUSH_AND_ASSERT_EQ(fwd_count_info.sn + n_pdus, pdcp_tx->nof_pdus_in_window());
-  // FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_fwd_pdus + n_pdus);
+  // This is should be the COUNT that was set, plus the SDUs without SN that were forwarded.
+  FLUSH_AND_ASSERT_EQ(fwd_count_info.sn + n_fwd_pdus_without_sn, pdcp_tx->nof_pdus_in_window());
+  // The forwarded SNs should be the number of forwarded SDUs plus the SDUs without SN.
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_fwd_pdus + n_fwd_pdus_without_sn);
+
+  // Finish the forwarding. Buffered NG-U PDUs should be flushed now.
+  pdcp_tx->stop_target_dl_forwarding();
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  // We comput the size of the TX window as TX_NEXT - TX_NEXT_ACK.
+  // This is should be the COUNT that was set, plus the SDUs without SN that were forwarded and the NG-U SDUs that were
+  // received.
+  FLUSH_AND_ASSERT_EQ(fwd_count_info.sn + n_fwd_pdus_without_sn + n_ngu_pdus, pdcp_tx->nof_pdus_in_window());
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_fwd_pdus + n_fwd_pdus_without_sn + n_ngu_pdus);
 
   EXPECT_EQ(test_spy.get_warning_counter(), n_invalid_fwd_pdus);
   EXPECT_EQ(test_spy.get_error_counter(), 0);
