@@ -60,9 +60,15 @@ struct srs_estimator_geometry {
   unsigned scs_khz = 0;
   /// Size of the transform the correlation runs through.
   unsigned dft_size = 0;
-  /// Number of correlation lags the time alignment is searched over, or zero to search the whole.
+  /// \brief Number of correlation lags computed directly, or zero to transform the whole.
+  ///
+  /// A window under half of \ref dft_size correlates the lags [-correlation_window_size,
+  /// correlation_window_size) directly and leaves the rest of the transform uncomputed. It has to
+  /// hold the lags \ref ta_max_samples searches and the lags past them the peak is fitted over.
   unsigned correlation_window_size = 0;
-  /// Largest time alignment the search reports, in samples.
+  /// \brief Largest time alignment the search reports, in samples.
+  ///
+  /// The search covers the lags [-ta_max_samples, ta_max_samples).
   unsigned ta_max_samples = 0;
   /// The sounding of each transmit port starts on its own subcarrier rather than sharing one.
   bool interleaved_pilots = false;

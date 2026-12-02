@@ -229,6 +229,12 @@ bool uses_windowed_correlation(const srs_estimator_config_t& cfg)
   return (cfg.correlation_window_size > 0) && (cfg.correlation_window_size * 2 < cfg.dft_size);
 }
 
+/// Number of taps the time alignment fits the correlation peak with.
+__host__ __device__ int nof_fractional_peak_taps(const srs_estimator_config_t& cfg)
+{
+  return (cfg.ta_max_samples > 2) ? 5 : 3;
+}
+
 bool validate_config(const srs_estimator_config_t& cfg)
 {
   if (cfg.nof_rx_ports <= 0 || cfg.nof_rx_ports > SRS_ESTIMATOR_MAX_RX_PORTS) {
@@ -262,6 +268,14 @@ bool validate_config(const srs_estimator_config_t& cfg)
     return false;
   }
   if (cfg.ta_max_samples <= 0 || cfg.ta_max_samples > cfg.dft_size / 2) {
+    return false;
+  }
+  // The time alignment scans the lags [-ta_max_samples, ta_max_samples) and fits the peak it
+  // selects over a stencil reaching half of its taps further. The windowed correlation computes
+  // the lags [-correlation_window_size, correlation_window_size) and nothing writes the rest, so
+  // the window has to hold the scan and the stencil both.
+  if (uses_windowed_correlation(cfg) &&
+      (cfg.ta_max_samples + nof_fractional_peak_taps(cfg) / 2 > cfg.correlation_window_size)) {
     return false;
   }
   // The inverse transform path packs the sequence of a port pair into a block of dft_size, so a
@@ -650,7 +664,7 @@ __global__ void srs_estimate_ta_kernel(const float* __restrict__ d_correlation,
       idx = delay_indices[0];
     }
 
-    int   nof_taps                = (window > 2) ? 5 : 3;
+    int   nof_taps                = nof_fractional_peak_taps(cfg);
     float fractional_sample_index = srs_fractional_peak(correlation, cfg.dft_size, idx, nof_taps);
     // The factors are converted before they are multiplied: 4096 at 120 kHz over a comb of 8 is
     // beyond what an int holds.

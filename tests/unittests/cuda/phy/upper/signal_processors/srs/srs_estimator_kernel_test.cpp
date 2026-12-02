@@ -307,6 +307,40 @@ TEST_F(srs_estimator_kernel_test, a_sounding_that_leaves_the_noise_no_observatio
   EXPECT_FALSE(gpu.configure(geometry, span<const cf_t>(sequences.data(), 2), stream).has_value());
 }
 
+TEST_F(srs_estimator_kernel_test, a_correlation_window_short_of_the_time_alignment_search_is_rejected)
+{
+  srs_resource_configuration resource = make_resource(2);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 2, 2, sequences);
+
+  cuda::srs_estimator_geometry valid = make_geometry(resource, 2, 2);
+  ASSERT_TRUE(gpu.configure(valid, span<const cf_t>(sequences), stream).has_value());
+
+  // The windowed correlation computes the lags the window holds and nothing writes the rest. A
+  // search this wide is fitted over a stencil of 5 taps, so it reads 2 lags past the one it
+  // selects, and a window holding only the search leaves that fit reading lags never written.
+  cuda::srs_estimator_geometry window_under_search = valid;
+  window_under_search.correlation_window_size      = valid.ta_max_samples;
+  EXPECT_FALSE(gpu.configure(window_under_search, span<const cf_t>(sequences), stream).has_value());
+
+  window_under_search.correlation_window_size = valid.ta_max_samples + 1;
+  EXPECT_FALSE(gpu.configure(window_under_search, span<const cf_t>(sequences), stream).has_value());
+
+  // A window holding the search and the stencil both is accepted, so the rejection rests on the
+  // relation rather than on the windowed path itself.
+  window_under_search.correlation_window_size = valid.ta_max_samples + 2;
+  EXPECT_TRUE(gpu.configure(window_under_search, span<const cf_t>(sequences), stream).has_value());
+
+  // A search of 2 lags or fewer is fitted over 3 taps, which asks the window for 1 lag past it.
+  cuda::srs_estimator_geometry short_search = valid;
+  short_search.ta_max_samples               = 2;
+  short_search.correlation_window_size      = 2;
+  EXPECT_FALSE(gpu.configure(short_search, span<const cf_t>(sequences), stream).has_value());
+
+  short_search.correlation_window_size = 3;
+  EXPECT_TRUE(gpu.configure(short_search, span<const cf_t>(sequences), stream).has_value());
+}
+
 TEST_F(srs_estimator_kernel_test, estimating_without_a_configuration_is_reported)
 {
   cuda::cuda_expected<cuda::srs_estimator_backend> created = cuda::srs_estimator_backend::create();
