@@ -530,7 +530,6 @@ drb_setup_result pdu_session_manager_impl::handle_drb_to_setup_item(pdu_session&
       // Both forwarded PDUs and new PDUs will be buffered. This is only done for AM, as in UM the PDCP state is reset
       // and there is no forwarding of SDUs with PDCP SN.
       if (drb_to_setup.pdcp_cfg.rlc_mod == pdcp_rlc_mode::am) {
-        new_drb->pdcp->get_tx_upper_control_interface().begin_buffering();
         new_drb->pdcp->get_tx_upper_control_interface().start_target_dl_forwarding();
       }
 
@@ -706,13 +705,10 @@ pdu_session_manager_impl::modify_pdu_session(const e1ap_pdu_session_res_to_modif
       pdcp_count_info tx_count;
       tx_count.sn  = drb_to_mod.pdcp_sn_status_info.value().pdcp_status_transfer_dl.pdcp_sn;
       tx_count.hfn = drb_to_mod.pdcp_sn_status_info.value().pdcp_status_transfer_dl.hfn;
-      pdcp_tx_ctrl.set_count(tx_count);
-
       // We are now leaving forwarding mode, as we have the correct state now. Stop buffering and flush the buffered
       // SDUs. Forwarded SDUs are flushed first, fresh ones after. Only necessary for AM bearers.
-      if (pdcp_tx_ctrl.get_rlc_mode() == pdcp_rlc_mode::am) {
-        pdcp_tx_ctrl.end_buffering();
-      }
+      // NG-U PDUs are still buffered until the end-marker is received.
+      pdcp_tx_ctrl.set_count(tx_count);
     }
 
     // Start DL data forwarding from source UP to target.
