@@ -7,6 +7,7 @@
 #include "lib/f1ap/f1ap_asn1_utils.h"
 #include "test_doubles/f1ap/f1ap_test_messages.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/asn1/f1ap/common.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents.h"
 #include "ocudu/support/async/async_task.h"
 #include "ocudu/support/async/async_test_utils.h"
@@ -53,6 +54,51 @@ TEST_F(f1ap_du_test, when_f1_setup_response_received_then_du_connected)
   ASSERT_TRUE(t.ready());
   ASSERT_TRUE(t.get().has_value());
   ASSERT_EQ(t.get().value().cells_to_activate.size(), f1_setup_req->gnb_du_served_cells_list.size());
+}
+
+/// Test that a cell to activate with an invalid PLMN in the F1 Setup Response is ignored.
+TEST_F(f1ap_du_test, when_f1_setup_response_has_cell_to_activate_with_invalid_plmn_then_cell_is_ignored)
+{
+  ASSERT_TRUE(f1ap->connect_to_cu_cp());
+  f1_setup_request_message            request_msg = generate_f1_setup_request_message();
+  async_task<f1_setup_result>         t           = f1ap->handle_f1_setup_request(request_msg);
+  lazy_task_launcher<f1_setup_result> t_launcher(t);
+  ASSERT_FALSE(t.ready());
+
+  // Action: F1 Setup Response with a non-BCD PLMN in the cell to activate.
+  f1ap_message f1_setup_response = test_helpers::generate_f1_setup_response(f1c_gw.last_tx_pdu());
+  auto&        resp              = f1_setup_response.pdu.successful_outcome().value.f1_setup_resp();
+  ASSERT_EQ(resp->cells_to_be_activ_list.size(), 1U);
+  resp->cells_to_be_activ_list[0]->cells_to_be_activ_list_item().nr_cgi.plmn_id.from_string("ffffff");
+  f1ap->handle_message(f1_setup_response);
+
+  // Status: The procedure succeeds without the invalid cell.
+  ASSERT_TRUE(t.ready());
+  ASSERT_TRUE(t.get().has_value());
+  ASSERT_TRUE(t.get().value().cells_to_activate.empty());
+}
+
+/// Test that an unsuccessful outcome of an unexpected type fails the F1 Setup procedure.
+TEST_F(f1ap_du_test, when_f1_setup_answered_with_unexpected_unsuccessful_outcome_then_procedure_fails)
+{
+  ASSERT_TRUE(f1ap->connect_to_cu_cp());
+  f1_setup_request_message            request_msg = generate_f1_setup_request_message();
+  async_task<f1_setup_result>         t           = f1ap->handle_f1_setup_request(request_msg);
+  lazy_task_launcher<f1_setup_result> t_launcher(t);
+  ASSERT_FALSE(t.ready());
+
+  // Action: gNB-CU Configuration Update Failure with the F1 Setup transaction ID.
+  const uint8_t transaction_id = f1c_gw.last_tx_pdu().pdu.init_msg().value.f1_setup_request()->transaction_id;
+  f1ap_message  fail_msg;
+  fail_msg.pdu.set_unsuccessful_outcome().load_info_obj(ASN1_F1AP_ID_GNB_CU_CFG_UPD);
+  auto& fail                   = fail_msg.pdu.unsuccessful_outcome().value.gnb_cu_cfg_upd_fail();
+  fail->transaction_id         = transaction_id;
+  fail->cause.set_misc().value = asn1::f1ap::cause_misc_opts::unspecified;
+  f1ap->handle_message(fail_msg);
+
+  ASSERT_TRUE(t.ready());
+  ASSERT_FALSE(t.get().has_value());
+  ASSERT_EQ(t.get().error().result, f1_setup_failure::result_code::invalid_response);
 }
 
 /// Test that a cell with more than 6 PLMNs reports PLMNs 7 onwards in the Extended Served PLMNs List.

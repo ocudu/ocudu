@@ -141,8 +141,10 @@ f1_setup_result f1ap_du_setup_procedure::create_f1_setup_result()
 
   if (not validate_f1_response(cu_pdu_response)) {
     // Response content is invalid.
-    logger.error(
-        "{}: Received PDU with unexpected PDU type {}", name(), cu_pdu_response.value().value.type().to_string());
+    logger.error("{}: Received PDU with unexpected PDU type {}",
+                 name(),
+                 cu_pdu_response.has_value() ? cu_pdu_response.value().value.type().to_string()
+                                             : cu_pdu_response.error().value.type().to_string());
     f1_setup_failure fail{};
     fail.result   = f1_setup_failure::result_code::invalid_response;
     du_ctxt.du_id = gnb_du_id_t::invalid;
@@ -196,11 +198,18 @@ f1_setup_result f1ap_du_setup_procedure::create_f1_setup_result()
                                                       request.served_cells[i].cell_info.ntn_link_rtt});
   }
   if (asn1_success.cells_to_be_activ_list_present) {
-    success.cells_to_activate.resize(asn1_success.cells_to_be_activ_list.size());
-    for (unsigned i = 0, sz = asn1_success.cells_to_be_activ_list.size(); i != sz; ++i) {
-      auto&               asn1_cell    = asn1_success.cells_to_be_activ_list[i]->cells_to_be_activ_list_item();
-      nr_cell_global_id_t cgi          = cgi_from_asn1(asn1_cell.nr_cgi).value();
-      success.cells_to_activate[i].cgi = cgi;
+    success.cells_to_activate.reserve(asn1_success.cells_to_be_activ_list.size());
+    for (const auto& item : asn1_success.cells_to_be_activ_list) {
+      const auto&                   asn1_cell = item->cells_to_be_activ_list_item();
+      expected<nr_cell_global_id_t> cgi       = cgi_from_asn1(asn1_cell.nr_cgi);
+      if (not cgi.has_value()) {
+        logger.warning("{}: Ignoring cell to activate with invalid NR-CGI (plmn={}, nci={:#x})",
+                       name(),
+                       asn1_cell.nr_cgi.plmn_id.to_string(),
+                       asn1_cell.nr_cgi.nr_cell_id.to_number());
+        continue;
+      }
+      success.cells_to_activate.push_back({cgi.value()});
     }
   }
 
