@@ -50,7 +50,7 @@ public:
   /// \param pdcp_pdu_number PDCP PDU number. Conveys a 12-bit PDCP SN or a 18-bit PDCP SN.
   virtual void on_new_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) = 0;
 
-  /// TODO.
+  /// \brief Interface for the Xn-U GTP-U to notify the PDCP of the reception of the end-marker.
   virtual void on_end_marker_received() = 0;
 };
 

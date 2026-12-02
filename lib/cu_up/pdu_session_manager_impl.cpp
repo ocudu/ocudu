@@ -705,9 +705,8 @@ pdu_session_manager_impl::modify_pdu_session(const e1ap_pdu_session_res_to_modif
       pdcp_count_info tx_count;
       tx_count.sn  = drb_to_mod.pdcp_sn_status_info.value().pdcp_status_transfer_dl.pdcp_sn;
       tx_count.hfn = drb_to_mod.pdcp_sn_status_info.value().pdcp_status_transfer_dl.hfn;
-      // We are now leaving forwarding mode, as we have the correct state now. Stop buffering and flush the buffered
-      // SDUs. Forwarded SDUs are flushed first, fresh ones after. Only necessary for AM bearers.
-      // NG-U PDUs are still buffered until the end-marker is received.
+      // We are now leaving forwarding buffering mode, as we have the correct state. Stop buffering and flush the
+      // buffered forwarded SDUs. NG-U PDUs are still buffered until the end-marker is received.
       pdcp_tx_ctrl.set_count(tx_count);
     }
 
