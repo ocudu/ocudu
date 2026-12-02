@@ -35,10 +35,21 @@ void f1ap_du_ue_context_modification_procedure::operator()(coro_context<async_ta
     send_ue_context_modification_failure(asn1::f1ap::cause_radio_network_opts::cell_not_available);
     CORO_EARLY_RETURN();
   }
+
+  // The indicator refers to the reconfiguration preceding this request, so it must be handled before any new
+  // configuration of this request is applied.
+  if (req->rrc_recfg_complete_ind_present and
+      req->rrc_recfg_complete_ind.value == asn1::f1ap::rrc_recfg_complete_ind_opts::true_value) {
+    handle_rrc_recfg_complete_ind();
+  }
+
   CORO_AWAIT_VALUE(du_response, ue.du_handler.request_ue_context_update(du_request));
 
-  // Set that the UE has a pending RRC configuration.
-  ue.context.rrc_state = f1ap_ue_context::ue_rrc_state::config_pending;
+  if (du_response.result and not du_response.cell_group_cfg.empty()) {
+    // The new configuration is only considered pending once the RRC message carrying it is forwarded to the UE. Any
+    // UL RRC message received before that cannot confirm it.
+    ue.context.rrc_state = f1ap_ue_context::ue_rrc_state::config_awaiting_dl;
+  }
 
   // "If the UE CONTEXT MODIFICATION REQUEST message contains the RRC-Container IE, the gNB-DU shall send the
   // corresponding RRC message to the UE."
@@ -263,9 +274,26 @@ async_task<bool> f1ap_du_ue_context_modification_procedure::handle_rrc_container
   const f1ap_du_cell_context& cell_ctx = du_ctxt.served_cells[ue.context.sp_cell_index];
   std::chrono::milliseconds   timeout  = rrc_container_delivery_timeout + cell_ctx.ntn_link_rtt;
 
+  if (ue.context.rrc_state == f1ap_ue_context::ue_rrc_state::config_awaiting_dl) {
+    ue.context.rrc_state = f1ap_ue_context::ue_rrc_state::config_pending;
+  }
+
   // If RRC delivery status is requested, we wait for the PDU delivery and report the status afterwards.
   return srb1->handle_pdu_and_await_transmission(
       req->rrc_container.copy(), req->rrc_delivery_status_request_present, timeout);
+}
+
+void f1ap_du_ue_context_modification_procedure::handle_rrc_recfg_complete_ind()
+{
+  // [TS 38.473, 8.3.4.2] "If the RRC Reconfiguration Complete Indicator IE is included in the UE CONTEXT MODIFICATION
+  // REQUEST message, the gNB-DU shall consider the ongoing reconfiguration procedure (...) has been successfully
+  // performed when such IE is set to 'true'".
+  if (ue.context.rrc_state != f1ap_ue_context::ue_rrc_state::config_awaiting_dl and
+      ue.context.rrc_state != f1ap_ue_context::ue_rrc_state::config_pending) {
+    return;
+  }
+  ue.context.rrc_state = f1ap_ue_context::ue_rrc_state::config_applied;
+  ue.du_handler.on_ue_config_applied(ue.context.ue_index);
 }
 
 async_task<void> f1ap_du_ue_context_modification_procedure::handle_tx_action_indicator()

@@ -316,3 +316,64 @@ TEST_F(f1ap_du_ue_context_modification_test,
   ASSERT_EQ(drb2_setup.drb_id, 2);
   ASSERT_EQ(drb2_setup.dl_up_tnl_info_to_be_setup_list.size(), 1);
 }
+
+TEST_F(f1ap_du_ue_context_modification_test,
+       when_ul_rrc_message_arrives_before_dl_rrc_message_then_ue_config_is_not_considered_applied)
+{
+  start_procedure({drb_id_t::drb1});
+  ASSERT_TRUE(is_ue_context_modification_response_valid(this->f1c_gw.pop_tx_pdu().value()));
+  this->f1ap_du_cfg_handler.last_ue_cfg_applied.reset();
+  f1c_bearer& srb1 = *this->test_ues[test_ue_index].f1c_bearers[LCID_SRB1].bearer;
+
+  // UL RRC message sent by the UE before receiving the RRC Reconfiguration.
+  srb1.handle_sdu(byte_buffer_chain::create(byte_buffer::create({0x1, 0x2, 0x3}).value()).value());
+  this->ctrl_worker.run_pending_tasks();
+  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_ue_cfg_applied.has_value());
+
+  // RRC Reconfiguration forwarded to the UE.
+  f1ap->handle_message(
+      test_helpers::generate_dl_rrc_message_transfer(int_to_gnb_du_ue_f1ap_id(0),
+                                                     int_to_gnb_cu_ue_f1ap_id(0),
+                                                     srb_id_t::srb1,
+                                                     test_helpers::create_dl_dcch_rrc_container(1, {0x1, 0x2, 0x3})));
+  this->ctrl_worker.run_pending_tasks();
+  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_ue_cfg_applied.has_value());
+
+  // RRC Reconfiguration Complete.
+  srb1.handle_sdu(byte_buffer_chain::create(byte_buffer::create({0x1, 0x2, 0x3}).value()).value());
+  this->ctrl_worker.run_pending_tasks();
+  ASSERT_EQ(this->f1ap_du_cfg_handler.last_ue_cfg_applied, test_ue_index);
+}
+
+TEST_F(f1ap_du_ue_context_modification_test,
+       when_ue_context_mod_has_rrc_container_then_next_ul_rrc_message_confirms_ue_config)
+{
+  const uint32_t pdcp_sn = 2;
+  start_procedure({drb_id_t::drb1}, test_helpers::create_dl_dcch_rrc_container(pdcp_sn, {0x1, 0x2, 0x3}));
+  rrc_container_was_delivered(pdcp_sn);
+  this->f1ap_du_cfg_handler.last_ue_cfg_applied.reset();
+
+  this->test_ues[test_ue_index].f1c_bearers[LCID_SRB1].bearer->handle_sdu(
+      byte_buffer_chain::create(byte_buffer::create({0x1, 0x2, 0x3}).value()).value());
+  this->ctrl_worker.run_pending_tasks();
+  ASSERT_EQ(this->f1ap_du_cfg_handler.last_ue_cfg_applied, test_ue_index);
+}
+
+TEST_F(f1ap_du_ue_context_modification_test,
+       when_ue_context_mod_has_rrc_reconfiguration_complete_indicator_then_ue_config_is_considered_applied)
+{
+  start_procedure({drb_id_t::drb1});
+  this->f1ap_du_cfg_handler.last_ue_cfg_applied.reset();
+
+  // CU-CP reports the completion of the RRC Reconfiguration, with no further configuration changes.
+  this->f1ap_du_cfg_handler.next_ue_context_update_response        = {};
+  this->f1ap_du_cfg_handler.next_ue_context_update_response.result = true;
+  f1ap_message msg =
+      test_helpers::generate_ue_context_modification_request(int_to_gnb_du_ue_f1ap_id(0), int_to_gnb_cu_ue_f1ap_id(0));
+  auto& req                          = *msg.pdu.init_msg().value.ue_context_mod_request();
+  req.rrc_recfg_complete_ind_present = true;
+  req.rrc_recfg_complete_ind.value   = asn1::f1ap::rrc_recfg_complete_ind_opts::true_value;
+  f1ap->handle_message(msg);
+
+  ASSERT_EQ(this->f1ap_du_cfg_handler.last_ue_cfg_applied, test_ue_index);
+}

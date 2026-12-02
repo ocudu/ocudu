@@ -477,17 +477,11 @@ bool du_high_env_simulator::run_ue_context_modification(rnti_t rnti, const byte_
     return false;
   }
 
-  // The DU takes the next UL RRC message as the confirmation that the UE applied the new configuration, which is what
-  // takes the UE out of the fallback mode that a reconfiguration triggers.
+  // CU-CP sends the RRC Reconfiguration. The DU takes the UL RRC message that follows as the confirmation that the UE
+  // applied the new configuration, which is what takes the UE out of the fallback mode that a reconfiguration triggers.
   cu_notifier.f1ap_ul_msgs.clear();
-  u.sim->enqueue_ul_mac_sdu(LCID_SRB1, make_dummy_payload());
-  if (not run_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); }) or
-      not test_helpers::is_ul_rrc_msg_transfer_valid(cu_notifier.f1ap_ul_msgs.rbegin()->second, srb_id_t::srb1)) {
-    test_logger.error("rnti={}: F1AP UL RRC Message not sent or is invalid", rnti);
-    return false;
-  }
-
-  return true;
+  msg = generate_dl_rrc_message_transfer(*u.du_ue_id, *u.cu_ue_id, srb_id_t::srb1, make_dummy_payload());
+  return send_dl_rrc_msg_and_await_ul_rrc_msg(u, msg);
 }
 
 bool du_high_env_simulator::run_ue_context_release(rnti_t rnti, srb_id_t srb_id)

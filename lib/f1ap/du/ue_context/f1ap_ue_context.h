@@ -16,7 +16,16 @@ namespace odu {
 /// UE F1 context that is referenced by both the F1 UE object and its bearers.
 struct f1ap_ue_context {
   /// Different stages of a UE RRC configuration.
-  enum class ue_rrc_state { no_config, config_pending, config_applied };
+  enum class ue_rrc_state {
+    /// No dedicated configuration.
+    no_config,
+    /// Configuration updated in the DU, but no DL SRB1 message was forwarded to the UE since.
+    config_awaiting_dl,
+    /// Configuration forwarded to the UE, awaiting its confirmation.
+    config_pending,
+    /// Configuration applied by the UE.
+    config_applied
+  };
 
   const du_ue_index_t       ue_index;
   const gnb_du_ue_f1ap_id_t gnb_du_ue_f1ap_id;

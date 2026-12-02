@@ -35,6 +35,8 @@ private:
       asn1::f1ap::cause_radio_network_opts::options cause = asn1::f1ap::cause_radio_network_opts::unspecified);
 
   async_task<bool> handle_rrc_container();
+  /// Marks the pending UE configuration as applied.
+  void             handle_rrc_recfg_complete_ind();
   async_task<void> handle_tx_action_indicator();
 
   const asn1::f1ap::ue_context_mod_request_s req;

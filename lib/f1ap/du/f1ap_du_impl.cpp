@@ -300,8 +300,13 @@ void f1ap_du_impl::handle_dl_rrc_message_transfer(const asn1::f1ap::dl_rrc_msg_t
     ue->context.rrc_state = f1ap_ue_context::ue_rrc_state::config_pending;
   }
 
-  const srb_id_t srb_id     = int_to_srb_id(msg->srb_id);
-  f1c_bearer*    srb_bearer = ue->bearers.find_srb(srb_id);
+  const srb_id_t srb_id = int_to_srb_id(msg->srb_id);
+  if (ue->context.rrc_state == f1ap_ue_context::ue_rrc_state::config_awaiting_dl and srb_id == srb_id_t::srb1) {
+    // F1AP does not decode the RRC container, so the first DL SRB1 message after a DU configuration update is assumed
+    // to carry the RRC Reconfiguration with it.
+    ue->context.rrc_state = f1ap_ue_context::ue_rrc_state::config_pending;
+  }
+  f1c_bearer* srb_bearer = ue->bearers.find_srb(srb_id);
   if (srb_bearer == nullptr) {
     logger.warning("Discarding DLRRCMessageTransfer cause=SRB-ID={} not found", srb_id);
     cause_c cause;
