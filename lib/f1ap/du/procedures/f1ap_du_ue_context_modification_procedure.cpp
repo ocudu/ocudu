@@ -46,9 +46,15 @@ void f1ap_du_ue_context_modification_procedure::operator()(coro_context<async_ta
   CORO_AWAIT_VALUE(du_response, ue.du_handler.request_ue_context_update(du_request));
 
   if (du_response.result and not du_response.cell_group_cfg.empty()) {
-    // The new configuration is only considered pending once the RRC message carrying it is forwarded to the UE. Any
-    // UL RRC message received before that cannot confirm it.
-    ue.context.rrc_state = f1ap_ue_context::ue_rrc_state::config_awaiting_dl;
+    if (du_request.spcell_id.has_value()) {
+      // In a reconfiguration with sync, RLC is re-established and the RRC Reconfiguration may never be ACKed, so the
+      // first UL RRC message is taken as the confirmation.
+      ue.context.set_rrc_state(f1ap_ue_context::ue_rrc_state::config_pending);
+    } else {
+      // The new configuration is only considered pending once the RRC message carrying it is forwarded to the UE. Any
+      // UL RRC message received before that cannot confirm it.
+      ue.context.set_rrc_state(f1ap_ue_context::ue_rrc_state::config_awaiting_dl);
+    }
   }
 
   // "If the UE CONTEXT MODIFICATION REQUEST message contains the RRC-Container IE, the gNB-DU shall send the
@@ -274,10 +280,6 @@ async_task<bool> f1ap_du_ue_context_modification_procedure::handle_rrc_container
   const f1ap_du_cell_context& cell_ctx = du_ctxt.served_cells[ue.context.sp_cell_index];
   std::chrono::milliseconds   timeout  = rrc_container_delivery_timeout + cell_ctx.ntn_link_rtt;
 
-  if (ue.context.rrc_state == f1ap_ue_context::ue_rrc_state::config_awaiting_dl) {
-    ue.context.rrc_state = f1ap_ue_context::ue_rrc_state::config_pending;
-  }
-
   // If RRC delivery status is requested, we wait for the PDU delivery and report the status afterwards.
   return srb1->handle_pdu_and_await_transmission(
       req->rrc_container.copy(), req->rrc_delivery_status_request_present, timeout);
@@ -292,7 +294,7 @@ void f1ap_du_ue_context_modification_procedure::handle_rrc_recfg_complete_ind()
       ue.context.rrc_state != f1ap_ue_context::ue_rrc_state::config_pending) {
     return;
   }
-  ue.context.rrc_state = f1ap_ue_context::ue_rrc_state::config_applied;
+  ue.context.set_rrc_state(f1ap_ue_context::ue_rrc_state::config_applied);
   ue.du_handler.on_ue_config_applied(ue.context.ue_index);
 }
 

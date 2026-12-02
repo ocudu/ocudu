@@ -9,6 +9,7 @@
 #include "ocudu/ran/du_types.h"
 #include "ocudu/ran/rnti.h"
 #include "fmt/format.h"
+#include <optional>
 
 namespace ocudu {
 namespace odu {
@@ -27,17 +28,35 @@ struct f1ap_ue_context {
     config_applied
   };
 
+  /// DL SRB1 message carrying the pending UE configuration.
+  struct pending_config_message {
+    uint32_t pdcp_sn;
+    /// Whether RLC reported the delivery of the message.
+    bool delivered = false;
+    /// Whether an UL SRB message was received since the message was forwarded.
+    bool ul_msg_received = false;
+  };
+
   const du_ue_index_t       ue_index;
   const gnb_du_ue_f1ap_id_t gnb_du_ue_f1ap_id;
-  gnb_cu_ue_f1ap_id_t       gnb_cu_ue_f1ap_id  = gnb_cu_ue_f1ap_id_t::invalid;
-  rnti_t                    rnti               = rnti_t::INVALID_RNTI;
-  ue_rrc_state              rrc_state          = ue_rrc_state::no_config;
-  bool                      marked_for_release = false;
-  du_cell_index_t           sp_cell_index      = INVALID_DU_CELL_INDEX;
+  gnb_cu_ue_f1ap_id_t       gnb_cu_ue_f1ap_id = gnb_cu_ue_f1ap_id_t::invalid;
+  rnti_t                    rnti              = rnti_t::INVALID_RNTI;
+  ue_rrc_state              rrc_state         = ue_rrc_state::no_config;
+  /// Set when the confirmation of the pending configuration requires the delivery of the message carrying it.
+  std::optional<pending_config_message> pending_cfg_msg;
+  bool                                  marked_for_release = false;
+  du_cell_index_t                       sp_cell_index      = INVALID_DU_CELL_INDEX;
 
   f1ap_ue_context(du_ue_index_t ue_index_, gnb_du_ue_f1ap_id_t du_f1ap_ue_id_) :
     ue_index(ue_index_), gnb_du_ue_f1ap_id(du_f1ap_ue_id_)
   {
+  }
+
+  /// Sets the RRC configuration state and clears the tracking of the pending configuration message.
+  void set_rrc_state(ue_rrc_state state)
+  {
+    rrc_state = state;
+    pending_cfg_msg.reset();
   }
 };
 

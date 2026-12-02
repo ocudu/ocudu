@@ -103,7 +103,7 @@ void f1ap_du_ue_context_setup_procedure::operator()(coro_context<async_task<void
 
     if (requires_ue_ran_config_update(msg)) {
       // Set that the UE has a pending configuration.
-      ue->context.rrc_state = f1ap_ue_context::ue_rrc_state::config_pending;
+      ue->context.set_rrc_state(f1ap_ue_context::ue_rrc_state::config_pending);
     }
 
   } else {
@@ -131,7 +131,7 @@ void f1ap_du_ue_context_setup_procedure::operator()(coro_context<async_task<void
     ue->context.rnti = du_ue_create_response->crnti;
 
     // Set that the UE has a pending configuration (provided by the ReconfigWithSync).
-    ue->context.rrc_state = f1ap_ue_context::ue_rrc_state::config_pending;
+    ue->context.set_rrc_state(f1ap_ue_context::ue_rrc_state::config_pending);
   }
 
   if (ue->context.gnb_cu_ue_f1ap_id == gnb_cu_ue_f1ap_id_t::invalid) {

@@ -120,6 +120,13 @@ private:
   /// Handle RRC Delivery Report as per TS 38.473, Section 8.4.4.
   void handle_rrc_delivery_report(uint32_t trigger_pdcp_sn, uint32_t highest_in_order_pdcp_sn) const;
 
+  /// Registers a DL PDU as the carrier of the pending UE configuration, if one is awaited.
+  void track_pending_config_message(const byte_buffer& pdu);
+  /// Marks the message carrying the pending UE configuration as delivered, if covered by \c highest_pdcp_sn.
+  void handle_pending_config_delivery(uint32_t highest_pdcp_sn);
+  /// Marks the pending UE configuration as applied and notifies the DU.
+  void confirm_ue_config_applied();
+
   f1ap_ue_context&        ue_ctxt;
   srb_id_t                srb_id;
   f1ap_message_notifier&  f1ap_notifier;

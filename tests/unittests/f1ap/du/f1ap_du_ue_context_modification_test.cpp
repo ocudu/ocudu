@@ -317,36 +317,119 @@ TEST_F(f1ap_du_ue_context_modification_test,
   ASSERT_EQ(drb2_setup.dl_up_tnl_info_to_be_setup_list.size(), 1);
 }
 
-TEST_F(f1ap_du_ue_context_modification_test,
-       when_ul_rrc_message_arrives_before_dl_rrc_message_then_ue_config_is_not_considered_applied)
+class f1ap_du_ue_config_confirmation_test : public f1ap_du_ue_context_modification_test
 {
-  start_procedure({drb_id_t::drb1});
-  ASSERT_TRUE(is_ue_context_modification_response_valid(this->f1c_gw.pop_tx_pdu().value()));
-  this->f1ap_du_cfg_handler.last_ue_cfg_applied.reset();
-  f1c_bearer& srb1 = *this->test_ues[test_ue_index].f1c_bearers[LCID_SRB1].bearer;
+protected:
+  f1ap_du_ue_config_confirmation_test()
+  {
+    // UE Context Modification without RRC container. The RRC Reconfiguration follows in a DL RRC Message Transfer.
+    start_procedure({drb_id_t::drb1});
+    this->f1ap_du_cfg_handler.last_ue_cfg_applied.reset();
+  }
 
-  // UL RRC message sent by the UE before receiving the RRC Reconfiguration.
-  srb1.handle_sdu(byte_buffer_chain::create(byte_buffer::create({0x1, 0x2, 0x3}).value()).value());
-  this->ctrl_worker.run_pending_tasks();
-  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_ue_cfg_applied.has_value());
+  f1c_bearer& srb1() { return *this->test_ues[test_ue_index].f1c_bearers[LCID_SRB1].bearer; }
 
-  // RRC Reconfiguration forwarded to the UE.
-  f1ap->handle_message(
-      test_helpers::generate_dl_rrc_message_transfer(int_to_gnb_du_ue_f1ap_id(0),
-                                                     int_to_gnb_cu_ue_f1ap_id(0),
-                                                     srb_id_t::srb1,
-                                                     test_helpers::create_dl_dcch_rrc_container(1, {0x1, 0x2, 0x3})));
-  this->ctrl_worker.run_pending_tasks();
-  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_ue_cfg_applied.has_value());
+  void send_ul_rrc_message()
+  {
+    srb1().handle_sdu(byte_buffer_chain::create(byte_buffer::create({0x1, 0x2, 0x3}).value()).value());
+    this->ctrl_worker.run_pending_tasks();
+  }
+
+  void send_dl_rrc_message(uint32_t pdcp_sn)
+  {
+    f1ap->handle_message(test_helpers::generate_dl_rrc_message_transfer(
+        int_to_gnb_du_ue_f1ap_id(0),
+        int_to_gnb_cu_ue_f1ap_id(0),
+        srb_id_t::srb1,
+        test_helpers::create_dl_dcch_rrc_container(pdcp_sn, {0x1, 0x2, 0x3})));
+    this->ctrl_worker.run_pending_tasks();
+  }
+
+  void notify_transmission(uint32_t pdcp_sn)
+  {
+    srb1().handle_transmit_notification(pdcp_sn);
+    this->ctrl_worker.run_pending_tasks();
+  }
+
+  void notify_delivery(uint32_t pdcp_sn)
+  {
+    srb1().handle_delivery_notification(pdcp_sn);
+    this->ctrl_worker.run_pending_tasks();
+  }
+
+  bool ue_config_applied() const { return this->f1ap_du_cfg_handler.last_ue_cfg_applied == test_ue_index; }
+
+  static constexpr uint32_t recfg_pdcp_sn = 3;
+};
+
+TEST_F(f1ap_du_ue_config_confirmation_test, ul_rrc_message_sent_before_rrc_reconfiguration_is_forwarded_is_ignored)
+{
+  // UL RRC message sent by the UE before the RRC Reconfiguration reaches the DU (e.g. NAS Deregistration Request).
+  send_ul_rrc_message();
+  ASSERT_FALSE(ue_config_applied());
+
+  send_dl_rrc_message(recfg_pdcp_sn);
+  notify_transmission(recfg_pdcp_sn);
+  notify_delivery(recfg_pdcp_sn);
+  ASSERT_FALSE(ue_config_applied());
 
   // RRC Reconfiguration Complete.
-  srb1.handle_sdu(byte_buffer_chain::create(byte_buffer::create({0x1, 0x2, 0x3}).value()).value());
-  this->ctrl_worker.run_pending_tasks();
-  ASSERT_EQ(this->f1ap_du_cfg_handler.last_ue_cfg_applied, test_ue_index);
+  send_ul_rrc_message();
+  ASSERT_TRUE(ue_config_applied());
+}
+
+TEST_F(f1ap_du_ue_config_confirmation_test,
+       ul_rrc_message_received_while_rrc_reconfiguration_is_in_transit_only_confirms_config_once_it_is_delivered)
+{
+  send_dl_rrc_message(recfg_pdcp_sn);
+  notify_transmission(recfg_pdcp_sn);
+
+  // UL RRC message sent by the UE before receiving all segments of the RRC Reconfiguration (e.g. NAS request).
+  send_ul_rrc_message();
+  ASSERT_FALSE(ue_config_applied());
+
+  // The UE ACKs the RRC Reconfiguration.
+  notify_delivery(recfg_pdcp_sn);
+  ASSERT_TRUE(ue_config_applied());
+}
+
+TEST_F(f1ap_du_ue_config_confirmation_test, ul_rrc_message_after_rrc_reconfiguration_delivery_confirms_config)
+{
+  send_dl_rrc_message(recfg_pdcp_sn);
+  notify_transmission(recfg_pdcp_sn);
+  notify_delivery(recfg_pdcp_sn);
+  ASSERT_FALSE(ue_config_applied());
+
+  send_ul_rrc_message();
+  ASSERT_TRUE(ue_config_applied());
+}
+
+TEST_F(f1ap_du_ue_config_confirmation_test, delivery_of_an_earlier_dl_rrc_message_does_not_confirm_config)
+{
+  send_dl_rrc_message(recfg_pdcp_sn);
+  send_ul_rrc_message();
+
+  // Delivery report covering only the previous DL RRC message.
+  notify_delivery(recfg_pdcp_sn - 1);
+  ASSERT_FALSE(ue_config_applied());
+
+  notify_delivery(recfg_pdcp_sn);
+  ASSERT_TRUE(ue_config_applied());
+}
+
+TEST_F(f1ap_du_ue_config_confirmation_test, delivery_is_detected_across_pdcp_sn_wraparound)
+{
+  const uint32_t last_sn = 4095;
+  send_dl_rrc_message(last_sn);
+  send_ul_rrc_message();
+
+  // Delivery report already covering the next DL RRC message, after the 12-bit PDCP SN wrapped around.
+  notify_delivery(0);
+  ASSERT_TRUE(ue_config_applied());
 }
 
 TEST_F(f1ap_du_ue_context_modification_test,
-       when_ue_context_mod_has_rrc_container_then_next_ul_rrc_message_confirms_ue_config)
+       when_ue_context_mod_has_rrc_container_then_ue_config_is_confirmed_after_delivery_and_ul_rrc_message)
 {
   const uint32_t pdcp_sn = 2;
   start_procedure({drb_id_t::drb1}, test_helpers::create_dl_dcch_rrc_container(pdcp_sn, {0x1, 0x2, 0x3}));

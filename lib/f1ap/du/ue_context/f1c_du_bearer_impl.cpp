@@ -186,10 +186,58 @@ void f1c_other_srb_du_bearer::handle_sdu(byte_buffer_chain sdu)
     // If a UE RRC config is pending, we consider the reception of a UL RRC message as the confirmation that the
     // RRC config has been applied by the UE.
     if (ue_ctxt.rrc_state == f1ap_ue_context::ue_rrc_state::config_pending) {
-      ue_ctxt.rrc_state = f1ap_ue_context::ue_rrc_state::config_applied;
-      du_configurator.on_ue_config_applied(ue_ctxt.ue_index);
+      if (ue_ctxt.pending_cfg_msg.has_value()) {
+        // The UE may have sent this message before receiving the whole RRC Reconfiguration, so the confirmation also
+        // requires the RRC Reconfiguration to be delivered.
+        ue_ctxt.pending_cfg_msg->ul_msg_received = true;
+        if (not ue_ctxt.pending_cfg_msg->delivered) {
+          return;
+        }
+      }
+      confirm_ue_config_applied();
     }
   });
+}
+
+/// Checks whether \c sn is at or before \c highest_sn, accounting for the 12-bit PDCP SN wraparound.
+static bool is_pdcp_sn_reached(uint32_t highest_sn, uint32_t sn)
+{
+  static constexpr uint32_t sn_mod = 1U << 12U;
+  return ((highest_sn - sn) % sn_mod) < sn_mod / 2;
+}
+
+void f1c_other_srb_du_bearer::track_pending_config_message(const byte_buffer& pdu)
+{
+  if (srb_id != srb_id_t::srb1 or ue_ctxt.rrc_state != f1ap_ue_context::ue_rrc_state::config_awaiting_dl) {
+    return;
+  }
+
+  // F1AP does not decode the RRC container, so the first DL SRB1 message after a DU configuration update is assumed to
+  // carry the RRC Reconfiguration with it.
+  ue_ctxt.set_rrc_state(f1ap_ue_context::ue_rrc_state::config_pending);
+  std::optional<uint32_t> pdcp_sn = get_pdcp_sn(pdu, pdcp_sn_size::size12bits, true, logger);
+  if (pdcp_sn.has_value()) {
+    ue_ctxt.pending_cfg_msg.emplace(f1ap_ue_context::pending_config_message{pdcp_sn.value()});
+  }
+}
+
+void f1c_other_srb_du_bearer::handle_pending_config_delivery(uint32_t highest_pdcp_sn)
+{
+  if (srb_id != srb_id_t::srb1 or ue_ctxt.rrc_state != f1ap_ue_context::ue_rrc_state::config_pending or
+      not ue_ctxt.pending_cfg_msg.has_value() or
+      not is_pdcp_sn_reached(highest_pdcp_sn, ue_ctxt.pending_cfg_msg->pdcp_sn)) {
+    return;
+  }
+  ue_ctxt.pending_cfg_msg->delivered = true;
+  if (ue_ctxt.pending_cfg_msg->ul_msg_received) {
+    confirm_ue_config_applied();
+  }
+}
+
+void f1c_other_srb_du_bearer::confirm_ue_config_applied()
+{
+  ue_ctxt.set_rrc_state(f1ap_ue_context::ue_rrc_state::config_applied);
+  du_configurator.on_ue_config_applied(ue_ctxt.ue_index);
 }
 
 void f1c_other_srb_du_bearer::handle_pdu(byte_buffer pdu, bool rrc_delivery_status_request)
@@ -199,6 +247,8 @@ void f1c_other_srb_du_bearer::handle_pdu(byte_buffer pdu, bool rrc_delivery_stat
         "DL {} Rx SRB{} PDU: Dropping PDU. Cause: Invalid length={}.", ue_ctxt, srb_id_to_uint(srb_id), pdu.length());
     return;
   }
+
+  track_pending_config_message(pdu);
 
   // Handle RRC delivery status request.
   if (rrc_delivery_status_request) {
@@ -266,6 +316,8 @@ async_task<bool> f1c_other_srb_du_bearer::handle_pdu_and_await(byte_buffer      
     return launch_no_op_task(false);
   }
 
+  track_pending_config_message(pdu);
+
   // Store RRC delivery status request for later processing.
   if (report_rrc_delivery_status) {
     pending_rrc_delivery_status_reports.push_back(pdcp_sn.value());
@@ -285,6 +337,10 @@ void f1c_other_srb_du_bearer::handle_notification(uint32_t highest_pdcp_sn, bool
 
   // Register the highest PDCP SN.
   last_sn = highest_pdcp_sn;
+
+  if (not tx_or_delivery) {
+    handle_pending_config_delivery(highest_pdcp_sn);
+  }
 
   // When the gNB-DU has successfully delivered an RRC message to the UE for which the gNB-CU has requested a
   // delivery report, the gNB-DU shall send the RRC DELIVERY REPORT message to the gNB-CU containing the RRC
