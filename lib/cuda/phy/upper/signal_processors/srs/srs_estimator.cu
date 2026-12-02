@@ -12,7 +12,9 @@
 #include <algorithm>
 #include <cfloat>
 #include <chrono>
+#include <climits>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <cuComplex.h>
 #include <cuda.h>
@@ -222,6 +224,11 @@ void srs_estimator_backend::impl::destroy_vkfft_plan(srs_estimator_backend::impl
   ctx->vkfft_valid       = false;
 }
 
+bool uses_windowed_correlation(const srs_estimator_config_t& cfg)
+{
+  return (cfg.correlation_window_size > 0) && (cfg.correlation_window_size * 2 < cfg.dft_size);
+}
+
 bool validate_config(const srs_estimator_config_t& cfg)
 {
   if (cfg.nof_rx_ports <= 0 || cfg.nof_rx_ports > SRS_ESTIMATOR_MAX_RX_PORTS) {
@@ -236,7 +243,16 @@ bool validate_config(const srs_estimator_config_t& cfg)
   if (cfg.comb_size <= 0 || cfg.grid_nof_ports <= 0 || cfg.grid_nof_symbols <= 0 || cfg.grid_nof_subcarriers <= 0) {
     return false;
   }
-  if (cfg.start_symbol < 0 || cfg.start_symbol + cfg.nof_symbols > cfg.grid_nof_symbols) {
+  // The time alignment divides by a sampling rate the subcarrier spacing carries.
+  if (cfg.scs_khz <= 0) {
+    return false;
+  }
+  // The extraction indexes the grid with int, so the grid has to fit one. The widened product
+  // covers the symbol stride the kernel builds from the same 2 dimensions.
+  if (static_cast<std::int64_t>(cfg.grid_nof_ports) * cfg.grid_nof_symbols * cfg.grid_nof_subcarriers > INT_MAX) {
+    return false;
+  }
+  if (cfg.start_symbol < 0 || static_cast<std::int64_t>(cfg.start_symbol) + cfg.nof_symbols > cfg.grid_nof_symbols) {
     return false;
   }
   if (cfg.dft_size <= 0 || cfg.dft_size > SRS_ESTIMATOR_MAX_DFT_SIZE) {
@@ -248,8 +264,26 @@ bool validate_config(const srs_estimator_config_t& cfg)
   if (cfg.ta_max_samples <= 0 || cfg.ta_max_samples > cfg.dft_size / 2) {
     return false;
   }
+  // The inverse transform path packs the sequence of a port pair into a block of dft_size, so a
+  // sequence longer than that block writes past it.
+  if (!uses_windowed_correlation(cfg) && (cfg.sequence_length > cfg.dft_size)) {
+    return false;
+  }
+  // The second noise set of the interleaved pilots is produced by the 2nd transmit port, and the
+  // kernel that reads the sets launches both whenever the pilots are interleaved.
+  if ((cfg.interleaved_pilots != 0) && (cfg.nof_tx_ports < 2)) {
+    return false;
+  }
+  // The noise variance divides by the observations the channel fit leaves, so the sounding has to
+  // carry more of them than the fit spends.
+  std::int64_t nof_observations = static_cast<std::int64_t>(cfg.nof_symbols) * cfg.sequence_length;
+  std::int64_t nof_estimates    = (cfg.interleaved_pilots != 0) ? 2 : cfg.nof_tx_ports;
+  if (nof_observations <= nof_estimates) {
+    return false;
+  }
   for (int tx = 0; tx != cfg.nof_tx_ports; ++tx) {
-    int last_subcarrier = cfg.mapping_initial_subcarrier[tx] + (cfg.sequence_length - 1) * cfg.comb_size;
+    std::int64_t last_subcarrier = static_cast<std::int64_t>(cfg.mapping_initial_subcarrier[tx]) +
+                                   static_cast<std::int64_t>(cfg.sequence_length - 1) * cfg.comb_size;
     if (cfg.mapping_initial_subcarrier[tx] < 0 || last_subcarrier >= cfg.grid_nof_subcarriers) {
       return false;
     }
@@ -260,11 +294,6 @@ bool validate_config(const srs_estimator_config_t& cfg)
     }
   }
   return true;
-}
-
-bool uses_windowed_correlation(const srs_estimator_config_t& cfg)
-{
-  return (cfg.correlation_window_size > 0) && (cfg.correlation_window_size * 2 < cfg.dft_size);
 }
 
 std::mutex& graph_capture_mutex()
@@ -623,7 +652,10 @@ __global__ void srs_estimate_ta_kernel(const float* __restrict__ d_correlation,
 
     int   nof_taps                = (window > 2) ? 5 : 3;
     float fractional_sample_index = srs_fractional_peak(correlation, cfg.dft_size, idx, nof_taps);
-    float sampling_rate_hz        = static_cast<float>(cfg.dft_size * cfg.scs_khz * 1000 * cfg.comb_size);
+    // The factors are converted before they are multiplied: 4096 at 120 kHz over a comb of 8 is
+    // beyond what an int holds.
+    float sampling_rate_hz = static_cast<float>(cfg.dft_size) * static_cast<float>(cfg.scs_khz) * 1000.0f *
+                             static_cast<float>(cfg.comb_size);
 
     d_time_alignment_per_tx[tx] =
         srs_estimator_time_alignment_t{(static_cast<float>(idx) + fractional_sample_index) / sampling_rate_hz,

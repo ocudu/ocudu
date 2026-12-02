@@ -239,6 +239,74 @@ TEST_F(srs_estimator_kernel_test, the_powers_the_measurement_rests_on_are_report
   EXPECT_LT(result.measurements.noise_variance, result.measurements.rsrp_linear);
 }
 
+TEST_F(srs_estimator_kernel_test, a_geometry_the_kernels_cannot_index_is_rejected)
+{
+  srs_resource_configuration resource = make_resource(2);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 2, 2, sequences);
+
+  cuda::srs_estimator_geometry valid = make_geometry(resource, 2, 2);
+  ASSERT_TRUE(gpu.configure(valid, span<const cf_t>(sequences), stream).has_value());
+
+  // The inverse transform path packs the sequence of a port pair into a block of dft_size. The
+  // block is the largest power of 2 under the sequence, so that VkFFT plans the transform over it
+  // and the geometry is refused for the size of the block rather than for its factorisation.
+  unsigned block = 1;
+  while (block * 2U < valid.sequence_length) {
+    block *= 2U;
+  }
+  ASSERT_LT(block, valid.sequence_length);
+  cuda::srs_estimator_geometry sequence_over_transform = valid;
+  sequence_over_transform.dft_size                     = block;
+  sequence_over_transform.ta_max_samples               = block / 2U;
+  EXPECT_FALSE(gpu.configure(sequence_over_transform, span<const cf_t>(sequences), stream).has_value());
+
+  // The time alignment divides by a sampling rate the subcarrier spacing carries.
+  cuda::srs_estimator_geometry no_subcarrier_spacing = valid;
+  no_subcarrier_spacing.scs_khz                      = 0;
+  EXPECT_FALSE(gpu.configure(no_subcarrier_spacing, span<const cf_t>(sequences), stream).has_value());
+
+  // A grid holding more elements than the index of the extraction kernel reaches.
+  cuda::srs_estimator_geometry grid_over_index = valid;
+  grid_over_index.grid_nof_subcarriers         = 100000000;
+  EXPECT_FALSE(gpu.configure(grid_over_index, span<const cf_t>(sequences), stream).has_value());
+
+  // A comb that carries the last subcarrier of the mapping past what an int holds.
+  cuda::srs_estimator_geometry comb_over_index = valid;
+  comb_over_index.comb_size                    = 100000000;
+  EXPECT_FALSE(gpu.configure(comb_over_index, span<const cf_t>(sequences), stream).has_value());
+}
+
+TEST_F(srs_estimator_kernel_test, interleaved_pilots_without_a_second_transmit_port_are_rejected)
+{
+  srs_resource_configuration resource = make_resource(1);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 1, 1, sequences);
+
+  cuda::srs_estimator_geometry geometry = make_geometry(resource, 1, 1);
+  ASSERT_TRUE(gpu.configure(geometry, span<const cf_t>(sequences), stream).has_value());
+
+  // The second noise set the interleaved pilots carry is produced by the 2nd transmit port, and
+  // the kernel that reads the sets launches both whenever the pilots are interleaved.
+  geometry.interleaved_pilots = true;
+  EXPECT_FALSE(gpu.configure(geometry, span<const cf_t>(sequences), stream).has_value());
+}
+
+TEST_F(srs_estimator_kernel_test, a_sounding_that_leaves_the_noise_no_observation_is_rejected)
+{
+  srs_resource_configuration resource = make_resource(2);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 2, 2, sequences);
+
+  cuda::srs_estimator_geometry geometry = make_geometry(resource, 2, 2);
+  ASSERT_TRUE(gpu.configure(geometry, span<const cf_t>(sequences), stream).has_value());
+
+  // One pilot on one symbol is spent by the fit of the 2 transmit ports, so the variance would
+  // divide by nothing left over.
+  geometry.sequence_length = 1;
+  EXPECT_FALSE(gpu.configure(geometry, span<const cf_t>(sequences.data(), 2), stream).has_value());
+}
+
 TEST_F(srs_estimator_kernel_test, estimating_without_a_configuration_is_reported)
 {
   cuda::cuda_expected<cuda::srs_estimator_backend> created = cuda::srs_estimator_backend::create();
