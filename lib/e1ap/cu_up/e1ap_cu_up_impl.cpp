@@ -53,14 +53,14 @@ e1ap_cu_up_impl::~e1ap_cu_up_impl() = default;
 
 bool e1ap_cu_up_impl::connect_to_cu_cp()
 {
-  e1ap_message_notifier* notif = connection_handler.connect_to_cu_cp();
-  if (!notif) {
+  std::unique_ptr<e1ap_message_notifier> notif = connection_handler.connect_to_cu_cp();
+  if (notif == nullptr) {
     // Note: Logged at debug level, as the SCTP gateway already reports the failure with its cause, and the CU-UP
     // reports once that the connection is being retried in the background.
     logger.log_debug("Failed to connect to CU-CP");
     return false;
   }
-  pdu_notifier = std::make_unique<e1ap_message_notifier_with_logging>(*this, *notif);
+  pdu_notifier = std::make_unique<e1ap_message_notifier_with_logging>(*this, std::move(notif));
   return true;
 }
 
@@ -443,9 +443,9 @@ void e1ap_cu_up_impl::log_pdu(bool is_rx, const e1ap_message& e1ap_pdu)
 // ---- e1ap_message_notifier_with_logging
 
 e1ap_cu_up_impl::e1ap_message_notifier_with_logging::e1ap_message_notifier_with_logging(
-    e1ap_cu_up_impl&       parent_,
-    e1ap_message_notifier& notifier_) :
-  parent(parent_), notifier(notifier_)
+    e1ap_cu_up_impl&                       parent_,
+    std::unique_ptr<e1ap_message_notifier> notifier_) :
+  parent(parent_), notifier(std::move(notifier_))
 {
 }
 
@@ -455,5 +455,5 @@ void e1ap_cu_up_impl::e1ap_message_notifier_with_logging::on_new_message(const e
   parent.log_pdu(false, msg);
 
   // Forward message to notifier.
-  notifier.on_new_message(msg);
+  notifier->on_new_message(msg);
 }

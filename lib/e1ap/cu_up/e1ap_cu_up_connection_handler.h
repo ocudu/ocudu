@@ -27,8 +27,8 @@ public:
   explicit e1ap_cu_up_connection_handler(const e1ap_cu_up_connection_handler_dependencies& dependencies);
   ~e1ap_cu_up_connection_handler();
 
-  [[nodiscard]] e1ap_message_notifier* connect_to_cu_cp();
-  [[nodiscard]] bool                   is_connected() const { return connected_flag; }
+  [[nodiscard]] std::unique_ptr<e1ap_message_notifier> connect_to_cu_cp();
+  [[nodiscard]] bool                                   is_connected() const { return connected_flag; }
 
   async_task<void> handle_tnl_association_removal();
 

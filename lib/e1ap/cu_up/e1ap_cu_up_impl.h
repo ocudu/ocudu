@@ -58,14 +58,14 @@ private:
   class e1ap_message_notifier_with_logging final : public e1ap_message_notifier
   {
   public:
-    e1ap_message_notifier_with_logging(e1ap_cu_up_impl& parent_, e1ap_message_notifier& notifier_);
+    e1ap_message_notifier_with_logging(e1ap_cu_up_impl& parent_, std::unique_ptr<e1ap_message_notifier> notifier_);
 
     // See interface for documentation.
     void on_new_message(const e1ap_message& msg) override;
 
   private:
-    e1ap_cu_up_impl&       parent;
-    e1ap_message_notifier& notifier;
+    e1ap_cu_up_impl&                       parent;
+    std::unique_ptr<e1ap_message_notifier> notifier;
   };
 
   /// \brief Log an E1AP Tx/Rx PDU.

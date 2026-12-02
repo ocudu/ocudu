@@ -28,6 +28,29 @@ private:
   std::function<void()> on_connection_loss;
 };
 
+/// Adapter to forward E1AP PDUs to the E1 GW that drops them once the TNL association is down.
+class e1_tx_channel final : public e1ap_message_notifier
+{
+public:
+  e1_tx_channel(std::unique_ptr<e1ap_message_notifier>& e1_notifier_, e1ap_logger& logger_) :
+    e1_notifier(e1_notifier_), logger(logger_)
+  {
+  }
+
+  void on_new_message(const e1ap_message& msg) override
+  {
+    if (e1_notifier == nullptr) {
+      logger.log_warning("Dropping E1AP Tx PDU. Cause: The E1 TNL association is down");
+      return;
+    }
+    e1_notifier->on_new_message(msg);
+  }
+
+private:
+  std::unique_ptr<e1ap_message_notifier>& e1_notifier;
+  e1ap_logger&                            logger;
+};
+
 } // namespace
 
 e1ap_cu_up_connection_handler::e1ap_cu_up_connection_handler(
@@ -51,7 +74,7 @@ e1ap_cu_up_connection_handler::~e1ap_cu_up_connection_handler()
   handle_connection_loss_impl();
 }
 
-e1ap_message_notifier* e1ap_cu_up_connection_handler::connect_to_cu_cp()
+std::unique_ptr<e1ap_message_notifier> e1ap_cu_up_connection_handler::connect_to_cu_cp()
 {
   rx_path_disconnected.reset();
 
@@ -69,7 +92,7 @@ e1ap_message_notifier* e1ap_cu_up_connection_handler::connect_to_cu_cp()
   // Connection successful.
   connected_flag = true;
 
-  return e1ap_notifier.get();
+  return std::make_unique<e1_tx_channel>(e1ap_notifier, logger);
 }
 
 void e1ap_cu_up_connection_handler::handle_connection_loss(unsigned session)

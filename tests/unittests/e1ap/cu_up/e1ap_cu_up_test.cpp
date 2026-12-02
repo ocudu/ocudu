@@ -596,6 +596,28 @@ TEST_F(e1ap_cu_up_test, when_e1_connection_is_lost_then_no_ue_associated_message
             e1ap_gw.last_tx_e1ap_pdu.pdu.successful_outcome().value.type());
 }
 
+TEST_F(e1ap_cu_up_test, when_e1_tnl_association_is_removed_then_no_message_is_sent)
+{
+  run_e1_setup_procedure();
+  this->setup_bearer(9);
+  e1ap_message last_pdu_before_removal = e1ap_gw.last_tx_e1ap_pdu;
+
+  // Tear down the Tx path. The UE context outlives it until the Rx path is down.
+  async_task<void>         t = e1ap->disconnect_from_cu_cp();
+  lazy_task_launcher<void> t_launcher(t);
+
+  // The DL data notification of the UE is dropped, so the last PDU is unchanged.
+  e1ap->handle_dl_data_notification_required(cu_up_ue_index_t{0});
+  ASSERT_EQ(e1ap_gw.last_tx_e1ap_pdu.pdu.type(), last_pdu_before_removal.pdu.type());
+  ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::successful_outcome_c::types_opts::options::bearer_context_setup_resp,
+            e1ap_gw.last_tx_e1ap_pdu.pdu.successful_outcome().value.type());
+
+  // The E1 GW tears down the Rx path, which completes the removal.
+  e1ap_gw.drop_connection();
+  cu_up_worker.run_pending_tasks();
+  ASSERT_TRUE(t_launcher.ready());
+}
+
 TEST_F(e1ap_cu_up_test, when_ue_index_is_reused_after_e1_reconnection_then_new_bearer_context_ids_are_used)
 {
   run_e1_setup_procedure();
