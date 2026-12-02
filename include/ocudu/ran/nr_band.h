@@ -95,7 +95,9 @@ enum class nr_band : uint16_t {
   n261 = 261,
   n262 = 262,
   n263 = 263,
-  // FR2-NTN bands, as per Table 5.2.2-2, TS 38.101-5.
+  // FR2-NTN bands, as per Table 5.2.3-1, TS 38.101-5.
+  n508 = 508,
+  n509 = 509,
   n510 = 510,
   n511 = 511,
   n512 = 512

@@ -1336,3 +1336,108 @@ TEST(test_fr2_ntn_bands, gscn_raster)
                    valid_gscn + 1, nr_band::n512, subcarrier_spacing::kHz120, bs_channel_bandwidth::MHz100)
                    .has_value());
 }
+
+// FR2-NTN Ku bands n508 and n509 (TS 38.101-5): FDD, both links below 24.25 GHz on the 15 kHz global raster, 120 kHz
+// SCS only, SSB on every 12th GSCN from 12864.
+TEST(test_fr2_ntn_ku_bands, band_properties)
+{
+  for (nr_band band : {nr_band::n508, nr_band::n509}) {
+    EXPECT_EQ(frequency_range::FR2, band_helper::get_freq_range(band));
+    EXPECT_EQ(duplex_mode::FDD, band_helper::get_duplex_mode(band));
+    EXPECT_TRUE(band_helper::is_ntn_band(band));
+    EXPECT_EQ(ssb_pattern_case::D, band_helper::get_ssb_pattern(band, subcarrier_spacing::kHz120));
+    EXPECT_EQ(min_channel_bandwidth::MHz50, band_helper::get_min_channel_bw(band, subcarrier_spacing::kHz120));
+    EXPECT_EQ(min_channel_bandwidth::invalid, band_helper::get_min_channel_bw(band, subcarrier_spacing::kHz60));
+    EXPECT_EQ(std::make_pair(12864U, 12U), band_helper::get_fr2_ntn_gscn_raster(band, subcarrier_spacing::kHz120));
+    EXPECT_FALSE(band_helper::get_fr2_ntn_gscn_raster(band, subcarrier_spacing::kHz240).has_value());
+  }
+}
+
+TEST(test_fr2_ntn_ku_bands, arfcn_validity)
+{
+  // 10800 MHz, on the 120 kHz downlink raster 1113336 <8> 1250000 (Table 5.4.2.3-3, TS 38.101-5).
+  const arfcn_t dl_arfcn{1120000};
+  const arfcn_t off_raster_dl_arfcn{dl_arfcn.value() + 1};
+  // 12000 MHz, too far from the lower band edge for the uplink of n508 to keep the same offset.
+  const arfcn_t           high_dl_arfcn{1200000};
+  static constexpr double freq_tolerance_hz = 1.0;
+  const arfcn_t           no_ul_arfcn{0};
+
+  for (nr_band band : {nr_band::n508, nr_band::n509}) {
+    EXPECT_TRUE(band_helper::is_dl_arfcn_valid_given_band(
+                    band, dl_arfcn, subcarrier_spacing::kHz120, bs_channel_bandwidth::MHz100)
+                    .has_value());
+    EXPECT_FALSE(band_helper::is_dl_arfcn_valid_given_band(
+                     band, off_raster_dl_arfcn, subcarrier_spacing::kHz120, bs_channel_bandwidth::MHz100)
+                     .has_value());
+    // There is no 60 kHz raster in these bands.
+    EXPECT_FALSE(band_helper::is_dl_arfcn_valid_given_band(
+                     band, dl_arfcn, subcarrier_spacing::kHz60, bs_channel_bandwidth::MHz100)
+                     .has_value());
+  }
+  // The Ku downlink overlaps FR1-NTN n247, which comes first in the band table, so the band must be configured.
+  EXPECT_EQ(nr_band::n247, band_helper::get_band_from_dl_arfcn(dl_arfcn));
+
+  // The uplink keeps the downlink offset from the band edge: 13750.08 + 99.96 MHz for n508, 14000.04 + 99.96 MHz for
+  // n509.
+  const arfcn_t ul_arfcn_n508 = band_helper::get_ul_arfcn_from_dl_arfcn(dl_arfcn, nr_band::n508);
+  EXPECT_EQ(arfcn_t{1323336}, ul_arfcn_n508);
+  EXPECT_NEAR(13850.04e6, band_helper::nr_arfcn_to_freq(ul_arfcn_n508), freq_tolerance_hz);
+  EXPECT_TRUE(band_helper::is_ul_arfcn_valid_given_band(
+                  nr_band::n508, ul_arfcn_n508, bs_channel_bandwidth::MHz100, subcarrier_spacing::kHz120)
+                  .has_value());
+
+  const arfcn_t ul_arfcn_n509 = band_helper::get_ul_arfcn_from_dl_arfcn(dl_arfcn, nr_band::n509);
+  EXPECT_EQ(arfcn_t{1340000}, ul_arfcn_n509);
+  EXPECT_NEAR(14100.0e6, band_helper::nr_arfcn_to_freq(ul_arfcn_n509), freq_tolerance_hz);
+  EXPECT_TRUE(band_helper::is_ul_arfcn_valid_given_band(
+                  nr_band::n509, ul_arfcn_n509, bs_channel_bandwidth::MHz100, subcarrier_spacing::kHz120)
+                  .has_value());
+
+  EXPECT_EQ(no_ul_arfcn, band_helper::get_ul_arfcn_from_dl_arfcn(high_dl_arfcn, nr_band::n508));
+}
+
+TEST(test_fr2_ntn_ku_bands, gscn_raster)
+{
+  // 120 kHz SSB on GSCN 12864 <12> 14256 (Table 5.4.3.3-2, TS 38.101-5).
+  static constexpr unsigned first_gscn = 12864;
+  static constexpr unsigned gscn_step  = 12;
+  static constexpr unsigned last_gscn  = 14256;
+
+  for (nr_band band : {nr_band::n508, nr_band::n509}) {
+    for (unsigned gscn : {first_gscn, first_gscn + gscn_step * 50, last_gscn}) {
+      EXPECT_TRUE(
+          band_helper::is_gscn_valid_given_band(gscn, band, subcarrier_spacing::kHz120, bs_channel_bandwidth::MHz100)
+              .has_value());
+    }
+    for (unsigned gscn : {first_gscn - gscn_step, first_gscn + 1, last_gscn + gscn_step}) {
+      EXPECT_FALSE(
+          band_helper::is_gscn_valid_given_band(gscn, band, subcarrier_spacing::kHz120, bs_channel_bandwidth::MHz100)
+              .has_value());
+    }
+  }
+}
+
+TEST(test_fr2_ntn_ku_bands, ssb_placed_on_ku_raster)
+{
+  // 100 MHz at 120 kHz SCS, as per Table 5.3.2-2, TS 38.104.
+  static constexpr unsigned n_rbs                 = 66;
+  static constexpr uint8_t  max_coreset0_duration = 2;
+  const arfcn_t             dl_arfcn{1120000};
+
+  const auto ssb_loc = band_helper::get_ssb_coreset0_freq_location(dl_arfcn,
+                                                                   nr_band::n508,
+                                                                   n_rbs,
+                                                                   subcarrier_spacing::kHz120,
+                                                                   subcarrier_spacing::kHz120,
+                                                                   search_space0_index{0},
+                                                                   max_coreset0_duration);
+  ASSERT_TRUE(ssb_loc.has_value());
+
+  const std::optional<unsigned> gscn =
+      band_helper::get_gscn_from_ss_ref(band_helper::nr_arfcn_to_freq(ssb_loc->ssb_arfcn));
+  ASSERT_TRUE(gscn.has_value());
+  EXPECT_TRUE(band_helper::is_gscn_valid_given_band(
+                  *gscn, nr_band::n508, subcarrier_spacing::kHz120, bs_channel_bandwidth::MHz100)
+                  .has_value());
+}

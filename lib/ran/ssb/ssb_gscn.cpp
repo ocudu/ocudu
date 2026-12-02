@@ -62,7 +62,7 @@ struct ssb_gscn_raster {
 } // namespace
 
 // This table implements Table 5.4.3.3-1, TS 38.104.
-static constexpr size_t                                           nof_gscn_raster_fr1 = 57U;
+static constexpr size_t                                           nof_gscn_raster_fr1 = 59U;
 static constexpr std::array<ssb_gscn_raster, nof_gscn_raster_fr1> ssb_gscn_raster_table_fr1{{
     // clang-format off
     {nr_band::n1, subcarrier_spacing::kHz15,  5279, 1, 5419},
@@ -117,6 +117,8 @@ static constexpr std::array<ssb_gscn_raster, nof_gscn_raster_fr1> ssb_gscn_raste
     {nr_band::n104,subcarrier_spacing::kHz30, 9882, 7, 10358},
     // FR2-NTN bands, as per Table 5.4.3.3-2, TS 38.101-5. Their downlink, below 24.25 GHz, numbers its GSCNs on the
     // 3-24.25 GHz synchronization raster.
+    {nr_band::n508,subcarrier_spacing::kHz120, 12864, 12, 14256},
+    {nr_band::n509,subcarrier_spacing::kHz120, 12864, 12, 14256},
     {nr_band::n510,subcarrier_spacing::kHz120, 17448, 12, 19428},
     {nr_band::n510,subcarrier_spacing::kHz240, 17472, 24, 19416},
     {nr_band::n511,subcarrier_spacing::kHz120, 17448, 12, 19428},
