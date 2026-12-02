@@ -96,7 +96,8 @@ public:
   void on_new_message(const e1ap_message& msg) override
   {
     // Dispatch the E1AP Rx message handling to the CU-CP executor.
-    while (!parent.cu_cp_exec.execute([this, msg]() { ctxt->handle_message(msg); })) {
+    // Note: The E1 GW may destroy this adapter before the task runs, so the task holds the context itself.
+    while (!parent.cu_cp_exec.execute([ctxt_cpy = ctxt, msg]() { ctxt_cpy->handle_message(msg); })) {
       parent.logger.error("Failed to dispatch E1AP message to CU-CP. Retrying...");
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
