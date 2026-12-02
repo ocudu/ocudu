@@ -9,6 +9,7 @@
 #include "test_doubles/f1ap/f1ap_test_messages.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/f1ap/common.h"
+#include "ocudu/support/async/async_test_utils.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -93,4 +94,28 @@ TEST_F(f1_reset_test, invalid_reset_type_returns_error_indication_without_reset)
     ASSERT_EQ(error.cause.type().value, asn1::f1ap::cause_c::types_opts::protocol);
     EXPECT_EQ(error.cause.protocol().value, asn1::f1ap::cause_protocol_opts::abstract_syntax_error_reject);
   }
+}
+
+/// Verifies that a DU-initiated F1 Reset answered with an unexpected unsuccessful outcome fails.
+TEST_F(f1_reset_test, when_du_initiated_reset_answered_with_unexpected_unsuccessful_outcome_then_procedure_fails)
+{
+  async_task<f1_reset_acknowledgement> t =
+      f1ap->handle_f1_reset_request(f1_reset_request{{}, f1_reset_request::cause_type::other});
+  lazy_task_launcher<f1_reset_acknowledgement> t_launcher(t);
+  ASSERT_FALSE(t.ready());
+  ASSERT_EQ(f1c_gw.last_tx_pdu().pdu.init_msg().value.type().value,
+            asn1::f1ap::f1ap_elem_procs_o::init_msg_c::types_opts::reset);
+
+  // Action: gNB-CU Configuration Update Failure with the F1 Reset transaction ID.
+  const uint8_t transaction_id = f1c_gw.last_tx_pdu().pdu.init_msg().value.reset()->transaction_id;
+  f1ap_message  fail_msg;
+  fail_msg.pdu.set_unsuccessful_outcome().load_info_obj(ASN1_F1AP_ID_GNB_CU_CFG_UPD);
+  auto& fail                   = fail_msg.pdu.unsuccessful_outcome().value.gnb_cu_cfg_upd_fail();
+  fail->transaction_id         = transaction_id;
+  fail->cause.set_misc().value = asn1::f1ap::cause_misc_opts::unspecified;
+  f1ap->handle_message(fail_msg);
+
+  // Status: The procedure fails.
+  ASSERT_TRUE(t.ready());
+  ASSERT_FALSE(t.get().success);
 }

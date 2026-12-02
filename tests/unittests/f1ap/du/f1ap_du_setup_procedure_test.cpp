@@ -96,9 +96,14 @@ TEST_F(f1ap_du_test, when_f1_setup_answered_with_unexpected_unsuccessful_outcome
   fail->cause.set_misc().value = asn1::f1ap::cause_misc_opts::unspecified;
   f1ap->handle_message(fail_msg);
 
+  // Status: The procedure fails with an invalid response.
   ASSERT_TRUE(t.ready());
   ASSERT_FALSE(t.get().has_value());
   ASSERT_EQ(t.get().error().result, f1_setup_failure::result_code::invalid_response);
+
+  async_task<void>         sctp_disconnect = f1ap->disconnect_from_cu_cp();
+  lazy_task_launcher<void> sctp_disconnect_launcher(sctp_disconnect);
+  this->tick();
 }
 
 /// Test that a cell with more than 6 PLMNs reports PLMNs 7 onwards in the Extended Served PLMNs List.

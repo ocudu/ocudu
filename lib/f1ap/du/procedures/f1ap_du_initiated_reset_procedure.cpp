@@ -109,8 +109,10 @@ f1_reset_acknowledgement f1ap_du_initiated_reset_procedure::handle_f1_reset_comp
 
   if (not cu_pdu_response.has_value() or cu_pdu_response->proc_code != ASN1_F1AP_ID_RESET) {
     // Response content is invalid.
-    logger.error(
-        "{}: Received PDU with unexpected PDU type {}", name(), cu_pdu_response.value().value.type().to_string());
+    logger.error("{}: Received PDU with unexpected PDU type {}",
+                 name(),
+                 cu_pdu_response.has_value() ? cu_pdu_response.value().value.type().to_string()
+                                             : cu_pdu_response.error().value.type().to_string());
     return f1_reset_acknowledgement{false};
   }
 
