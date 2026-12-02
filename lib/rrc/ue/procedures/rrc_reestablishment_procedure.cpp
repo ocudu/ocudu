@@ -139,8 +139,11 @@ void rrc_reestablishment_procedure::operator()(coro_context<async_task<void>>& c
     CORO_AWAIT_VALUE(context_modification_outcome,
                      cu_cp_notifier.on_rrc_reestablishment_context_modification_required());
 
-    // Trigger UE context release at AMF in case of failure.
-    if (context_modification_outcome != rrc_procedure_outcome::success) {
+    // Trigger UE context release at AMF in case of failure. Keep the UE after a cancel. A cancel means that a newer RRC
+    // Reestablishment takes over the UE context.
+    if (context_modification_outcome == rrc_procedure_outcome::cancelled) {
+      logger.log_info("\"{}\" for old_ue={} cancelled", name(), old_ue_reest_context.ue_index);
+    } else if (context_modification_outcome != rrc_procedure_outcome::success) {
       logger.log_info(
           "\"{}\" for old_ue={} failed. Requesting UE context release", name(), old_ue_reest_context.ue_index);
       // Release the old UE.

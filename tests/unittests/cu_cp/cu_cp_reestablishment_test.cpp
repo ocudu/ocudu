@@ -15,9 +15,12 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
+#include "ocudu/asn1/rrc_nr/nr_ue_variables.h"
 #include "ocudu/f1ap/f1ap_message.h"
 #include "ocudu/ngap/ngap_message.h"
 #include "ocudu/ran/plmn_identity.h"
+#include "ocudu/security/integrity.h"
+#include "ocudu/security/security.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -270,11 +273,12 @@ public:
   [[nodiscard]] bool send_rrc_reest_request_and_wait_response(gnb_du_ue_f1ap_id_t new_du_ue_id,
                                                               rnti_t              new_rnti,
                                                               rnti_t              old_rnti_,
-                                                              pci_t               old_pci_)
+                                                              pci_t               old_pci_,
+                                                              const std::string&  short_mac_i = "1111010001000010")
   {
     // Generate RRC Reestablishment Request.
     byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
-        test_helpers::create_rrc_reestablishment_request(old_rnti_, old_pci_, "1111010001000010"));
+        test_helpers::create_rrc_reestablishment_request(old_rnti_, old_pci_, short_mac_i));
 
     // Send Initial UL RRC Message to CU-CP.
     f1ap_message f1ap_init_ul_rrc_msg = test_helpers::generate_init_ul_rrc_message_transfer(
@@ -362,6 +366,39 @@ public:
         test_helpers::generate_ul_rrc_message_transfer(du_ue_id, cu_ue_id, srb_id_t::srb1, std::move(pdu));
     get_du(du_idx).push_ul_pdu(f1ap_ul_rrc_msg);
     return true;
+  }
+
+  /// Returns the shortMAC-I of an RRC Reestablishment Request from a UE that reestablished once in the test cell.
+  static std::string get_short_mac_i_after_first_reestablishment(rnti_t source_c_rnti)
+  {
+    // The UE derives the K_gNB* from the K_gNB of the Initial Context Setup Request (TS 33.501 section 6.11).
+    const test_helpers::served_cell_item_info cell;
+    security::security_context                sec_ctxt;
+    const byte_buffer                         k_gnb =
+        make_byte_buffer("fe0d9f168ecba3379d8d9a1830b8230a07f827ac3c35c8a2a8b2c80e1118dd66").value();
+    std::copy(k_gnb.begin(), k_gnb.end(), sec_ctxt.k.begin());
+    sec_ctxt.sel_algos = {true, security::integrity_algorithm::nia2, security::ciphering_algorithm::nea0};
+    sec_ctxt.horizontal_key_derivation(cell.pci, cell.meas_timing_cfg.carrier_freq);
+
+    // The shortMAC-I is the 16 least significant bits of the MAC-I over VarShortMAC-Input, with all bits of COUNT,
+    // BEARER and DIRECTION set to one (TS 38.331 section 5.3.7.4).
+    asn1::rrc_nr::var_short_mac_input_s var_short_mac_input;
+    var_short_mac_input.source_pci = cell.pci;
+    var_short_mac_input.target_cell_id.from_number(cell.nci.value());
+    var_short_mac_input.source_c_rnti = to_underlying(source_c_rnti);
+    byte_buffer   packed;
+    asn1::bit_ref bref(packed);
+    report_fatal_error_if_not(asn1::pack(bref, var_short_mac_input) == asn1::OCUDUASN_SUCCESS,
+                              "Failed to pack VarShortMAC-Input");
+    security::sec_mac mac         = {};
+    byte_buffer_view  packed_view = packed;
+    security::security_nia2(mac,
+                            sec_ctxt.get_128_as_config(security::sec_domain::rrc).k_128_int.value(),
+                            0xffffffff,
+                            0x1f,
+                            security::security_direction::downlink,
+                            packed_view);
+    return fmt::format("{:08b}{:08b}", mac[2], mac[3]);
   }
 
   unsigned du_idx    = 0;
@@ -737,6 +774,32 @@ TEST_F(cu_cp_reestablishment_test,
   ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_reestablishments_with_ue_context, 1);
   // Old UE should not be removed at this stage.
   ASSERT_EQ(report.ues.size(), 1) << "Old UE should not be removed yet";
+}
+
+TEST_F(cu_cp_reestablishment_test,
+       when_second_reestablishment_cancels_rrc_reconfiguration_of_first_then_no_ue_context_release_is_requested)
+{
+  // Attach UE 0x4601.
+  ASSERT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+
+  // The UE reestablishes as 0x4602. The UE never acknowledges the RRC Reconfiguration.
+  const rnti_t crnti2 = to_rnti(0x4602);
+  send_rrc_reestablishment_request(du_idx, int_to_gnb_du_ue_f1ap_id(1), crnti2, old_crnti, old_pci);
+  ASSERT_TRUE(run_reestablishment_until_rrc_reconfiguration(du_idx, cu_up_idx, int_to_gnb_du_ue_f1ap_id(1), crnti2));
+
+  // The UE reestablishes again from 0x4602. This cancels the RRC Reconfiguration of the first reestablishment.
+  ASSERT_TRUE(send_rrc_reest_request_and_wait_response(int_to_gnb_du_ue_f1ap_id(2),
+                                                       to_rnti(0x4603),
+                                                       crnti2,
+                                                       old_pci,
+                                                       get_short_mac_i_after_first_reestablishment(crnti2)))
+      << "Second reestablishment was rejected";
+
+  // The CU-CP does not ask the AMF to release the UE.
+  ngap_message ngap_pdu;
+  while (get_amf().try_pop_rx_pdu(ngap_pdu)) {
+    ASSERT_FALSE(test_helpers::is_valid_ue_context_release_request(ngap_pdu)) << "Reestablished UE release requested";
+  }
 }
 
 class cu_cp_reestablishment_non_test_plmn_test : public cu_cp_reestablishment_test

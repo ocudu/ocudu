@@ -148,6 +148,11 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
     CORO_AWAIT_VALUE(rrc_reconfig_result, rrc_ue->handle_rrc_reconfiguration_request(rrc_reconfig_args));
 
     // Handle RRC Reconfiguration result.
+    if (rrc_reconfig_result == rrc_procedure_outcome::cancelled) {
+      // A cancel means that a newer RRC Reestablishment takes over the UE context.
+      logger.info("ue={}: \"{}\" RRC reconfiguration cancelled", ue_index, name());
+      CORO_EARLY_RETURN(rrc_procedure_outcome::cancelled);
+    }
     if (rrc_reconfig_result != rrc_procedure_outcome::success) {
       logger.warning("ue={}: \"{}\" RRC reconfiguration failed", ue_index, name());
       // Notify NGAP to request UE context release from AMF.
