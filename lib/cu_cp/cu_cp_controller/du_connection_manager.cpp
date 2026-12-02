@@ -51,6 +51,7 @@ public:
   {
     if (!connected()) {
       parent.logger.warning("Discarding DU F1AP message. Cause: DU connection has been closed.");
+      return;
     }
 
     // Forward message.

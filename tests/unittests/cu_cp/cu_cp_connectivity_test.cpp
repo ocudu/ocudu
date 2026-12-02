@@ -820,6 +820,28 @@ TEST_F(cu_cp_connectivity_test, when_du_connection_is_lost_then_connected_ues_ar
   }
 }
 
+TEST_F(cu_cp_connectivity_test, when_du_sends_f1ap_message_after_cu_cp_is_stopped_then_message_is_discarded)
+{
+  // Run NG setup to completion.
+  run_ng_setup();
+
+  // Setup DU.
+  auto ret = connect_new_du();
+  ASSERT_TRUE(ret.has_value());
+  unsigned du_idx = ret.value();
+  ASSERT_TRUE(this->run_f1_setup(du_idx));
+
+  // The CU-CP stop disconnects the DU, while the F1-C TNL association is still up.
+  get_cu_cp().stop();
+
+  // The DU keeps sending F1AP PDUs while it tears down.
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_f1_setup_request());
+  run_on_cu_cp_worker([]() {});
+
+  f1ap_message f1ap_pdu;
+  ASSERT_FALSE(get_du(du_idx).try_pop_dl_pdu(f1ap_pdu));
+}
+
 //----------------------------------------------------------------------------------//
 // CU-UP connection handling                                                        //
 //----------------------------------------------------------------------------------//
