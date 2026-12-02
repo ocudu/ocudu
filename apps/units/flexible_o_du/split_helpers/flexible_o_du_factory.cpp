@@ -133,6 +133,7 @@ static flexible_o_du_ru_config generate_o_du_ru_config(span<const odu::du_cell_c
     out_cell.ul_arfcn                   = cell.ran.ul_carrier.arfcn_f_ref.value();
     out_cell.tdd_config                 = cell.ran.tdd_cfg;
     out_cell.bw                         = cell.ran.dl_carrier.carrier_bw;
+    out_cell.band                       = cell.ran.dl_carrier.band;
     out_cell.freq_range                 = band_helper::get_freq_range(cell.ran.dl_carrier.band);
     out_cell.cp                         = cell.ran.dl_cfg_common.init_dl_bwp.generic_params.cp;
   }

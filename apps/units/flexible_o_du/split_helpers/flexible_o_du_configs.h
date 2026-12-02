@@ -8,6 +8,7 @@
 #include "apps/units/flexible_o_du/o_du_high/o_du_high_unit_config.h"
 #include "apps/units/flexible_o_du/o_du_low/du_low_config.h"
 #include "ocudu/ran/cyclic_prefix.h"
+#include "ocudu/ran/nr_band.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
 
 namespace ocudu {
@@ -49,6 +50,7 @@ struct flexible_o_du_ru_config {
     std::optional<tdd_ul_dl_config_common> tdd_config;
     arfcn_t                                dl_arfcn;
     arfcn_t                                ul_arfcn;
+    nr_band                                band;
     frequency_range                        freq_range;
   };
 

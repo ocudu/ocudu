@@ -46,9 +46,7 @@ generate_fapi_p5_cell_config(const du_cell_config& du_cell, bool is_rt_mode_enab
   cell_cfg.pci    = du_cell.ran.pci;
 
   unsigned grid_size_bw_prb = band_helper::get_n_rbs_from_bw(
-      du_cell.ran.dl_carrier.carrier_bw,
-      scs_common,
-      band_helper::get_freq_range(band_helper::get_band_from_dl_arfcn(du_cell.ran.dl_carrier.arfcn_f_ref)));
+      du_cell.ran.dl_carrier.carrier_bw, scs_common, band_helper::get_freq_range(du_cell.ran.dl_carrier.band));
 
   cell_cfg.carrier_cfg.dl_bandwidth = bs_channel_bandwidth_to_MHz(du_cell.ran.dl_carrier.carrier_bw);
   cell_cfg.carrier_cfg.ul_bandwidth = bs_channel_bandwidth_to_MHz(du_cell.ran.ul_carrier.carrier_bw);

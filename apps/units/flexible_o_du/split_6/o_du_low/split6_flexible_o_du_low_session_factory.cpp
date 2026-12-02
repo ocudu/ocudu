@@ -22,6 +22,7 @@
 #include "ocudu/fapi_adaptor/phy/p7/phy_fapi_p7_sector_fastpath_adaptor.h"
 #include "ocudu/fapi_adaptor/phy/phy_fapi_fastpath_adaptor.h"
 #include "ocudu/fapi_adaptor/phy/phy_fapi_sector_fastpath_adaptor.h"
+#include "ocudu/ran/band_helper.h"
 #include "ocudu/ran/prach/prach_configuration.h"
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 
@@ -226,9 +227,11 @@ static flexible_o_du_ru_config generate_o_du_ru_config(const fapi::cell_configur
   out_cell.scs             = config.scs_common;
   out_cell.dl_arfcn        = config.carrier_cfg.dl_f_ref_arfcn;
   out_cell.ul_arfcn        = config.carrier_cfg.ul_f_ref_arfcn;
-  out_cell.bw              = MHz_to_bs_channel_bandwidth(config.carrier_cfg.dl_bandwidth);
-  out_cell.cp              = config.cp;
-  out_cell.freq_range      = split6_du_low::freq_range;
+  // The FAPI cell configuration carries no band. Split 6 only supports FR1, so deriving it from the ARFCN is safe.
+  out_cell.band       = band_helper::get_band_from_dl_arfcn(out_cell.dl_arfcn);
+  out_cell.bw         = MHz_to_bs_channel_bandwidth(config.carrier_cfg.dl_bandwidth);
+  out_cell.cp         = config.cp;
+  out_cell.freq_range = split6_du_low::freq_range;
 
   // TDD pattern.
   out_cell.tdd_config = config.tdd_ul_dl_cfg_common;
