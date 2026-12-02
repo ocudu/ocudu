@@ -153,6 +153,13 @@ public:
   /// \param[in] sequences Sequence each transmit port sounds with, one after another.
   /// \param[in] stream    Stream the work is queued on.
   /// \return A successful result, or a description of the error.
+  ///
+  /// \remark The sequences are uploaded on \c stream, and the call returns without waiting for that
+  /// upload. The caller keeps \c sequences allocated and unchanged until \c stream drains.
+  ///
+  /// \remark Every later estimate reads what this call queues, and an estimate queued on another
+  /// stream does not wait for it. The caller either estimates on \c stream, or makes the stream it
+  /// estimates on wait for an event recorded on \c stream after this call returns.
   cuda_result configure(const srs_estimator_geometry& geometry, span<const cf_t> sequences, const cuda_stream& stream);
 
   /// \brief Estimates the channel from a received grid.
@@ -163,9 +170,17 @@ public:
   /// \param[in]  stream       Stream the work is queued on.
   /// \return Whether the estimate was produced, or a description of the error.
   ///
-  /// \remark Giving up leaves the work queued on the stream, and it may still write the device
-  /// memory this estimator holds. A caller that gives up must leave the estimator alone until a
-  /// later query shows the stream has drained.
+  /// \remark The extraction reads \c d_grid on \c stream. The caller keeps \c d_grid allocated and
+  /// unchanged until \c stream drains. A grid returned to a pool any earlier can be written by
+  /// another stream while the extraction is still reading it.
+  ///
+  /// \remark Giving up leaves the work queued on the stream. That work may still write the device
+  /// memory this estimator holds, and still read \c d_grid. A caller that gives up leaves the
+  /// estimator and the grid alone until a later query shows the stream has drained.
+  ///
+  /// \remark An error is no different once the work is queued: the steps that ran before the one
+  /// that failed stay on the stream. A caller that takes an error drains \c stream before it
+  /// releases \c d_grid, configures the estimator again or destroys it.
   cuda_expected<srs_estimator_outcome> estimate(srs_estimator_result&     result,
                                                 const void*               d_grid,
                                                 std::chrono::microseconds wait_timeout,
