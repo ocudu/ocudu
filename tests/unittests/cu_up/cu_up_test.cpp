@@ -789,6 +789,20 @@ TEST_F(cu_up_test, dl_data_forwarding)
   std::optional<nru_dl_message> empty_ngu_pdu = f1u_bearer.wait_tx_sdu();
   ASSERT_FALSE(empty_ngu_pdu.has_value());
 
+  // Send Xn-U end-marker.
+  const uint8_t xnu_end_marker[] = {0x30, 0xfe, 0x0, 0x0, 0x0, 0x0, 0x0, 0x2};
+
+  ret = sendto(
+      upf_info.sock_fd, xnu_end_marker, sizeof(xnu_end_marker), 0, (sockaddr*)&xnu_cu_up_addr, sizeof(xnu_cu_up_addr));
+  ASSERT_GE(ret, 0) << "Failed to send message via sock_fd=" << upf_info.sock_fd << " to `"
+                    << ngu_cu_up_udp_cfg.bind_address << ":" << cu_up->get_ngu_bind_port().value() << "` - "
+                    << ::strerror(errno);
+  test_logger.info("Sent GTP-U SDU to Xn-U interface");
+
+  // Check NG-U PDU was sent.
+  std::optional<nru_dl_message> ngu_pdu = f1u_bearer.wait_tx_sdu();
+  ASSERT_TRUE(ngu_pdu.has_value());
+
   ::close(upf_info.sock_fd);
 }
 
