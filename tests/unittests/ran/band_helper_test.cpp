@@ -333,6 +333,27 @@ TEST(test_ssb_pattern, ssb_pattern_case_invalid)
   ASSERT_EQ(ssb_pattern_case::invalid, get_ssb_pattern(nr_band::n3, subcarrier_spacing::kHz30));
 }
 
+// The SSB table lookups stop at the first band above the requested one, so a row out of band order hides the bands
+// that follow it.
+TEST(test_ssb_pattern, ssb_pattern_case_d_fr2_bands)
+{
+  for (nr_band band : {nr_band::n257,
+                       nr_band::n258,
+                       nr_band::n259,
+                       nr_band::n260,
+                       nr_band::n261,
+                       nr_band::n262,
+                       nr_band::n508,
+                       nr_band::n509,
+                       nr_band::n510,
+                       nr_band::n511,
+                       nr_band::n512}) {
+    ASSERT_EQ(ssb_pattern_case::D, get_ssb_pattern(band, subcarrier_spacing::kHz120)) << fmt::underlying(band);
+    ASSERT_EQ(subcarrier_spacing::kHz120, get_most_suitable_ssb_scs(band, subcarrier_spacing::kHz120))
+        << fmt::underlying(band);
+  }
+}
+
 TEST(test_get_point_a_from_f_req, scs_kHz15)
 {
   // Band n1, BWs are {5MHz, 10MHz, 15MHz, 20MHz, 50MHz}.

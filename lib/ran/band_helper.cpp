@@ -361,6 +361,8 @@ static constexpr std::array<nr_band_ssb_scs_case, nof_nr_ssb_bands> nr_ssb_band_
     {nr_band::n260,  subcarrier_spacing::kHz240, ssb_pattern_case::E},
     {nr_band::n261,  subcarrier_spacing::kHz120, ssb_pattern_case::D},
     {nr_band::n261,  subcarrier_spacing::kHz240, ssb_pattern_case::E},
+    {nr_band::n262,  subcarrier_spacing::kHz120, ssb_pattern_case::D},
+    {nr_band::n262,  subcarrier_spacing::kHz240, ssb_pattern_case::E},
     {nr_band::n508,  subcarrier_spacing::kHz120, ssb_pattern_case::D},
     {nr_band::n509,  subcarrier_spacing::kHz120, ssb_pattern_case::D},
     {nr_band::n510,  subcarrier_spacing::kHz120, ssb_pattern_case::D},
@@ -369,8 +371,6 @@ static constexpr std::array<nr_band_ssb_scs_case, nof_nr_ssb_bands> nr_ssb_band_
     {nr_band::n511,  subcarrier_spacing::kHz240, ssb_pattern_case::E},
     {nr_band::n512,  subcarrier_spacing::kHz120, ssb_pattern_case::D},
     {nr_band::n512,  subcarrier_spacing::kHz240, ssb_pattern_case::E},
-    {nr_band::n262,  subcarrier_spacing::kHz120, ssb_pattern_case::D},
-    {nr_band::n262,  subcarrier_spacing::kHz240, ssb_pattern_case::E},
     // clang-format on
 }};
 
