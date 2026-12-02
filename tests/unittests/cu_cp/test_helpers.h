@@ -670,10 +670,11 @@ public:
     return launch_no_op_task(true);
   }
 
-  async_task<bool> handle_rrc_reestablishment_context_modification_required(cu_cp_ue_index_t ue_index) override
+  async_task<rrc_procedure_outcome>
+  handle_rrc_reestablishment_context_modification_required(cu_cp_ue_index_t ue_index) override
   {
     logger.info("ue={}: Received Reestablishment Context Modification Required");
-    return launch_no_op_task(true);
+    return launch_no_op_task(rrc_procedure_outcome::success);
   }
 
   void handle_rrc_reestablishment_failure(const cu_cp_ue_context_release_request& request) override
@@ -765,12 +766,14 @@ public:
     return mac_i_valid;
   }
 
-  async_task<bool> handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg) override
+  async_task<rrc_procedure_outcome>
+  handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg) override
   {
     logger.info("Received a new RRC reconfiguration request");
     last_radio_bearer_cfg = msg.radio_bearer_cfg;
 
-    return launch_no_op_task(rrc_reconfiguration_outcome);
+    return launch_no_op_task(rrc_reconfiguration_outcome ? rrc_procedure_outcome::success
+                                                         : rrc_procedure_outcome::failure);
   }
 
   rrc_ue_handover_reconfiguration_context

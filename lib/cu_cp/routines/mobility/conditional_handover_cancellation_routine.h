@@ -35,7 +35,7 @@ private:
   ocudulog::basic_logger& logger;
 
   cu_cp_ue*                             source_ue      = nullptr;
-  bool                                  removal_result = false;
+  rrc_procedure_outcome                 removal_result = rrc_procedure_outcome::failure;
   rrc_reconfiguration_procedure_request removal_request;
 };
 

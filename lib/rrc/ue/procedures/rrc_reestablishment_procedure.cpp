@@ -136,11 +136,11 @@ void rrc_reestablishment_procedure::operator()(coro_context<async_task<void>>& c
     metrics_notifier.on_new_rrc_connection();
 
     // Notify DU Processor to start a Reestablishment Context Modification Routine.
-    CORO_AWAIT_VALUE(context_modification_success,
+    CORO_AWAIT_VALUE(context_modification_outcome,
                      cu_cp_notifier.on_rrc_reestablishment_context_modification_required());
 
     // Trigger UE context release at AMF in case of failure.
-    if (not context_modification_success) {
+    if (context_modification_outcome != rrc_procedure_outcome::success) {
       logger.log_info(
           "\"{}\" for old_ue={} failed. Requesting UE context release", name(), old_ue_reest_context.ue_index);
       // Release the old UE.

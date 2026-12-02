@@ -673,7 +673,8 @@ bool rrc_ue_impl::handle_rrc_handover_preparation_info(byte_buffer pdu)
   return true;
 }
 
-async_task<bool> rrc_ue_impl::handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg)
+async_task<rrc_procedure_outcome>
+rrc_ue_impl::handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg)
 {
   return launch_async<rrc_reconfiguration_procedure>(
       context, msg, *this, *event_mng, get_rrc_ue_control_message_handler(), logger);

@@ -50,7 +50,7 @@ void conditional_handover_cancellation_routine::operator()(coro_context<async_ta
   }
 
   CORO_AWAIT_VALUE(removal_result, source_ue->get_rrc_ue()->handle_rrc_reconfiguration_request(removal_request));
-  if (!removal_result) {
+  if (removal_result != rrc_procedure_outcome::success) {
     logger.warning("ue={}: CHO cancellation RRC removal reconfig failed. Proceeding with target release.",
                    source_ue_index);
   }

@@ -28,7 +28,7 @@ public:
                                 rrc_ue_control_message_handler&              srb_notifier_,
                                 rrc_ue_logger&                               logger_);
 
-  void operator()(coro_context<async_task<bool>>& ctx);
+  void operator()(coro_context<async_task<rrc_procedure_outcome>>& ctx);
 
   static const char* name() { return "RRC Reconfiguration Procedure"; }
 
@@ -48,7 +48,7 @@ private:
   rrc_transaction               transaction;
   eager_async_task<rrc_outcome> task;
 
-  bool procedure_result = false;
+  rrc_procedure_outcome procedure_result = rrc_procedure_outcome::failure;
 };
 
 } // namespace ocucp

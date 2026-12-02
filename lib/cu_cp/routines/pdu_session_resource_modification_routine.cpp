@@ -197,7 +197,8 @@ void pdu_session_resource_modification_routine::operator()(
     CORO_AWAIT_VALUE(rrc_reconfig_result, rrc_ue->handle_rrc_reconfiguration_request(rrc_reconfig_args));
 
     // Handle RRCReconfiguration result.
-    if (!handle_rrc_reconfiguration_response(response_msg, modify_request, rrc_reconfig_result, logger)) {
+    if (!handle_rrc_reconfiguration_response(
+            response_msg, modify_request, rrc_reconfig_result == rrc_procedure_outcome::success, logger)) {
       logger.warning("ue={}: \"{}\" RRC reconfiguration failed", modify_request.ue_index, name());
       // Notify NGAP to request UE context release from AMF.
       ue_task_sched.schedule_async_task(cu_cp_notifier.handle_ue_context_release(

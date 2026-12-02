@@ -115,13 +115,13 @@ public:
     });
   }
 
-  async_task<bool> on_rrc_reestablishment_context_modification_required() override
+  async_task<rrc_procedure_outcome> on_rrc_reestablishment_context_modification_required() override
   {
     logger.info("Received Reestablishment Context Modification Required");
 
-    return launch_async([](coro_context<async_task<bool>>& ctx) mutable {
+    return launch_async([](coro_context<async_task<rrc_procedure_outcome>>& ctx) mutable {
       CORO_BEGIN(ctx);
-      CORO_RETURN(true);
+      CORO_RETURN(rrc_procedure_outcome::success);
     });
   }
 

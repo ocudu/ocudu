@@ -37,7 +37,7 @@ reestablishment_context_modification_routine::reestablishment_context_modificati
 {
 }
 
-void reestablishment_context_modification_routine::operator()(coro_context<async_task<bool>>& ctx)
+void reestablishment_context_modification_routine::operator()(coro_context<async_task<rrc_procedure_outcome>>& ctx)
 {
   CORO_BEGIN(ctx);
 
@@ -56,7 +56,7 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
     if (!generate_ue_context_modification_request(
             ue_context_mod_request, bearer_context_modification_response.pdu_session_resource_modified_list)) {
       logger.warning("ue={}: \"{}\" failed to modify bearer at CU-UP", ue_index, name());
-      CORO_EARLY_RETURN(false);
+      CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
     }
 
     bearer_context_modification_request = {};
@@ -82,7 +82,7 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
                                               up_resource_mng,
                                               true)) {
       logger.warning("ue={}: \"{}\" failed to modify UE context at DU", ue_index, name());
-      CORO_EARLY_RETURN(false);
+      CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
     }
 
     // Store updated cell group config.
@@ -103,7 +103,7 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
     if (!generate_ue_context_modification_request(
             ue_context_mod_request, bearer_context_modification_response.pdu_session_resource_modified_list)) {
       logger.warning("ue={}: \"{}\" failed to modify bearer at CU-UP", ue_index, name());
-      CORO_EARLY_RETURN(false);
+      CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
     }
   }
 
@@ -141,19 +141,19 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
                                   std::nullopt,
                                   logger)) {
         logger.warning("ue={}: \"{}\" Failed to fill RrcReconfiguration", ue_index, name());
-        CORO_EARLY_RETURN(false);
+        CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
       }
     }
 
     CORO_AWAIT_VALUE(rrc_reconfig_result, rrc_ue->handle_rrc_reconfiguration_request(rrc_reconfig_args));
 
     // Handle RRC Reconfiguration result.
-    if (not rrc_reconfig_result) {
+    if (rrc_reconfig_result != rrc_procedure_outcome::success) {
       logger.warning("ue={}: \"{}\" RRC reconfiguration failed", ue_index, name());
       // Notify NGAP to request UE context release from AMF.
       ue_task_sched.schedule_async_task(cu_cp_notifier.handle_ue_context_release(
           {ue_index, {}, ngap_cause_radio_network_t::release_due_to_ngran_generated_reason}));
-      CORO_EARLY_RETURN(false);
+      CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
     }
   }
 
@@ -166,7 +166,7 @@ void reestablishment_context_modification_routine::operator()(coro_context<async
   logger.debug("ue={}: \"{}\" finished successfully...", ue_index, name());
 
   // We are done.
-  CORO_RETURN(true);
+  CORO_RETURN(rrc_procedure_outcome::success);
 }
 
 bool reestablishment_context_modification_routine::generate_bearer_context_modification_request_for_new_ul_tnl()

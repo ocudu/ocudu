@@ -42,7 +42,7 @@ private:
 
   // (sub-)routine results
   f1ap_ue_context_modification_response ue_context_mod_response;
-  bool                                  rrc_reconfig_result = false;
+  rrc_procedure_outcome                 rrc_reconfig_result = rrc_procedure_outcome::failure;
 };
 
 } // namespace ocudu::ocucp

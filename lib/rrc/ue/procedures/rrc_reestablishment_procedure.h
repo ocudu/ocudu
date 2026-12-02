@@ -106,7 +106,7 @@ private:
   rrc_ue_context_retrieval_response context_retrieval_response;
   local_reestablishment_outcome     local_outcome                = local_reestablishment_outcome::rejected;
   bool                              context_transfer_success     = false;
-  bool                              context_modification_success = false;
+  rrc_procedure_outcome             context_modification_outcome = rrc_procedure_outcome::failure;
   cu_cp_ue_context_release_request  ue_context_release_request;
 };
 

@@ -56,7 +56,7 @@ void location_measurement_indication_routine::operator()(coro_context<async_task
 
     CORO_AWAIT_VALUE(rrc_reconfig_result, rrc_ue.handle_rrc_reconfiguration_request(rrc_reconfig_args));
 
-    if (!rrc_reconfig_result) {
+    if (rrc_reconfig_result != rrc_procedure_outcome::success) {
       logger.warning("ue={}: \"{}\" failed. Cause: RRC reconfiguration failed", ue_index, name());
       CORO_EARLY_RETURN();
     }

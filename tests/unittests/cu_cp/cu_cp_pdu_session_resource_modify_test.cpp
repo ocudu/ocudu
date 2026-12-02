@@ -719,10 +719,11 @@ TEST(pdu_session_resource_modification_routine_test,
       return launch_no_op_task(f1ap_ue_context_modification_response{});
     }
 
-    async_task<bool> handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request&) override
+    async_task<rrc_procedure_outcome>
+    handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request&) override
     {
       ADD_FAILURE() << "Rejected sessions must not trigger RRC reconfiguration";
-      return launch_no_op_task(false);
+      return launch_no_op_task(rrc_procedure_outcome::failure);
     }
 
     async_task<cu_cp_intra_cu_handover_response>

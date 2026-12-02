@@ -288,8 +288,9 @@ public:
 
   /// \brief Handle an RRC Reconfiguration Request.
   /// \param[in] msg The new RRC Reconfiguration Request.
-  /// \returns The result of the rrc reconfiguration.
-  virtual async_task<bool> handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg) = 0;
+  /// \returns The outcome of the RRC Reconfiguration.
+  virtual async_task<rrc_procedure_outcome>
+  handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg) = 0;
 
   /// \brief Get the RRC Reconfiguration context for a handover.
   /// \param[in] msg The new RRC Reconfiguration Request.
@@ -565,7 +566,7 @@ public:
   on_ue_context_retrieval_required(const rrc_ue_context_retrieval_request& request) = 0;
 
   /// \brief Notify about a required reestablishment context modification.
-  virtual async_task<bool> on_rrc_reestablishment_context_modification_required() = 0;
+  virtual async_task<rrc_procedure_outcome> on_rrc_reestablishment_context_modification_required() = 0;
 
   /// \brief Notify that a UE whose context was retrieved from a peer has confirmed Msg4, so the user plane can be
   /// moved to this node and the context released at the peer.

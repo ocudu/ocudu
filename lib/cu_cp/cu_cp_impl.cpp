@@ -719,7 +719,8 @@ cu_cp_impl::handle_ue_context_retrieval_required(cu_cp_ue_index_t               
   });
 }
 
-async_task<bool> cu_cp_impl::handle_rrc_reestablishment_context_modification_required(cu_cp_ue_index_t ue_index)
+async_task<rrc_procedure_outcome>
+cu_cp_impl::handle_rrc_reestablishment_context_modification_required(cu_cp_ue_index_t ue_index)
 {
   cu_cp_ue* ue = ue_mng.find_du_ue(ue_index);
   ocudu_assert(ue != nullptr, "ue={}: Could not find DU UE", ue_index);
@@ -733,13 +734,13 @@ async_task<bool> cu_cp_impl::handle_rrc_reestablishment_context_modification_req
     }
     if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
       logger.warning("ue={}: Could not find a CU-UP to serve the UE", ue_index);
-      return launch_no_op_task(false);
+      return launch_no_op_task(rrc_procedure_outcome::failure);
     }
 
     ngap_interface* ngap = ngap_db.find_ngap(ue->get_ue_context().amf_index);
     if (ngap == nullptr) {
       logger.warning("ue={}: Could not find NGAP for the UE's AMF", ue_index);
-      return launch_no_op_task(false);
+      return launch_no_op_task(rrc_procedure_outcome::failure);
     }
 
     return launch_async<retrieved_context_setup_routine>(

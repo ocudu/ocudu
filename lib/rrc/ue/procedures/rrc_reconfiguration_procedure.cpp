@@ -27,13 +27,13 @@ rrc_reconfiguration_procedure::rrc_reconfiguration_procedure(rrc_ue_context_t&  
   procedure_timeout = context.cell.timers.t311 + context.cfg.rrc_procedure_guard_time_ms;
 }
 
-void rrc_reconfiguration_procedure::operator()(coro_context<async_task<bool>>& ctx)
+void rrc_reconfiguration_procedure::operator()(coro_context<async_task<rrc_procedure_outcome>>& ctx)
 {
   CORO_BEGIN(ctx);
 
   if (context.state != rrc_state::connected) {
     logger.log_error("\"{}\" failed. UE is not RRC connected", name());
-    CORO_EARLY_RETURN(false);
+    CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
   }
 
   logger.log_info("\"{}\" started...", name());
@@ -55,7 +55,7 @@ void rrc_reconfiguration_procedure::operator()(coro_context<async_task<bool>>& c
   if (transaction.has_response()) {
     if (is_ul_dcch_c1_msg(transaction.response(), ul_dcch_msg_type_c::c1_c_::types_opts::rrc_recfg_complete)) {
       logger.log_info("\"{}\" finished successfully", name());
-      procedure_result = true;
+      procedure_result = rrc_procedure_outcome::success;
     } else {
       logger.log_warning("\"{}\" failed. Cause: unexpected {} in place of RRC Reconfiguration Complete",
                          name(),
@@ -66,6 +66,9 @@ void rrc_reconfiguration_procedure::operator()(coro_context<async_task<bool>>& c
       logger.log_warning("\"{}\" timed out after {}ms", name(), procedure_timeout.count());
     } else {
       logger.log_info("\"{}\" cancelled", name());
+      if (transaction.failure_cause() == protocol_transaction_failure::cancel) {
+        procedure_result = rrc_procedure_outcome::cancelled;
+      }
     }
   }
 

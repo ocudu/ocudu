@@ -62,7 +62,8 @@ public:
                                                                           nr_cell_identity                 target_nci) override;
   bool        verify_resume_mac_i(const security::sec_short_mac_i& resume_mac_i, nr_cell_identity target_nci) override;
   byte_buffer get_packed_ue_radio_access_cap_info() const override;
-  async_task<bool> handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg) override;
+  async_task<rrc_procedure_outcome>
+  handle_rrc_reconfiguration_request(const rrc_reconfiguration_procedure_request& msg) override;
   rrc_ue_handover_reconfiguration_context
   get_rrc_ue_handover_reconfiguration_context(const rrc_reconfiguration_procedure_request& request) override;
   rrc_ue_cond_reconfiguration_context

@@ -38,7 +38,7 @@ public:
                                   const security_indication_t& default_security_indication_,
                                   ocudulog::basic_logger&      logger_);
 
-  void operator()(coro_context<async_task<bool>>& ctx);
+  void operator()(coro_context<async_task<rrc_procedure_outcome>>& ctx);
 
   static const char* name() { return "Retrieved UE Context Setup Routine"; }
 
@@ -67,7 +67,7 @@ private:
   e1ap_bearer_context_modification_request  bearer_context_mod_request;
   e1ap_bearer_context_modification_response bearer_context_mod_response;
   rrc_reconfiguration_procedure_request     rrc_reconfig_args;
-  bool                                      rrc_reconfig_result = false;
+  rrc_procedure_outcome                     rrc_reconfig_result = rrc_procedure_outcome::failure;
   bool                                      path_switch_success = false;
 };
 

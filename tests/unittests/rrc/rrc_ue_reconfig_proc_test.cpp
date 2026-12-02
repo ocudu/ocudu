@@ -55,8 +55,8 @@ TEST_F(rrc_ue_reconfig, when_reconfig_complete_received_proc_successful)
   rrc_reconfiguration_procedure_request args = generate_rrc_reconfiguration_procedure_request();
 
   // Trigger Reconfig
-  async_task<bool>         t = get_rrc_ue_control_message_handler()->handle_rrc_reconfiguration_request(args);
-  lazy_task_launcher<bool> t_launcher(t);
+  async_task<rrc_procedure_outcome> t = get_rrc_ue_control_message_handler()->handle_rrc_reconfiguration_request(args);
+  lazy_task_launcher<rrc_procedure_outcome> t_launcher(t);
 
   ASSERT_FALSE(t.ready());
 
@@ -66,7 +66,7 @@ TEST_F(rrc_ue_reconfig, when_reconfig_complete_received_proc_successful)
   receive_reconfig_complete();
 
   ASSERT_TRUE(t.ready());
-  ASSERT_TRUE(t.get());
+  ASSERT_EQ(t.get(), rrc_procedure_outcome::success);
 }
 
 TEST_F(rrc_ue_reconfig, when_ue_answers_reconfig_with_another_message_then_proc_fails)
@@ -75,8 +75,8 @@ TEST_F(rrc_ue_reconfig, when_ue_answers_reconfig_with_another_message_then_proc_
 
   // Trigger Reconfig
   rrc_reconfiguration_procedure_request args = generate_rrc_reconfiguration_procedure_request();
-  async_task<bool>         t = get_rrc_ue_control_message_handler()->handle_rrc_reconfiguration_request(args);
-  lazy_task_launcher<bool> t_launcher(t);
+  async_task<rrc_procedure_outcome> t = get_rrc_ue_control_message_handler()->handle_rrc_reconfiguration_request(args);
+  lazy_task_launcher<rrc_procedure_outcome> t_launcher(t);
 
   ASSERT_FALSE(t.ready());
   check_rrc_reconfig_pdu();
@@ -85,7 +85,7 @@ TEST_F(rrc_ue_reconfig, when_ue_answers_reconfig_with_another_message_then_proc_
   receive_ul_dcch_msg(test_helpers::create_ue_capability_info(reconfig_transaction_id));
 
   ASSERT_TRUE(t.ready());
-  ASSERT_FALSE(t.get());
+  ASSERT_EQ(t.get(), rrc_procedure_outcome::failure);
 }
 
 /// Test that a connected UE that acknowledges a CHO configuration does not count as a new RRC connection.
@@ -224,8 +224,8 @@ TEST_F(rrc_ue_reconfig, when_meas_gap_cfg_in_request_without_meas_cfg_then_rrc_m
   rrc_reconfiguration_procedure_request req;
   req.meas_gap_cfg = packed_gap.copy();
 
-  async_task<bool>         t = get_rrc_ue_control_message_handler()->handle_rrc_reconfiguration_request(req);
-  lazy_task_launcher<bool> t_launcher(t);
+  async_task<rrc_procedure_outcome> t = get_rrc_ue_control_message_handler()->handle_rrc_reconfiguration_request(req);
+  lazy_task_launcher<rrc_procedure_outcome> t_launcher(t);
   ASSERT_FALSE(t.ready());
 
   byte_buffer                 raw_pdu = test_helpers::extract_dl_dcch_msg(get_srb1_pdu());

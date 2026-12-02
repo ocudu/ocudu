@@ -196,7 +196,7 @@ public:
     return cu_cp_rrc_ue_handler->handle_ue_context_retrieval_required(ue_index, request);
   }
 
-  async_task<bool> on_rrc_reestablishment_context_modification_required() override
+  async_task<rrc_procedure_outcome> on_rrc_reestablishment_context_modification_required() override
   {
     ocudu_assert(cu_cp_rrc_ue_handler != nullptr, "CU-CP handler must not be nullptr");
     return cu_cp_rrc_ue_handler->handle_rrc_reestablishment_context_modification_required(ue_index);

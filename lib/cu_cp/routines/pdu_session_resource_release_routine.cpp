@@ -149,7 +149,8 @@ void pdu_session_resource_release_routine::operator()(
     CORO_AWAIT_VALUE(rrc_reconfig_result, rrc_ue->handle_rrc_reconfiguration_request(rrc_reconfig_args));
 
     // Handle RRCReconfiguration result.
-    if (not handle_rrc_reconfiguration_response(response_msg, release_cmd, rrc_reconfig_result, logger)) {
+    if (not handle_rrc_reconfiguration_response(
+            response_msg, release_cmd, rrc_reconfig_result == rrc_procedure_outcome::success, logger)) {
       logger.warning("ue={}: \"{}\" RRC reconfiguration failed", release_cmd.ue_index, name());
       CORO_EARLY_RETURN(handle_pdu_session_resource_release_response(false));
     }

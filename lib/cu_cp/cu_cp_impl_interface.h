@@ -327,7 +327,8 @@ public:
 
   /// \brief Handle a required reestablishment context modification.
   /// \param[in] ue_index The index of the UE that needs the context modification.
-  virtual async_task<bool> handle_rrc_reestablishment_context_modification_required(cu_cp_ue_index_t ue_index) = 0;
+  virtual async_task<rrc_procedure_outcome>
+  handle_rrc_reestablishment_context_modification_required(cu_cp_ue_index_t ue_index) = 0;
 
   /// \brief Move the user plane of a UE whose context was retrieved from a peer over to this node and release the
   /// context at the peer.
