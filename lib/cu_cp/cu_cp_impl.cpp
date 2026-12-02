@@ -2177,7 +2177,10 @@ async_task<void> cu_cp_impl::handle_ue_removal_request(cu_cp_ue_index_t ue_index
 
   e1ap_bearer_context_removal_handler* e1ap_removal_handler = nullptr;
   if (cu_up_index != cu_cp_cu_up_index_t::invalid) {
-    e1ap_removal_handler = &cu_up_db.find_cu_up_processor(cu_up_index)->get_e1ap_bearer_context_removal_handler();
+    cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(cu_up_index);
+    if (cu_up != nullptr) {
+      e1ap_removal_handler = &cu_up->get_e1ap_bearer_context_removal_handler();
+    }
   }
 
   rrc_ue_handler*                          rrc_ue_removal_handler  = nullptr;

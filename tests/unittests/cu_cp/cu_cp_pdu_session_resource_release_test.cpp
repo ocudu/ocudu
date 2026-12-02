@@ -384,6 +384,25 @@ TEST_F(cu_cp_pdu_session_resource_release_test, when_only_pdu_session_released_t
   ASSERT_TRUE(send_rrc_reconfiguration_complete_and_await_pdu_session_release_response(0, 8));
 }
 
+TEST_F(cu_cp_pdu_session_resource_release_test, when_cu_up_is_removed_before_du_then_ue_without_bearers_is_removed)
+{
+  // Releasing the only PDU session removes the bearer context, but the UE stays assigned to the CU-UP.
+  ASSERT_TRUE(send_pdu_session_release_command_and_await_bearer_context_release_command());
+  ASSERT_TRUE(send_bearer_context_release_complete_and_await_ue_context_modification_request());
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_rrc_reconfiguration());
+  ASSERT_TRUE(send_rrc_reconfiguration_complete_and_await_pdu_session_release_response(0, 8));
+
+  // The CU-UP goes away first, so the UE outlives its CU-UP.
+  ASSERT_TRUE(drop_cu_up_connection(cu_up_idx));
+  ASSERT_TRUE(drop_du_connection(du_idx));
+
+  // The loss of the DU removes the UE.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{1000}));
+  ASSERT_TRUE(test_helpers::is_valid_ng_reset(ngap_pdu));
+  ASSERT_TRUE(tick_until(std::chrono::milliseconds{1000},
+                         [&]() { return get_cu_cp().get_metrics_handler().request_metrics_report().ues.empty(); }));
+}
+
 TEST_F(cu_cp_pdu_session_resource_release_test,
        when_release_command_contains_duplicate_pdu_session_id_then_single_pdu_session_is_released)
 {
