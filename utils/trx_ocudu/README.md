@@ -116,6 +116,6 @@ ru_sdr:
 ```
 
 An invalid or repeated `tx_connection` or `rx_connection` stops the gNB at configuration validation and makes the UE
-fail to start its session. The gNB also checks each port address at configuration validation. It accepts `tcp://` with
-a host and a port from 1 to 65535, and `ipc://` with a path. The wildcard host of `tcp://*:5000` and the wildcard path
-of `ipc://*` are only accepted on a socket that binds.
+fail to start its session. The gNB also checks each port address at configuration validation. It accepts `tcp://` with a
+host and a port from 1 to 65535, and `ipc://` with a path. The wildcard host of `tcp://*:5000` and the wildcard path of
+`ipc://*` are only accepted on a socket that binds.
