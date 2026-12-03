@@ -477,8 +477,8 @@ bool du_high_env_simulator::run_ue_context_modification(rnti_t rnti, const byte_
     return false;
   }
 
-  // CU-CP sends the RRC Reconfiguration. The DU takes the UL RRC message that follows as the confirmation that the UE
-  // applied the new configuration, which is what takes the UE out of the fallback mode that a reconfiguration triggers.
+  // CU-CP sends the RRC Reconfiguration. The DU takes its RLC delivery and the UL RRC message that follows as the
+  // confirmation that the UE applied the new configuration, which takes the UE out of the fallback mode.
   cu_notifier.f1ap_ul_msgs.clear();
   msg = generate_dl_rrc_message_transfer(*u.du_ue_id, *u.cu_ue_id, srb_id_t::srb1, make_dummy_payload());
   return send_dl_rrc_msg_and_await_ul_rrc_msg(u, msg);
