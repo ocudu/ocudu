@@ -450,6 +450,10 @@ __global__ void srs_extract_lse_partial_kernel(const unsigned int* __restrict__ 
     d_lse[(tx * cfg.nof_rx_ports + rx) * cfg.sequence_length + n] = lse;
 
     if (contributes_noise) {
+      // The same sequence is sounded on every symbol, so what the variance is taken from is the sum of the symbols
+      // rather than one residual per symbol, and srs_noise_partial_kernel() removes the recovered signal from it as
+      // many times. srs_estimator_generic_impl.cpp holds the noise this way, and the sample count in
+      // srs_finalize_result_kernel() is the one that goes with it.
       int set = (cfg.interleaved_pilots != 0) ? (tx & 1) : 0;
       d_noise_help[(set * cfg.nof_rx_ports + rx) * cfg.sequence_length + n] = sum;
     }
@@ -906,6 +910,9 @@ __global__ void srs_finalize_result_kernel(const cuFloatComplex* __restrict__ d_
     }
     d_result->time_alignment = time_alignment;
 
+    // The residual holds the symbols summed, so the sample count the variance divides by is the one the host
+    // estimator uses: srs_estimator_generic_impl.cpp divides by this same product. Dividing by another here would
+    // report a variance the host does not, for the same grid.
     int   correction_factor = (cfg.interleaved_pilots != 0) ? 2 : 1;
     int   nof_estimates     = (cfg.interleaved_pilots != 0) ? 2 : cfg.nof_tx_ports;
     float noise_denom = static_cast<float>((cfg.nof_symbols * cfg.sequence_length - nof_estimates) * correction_factor *
