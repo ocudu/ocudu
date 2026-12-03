@@ -240,9 +240,8 @@ void pdcp_entity_tx::handle_sdu_impl(byte_buffer buf)
     upper_cn.on_resume_required();
   }
 
-  if (buffering || target_fwd_st == target_forwarding_st::buffering ||
-      target_fwd_st == target_forwarding_st::forwarding) {
-    buffer_regular_sdu(std::move(buf));
+  if (target_fwd_st == target_forwarding_st::buffering || target_fwd_st == target_forwarding_st::forwarding) {
+    buffer_regular_sdu_while_forwarding(std::move(buf));
     return;
   }
 
@@ -313,6 +312,11 @@ void pdcp_entity_tx::handle_forwarded_sdu_impl(byte_buffer buf, std::optional<ui
 
 void pdcp_entity_tx::handle_sdu_common(byte_buffer buf, std::optional<uint32_t> fwd_count)
 {
+  if (buffering) {
+    buffer_regular_sdu(std::move(buf));
+    return;
+  }
+
   trace_point                           tx_tp           = up_tracer.now();
   std::chrono::steady_clock::time_point time_of_arrival = std::chrono::steady_clock::now();
 
@@ -1681,6 +1685,19 @@ void pdcp_entity_tx::buffer_regular_sdu(byte_buffer buf)
   }
 }
 
+void pdcp_entity_tx::buffer_regular_sdu_while_forwarding(byte_buffer buf)
+{
+  if (not sdu_while_forwarding_buffer.try_push(std::move(buf))) {
+    if (cfg.custom.warn_on_drop) {
+      logger.log_warning("Dropping SDU. SDU buffer is full");
+    } else {
+      logger.log_debug("Dropping SDU. SDU buffer is full");
+    }
+    metrics.add_lost_sdus(1);
+    return;
+  }
+}
+
 void pdcp_entity_tx::buffer_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> sn)
 {
   if (not sn) {
@@ -1765,18 +1782,16 @@ void pdcp_entity_tx::handle_end_marker()
 
 void pdcp_entity_tx::start_target_dl_forwarding()
 {
-  fmt::println("Target started DL forwarding");
   target_fwd_st = target_forwarding_st::buffering;
 }
 
 void pdcp_entity_tx::stop_target_dl_forwarding()
 {
-  fmt::println("Target got end-marker!!!");
   target_fwd_st = target_forwarding_st::not_forwarding;
   /// Finished forwarding. Flush buffer for NG-U PDUs.
-  while (not sdu_buffer.empty()) {
-    byte_buffer buf = std::move(sdu_buffer.top());
-    sdu_buffer.pop();
+  while (not sdu_while_forwarding_buffer.empty()) {
+    byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
+    sdu_while_forwarding_buffer.pop();
     handle_sdu_impl(std::move(buf));
   }
 }

@@ -238,6 +238,7 @@ public:
   //
   void buffer_regular_sdu(byte_buffer buf);
   void buffer_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> sn);
+  void buffer_regular_sdu_while_forwarding(byte_buffer buf);
 
   /*
    * Testing helpers
@@ -336,7 +337,10 @@ private:
     std::optional<uint32_t> sn;
   };
   ring_buffer<forward_sdu_info> forward_buffer{2048};
-  bool                          fwd_state_updated = false;
+
+  ring_buffer<byte_buffer> sdu_while_forwarding_buffer{2048};
+
+  bool fwd_state_updated = false;
 
   /// Implementation of the handle_sdu() function. Avoids metrics being counted twice when flushing buffers.
   void handle_sdu_impl(byte_buffer buf);
