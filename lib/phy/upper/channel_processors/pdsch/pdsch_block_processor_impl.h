@@ -52,12 +52,11 @@ public:
   }
 
   // See the pdsch_block_processor interface for documentation.
-  resource_grid_mapper::symbol_buffer& configure_new_transmission(span<const uint8_t>          data,
-                                                                  unsigned                     i_cw,
-                                                                  const configuration&         config,
-                                                                  const ldpc_segmenter_buffer& segment_buffer,
-                                                                  unsigned                     start_i_cb,
-                                                                  unsigned                     cb_batch_len) override;
+  symbol_buffer& configure_new_transmission(span<const uint8_t>          data,
+                                            unsigned                     i_cw,
+                                            const configuration&         config,
+                                            const ldpc_segmenter_buffer& segment_buffer,
+                                            const batch_configuration&   batch_config) override;
 
   // See the resource_grid_mapper::symbol_buffer interface for documentation.
   unsigned get_max_block_size() const override;
@@ -81,10 +80,17 @@ private:
   const ldpc_segmenter_buffer* segment_buffer;
   /// Current transmission modulation.
   modulation_scheme modulation;
-  /// Current codeblock index.
+  /// Next codeblock index.
   unsigned next_i_cb = 0;
-  /// Last codeblock index.
-  unsigned last_i_cb = 0;
+  /// Number of modulation symbols to discard from the first codeblock.
+  unsigned pending_discarded_modulation_symbols = 0;
+  /// \brief Number of modulation symbols of the batch not delivered yet.
+  ///
+  /// It counts the symbols left in \ref codeblock_symbols and the symbols of the batched codeblocks not processed yet.
+  /// It marks the end of the batch, which can be in the middle of a codeblock:
+  /// - the view of the last codeblock is limited to this number of symbols; and
+  /// - the processor is empty when it reaches zero.
+  unsigned pending_modulation_symbols = 0;
   /// Current view of the codeblock modulated symbols.
   span<ci8_t> codeblock_symbols;
   /// Codeblock size. It includes information, CRC, and filler bits.

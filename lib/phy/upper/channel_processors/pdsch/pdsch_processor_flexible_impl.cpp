@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "pdsch_processor_flexible_impl.h"
+#include "pdsch_codeword_interleaver.h"
 #include "pdsch_processor_helpers.h"
 #include "pdsch_processor_validator_impl.h"
 #include "ocudu/adt/format.h"
@@ -108,9 +109,14 @@ void pdsch_processor_flexible_impl::process(resource_grid_writer&               
       dmrs_task();
     }
 
-    // Fork codeblock processing tasks.
-    for (unsigned i_cw = 0; i_cw != nof_codewords; ++i_cw) {
-      fork_codeword_processing(i_cw);
+    // Fork codeblock processing tasks. Once the last task is forked, the processing can finish and the processor can
+    // start a new transmission, so the loop must not read the processor members.
+    if (overlapped) {
+      fork_overlapped_processing();
+    } else {
+      for (unsigned i_cw = 0, i_cw_end = nof_codewords; i_cw != i_cw_end; ++i_cw) {
+        fork_codeword_processing(i_cw);
+      }
     }
   }
 }
@@ -163,14 +169,16 @@ void pdsch_processor_flexible_impl::initialize_codeword(unsigned i_cw, shared_tr
   unsigned nof_layers_cw      = nof_layers_per_cw[i_cw];
   codeword_context.nof_layers = nof_layers_cw;
 
-  // Extract the precoding and beamforming of the codeword.
-  codeword_context.precoding_and_beamforming =
-      pdsch_extract_codeword_precoding(config.precoding_and_beamforming, nof_codewords, i_cw);
+  // Calculate the codeword symbol scaling.
+  codeword_context.scaling = convert_dB_to_amplitude(-config.ratio_pdsch_data_to_sss_dB) *
+                             modulation_mapper::get_modulation_scaling(modulation);
 
-  // Apply scaling
-  float scaling = convert_dB_to_amplitude(-config.ratio_pdsch_data_to_sss_dB);
-  scaling *= modulation_mapper::get_modulation_scaling(modulation);
-  codeword_context.precoding_and_beamforming *= scaling;
+  // Extract the precoding and beamforming of the codeword. Overlapping codewords use the transmission precoding.
+  if (!overlapped) {
+    codeword_context.precoding_and_beamforming =
+        pdsch_extract_codeword_precoding(config.precoding_and_beamforming, nof_codewords, i_cw);
+    codeword_context.precoding_and_beamforming *= codeword_context.scaling;
+  }
 
   // Extract redundancy version.
   unsigned rv = config.codewords[i_cw].rv;
@@ -201,40 +209,20 @@ void pdsch_processor_flexible_impl::initialize_codeword(unsigned i_cw, shared_tr
   const ldpc_segmenter_buffer& segment_buffer = segmenters[i_cw]->new_transmission(segmenter_cfg);
   codeword_context.segment_buffer             = &segment_buffer;
 
-  // If the processing is asynchronous, calculate the starting RE offset for each codeblock in the codeword.
-  if (async_proc) {
-    // Add the codeword contribution to the total task counter.
+  // Map the codeblocks onto the resource elements.
+  codeword_context.cb_map = pdsch_codeblock_re_map(nof_re_pdsch, nof_layers_cw, segment_buffer.get_nof_codeblocks());
+
+  // The codeblocks of the map carry the codeword.
+  ocudu_assert(units::bits(nof_re_pdsch * nof_layers_cw * get_bits_per_symbol(modulation)) ==
+                   segment_buffer.get_cw_length(),
+               "The resource elements carry {}, but the codeword length is {}.",
+               units::bits(nof_re_pdsch * nof_layers_cw * get_bits_per_symbol(modulation)),
+               segment_buffer.get_cw_length());
+
+  // Add the codeword contribution to the total task counter. The batches of overlapping codewords follow the first
+  // codeword.
+  if (async_proc && (!overlapped || (i_cw == 0))) {
     cb_task_counter += codeword_context.nof_cb_batches;
-
-    // Number of segments that will have a short rate-matched length. In TS38.212 Section 5.4.2.1, these correspond to
-    // codeblocks whose length E_r is computed by rounding down - floor. For the remaining codewords, the length is
-    // rounded up.
-    unsigned nof_short_segments = segment_buffer.get_nof_short_segments();
-
-    // Calculate RE offset for each codeblock.
-    codeword_context.re_offset.resize(codeword_context.nof_cb);
-    unsigned re_count_sum = 0;
-    for (unsigned i_cb = 0; i_cb != codeword_context.nof_cb; ++i_cb) {
-      // Calculate RM length in RE.
-      unsigned rm_length_re = divide_ceil(nof_re_pdsch, codeword_context.nof_cb);
-      if (i_cb < nof_short_segments) {
-        rm_length_re = nof_re_pdsch / codeword_context.nof_cb;
-      }
-
-      // Set RE offset for the resource mapper.
-      codeword_context.re_offset[i_cb] = re_count_sum;
-
-      // Increment RE count.
-      re_count_sum += rm_length_re;
-    }
-
-    // Make sure the codeword length is consistent with the number of REs for data.
-    [[maybe_unused]] units::bits bits_per_symbol(get_bits_per_symbol(config.codewords[i_cw].modulation));
-    [[maybe_unused]] units::bits cw_length = segment_buffer.get_cw_length();
-    ocudu_assert(re_count_sum * nof_layers_cw * bits_per_symbol == cw_length,
-                 "RM length sum (i.e., {}) must be equal to the codeword length (i.e., {}).",
-                 units::bits(re_count_sum * nof_layers_cw * bits_per_symbol),
-                 cw_length);
   }
 }
 
@@ -252,15 +240,14 @@ void pdsch_processor_flexible_impl::initialize_new_transmission(
   config        = pdu;
   nof_codewords = data_.size();
 
-  // The beams that carry the transmission are split among the codewords.
-  ocudu_assert(config.precoding_and_beamforming.get_nof_beams() % nof_codewords == 0,
-               "The number of beams must be divisible by the number of codewords.");
-
   // Calculate the number of resource elements used to map PDSCH on the grid. Common for all codewords.
   nof_re_pdsch = pdsch_compute_nof_data_re(config);
 
   // If two codewords are transmitted, the processing is asynchronous.
   async_proc = (nof_codewords > 1);
+
+  // Determine whether the codewords share resource grid ports.
+  overlapped = pdsch_codewords_overlap(config.precoding_and_beamforming, nof_codewords);
 
   // First symbol used in this transmission.
   unsigned start_symbol_index = config.start_symbol_index;
@@ -294,6 +281,15 @@ void pdsch_processor_flexible_impl::initialize_new_transmission(
   for (unsigned i_cw = 0; i_cw != nof_codewords; ++i_cw) {
     initialize_codeword(i_cw, data_[i_cw], pdu);
   }
+
+  // Scale the transmission precoding layers with the scaling of their codeword. The scaling applies to a copy, since
+  // DM-RS and PT-RS use the transmission precoding without the codeword scaling.
+  if (overlapped) {
+    std::array<float, pdsch_constants::MAX_NOF_CODEWORDS> scaling = {processor_context[0].scaling,
+                                                                     processor_context[1].scaling};
+    overlapped_precoding                                          = config.precoding_and_beamforming;
+    pdsch_scale_codeword_layers(overlapped_precoding, scaling);
+  }
 }
 
 void pdsch_processor_flexible_impl::sync_pdsch_cb_processing()
@@ -304,11 +300,8 @@ void pdsch_processor_flexible_impl::sync_pdsch_cb_processing()
   // Get codeword processing context and description.
   pdsch_processor_cw_context& codeword_context = processor_context.front();
 
-  // Get actual codeword data.
-  shared_transport_block data = codeword_context.data;
-
   auto execute_on_exit = make_scope_exit([this]() {
-    // No more code block tasks pending to execute, it is now safe to discard the TB buffer.
+    // The codeblock processing is complete. Release the transport block.
     processor_context.front().data.release();
     // Notify end of the processing.
     notifier->on_finish_processing();
@@ -321,12 +314,9 @@ void pdsch_processor_flexible_impl::sync_pdsch_cb_processing()
     return;
   }
 
-  // Get the LDPC segmenter buffer of the codeword.
-  const ldpc_segmenter_buffer* segment_buffer = codeword_context.segment_buffer;
-
-  // Configure the new transmission. Codeword index, start CB index and CB batch length are fixed.
-  resource_grid_mapper::symbol_buffer& grid_buffer = block_processor->configure_new_transmission(
-      data.get_buffer(), 0, codeword_context.block_config, *segment_buffer, 0, codeword_context.nof_cb);
+  // Configure the new transmission for all the resource elements of the codeword.
+  resource_grid_mapper::symbol_buffer& grid_buffer = configure_block_processor(
+      *block_processor, 0, codeword_context.cb_map.get_batch_configuration(0, codeword_context.nof_cb));
 
   // Map PDSCH.
   mapper->map(*grid, grid_buffer, allocation, reserved, codeword_context.precoding_and_beamforming);
@@ -363,6 +353,7 @@ void pdsch_processor_flexible_impl::fork_codeword_processing(unsigned i_cw)
 
   // Spawn a task for each codeblock batch.
   for (unsigned i_task = 0; i_task != nof_cb_batches_cw; ++i_task) {
+    // The last batch is processed first because it takes longer, due to the transport block CRC calculation.
     unsigned i_batch = nof_cb_batches_cw - 1 - i_task;
 
     // Create asynchronous task for the codeblock batch.
@@ -371,18 +362,7 @@ void pdsch_processor_flexible_impl::fork_codeword_processing(unsigned i_cw)
       trace_point cb_batch_pdsch_tp = l1_dl_tracer.now();
 
       // Code to execute when returning.
-      auto exec_at_exit = make_scope_exit([this, &codeword_ctx]() {
-        // Decrement code block batch counter.
-        if (cb_task_counter.fetch_sub(1) == 1) {
-          // No more code block tasks pending to execute, it is now safe to discard the TB buffer.
-          codeword_ctx.data.release();
-          // Decrement asynchronous task counter.
-          if (async_task_counter.fetch_sub(1) == 1) {
-            // Notify end of the processing.
-            notifier->on_finish_processing();
-          }
-        }
-      });
+      auto exec_at_exit = make_scope_exit([this]() { on_cb_batch_finished(); });
 
       // Select codeblock processor.
       auto block_processor = block_processor_pool->get();
@@ -391,31 +371,20 @@ void pdsch_processor_flexible_impl::fork_codeword_processing(unsigned i_cw)
         return;
       }
 
-      // Calculate the first codeblock index within the batch.
-      unsigned first_cb_index = i_batch * nof_cb_per_batch;
-
-      // Limit batch size for the last batch.
-      unsigned next_cb_batch_length = std::min(codeword_ctx.nof_cb - first_cb_index, nof_cb_per_batch);
-
-      // Get the LDPC segmenter buffer for this codeword.
-      const ldpc_segmenter_buffer* segmenter_buffer = codeword_ctx.segment_buffer;
+      // Codeblocks of the batch.
+      pdsch_block_processor::batch_configuration batch_config = get_batch_configuration(codeword_ctx, i_batch);
 
       // Configure new transmission.
       resource_grid_mapper::symbol_buffer& grid_buffer =
-          block_processor->configure_new_transmission(codeword_ctx.data.get_buffer(),
-                                                      i_cw,
-                                                      codeword_ctx.block_config,
-                                                      *segmenter_buffer,
-                                                      first_cb_index,
-                                                      next_cb_batch_length);
+          configure_block_processor(*block_processor, i_cw, batch_config);
 
-      // Map PDSCH.
+      // Map PDSCH, starting at the first resource element of the batch.
       mapper->map(*grid,
                   grid_buffer,
                   allocation,
                   reserved,
                   codeword_ctx.precoding_and_beamforming,
-                  codeword_ctx.re_offset[first_cb_index]);
+                  codeword_ctx.cb_map.get_re_range(batch_config).start());
 
       // Trace PDSCH.
       l1_dl_tracer << trace_event("CB batch", cb_batch_pdsch_tp);
@@ -432,4 +401,107 @@ void pdsch_processor_flexible_impl::fork_codeword_processing(unsigned i_cw)
       async_task();
     }
   }
+}
+
+void pdsch_processor_flexible_impl::on_cb_batch_finished()
+{
+  // Decrement code block batch counter.
+  if (cb_task_counter.fetch_sub(1) != 1) {
+    return;
+  }
+
+  // No codeblock batch is pending. Release the transport blocks.
+  for (unsigned i_cw = 0; i_cw != nof_codewords; ++i_cw) {
+    processor_context[i_cw].data.release();
+  }
+
+  // Decrement asynchronous task counter.
+  if (async_task_counter.fetch_sub(1) == 1) {
+    // Notify end of the processing.
+    notifier->on_finish_processing();
+  }
+}
+
+void pdsch_processor_flexible_impl::fork_overlapped_processing()
+{
+  ocudu_assert(nof_codewords == 2, "Overlapped processing requires two codewords.");
+
+  // Number of codeblock batches of the first codeword. Once the last task is forked, the processing can finish and the
+  // processor can start a new transmission, so the loop must not read the processor members.
+  unsigned nof_cb_batches = processor_context[0].nof_cb_batches;
+
+  // Spawn a task for each codeblock batch of the first codeword.
+  for (unsigned i_task = 0; i_task != nof_cb_batches; ++i_task) {
+    // The last batch is processed first because it takes longer, due to the transport block CRC calculation.
+    unsigned i_batch = nof_cb_batches - 1 - i_task;
+
+    auto async_task = [this, i_batch]() noexcept OCUDU_RTSAN_NONBLOCKING {
+      // Start PDSCH codeblock batch tracing.
+      trace_point cb_batch_pdsch_tp = l1_dl_tracer.now();
+
+      auto exec_at_exit = make_scope_exit([this]() { on_cb_batch_finished(); });
+
+      pdsch_processor_cw_context& cw0 = processor_context[0];
+      pdsch_processor_cw_context& cw1 = processor_context[1];
+
+      // Select one codeblock processor per codeword.
+      auto block_processor_cw0 = block_processor_pool->get();
+      auto block_processor_cw1 = block_processor_pool->get();
+      if (!block_processor_cw0 || !block_processor_cw1) {
+        logger.error("Failed to retrieve PDSCH codeblock processors.");
+        return;
+      }
+
+      // The first codeword codeblocks set the batch and its resource elements. The second codeword follows the same
+      // resource elements, and its codeblocks that cross the batch boundaries are also processed by the neighboring
+      // batches.
+      pdsch_block_processor::batch_configuration batch_config_cw0 = get_batch_configuration(cw0, i_batch);
+      interval<unsigned>                         re_range         = cw0.cb_map.get_re_range(batch_config_cw0);
+      pdsch_block_processor::batch_configuration batch_config_cw1 = cw1.cb_map.get_batch_configuration(re_range);
+
+      resource_grid_mapper::symbol_buffer& buffer_cw0 =
+          configure_block_processor(*block_processor_cw0, 0, batch_config_cw0);
+      resource_grid_mapper::symbol_buffer& buffer_cw1 =
+          configure_block_processor(*block_processor_cw1, 1, batch_config_cw1);
+
+      // Join the codeword symbols of each resource element.
+      pdsch_codeword_interleaver interleaver(buffer_cw0, cw0.nof_layers, buffer_cw1, cw1.nof_layers);
+
+      // Map PDSCH, starting at the first resource element of the batch.
+      mapper->map(*grid, interleaver, allocation, reserved, overlapped_precoding, re_range.start());
+
+      // Trace PDSCH.
+      l1_dl_tracer << trace_event("CB batch", cb_batch_pdsch_tp);
+    };
+
+    // Try to execute task asynchronously.
+    bool successful = false;
+    if (nof_cb_batches > 1) {
+      successful = executor.defer(async_task);
+    }
+
+    // Execute task locally if it was not enqueued.
+    if (!successful) {
+      async_task();
+    }
+  }
+}
+
+pdsch_block_processor::batch_configuration
+pdsch_processor_flexible_impl::get_batch_configuration(const pdsch_processor_cw_context& codeword_ctx,
+                                                       unsigned                          i_batch) const
+{
+  unsigned first_cb = i_batch * nof_cb_per_batch;
+  unsigned nof_cb   = std::min(nof_cb_per_batch, codeword_ctx.nof_cb - first_cb);
+  return codeword_ctx.cb_map.get_batch_configuration(first_cb, nof_cb);
+}
+
+resource_grid_mapper::symbol_buffer& pdsch_processor_flexible_impl::configure_block_processor(
+    pdsch_block_processor&                            block_processor,
+    unsigned                                          i_cw,
+    const pdsch_block_processor::batch_configuration& batch_config) const
+{
+  const pdsch_processor_cw_context& codeword_ctx = processor_context[i_cw];
+  return block_processor.configure_new_transmission(
+      codeword_ctx.data.get_buffer(), i_cw, codeword_ctx.block_config, *codeword_ctx.segment_buffer, batch_config);
 }

@@ -42,20 +42,20 @@ private:
   /// Implements TS38.211 sections 7.3.1.4 Antenna port mapping, 7.3.1.5 Layer mapping, 7.3.1.5 Mapping to virtual
   /// resource blocks and 7.3.1.6 Mapping from virtual to physical resource blocks.
   ///
-  /// \param[out] grid   Resource grid writer interface.
-  /// \param[in] data_re PDSCH resource elements.
-  /// \param[in] config  PDSCH modulator configuration parameters.
-  /// \note The number of layers and codewords is deduced from the parameters.
+  /// \param[out] grid      Resource grid writer interface.
+  /// \param[in]  buffer    PDSCH symbols, with the symbols of all the layers of each resource element in consecutive
+  ///                       positions.
+  /// \param[in]  precoding Precoding and beamforming configuration, including the modulation scaling.
+  /// \param[in]  config    PDSCH modulator configuration parameters.
   void map(resource_grid_writer&                      grid,
-           span<const ci8_t>                          data_re,
-           unsigned                                   i_codeword,
+           resource_grid_mapper::symbol_buffer&       buffer,
            const precoding_beamforming_configuration& precoding,
            const config_t&                            config);
 
   /// Temporary buffer for scrambled sequence.
   static_bit_buffer<pdsch_constants::CODEWORD_MAX_SIZE.value()> temp_b_hat;
-  /// Temporary buffer for the PDSCH modulated symbols.
-  std::array<ci8_t, pdsch_constants::CODEWORD_MAX_SYMBOLS> temp_pdsch_symbols;
+  /// Temporary buffer for the PDSCH modulated symbols of all codewords.
+  std::array<ci8_t, pdsch_constants::CODEWORD_MAX_SYMBOLS * pdsch_constants::MAX_NOF_CODEWORDS> temp_pdsch_symbols;
 
 public:
   /// \brief Generic PDSCH modulator instance constructor.

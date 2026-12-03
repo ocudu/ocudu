@@ -44,6 +44,11 @@ error_type<std::string> pdsch_processor_validator_impl::is_valid(const pdsch_pro
                     pdu.freq_alloc));
   }
 
+  // The frequency allocation must contain at least one resource block.
+  if (pdu.freq_alloc.get_nof_rb() == 0) {
+    return make_unexpected("The PDSCH allocation has no resource blocks.");
+  }
+
   // The size of the DM-RS symbol mask must coincide with the number of symbols in the slot.
   if (pdu.dmrs_symbol_mask.size() != nof_symbols_slot) {
     return make_unexpected(
@@ -160,22 +165,16 @@ error_type<std::string> pdsch_processor_validator_impl::is_valid(const pdsch_pro
         "PT-RS is only supported if the DM-RS port mask (i.e., {}) includes port index 0.", pdu.dmrs_ports));
   }
 
-  if (pdu.precoding_and_beamforming.get_nof_beams() % pdu.codewords.size() != 0) {
-    return make_unexpected(
-        fmt::format("The number of beams (i.e., {}) must be divisible by the number of codewords (i.e., {}).",
-                    pdu.precoding_and_beamforming.get_nof_beams(),
-                    pdu.codewords.size()));
-  }
-
-  // Each beam must select a different resource grid port, otherwise the mapping of a beam overwrites the other.
+  // Each beam in each PRG must be unique - beams cannot repeat in the same PRG.
   for (unsigned i_prg = 0, nof_prg = pdu.precoding_and_beamforming.get_nof_prg(); i_prg != nof_prg; ++i_prg) {
-    // Repeated beams are adjacent once sorted.
-    precoding_beam_list beams = pdu.precoding_and_beamforming.get_prg(i_prg).beams;
-    std::sort(beams.begin(), beams.end());
-    const auto* repeated = std::adjacent_find(beams.begin(), beams.end());
-    if (repeated != beams.end()) {
-      return make_unexpected(
-          fmt::format("The beam {} is repeated in PRG {}.", static_cast<unsigned>(to_underlying(*repeated)), i_prg));
+    const precoding_beam_list&    beams = pdu.precoding_and_beamforming.get_prg(i_prg).beams;
+    bounded_bitset<max_nof_beams> used_beams(max_nof_beams);
+    for (beam_identifier beam : beams) {
+      unsigned i_beam = to_underlying(beam);
+      if (used_beams.test(i_beam)) {
+        return make_unexpected(fmt::format("The beam {} is repeated in PRG {}.", i_beam, i_prg));
+      }
+      used_beams.set(i_beam);
     }
   }
 
@@ -185,11 +184,6 @@ error_type<std::string> pdsch_processor_validator_impl::is_valid(const pdsch_pro
       return make_unexpected(
           fmt::format("The precoding weights of codeword {} are zero for all beams and PRGs.", i_cw));
     }
-  }
-
-  // The codewords must not share resource grid ports, since each codeword is mapped separately.
-  if (pdsch_codewords_overlap(pdu.precoding_and_beamforming, pdu.codewords.size())) {
-    return make_unexpected("The codewords share resource grid ports.");
   }
 
   // The number of CDM groups without data must not exceed the maximum supported by the DM-RS type.
@@ -209,6 +203,12 @@ error_type<std::string> pdsch_processor_validator_impl::is_valid(const pdsch_pro
   // Make sure the DM-RS and the reserved resource elements do not collide.
   if (check_dmrs_and_reserved_collision(pdu)) {
     return make_unexpected("Reserved REs collide with DM-RS.");
+  }
+
+  // The allocation must contain at least one data resource element. The DM-RS is within the allocation and does not
+  // collide with the reserved resource elements, so the number of data resource elements does not underflow.
+  if (pdsch_compute_nof_data_re(pdu) == 0) {
+    return make_unexpected("The PDSCH allocation has no data resource elements.");
   }
 
   return default_success_t();

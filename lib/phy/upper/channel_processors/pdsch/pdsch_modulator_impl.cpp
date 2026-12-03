@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "pdsch_modulator_impl.h"
+#include "pdsch_codeword_interleaver.h"
 #include "pdsch_processor_helpers.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/phy/support/resource_grid_mapper.h"
@@ -35,8 +36,7 @@ float pdsch_modulator_impl::modulate(span<ci8_t> d_pdsch, const bit_buffer& b_ha
 }
 
 void pdsch_modulator_impl::map(resource_grid_writer&                      grid,
-                               span<const ci8_t>                          data_re,
-                               unsigned                                   i_codeword,
+                               resource_grid_mapper::symbol_buffer&       buffer,
                                const precoding_beamforming_configuration& precoding,
                                const config_t&                            config)
 {
@@ -61,14 +61,12 @@ void pdsch_modulator_impl::map(resource_grid_writer&                      grid,
   // Merge DM-RS RE pattern into the reserved RE patterns.
   reserved.merge(dmrs_pattern);
 
-  resource_grid_mapper::symbol_buffer_adapter buffer_adapter(data_re);
-
   // Prepare resource grid mapper allocation.
   resource_grid_mapper::allocation_configuration allocation = {
       .bwp = config.bwp, .freq_alloc = config.freq_allocation, .time_alloc = config.time_alloc};
 
   // Map into the resource grid.
-  mapper->map(grid, buffer_adapter, allocation, reserved, precoding);
+  mapper->map(grid, buffer, allocation, reserved, precoding);
 }
 
 void pdsch_modulator_impl::modulate(resource_grid_writer&            grid,
@@ -82,9 +80,13 @@ void pdsch_modulator_impl::modulate(resource_grid_writer&            grid,
   ocudu_assert((nof_codewords == 1) || (config.modulation2.has_value()),
                "Missing second codeword modulation in a two-codeword modulation.");
 
-  // The beams that carry the transmission are split among the codewords.
-  ocudu_assert(config.precoding_and_beamforming.get().get_nof_beams() % nof_codewords == 0,
-               "The number of beams must be divisible by the number of codewords.");
+  // Codewords that share resource grid ports are mapped together with the precoding of the whole transmission.
+  bool overlapped = pdsch_codewords_overlap(config.precoding_and_beamforming.get(), nof_codewords);
+
+  // Modulated symbols and scaling of each codeword, kept until mapping when the codewords overlap.
+  std::array<span<const ci8_t>, pdsch_constants::MAX_NOF_CODEWORDS> cw_symbols;
+  std::array<float, pdsch_constants::MAX_NOF_CODEWORDS>             cw_scaling;
+  span<ci8_t>                                                       free_symbols = temp_pdsch_symbols;
 
   for (unsigned i_cw = 0; i_cw != nof_codewords; ++i_cw) {
     modulation_scheme mod = (i_cw == 0) ? config.modulation1 : *config.modulation2;
@@ -97,25 +99,49 @@ void pdsch_modulator_impl::modulate(resource_grid_writer&            grid,
     // Scramble.
     const bit_buffer& b_hat = scramble(codewords[i_cw], i_cw, config);
 
-    // View over the PDSCH symbols buffer. For a single layer, skip layer mapping and use the final destination RE
-    // buffer.
-    span<ci8_t> pdsch_symbols = span<ci8_t>(temp_pdsch_symbols).first(nof_re);
+    // View over the PDSCH symbols buffer.
+    span<ci8_t> pdsch_symbols = free_symbols.first(nof_re);
+    free_symbols              = free_symbols.last(free_symbols.size() - nof_re);
 
     // Modulate codeword.
     float scaling = modulate(pdsch_symbols, b_hat, mod);
-
-    // Extract the precoding and beamforming of the codeword.
-    precoding_beamforming_configuration precoding =
-        pdsch_extract_codeword_precoding(config.precoding_and_beamforming, nof_codewords, i_cw);
 
     // Apply scaling.
     if (std::isnormal(config.scaling)) {
       scaling *= config.scaling;
     }
 
+    cw_symbols[i_cw] = pdsch_symbols;
+    cw_scaling[i_cw] = scaling;
+
+    // Overlapped codewords are mapped together after modulating all of them.
+    if (overlapped) {
+      continue;
+    }
+
+    // Extract the precoding and beamforming of the codeword.
+    precoding_beamforming_configuration precoding =
+        pdsch_extract_codeword_precoding(config.precoding_and_beamforming, nof_codewords, i_cw);
     precoding *= scaling;
 
     // Map resource elements.
-    map(grid, pdsch_symbols, i_cw, precoding, config);
+    resource_grid_mapper::symbol_buffer_adapter buffer(pdsch_symbols);
+    map(grid, buffer, precoding, config);
   }
+
+  if (!overlapped) {
+    return;
+  }
+
+  precoding_beamforming_configuration precoding = config.precoding_and_beamforming.get();
+  pdsch_scale_codeword_layers(precoding, span<const float>(cw_scaling).first(nof_codewords));
+
+  unsigned nof_layers     = precoding.get_nof_layers();
+  unsigned nof_layers_cw0 = pdsch_get_codeword_layers(nof_layers, 0).length();
+  unsigned nof_layers_cw1 = pdsch_get_codeword_layers(nof_layers, 1).length();
+
+  resource_grid_mapper::symbol_buffer_adapter buffer_cw0(cw_symbols[0]);
+  resource_grid_mapper::symbol_buffer_adapter buffer_cw1(cw_symbols[1]);
+  pdsch_codeword_interleaver                  interleaver(buffer_cw0, nof_layers_cw0, buffer_cw1, nof_layers_cw1);
+  map(grid, interleaver, precoding, config);
 }

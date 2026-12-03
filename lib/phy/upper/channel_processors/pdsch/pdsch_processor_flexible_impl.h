@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "pdsch_processor_helpers.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/phy/upper/channel_coding/ldpc/ldpc_segmenter_buffer.h"
 #include "ocudu/phy/upper/channel_coding/ldpc/ldpc_segmenter_tx.h"
@@ -21,7 +22,9 @@ namespace ocudu {
 /// footprint.
 ///
 /// \remark The number of PDSCH codeblock processor instances contained in \ref block_processor_pool must be equal to or
-/// greater than the number of consumers in \ref executor. Otherwise, an assertion is triggered at runtime.
+/// greater than the number of consumers in \ref executor times the maximum number of codewords, since a transmission
+/// with codewords on overlapping resource grid ports takes two block processors per task. Otherwise, an error is
+/// logged at runtime.
 class pdsch_processor_flexible_impl : public pdsch_processor
 {
 public:
@@ -89,12 +92,14 @@ private:
     /// Number of codeblock batches (asynchronous tasks) spawned for this codeword processing. Set to zero if codeword
     /// processing is synchronous.
     unsigned nof_cb_batches;
-    /// Codeblock resource block offset.
-    static_vector<unsigned, MAX_NOF_SEGMENTS> re_offset;
-    /// Precoding and beamforming configuration scaled.
+    /// Scaled precoding and beamforming configuration of the codeword. Unused if the codewords overlap.
     precoding_beamforming_configuration precoding_and_beamforming;
+    /// Scaling of the codeword symbols.
+    float scaling;
     /// Number of layers the codeword is mapped into.
     unsigned nof_layers;
+    /// Map of the codeword codeblocks onto the PDSCH resource elements.
+    pdsch_codeblock_re_map cb_map;
   };
 
   /// Configures a new transmission and saves process() parameters for future uses during an asynchronous execution.
@@ -111,6 +116,29 @@ private:
 
   /// Creates code block processing batches and starts the asynchronous processing.
   void fork_codeword_processing(unsigned i_cw);
+
+  /// \brief Creates the processing batches of two codewords mapped onto overlapping resource grid ports.
+  ///
+  /// The codeblocks of the first codeword set the batch boundaries. Each batch maps the resource elements of its
+  /// first codeword codeblocks, together with the second codeword symbols on the same resource elements. The second
+  /// codeword codeblocks that cross a batch boundary are processed by both batches.
+  void fork_overlapped_processing();
+
+  /// \brief Decrements the codeblock batch counter.
+  ///
+  /// After the last batch, it releases the transport blocks and, if no other task is pending, notifies the end of the
+  /// processing.
+  void on_cb_batch_finished();
+
+  /// Gets the parameters of a codeblock batch of a codeword.
+  pdsch_block_processor::batch_configuration get_batch_configuration(const pdsch_processor_cw_context& codeword_ctx,
+                                                                     unsigned                          i_batch) const;
+
+  /// Configures a block processor with a codeblock batch of a codeword.
+  resource_grid_mapper::symbol_buffer&
+  configure_block_processor(pdsch_block_processor&                            block_processor,
+                            unsigned                                          i_cw,
+                            const pdsch_block_processor::batch_configuration& batch_config) const;
 
   /// Logger instance.
   ocudulog::basic_logger& logger;
@@ -151,6 +179,10 @@ private:
   std::atomic<unsigned> async_task_counter = {0};
   /// Number of resource elements used to map PDSCH on the resource grid - common for all codewords.
   unsigned nof_re_pdsch;
+  /// Indicates whether the codewords of the current transmission share resource grid ports.
+  bool overlapped = false;
+  /// Transmission precoding with the layers of each codeword scaled, used if the codewords share resource grid ports.
+  precoding_beamforming_configuration overlapped_precoding;
 };
 
 } // namespace ocudu

@@ -212,8 +212,10 @@ public:
   std::shared_ptr<pdsch_processor_flexible_impl::pdsch_block_processor_pool> create()
   {
     if (!pool) {
-      // Create vector of PDSCH block processors.
-      std::vector<std::unique_ptr<pdsch_block_processor>> instances(nof_concurrent_threads);
+      // Create vector of PDSCH block processors. Transmissions with codewords on overlapping ports take one block
+      // processor per codeword in each task.
+      std::vector<std::unique_ptr<pdsch_block_processor>> instances(pdsch_constants::MAX_NOF_CODEWORDS *
+                                                                    nof_concurrent_threads);
       std::generate(instances.begin(), instances.end(), [this]() { return block_processor_factory->create(); });
       pool = std::make_shared<pdsch_processor_flexible_impl::pdsch_block_processor_pool>(instances);
     }

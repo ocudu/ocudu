@@ -51,8 +51,7 @@ public:
                                                                   unsigned                     i_cw,
                                                                   const configuration&         config,
                                                                   const ldpc_segmenter_buffer& segment_buffer_,
-                                                                  unsigned                     start_i_cb,
-                                                                  unsigned                     cb_batch_len) override;
+                                                                  const batch_configuration&   batch_config) override;
 
   // See the resource_grid_mapper::symbol_buffer interface for documentation.
   unsigned get_max_block_size() const override;
@@ -94,8 +93,17 @@ private:
   unsigned next_i_cb_deq = 0;
   /// Start codeblock index.
   unsigned start_i_cb = 0;
-  /// Last codeblock index.
+  /// Index of the last codeblock that carries delivered modulation symbols.
   unsigned last_i_cb = 0;
+  /// Number of modulation symbols to discard from the first codeblock.
+  unsigned pending_discarded_modulation_symbols = 0;
+  /// \brief Number of modulation symbols of the batch not delivered yet.
+  ///
+  /// It counts the symbols left in \ref codeblock_symbols and the symbols of the batched codeblocks not processed yet.
+  /// It marks the end of the batch, which can be in the middle of a codeblock:
+  /// - the view of the last codeblock is limited to this number of symbols; and
+  /// - the processor is empty when it reaches zero.
+  unsigned pending_modulation_symbols = 0;
   /// Controls the enqueueing to the hardware accelerator.
   bool enqueue;
   /// Controls the dequeueing to the hardware accelerator.

@@ -14,29 +14,39 @@ pdsch_block_processor_impl::configure_new_transmission(span<const uint8_t>      
                                                        unsigned                     i_cw,
                                                        const configuration&         config,
                                                        const ldpc_segmenter_buffer& segment_buffer_,
-                                                       unsigned                     start_i_cb,
-                                                       unsigned                     cb_batch_len)
+                                                       const batch_configuration&   batch_config)
 {
   // Save the segmenter.
   segment_buffer = &segment_buffer_;
+
+  ocudu_assert(batch_config.first_cb + batch_config.nof_cb <= segment_buffer->get_nof_codeblocks(),
+               "The codeblock batch [{}, {}) exceeds the number of codeblocks (i.e., {}).",
+               batch_config.first_cb,
+               batch_config.first_cb + batch_config.nof_cb,
+               segment_buffer->get_nof_codeblocks());
+  ocudu_assert(batch_config.nof_discarded_modulation_symbols <
+                   segment_buffer->get_rm_length(batch_config.first_cb) / get_bits_per_symbol(config.modulation),
+               "The discarded modulation symbols (i.e., {}) cover the whole first codeblock (i.e., {}).",
+               batch_config.nof_discarded_modulation_symbols,
+               segment_buffer->get_rm_length(batch_config.first_cb) / get_bits_per_symbol(config.modulation));
 
   // Initialize the scrambling state.
   scrambler->init((static_cast<unsigned>(config.rnti) << 15U) + (i_cw << 14U) + config.n_id);
 
   // Advance the scrambling sequence to the specific offset of the starting CB.
-  scrambler->advance(segment_buffer->get_cb_metadata(start_i_cb).cb_specific.cw_offset);
+  scrambler->advance(segment_buffer->get_cb_metadata(batch_config.first_cb).cb_specific.cw_offset);
 
   // Select the codeword-specific parameters.
   modulation = config.modulation;
   cb_size    = segment_buffer->get_segment_length();
 
-  // Initialize the codeblock counter.
-  next_i_cb = start_i_cb;
-  last_i_cb = start_i_cb + cb_batch_len - 1;
-  ocudu_assert(last_i_cb < segment_buffer->get_nof_codeblocks(),
-               "The last codeblock index in the batch (i.e., {}) exceeds the number of codeblocks (i.e., {})",
-               last_i_cb,
-               segment_buffer->get_nof_codeblocks());
+  // Discard the symbols that a previous transmission left unread.
+  codeblock_symbols = {};
+
+  // Initialize the codeblock counter and the pending modulation symbol counters.
+  next_i_cb                            = batch_config.first_cb;
+  pending_discarded_modulation_symbols = batch_config.nof_discarded_modulation_symbols;
+  pending_modulation_symbols           = batch_config.nof_modulation_symbols;
 
   // Save the pointer to the input data.
   transport_block = data;
@@ -77,8 +87,14 @@ void pdsch_block_processor_impl::new_codeblock()
   scrambler->apply_xor(temp_codeblock, temp_codeblock);
 
   // Apply modulation.
-  codeblock_symbols = span<ci8_t>(temp_codeblock_symbols).first(nof_symbols);
-  modulator->modulate(codeblock_symbols, temp_codeblock, modulation);
+  span<ci8_t> cb_symbols = span<ci8_t>(temp_codeblock_symbols).first(nof_symbols);
+  modulator->modulate(cb_symbols, temp_codeblock, modulation);
+
+  // Drop the discarded symbols of the first codeblock and the symbols beyond the batch.
+  unsigned nof_delivered_symbols =
+      std::min(nof_symbols - pending_discarded_modulation_symbols, pending_modulation_symbols);
+  codeblock_symbols = cb_symbols.subspan(pending_discarded_modulation_symbols, nof_delivered_symbols);
+  pending_discarded_modulation_symbols = 0;
 
   // Increment codeblock counter.
   ++next_i_cb;
@@ -101,6 +117,7 @@ span<const ci8_t> pdsch_block_processor_impl::pop_symbols(unsigned block_size)
 
   // Advance read pointer.
   codeblock_symbols = codeblock_symbols.last(codeblock_symbols.size() - block_size);
+  pending_modulation_symbols -= block_size;
 
   return symbols;
 }
@@ -111,16 +128,16 @@ unsigned pdsch_block_processor_impl::get_max_block_size() const
     return codeblock_symbols.size();
   }
 
-  if (next_i_cb != last_i_cb + 1) {
-    unsigned rm_length       = segment_buffer->get_rm_length(next_i_cb);
-    unsigned bits_per_symbol = get_bits_per_symbol(modulation);
-    return rm_length / bits_per_symbol;
+  if (pending_modulation_symbols == 0) {
+    return 0;
   }
 
-  return 0;
+  unsigned rm_length       = segment_buffer->get_rm_length(next_i_cb);
+  unsigned bits_per_symbol = get_bits_per_symbol(modulation);
+  return std::min(rm_length / bits_per_symbol - pending_discarded_modulation_symbols, pending_modulation_symbols);
 }
 
 bool pdsch_block_processor_impl::empty() const
 {
-  return codeblock_symbols.empty() && (next_i_cb == last_i_cb + 1);
+  return pending_modulation_symbols == 0;
 }

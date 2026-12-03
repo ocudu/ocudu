@@ -215,11 +215,12 @@ inline pdsch_beam_mask pdsch_get_codeword_beams(const precoding_beamforming_conf
 {
   interval<unsigned> layers    = pdsch_get_codeword_layers(precoding.get_nof_layers(), i_cw);
   unsigned           nof_beams = precoding.get_nof_beams();
+  unsigned           nof_prg   = precoding.get_nof_prg();
 
   pdsch_beam_mask beams(nof_beams);
-  for (unsigned i_prg = 0, i_prg_end = precoding.get_nof_prg(); i_prg != i_prg_end; ++i_prg) {
-    const precoding_weight_matrix& mimo = precoding.get_prg(i_prg).mimo;
-    for (unsigned i_beam = 0; i_beam != nof_beams; ++i_beam) {
+  for (unsigned i_beam = 0; i_beam != nof_beams; ++i_beam) {
+    for (unsigned i_prg = 0; (i_prg != nof_prg) && !beams.test(i_beam); ++i_prg) {
+      const precoding_weight_matrix& mimo = precoding.get_prg(i_prg).mimo;
       for (unsigned i_layer = layers.start(), i_layer_end = layers.stop(); i_layer != i_layer_end; ++i_layer) {
         if (mimo.get_coefficient(i_layer, i_beam) != cf_t()) {
           beams.set(i_beam);
@@ -323,15 +324,17 @@ inline void pdsch_scale_codeword_layers(precoding_beamforming_configuration& pre
                nof_codewords,
                nof_layers);
 
+  // The first codeword takes the layers below this index and the second codeword, if any, takes the rest.
+  unsigned nof_layers_cw0 = pdsch_get_codeword_layers(nof_layers, 0).stop();
+
   for (unsigned i_prg = 0, i_prg_end = precoding.get_nof_prg(); i_prg != i_prg_end; ++i_prg) {
     precoding_beamforming_composite prg_composite = precoding.get_prg(i_prg);
-    for (unsigned i_cw = 0; i_cw != nof_codewords; ++i_cw) {
-      interval<unsigned> layers = pdsch_get_codeword_layers(nof_layers, i_cw);
-      for (unsigned i_layer = layers.start(), i_layer_end = layers.stop(); i_layer != i_layer_end; ++i_layer) {
-        for (unsigned i_beam = 0; i_beam != nof_beams; ++i_beam) {
-          prg_composite.mimo.set_coefficient(
-              prg_composite.mimo.get_coefficient(i_layer, i_beam) * scaling[i_cw], i_layer, i_beam);
-        }
+    for (unsigned i_layer = 0; i_layer != nof_layers; ++i_layer) {
+      // Scaling of the codeword that the layer belongs to.
+      float layer_scaling = (i_layer < nof_layers_cw0) ? scaling[0] : scaling[1];
+      for (unsigned i_beam = 0; i_beam != nof_beams; ++i_beam) {
+        prg_composite.mimo.set_coefficient(
+            prg_composite.mimo.get_coefficient(i_layer, i_beam) * layer_scaling, i_layer, i_beam);
       }
     }
     precoding.set_prg(prg_composite, i_prg);

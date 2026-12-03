@@ -16,24 +16,42 @@ namespace {
 
 std::mt19937 rgen(1234);
 
-/// Creates a precoding matrix with random coefficients in the given layers and beams, and zero elsewhere.
-precoding_weight_matrix make_random_matrix(unsigned nof_layers,
-                                           unsigned nof_beams,
-                                           const std::vector<std::pair<interval<unsigned>, pdsch_beam_mask>>& blocks)
+/// Sets random weights for the given layers on the given beams. The other weights are left unchanged.
+void set_random_weights(precoding_weight_matrix& mimo, interval<unsigned> layers, const pdsch_beam_mask& beams)
 {
   std::uniform_real_distribution<float> dist(-1.0F, 1.0F);
-  precoding_weight_matrix               mimo(nof_layers, nof_beams);
-  for (unsigned i_layer = 0; i_layer != nof_layers; ++i_layer) {
-    for (unsigned i_beam = 0; i_beam != nof_beams; ++i_beam) {
-      mimo.set_coefficient(cf_t(), i_layer, i_beam);
+  for (unsigned i_layer = layers.start(), i_layer_end = layers.stop(); i_layer != i_layer_end; ++i_layer) {
+    for (unsigned i_beam = 0, i_beam_end = beams.size(); i_beam != i_beam_end; ++i_beam) {
+      if (beams.test(i_beam)) {
+        float real = dist(rgen);
+        float imag = dist(rgen);
+        mimo.set_coefficient({real, imag}, i_layer, i_beam);
+      }
     }
   }
-  for (const auto& [layers, beams] : blocks) {
-    for (unsigned i_layer = layers.start(); i_layer != layers.stop(); ++i_layer) {
-      beams.for_each(
-          0, beams.size(), [&](unsigned i_beam) { mimo.set_coefficient({dist(rgen), dist(rgen)}, i_layer, i_beam); });
-    }
-  }
+}
+
+/// Creates a precoding matrix with random weights for all the layers on the given beams, and zero weights elsewhere.
+precoding_weight_matrix make_random_matrix(unsigned nof_layers, const pdsch_beam_mask& beams)
+{
+  precoding_weight_matrix mimo(nof_layers, beams.size());
+  set_random_weights(mimo, {0, nof_layers}, beams);
+  return mimo;
+}
+
+/// \brief Creates a two-codeword precoding matrix.
+///
+/// The layers of each codeword have random weights on the codeword beams and zero weights elsewhere. The first codeword
+/// takes the first \f$\lfloor \nu / 2 \rfloor\f$ layers, as per TS38.211 Table 7.3.1.3-1.
+precoding_weight_matrix
+make_random_matrix(unsigned nof_layers, const pdsch_beam_mask& beams_cw0, const pdsch_beam_mask& beams_cw1)
+{
+  ocudu_assert(beams_cw0.size() == beams_cw1.size(), "The codeword beam masks must have the same size.");
+  unsigned nof_layers_cw0 = nof_layers / 2;
+
+  precoding_weight_matrix mimo(nof_layers, beams_cw0.size());
+  set_random_weights(mimo, {0, nof_layers_cw0}, beams_cw0);
+  set_random_weights(mimo, {nof_layers_cw0, nof_layers}, beams_cw1);
   return mimo;
 }
 
@@ -97,7 +115,7 @@ TEST(PdschProcessorHelpers, IdentityIsBlockDiagonal)
 // Tests pdsch_codewords_overlap() and pdsch_extract_codeword_precoding() with a single codeword.
 TEST(PdschProcessorHelpers, SingleCodewordUnchanged)
 {
-  precoding_weight_matrix mimo = make_random_matrix(3, 4, {{interval<unsigned>(0, 3), make_mask(4, {0, 1, 2, 3})}});
+  precoding_weight_matrix             mimo      = make_random_matrix(3, make_mask(4, {0, 1, 2, 3}));
   precoding_beamforming_configuration precoding = precoding_beamforming_configuration::make_wideband(mimo);
   ASSERT_FALSE(pdsch_codewords_overlap(precoding, 1));
   ASSERT_EQ(pdsch_extract_codeword_precoding(precoding, 1, 0), precoding);
@@ -108,10 +126,9 @@ TEST(PdschProcessorHelpers, SingleCodewordUnchanged)
 TEST(PdschProcessorHelpers, DisjointInterleavedBeams)
 {
   // CW0 (layers 0, 1) on beams {0, 2, 4}; CW1 (layers 2, 3, 4) on beams {1, 3, 5}; beam 6 unused.
-  pdsch_beam_mask         beams_cw0 = make_mask(7, {0, 2, 4});
-  pdsch_beam_mask         beams_cw1 = make_mask(7, {1, 3, 5});
-  precoding_weight_matrix mimo =
-      make_random_matrix(5, 7, {{interval<unsigned>(0, 2), beams_cw0}, {interval<unsigned>(2, 5), beams_cw1}});
+  pdsch_beam_mask                     beams_cw0 = make_mask(7, {0, 2, 4});
+  pdsch_beam_mask                     beams_cw1 = make_mask(7, {1, 3, 5});
+  precoding_weight_matrix             mimo      = make_random_matrix(5, beams_cw0, beams_cw1);
   precoding_beam_list                 beam_list = make_beams({10, 11, 12, 13, 14, 15, 16});
   precoding_beamforming_configuration precoding = precoding_beamforming_configuration::make_wideband(mimo, beam_list);
 
@@ -136,18 +153,14 @@ TEST(PdschProcessorHelpers, DisjointInterleavedBeams)
 // Tests pdsch_codewords_overlap() with codewords that share a beam.
 TEST(PdschProcessorHelpers, SharedBeamOverlaps)
 {
-  precoding_weight_matrix mimo = make_random_matrix(5,
-                                                    8,
-                                                    {{interval<unsigned>(0, 2), make_mask(8, {0, 1, 2, 3})},
-                                                     {interval<unsigned>(2, 5), make_mask(8, {3, 4, 5, 6, 7})}});
+  precoding_weight_matrix mimo = make_random_matrix(5, make_mask(8, {0, 1, 2, 3}), make_mask(8, {3, 4, 5, 6, 7}));
   ASSERT_TRUE(pdsch_codewords_overlap(precoding_beamforming_configuration::make_wideband(mimo), 2));
 }
 
 // Tests pdsch_codewords_overlap() with a dense precoding matrix.
 TEST(PdschProcessorHelpers, DenseOverlaps)
 {
-  precoding_weight_matrix mimo =
-      make_random_matrix(8, 8, {{interval<unsigned>(0, 8), make_mask(8, {0, 1, 2, 3, 4, 5, 6, 7})}});
+  precoding_weight_matrix mimo = make_random_matrix(8, make_mask(8, {0, 1, 2, 3, 4, 5, 6, 7}));
   ASSERT_TRUE(pdsch_codewords_overlap(precoding_beamforming_configuration::make_wideband(mimo), 2));
 }
 
@@ -156,17 +169,11 @@ TEST(PdschProcessorHelpers, OverlapInSecondPrg)
 {
   // PRG 0 is block-diagonal; PRG 1 maps a CW1 layer onto a CW0 beam.
   precoding_beamforming_configuration precoding(5, 8, 2, 4);
-  precoding.set_prg({make_random_matrix(5,
-                                        8,
-                                        {{interval<unsigned>(0, 2), make_mask(8, {0, 1, 2, 3})},
-                                         {interval<unsigned>(2, 5), make_mask(8, {4, 5, 6, 7})}}),
-                     make_beams({0, 1, 2, 3, 4, 5, 6, 7})},
+  precoding.set_prg({.mimo  = make_random_matrix(5, make_mask(8, {0, 1, 2, 3}), make_mask(8, {4, 5, 6, 7})),
+                     .beams = make_beams({0, 1, 2, 3, 4, 5, 6, 7})},
                     0);
-  precoding.set_prg({make_random_matrix(5,
-                                        8,
-                                        {{interval<unsigned>(0, 2), make_mask(8, {0, 1, 2, 3})},
-                                         {interval<unsigned>(2, 5), make_mask(8, {0, 4, 5, 6, 7})}}),
-                     make_beams({0, 1, 2, 3, 4, 5, 6, 7})},
+  precoding.set_prg({.mimo  = make_random_matrix(5, make_mask(8, {0, 1, 2, 3}), make_mask(8, {0, 4, 5, 6, 7})),
+                     .beams = make_beams({0, 1, 2, 3, 4, 5, 6, 7})},
                     1);
   ASSERT_TRUE(pdsch_codewords_overlap(precoding, 2));
 }
@@ -174,8 +181,7 @@ TEST(PdschProcessorHelpers, OverlapInSecondPrg)
 // Tests pdsch_scale_codeword_layers() with two codewords.
 TEST(PdschProcessorHelpers, ScaleCodewordLayers)
 {
-  precoding_weight_matrix mimo =
-      make_random_matrix(5, 8, {{interval<unsigned>(0, 5), make_mask(8, {0, 1, 2, 3, 4, 5, 6, 7})}});
+  precoding_weight_matrix             mimo      = make_random_matrix(5, make_mask(8, {0, 1, 2, 3, 4, 5, 6, 7}));
   precoding_beamforming_configuration precoding = precoding_beamforming_configuration::make_wideband(mimo);
 
   std::array<float, 2> scaling = {0.5F, 3.0F};
@@ -191,7 +197,6 @@ TEST(PdschProcessorHelpers, ScaleCodewordLayers)
 }
 
 namespace {
-
 /// \brief Number of resource elements of the transmission in the codeblock map tests.
 ///
 /// It is a prime number, so it is not a multiple of the number of codeblocks and the map has both short and long
@@ -208,8 +213,8 @@ constexpr unsigned cb_map_nof_ranges = 50;
 
 /// \brief Creates a codeblock map and the number of resource elements of each codeblock.
 ///
-/// The number of resource elements of each codeblock is given by the rate-matched lengths of the LDPC segmenter, which
-/// is the reference of the map.
+/// The number of resource elements of each codeblock is given by the rate-matched lengths of the LDPC segmenter,
+/// which is the reference of the map.
 class PdschCodeblockReMapFixture : public ::testing::Test
 {
 protected:

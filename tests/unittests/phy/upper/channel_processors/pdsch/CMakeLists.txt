@@ -23,14 +23,19 @@ target_link_libraries(pdsch_processor_validator_test
 add_test(pdsch_processor_validator_test pdsch_processor_validator_test)
 
 add_executable(pdsch_processor_component_test
+        pdsch_block_processor_test.cpp
         pdsch_codeword_interleaver_test.cpp
-        pdsch_processor_helpers_test.cpp)
+        pdsch_processor_helpers_test.cpp
+        pdsch_processor_overlap_test.cpp)
 target_link_libraries(pdsch_processor_component_test
         ocudu_channel_coding
+        ocudu_channel_precoder
+        ocudu_channel_processors
         ocudu_pdsch_processor
         ocudu_phy_support
         ocudu_ran
         ocudulog
+        ocuduvec
         GTest::gtest
         GTest::gtest_main)
 target_include_directories(pdsch_processor_component_test PRIVATE

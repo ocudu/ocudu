@@ -150,7 +150,13 @@ static std::string            eal_arguments   = "";
 
 // Test profile structure, initialized with default profile values.
 struct test_profile {
-  enum class mimo_topology { one_port_one_layer = 0, two_port_two_layer, four_port_four_layer, eight_port_eight_layer };
+  enum class mimo_topology {
+    one_port_one_layer = 0,
+    two_port_two_layer,
+    four_port_four_layer,
+    eight_port_eight_layer,
+    eight_port_eight_layer_overlapped
+  };
 
   std::string                      name         = "default";
   std::string                      description  = "Runs all combinations.";
@@ -387,6 +393,18 @@ static const std::vector<test_profile> profile_set = {
      {270},
      {{modulation_scheme::QAM256, 948.0F}}},
 
+    {"8port_8layer_overlapped_scs30_100MHz_256qam",
+     "Encodes 8 layers of PDSCH with two codewords sharing all 8 ports, 100 MHz of bandwidth and a 30 kHz SCS, 256-QAM "
+     "modulation at maximum code rate.",
+     subcarrier_spacing::kHz30,
+     {0},
+     cyclic_prefix::NORMAL,
+     0,
+     test_profile::mimo_topology::eight_port_eight_layer_overlapped,
+     12,
+     {270},
+     {{modulation_scheme::QAM256, 948.0F}}},
+
     {"8port_8layer_scs30_100MHz_1024qam",
      "Encodes 8 layers of PDSCH with 100 MHz of bandwidth and a 30 kHz SCS, 1024-QAM modulation at maximum code rate.",
      subcarrier_spacing::kHz30,
@@ -605,13 +623,24 @@ static std::vector<test_case_type> generate_test_cases(const test_profile& profi
           8));
 
       // Adjust precoding for two codeword transmission.
-      bool succ = adjust_precoding_for_two_codewords(precoding_config);
-      report_fatal_error_if_not(
-          succ, "Could not adjust {}-layer precoding for two codewords.", precoding_config.get_nof_layers());
+      report_fatal_error_if_not(adjust_precoding_for_two_codewords(precoding_config),
+                                "Could not adjust {}-layer precoding for two codewords.",
+                                precoding_config.get_nof_layers());
 
       // Transmissions with more than four layers require time-domain OCC. This requires a double-symbol DM-RS, so a
       // front-loaded pair of adjacent DM-RS symbols is used in that case.
       dmrs_mask = dmrs_double_mask;
+      break;
+    case test_profile::mimo_topology::eight_port_eight_layer_overlapped:
+      // The precoding matrix maps each layer onto all ports, so both codewords share all the ports.
+      precoding_config = precoding_beamforming_configuration::make_wideband(make_precoding(
+          pmi_typeI_single_panel{{pmi_codebook_single_panel_config::four_one, pmi_codebook_typeI_mode::one},
+                                 0,
+                                 std::nullopt,
+                                 std::nullopt,
+                                 0},
+          8));
+      dmrs_mask        = dmrs_double_mask;
       break;
   }
 
