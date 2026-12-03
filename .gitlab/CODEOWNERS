@@ -16,7 +16,11 @@
 /.gitlab-ci.yml
 /.github/
 /.gitlab/
+!/.gitlab/ci/static/check_dependencies/
 .coderabbit.yaml
+
+[Check dependencies][1] @faluco @AleaLC @jc.gonzalez1
+/.gitlab/ci/static/check_dependencies/
 
 [Deploy][1] @asaezper @ninjab3s
 /docker/
