@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <random>
+#include <utility>
 #include <vector>
 
 extern "C" {
@@ -155,8 +156,10 @@ struct trx_ocudu_session_context {
   std::array<std::string, RADIO_MAX_NOF_PORTS> tx_port_args;
   std::array<std::string, RADIO_MAX_NOF_PORTS> rx_port_args;
   std::string                                  factory_str;
-  /// ZMQ socket role from the optional "zmq_role" parameter. Empty selects the driver default.
-  std::string            zmq_role;
+  /// ZMQ transmit socket connection from the optional "tx_connection" parameter. Empty selects the driver default.
+  std::string tx_connection;
+  /// ZMQ receive socket connection from the optional "rx_connection" parameter. Empty selects the driver default.
+  std::string            rx_connection;
   ocudulog::basic_levels log_level;
   /// Radio factory.
   std::unique_ptr<radio_factory> factory;
@@ -439,8 +442,14 @@ static int trx_ocudu_start(TRXState* s1, const TRXDriverParams* p)
   configuration.sampling_rate_Hz           = sampling_rate_Hz;
   configuration.log_level                  = context.log_level;
   configuration.otw_format                 = context.otw_format;
-  if (!context.zmq_role.empty()) {
-    configuration.args = "zmq_role=" + context.zmq_role;
+  if (!context.tx_connection.empty()) {
+    configuration.args = "tx_connection=" + context.tx_connection;
+  }
+  if (!context.rx_connection.empty()) {
+    if (!configuration.args.empty()) {
+      configuration.args += ",";
+    }
+    configuration.args += "rx_connection=" + context.rx_connection;
   }
 
   // Map TRX ports into streams.
@@ -655,13 +664,17 @@ int trx_driver_init(TRXState* s1)
     }
   }
 
-  // Parse the ZMQ socket role. The ZMQ driver checks the value when it creates the session.
-  char* zmq_role_char = trx_get_param_string(s1, "zmq_role");
-  if (zmq_role_char != nullptr) {
-    context.zmq_role = std::string(zmq_role_char);
-    free(zmq_role_char);
+  // Parse whether the ZMQ sockets bind or connect. The ZMQ driver checks the values when it creates the session.
+  for (const auto& [name, value] : {std::pair<const char*, std::string*>{"tx_connection", &context.tx_connection},
+                                    std::pair<const char*, std::string*>{"rx_connection", &context.rx_connection}}) {
+    char* value_char = trx_get_param_string(s1, name);
+    if (value_char == nullptr) {
+      continue;
+    }
+    *value = std::string(value_char);
+    free(value_char);
     if (context.factory_str != "zmq") {
-      ocudu_terminate("The zmq_role parameter is only supported by the zmq factory, not by {}.", context.factory_str);
+      ocudu_terminate("The {} parameter is only supported by the zmq factory, not by {}.", name, context.factory_str);
     }
   }
 

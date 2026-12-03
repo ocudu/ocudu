@@ -83,8 +83,8 @@ bool radio_zmq_rx_channel::open_socket()
     return false;
   }
 
-  // Bind or connect the socket depending on the role.
-  if (description.role == radio_zmq_role::listen) {
+  // Bind or connect the socket.
+  if (description.connection == radio_zmq_connection::bind) {
     if (!radio_zmq_bind_socket(sock, description.address, logger, "receiver")) {
       return false;
     }

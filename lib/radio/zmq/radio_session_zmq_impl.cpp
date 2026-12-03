@@ -32,20 +32,20 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
     return;
   }
 
-  // Select the socket role from the device arguments. An absent key selects the legacy role.
-  radio_zmq_role role = radio_zmq_role::legacy;
-  std::string    role_error;
-  if (!parse_radio_zmq_role(config.args, role, role_error)) {
+  // Select whether the transmit and receive sockets bind or connect from the device arguments.
+  expected<radio_zmq_connection, std::string> tx_connection = parse_radio_zmq_tx_connection(config.args);
+  expected<radio_zmq_connection, std::string> rx_connection = parse_radio_zmq_rx_connection(config.args);
+  if (!tx_connection.has_value() || !rx_connection.has_value()) {
+    const std::string& error = tx_connection.has_value() ? rx_connection.error() : tx_connection.error();
     // A session created without the configuration validator only reports that it failed, so print the reason too.
-    fmt::println("{}", role_error);
-    logger.error("{}", role_error);
+    fmt::println("{}", error);
+    logger.error("{}", error);
     return;
   }
-  // Log only a role other than the default one.
-  if (role != radio_zmq_role::legacy) {
-    logger.info("ZMQ role is {}: this side {} the TCP connections.",
-                to_string(role),
-                (role == radio_zmq_role::listen) ? "waits for" : "opens");
+  // Log only connections other than the default ones.
+  if ((*tx_connection != radio_zmq_connection::bind) || (*rx_connection != radio_zmq_connection::connect)) {
+    logger.info(
+        "ZMQ transmit sockets {} and receive sockets {}.", to_string(*tx_connection), to_string(*rx_connection));
   }
 
   unsigned nof_streams = config.tx_streams.size();
@@ -67,7 +67,7 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
     // Prepare transmit stream configuration.
     radio_zmq_tx_stream::stream_description tx_stream_config = {
         .socket_type = ZMQ_REP,
-        .role        = role,
+        .connection  = *tx_connection,
         .address =
             [&tx_radio_stream_config]() {
               std::vector<std::string> address;
@@ -89,7 +89,7 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
     // Prepare receive stream configuration.
     radio_zmq_rx_stream::stream_description rx_stream_config = {
         .socket_type = ZMQ_REQ,
-        .role        = role,
+        .connection  = *rx_connection,
         .address =
             [&rx_radio_stream_config]() {
               std::vector<std::string> address;

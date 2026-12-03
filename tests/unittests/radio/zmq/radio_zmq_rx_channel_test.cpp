@@ -113,11 +113,11 @@ protected:
   }
 
   /// Creates and starts a channel that requests samples from the test endpoint.
-  void start_channel(radio_zmq_role role = radio_zmq_role::legacy)
+  void start_channel(radio_zmq_connection connection = radio_zmq_connection::connect)
   {
     radio_zmq_rx_channel::channel_description config = {};
     config.socket_type                               = ZMQ_REQ;
-    config.role                                      = role;
+    config.connection                                = connection;
     config.address                                   = endpoint;
     config.channel_id_str                            = "radio_zmq_rx_channel_test";
     config.log_level                                 = ocudulog::basic_levels::warning;
@@ -184,10 +184,10 @@ TEST_F(RadioZmqRxChannelFixture, recovers_when_the_peer_dies_without_replying)
   close_peer(second_peer);
 }
 
-TEST_F(RadioZmqRxChannelFixture, listening_channel_recovers_when_the_peer_dies_without_replying)
+TEST_F(RadioZmqRxChannelFixture, binding_channel_recovers_when_the_peer_dies_without_replying)
 {
   // The channel binds the endpoint. The first peer connects, receives the request and dies without replying.
-  start_channel(radio_zmq_role::listen);
+  start_channel(radio_zmq_connection::bind);
   void*   first_peer = connect_peer(ZMQ_REP);
   uint8_t request    = 0;
   ASSERT_EQ(::zmq_recv(first_peer, &request, sizeof(request), 0), 1);

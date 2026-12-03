@@ -43,8 +43,8 @@ radio_zmq_tx_channel::radio_zmq_tx_channel(void*                      zmq_contex
     return;
   }
 
-  // Bind or connect the socket depending on the role.
-  if (config.role == radio_zmq_role::connect) {
+  // Bind or connect the socket.
+  if (config.connection == radio_zmq_connection::connect) {
     if (!radio_zmq_connect_socket(sock, config.address, logger, "transmitter")) {
       return;
     }

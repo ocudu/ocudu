@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 #include "radio_config_zmq_validator.h"
-#include "radio_zmq_role.h"
+#include "radio_zmq_connection.h"
 #include "fmt/base.h"
 #include <regex>
 
@@ -97,16 +97,12 @@ static bool validate_stream(const radio_configuration::stream& stream)
   return true;
 }
 
-static bool
-validate_connect_addresses(const radio_configuration::stream& stream, const char* socket_name, radio_zmq_role role)
+static bool validate_connect_addresses(const radio_configuration::stream& stream, const char* socket_name)
 {
   // A wildcard host is only meaningful for a socket that binds.
   for (const radio_configuration::channel& channel : stream.channels) {
     if (channel.args.rfind("tcp://*:", 0) == 0) {
-      fmt::print("The {} socket connects in role {} and cannot use the wildcard host of {}.\n",
-                 socket_name,
-                 to_string(role),
-                 channel.args);
+      fmt::print("The {} socket connects and cannot use the wildcard host of {}.\n", socket_name, channel.args);
       return false;
     }
   }
@@ -145,10 +141,15 @@ bool radio_config_zmq_config_validator::is_configuration_valid(const radio_confi
     return false;
   }
 
-  radio_zmq_role role = radio_zmq_role::legacy;
-  std::string    role_error;
-  if (!parse_radio_zmq_role(config.args, role, role_error)) {
-    fmt::print("{}\n", role_error);
+  expected<radio_zmq_connection, std::string> tx_connection = parse_radio_zmq_tx_connection(config.args);
+  if (!tx_connection.has_value()) {
+    fmt::print("{}\n", tx_connection.error());
+    return false;
+  }
+
+  expected<radio_zmq_connection, std::string> rx_connection = parse_radio_zmq_rx_connection(config.args);
+  if (!rx_connection.has_value()) {
+    fmt::print("{}\n", rx_connection.error());
     return false;
   }
 
@@ -162,22 +163,22 @@ bool radio_config_zmq_config_validator::is_configuration_valid(const radio_confi
     return false;
   }
 
-  bool tx_connects = (role == radio_zmq_role::connect);
+  bool tx_connects = (*tx_connection == radio_zmq_connection::connect);
   for (const radio_configuration::stream& tx_stream : config.tx_streams) {
     if (!validate_stream(tx_stream)) {
       return false;
     }
-    if (tx_connects && !validate_connect_addresses(tx_stream, "transmit", role)) {
+    if (tx_connects && !validate_connect_addresses(tx_stream, "transmit")) {
       return false;
     }
   }
 
-  bool rx_connects = (role != radio_zmq_role::listen);
+  bool rx_connects = (*rx_connection == radio_zmq_connection::connect);
   for (const radio_configuration::stream& rx_stream : config.rx_streams) {
     if (!validate_stream(rx_stream)) {
       return false;
     }
-    if (rx_connects && !validate_connect_addresses(rx_stream, "receive", role)) {
+    if (rx_connects && !validate_connect_addresses(rx_stream, "receive")) {
       return false;
     }
   }

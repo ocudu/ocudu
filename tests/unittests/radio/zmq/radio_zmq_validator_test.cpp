@@ -241,20 +241,20 @@ const std::vector<test_case_t> radio_zmq_validator_test_data = {
      "Power ramping is not supported by the ZMQ radio.\n"},
     {[] {
        radio_configuration::radio config = radio_base_config;
-       config.args                       = "zmq_role=legacy";
+       config.args                       = "tx_connection=bind,rx_connection=connect";
        return config;
      },
      ""},
     {[] {
        radio_configuration::radio config               = radio_base_config;
-       config.args                                     = "zmq_role=listen";
+       config.args                                     = "rx_connection=bind";
        config.rx_streams.front().channels.front().args = "tcp://127.0.0.1:1235";
        return config;
      },
      ""},
     {[] {
        radio_configuration::radio config               = radio_base_config;
-       config.args                                     = "zmq_role=connect";
+       config.args                                     = "tx_connection=connect,rx_connection=connect";
        config.tx_streams.front().channels.front().args = "tcp://localhost:1234";
        config.rx_streams.front().channels.front().args = "tcp://localhost:1235";
        return config;
@@ -262,54 +262,61 @@ const std::vector<test_case_t> radio_zmq_validator_test_data = {
      ""},
     {[] {
        radio_configuration::radio config               = radio_base_config;
-       config.args                                     = "verbose, zmq_role = listen ";
+       config.args                                     = "tx_connection=connect,rx_connection=bind";
+       config.tx_streams.front().channels.front().args = "tcp://localhost:1234";
+       config.rx_streams.front().channels.front().args = "tcp://*:1235";
+       return config;
+     },
+     ""},
+    {[] {
+       radio_configuration::radio config               = radio_base_config;
+       config.args                                     = "verbose, rx_connection = bind ";
        config.rx_streams.front().channels.front().args = "tcp://127.0.0.1:1235";
        return config;
      },
      ""},
     {[] {
        radio_configuration::radio config = radio_base_config;
-       config.args                       = "my_zmq_role=server";
+       config.args                       = "my_tx_connection=server";
        return config;
      },
      ""},
     {[] {
        radio_configuration::radio config = radio_base_config;
-       config.args                       = "zmq_role=server";
+       config.args                       = "tx_connection=server";
        return config;
      },
-     "Invalid value 'server' for the device argument 'zmq_role'. Valid values are: legacy, listen, connect.\n"},
+     "Invalid value 'server' for the device argument 'tx_connection'. Valid values are: bind, connect.\n"},
     {[] {
        radio_configuration::radio config = radio_base_config;
-       config.args                       = "zmq_role=";
+       config.args                       = "rx_connection=";
        return config;
      },
-     "Invalid value '' for the device argument 'zmq_role'. Valid values are: legacy, listen, connect.\n"},
+     "Invalid value '' for the device argument 'rx_connection'. Valid values are: bind, connect.\n"},
     {[] {
        radio_configuration::radio config = radio_base_config;
-       config.args                       = "zmq_role=listen,zmq_role=listen";
+       config.args                       = "tx_connection=bind,tx_connection=bind";
        return config;
      },
-     "The device argument 'zmq_role' is set more than once.\n"},
+     "The device argument 'tx_connection' is set more than once.\n"},
     {[] {
        radio_configuration::radio config = radio_base_config;
-       config.args                       = "zmq_role=connect";
+       config.args                       = "rx_connection=connect,rx_connection=connect";
        return config;
      },
-     "The transmit socket connects in role connect and cannot use the wildcard host of tcp://*:1234.\n"},
+     "The device argument 'rx_connection' is set more than once.\n"},
+    {[] {
+       radio_configuration::radio config = radio_base_config;
+       config.args                       = "tx_connection=connect";
+       return config;
+     },
+     "The transmit socket connects and cannot use the wildcard host of tcp://*:1234.\n"},
     {[] {
        radio_configuration::radio config               = radio_base_config;
        config.rx_streams.front().channels.front().args = "tcp://*:1235";
        return config;
      },
-     "The receive socket connects in role legacy and cannot use the wildcard host of tcp://*:1235.\n"},
-    {[] {
-       radio_configuration::radio config               = radio_base_config;
-       config.args                                     = "zmq_role=listen";
-       config.rx_streams.front().channels.front().args = "tcp://*:1235";
-       return config;
-     },
-     ""},
+     "The receive socket connects and cannot use the wildcard host of tcp://*:1235.\n"},
 };
 
 class RadioZmqValidatorFixture : public ::testing::TestWithParam<test_case_t>

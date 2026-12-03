@@ -31,8 +31,8 @@ using namespace ocudu;
 
 namespace {
 
-/// Values of the zmq_role device argument for the two sessions of a link.
-using radio_zmq_role_pair = std::tuple<std::string, std::string>;
+/// Device arguments of the two sessions of a link.
+using link_device_args = std::tuple<std::string, std::string>;
 
 constexpr unsigned nof_samples      = 61440;
 constexpr unsigned block_size       = 123;
@@ -108,7 +108,7 @@ bool is_port_bound(uint16_t port)
 }
 
 radio_configuration::radio
-make_config(const std::string& role, const std::string& tx_address, const std::string& rx_address)
+make_config(const std::string& device_args, const std::string& tx_address, const std::string& rx_address)
 {
   radio_configuration::channel channel;
   channel.freq.center_frequency_Hz = 3.5e9;
@@ -128,7 +128,7 @@ make_config(const std::string& role, const std::string& tx_address, const std::s
   config.sampling_rate_Hz = sampling_rate_Hz;
   config.tx_mode          = radio_configuration::transmission_mode::continuous;
   config.log_level        = log_level;
-  config.args             = "zmq_role=" + role;
+  config.args             = device_args;
   return config;
 }
 
@@ -197,7 +197,7 @@ void receive_all(link_end& end, const std::vector<ci16_t>& expected)
   }
 }
 
-class RadioZmqRoleFixture : public ::testing::TestWithParam<radio_zmq_role_pair>
+class RadioZmqConnectionFixture : public ::testing::TestWithParam<link_device_args>
 {
 protected:
   static void SetUpTestSuite()
@@ -207,9 +207,9 @@ protected:
   }
 };
 
-TEST_P(RadioZmqRoleFixture, SamplesCrossInBothDirections)
+TEST_P(RadioZmqConnectionFixture, SamplesCrossInBothDirections)
 {
-  const auto& [role_a, role_b] = GetParam();
+  const auto& [args_a, args_b] = GetParam();
 
   // Each session has its own ZMQ context, which inproc endpoints cannot cross. TCP also makes the bound ports
   // observable.
@@ -231,20 +231,22 @@ TEST_P(RadioZmqRoleFixture, SamplesCrossInBothDirections)
   // Side A transmits on the DL address and receives on the UL address. Side B is the peer.
   link_end a;
   link_end b;
-  a.session = factory->create(make_config(role_a, dl_address, ul_address), *executor_a, notifier);
+  a.session = factory->create(make_config(args_a, dl_address, ul_address), *executor_a, notifier);
   ASSERT_NE(a.session, nullptr);
 
-  // A legacy pair also exchanges samples, so the sockets of side A are what show that the role was applied. A wrong
-  // role can leave both sides waiting, so stop before the exchange.
-  ASSERT_EQ(is_port_bound(dl_port), role_a != "connect") << "Transmit socket of side A (" << role_a << ").";
-  ASSERT_EQ(is_port_bound(ul_port), role_a == "listen") << "Receive socket of side A (" << role_a << ").";
+  // The default connections also exchange samples, so the sockets of side A are what show that the connections were
+  // applied. A wrong connection can leave both sides waiting, so stop before the exchange.
+  bool a_binds_tx = (args_a.find("tx_connection=connect") == std::string::npos);
+  bool a_binds_rx = (args_a.find("rx_connection=bind") != std::string::npos);
+  ASSERT_EQ(is_port_bound(dl_port), a_binds_tx) << "Transmit socket of side A (" << args_a << ").";
+  ASSERT_EQ(is_port_bound(ul_port), a_binds_rx) << "Receive socket of side A (" << args_a << ").";
 
-  b.session = factory->create(make_config(role_b, ul_address, dl_address), *executor_b, notifier);
+  b.session = factory->create(make_config(args_b, ul_address, dl_address), *executor_b, notifier);
   ASSERT_NE(b.session, nullptr);
 
   // A second bind of a port fails the session creation above. A port that no side binds leaves the exchange waiting.
-  ASSERT_TRUE(is_port_bound(dl_port)) << "No side binds the DL port (" << role_a << ", " << role_b << ").";
-  ASSERT_TRUE(is_port_bound(ul_port)) << "No side binds the UL port (" << role_a << ", " << role_b << ").";
+  ASSERT_TRUE(is_port_bound(dl_port)) << "No side binds the DL port (" << args_a << "; " << args_b << ").";
+  ASSERT_TRUE(is_port_bound(ul_port)) << "No side binds the UL port (" << args_a << "; " << args_b << ").";
 
   for (link_end* end : {&a, &b}) {
     end->start_time = end->session->read_current_time() + static_cast<uint64_t>(start_delay_s * sampling_rate_Hz);
@@ -268,14 +270,20 @@ TEST_P(RadioZmqRoleFixture, SamplesCrossInBothDirections)
   worker_a.stop();
   worker_b.stop();
 
-  EXPECT_EQ(a.nof_errors, 0) << "Side A (" << role_a << ") did not receive the sequence of side B.";
-  EXPECT_EQ(b.nof_errors, 0) << "Side B (" << role_b << ") did not receive the sequence of side A.";
+  EXPECT_EQ(a.nof_errors, 0) << "Side A (" << args_a << ") did not receive the sequence of side B.";
+  EXPECT_EQ(b.nof_errors, 0) << "Side B (" << args_b << ") did not receive the sequence of side A.";
 }
 
-INSTANTIATE_TEST_SUITE_P(RadioZmqRoleTest,
-                         RadioZmqRoleFixture,
-                         ::testing::Values(radio_zmq_role_pair{"legacy", "legacy"},
-                                           radio_zmq_role_pair{"listen", "connect"},
-                                           radio_zmq_role_pair{"connect", "listen"}));
+// Each port needs one side that binds and one side that connects. These are the four combinations that satisfy both
+// ports.
+INSTANTIATE_TEST_SUITE_P(RadioZmqConnectionTest,
+                         RadioZmqConnectionFixture,
+                         ::testing::Values(link_device_args{"", ""},
+                                           link_device_args{"tx_connection=bind,rx_connection=bind",
+                                                            "tx_connection=connect,rx_connection=connect"},
+                                           link_device_args{"tx_connection=connect,rx_connection=connect",
+                                                            "tx_connection=bind,rx_connection=bind"},
+                                           link_device_args{"tx_connection=connect,rx_connection=bind",
+                                                            "tx_connection=connect,rx_connection=bind"}));
 
 } // namespace
