@@ -21,7 +21,7 @@ namespace ocudu {
 /// Scheduler decision made for DL in a given slot.
 struct dl_sched_result {
   /// Number of DL symbols active for this slot.
-  unsigned nof_dl_symbols;
+  unsigned nof_dl_symbols = 0;
   /// Allocated DL PDCCHs. Includes both SIB, RAR and Data PDCCHs.
   pooled_pdu_list<pdcch_dl_information> dl_pdcchs;
   /// Allocated UL PDCCHs.
@@ -43,7 +43,7 @@ struct dl_sched_result {
 /// Scheduler decision made for UL in a given slot.
 struct ul_sched_result {
   /// Number of UL symbols active for this slot.
-  unsigned nof_ul_symbols;
+  unsigned nof_ul_symbols = 0;
   /// PUSCH grants allocated in the current slot.
   pooled_pdu_list<ul_sched_info> puschs;
   /// PRACH occasions within the given slot.
