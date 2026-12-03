@@ -31,10 +31,21 @@ constexpr lcid_t   TRIG_LCID     = lcid_t::LCID_MIN_DRB;
 constexpr lcid_t   NOT_TRIG_LCID = uint_to_lcid(TRIG_LCID + 1);
 constexpr lcg_id_t TRIG_LCG      = uint_to_lcg_id(2);
 
+scheduler_expert_config make_trig_ul_sched_expert_config()
+{
+  scheduler_expert_config cfg = config_helpers::make_default_scheduler_expert_config();
+  // High SINR, so that the BSRs of the tests fit in a single PUSCH, even in the slots in which the PRACH and its
+  // guardband reduce the PRBs available for the PUSCH.
+  cfg.ue.initial_ul_sinr = 15.0;
+  return cfg;
+}
+
 class trig_ul_sched_test : public scheduler_test_simulator, public ::testing::Test
 {
 public:
-  trig_ul_sched_test() : scheduler_test_simulator(scheduler_test_sim_config{.auto_uci = true, .auto_crc = true})
+  trig_ul_sched_test() :
+    scheduler_test_simulator(
+        scheduler_test_sim_config{.sched_cfg = make_trig_ul_sched_expert_config(), .auto_uci = true, .auto_crc = true})
   {
     OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BW-16-2");
     add_cell(sched_config_helper::make_default_sched_cell_configuration_request());
