@@ -327,7 +327,8 @@ private:
   enum class target_forwarding_st {
     not_forwarding,
     buffering,
-    forwarding
+    forwarding,
+    end_marker_without_st,
   } target_fwd_st = target_forwarding_st::not_forwarding;
 
   ring_buffer<byte_buffer> sdu_buffer{2048};

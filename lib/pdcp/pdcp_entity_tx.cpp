@@ -1769,6 +1769,19 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
     forward_buffer.pop();
     handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
   }
+
+  /// If end-marker already received, we can flush new SDUs too.
+  if (target_fwd_st != target_forwarding_st::end_marker_without_st) {
+    return;
+  }
+
+  target_fwd_st = target_forwarding_st::not_forwarding;
+  /// Finished forwarding. Flush buffer for NG-U PDUs.
+  while (not sdu_while_forwarding_buffer.empty()) {
+    byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
+    sdu_while_forwarding_buffer.pop();
+    handle_sdu_impl(std::move(buf));
+  }
 }
 
 void pdcp_entity_tx::handle_end_marker()
@@ -1787,6 +1800,17 @@ void pdcp_entity_tx::start_target_dl_forwarding()
 
 void pdcp_entity_tx::stop_target_dl_forwarding()
 {
+  if (target_fwd_st == target_forwarding_st::not_forwarding) {
+    return;
+  }
+
+  if (target_fwd_st == target_forwarding_st::buffering) {
+    // We received the end-marker, but we are still waiting for the PDCP state.
+    // Do not forward SDUs until state is received.
+    target_fwd_st = target_forwarding_st::end_marker_without_st;
+    return;
+  }
+
   target_fwd_st = target_forwarding_st::not_forwarding;
   /// Finished forwarding. Flush buffer for NG-U PDUs.
   while (not sdu_while_forwarding_buffer.empty()) {
