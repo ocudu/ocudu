@@ -79,12 +79,12 @@ void e2ap_indication_procedure::operator()(coro_context<eager_async_task<void>>&
         logger.error("Unable to resize byte_buffer, dropping indication");
         continue;
       }
-      std::copy(ind_msg_bytes.begin(), ind_msg_bytes.end(), e2_ind.indication->ric_ind_msg.begin());
+      copy(ind_msg_bytes.begin(), ind_msg_bytes.end(), e2_ind.indication->ric_ind_msg.begin());
       if (!e2_ind.indication->ric_ind_hdr.resize(ind_hdr_bytes.length())) {
         logger.error("Unable to resize byte_buffer, dropping indication");
         continue;
       }
-      std::copy(ind_hdr_bytes.begin(), ind_hdr_bytes.end(), e2_ind.indication->ric_ind_hdr.begin());
+      copy(ind_hdr_bytes.begin(), ind_hdr_bytes.end(), e2_ind.indication->ric_ind_hdr.begin());
       logger.info("Sending E2 indication");
       send_e2_indication(e2_ind);
     }

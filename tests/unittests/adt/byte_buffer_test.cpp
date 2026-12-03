@@ -40,7 +40,7 @@ static_assert(is_byte_buffer_range<byte_buffer_slice>::value, "Invalid metafunct
 // Ensures commutativity of byte_buffer::operator==, and consistency when compared to std::equal(...).
 #define ASSERT_EQ_BUFFER(buffer1, buffer2)                                                                             \
   ASSERT_EQ(buffer1, buffer2);                                                                                         \
-  ASSERT_TRUE(std::equal(buffer1.begin(), buffer1.end(), buffer2.begin(), buffer2.end()))                              \
+  ASSERT_TRUE(equal(buffer1.begin(), buffer1.end(), buffer2.begin(), buffer2.end()))                                   \
       << fmt::format("\nbuf1: {}\nbuf2: {}", buffer1, buffer2);                                                        \
   ASSERT_EQ(buffer2, buffer1)
 
@@ -190,7 +190,7 @@ TEST_P(one_vector_size_param_test, ctor_with_span)
   byte_buffer pdu = byte_buffer::create(this->bytes).value();
 
   ASSERT_EQ_LEN(pdu, bytes.size());
-  ASSERT_TRUE(std::equal(pdu.begin(), pdu.end(), bytes.begin(), bytes.end()));
+  ASSERT_TRUE(equal(pdu.begin(), pdu.end(), bytes.begin(), bytes.end()));
 }
 
 TEST_P(one_vector_size_param_test, equality_comparison)
@@ -257,7 +257,7 @@ TEST_F(byte_buffer_tester, initializer_list)
   std::vector<uint8_t> bytes{1, 2, 3, 4, 5, 6};
 
   ASSERT_EQ_LEN(pdu, 6);
-  ASSERT_TRUE(std::equal(pdu.begin(), pdu.end(), bytes.begin(), bytes.end()));
+  ASSERT_TRUE(equal(pdu.begin(), pdu.end(), bytes.begin(), bytes.end()));
 }
 
 TEST_P(two_vector_size_param_test, append)
@@ -475,7 +475,7 @@ TEST_F(byte_buffer_tester, prepend_and_trim_tail)
 
   ASSERT_TRUE(sdu.append(pdu.begin() + prefix_len, pdu.end()));
   std::array<uint8_t, prefix_len> hdr_buf;
-  std::copy(pdu.begin(), pdu.begin() + prefix_len, hdr_buf.begin());
+  copy(pdu.begin(), pdu.begin() + prefix_len, hdr_buf.begin());
   ASSERT_TRUE(sdu.prepend(hdr_buf));
 
   ASSERT_EQ(sdu.length(), pdu_len);
@@ -614,7 +614,7 @@ TEST_P(three_vector_size_param_test, shallow_copy_reserve_prepend_and_append_kee
   byte_buffer      pdu2{pdu.copy()};
   byte_buffer_view v = pdu.reserve_prepend(bytes2.size());
   ASSERT_TRUE(pdu.append(bytes3));
-  std::copy(bytes2.begin(), bytes2.end(), v.begin());
+  copy(bytes2.begin(), bytes2.end(), v.begin());
 
   ASSERT_EQ(pdu, concat_vec(concat_vec(bytes2, bytes1), bytes3));
   ASSERT_EQ(pdu2.length(), pdu2.end() - pdu2.begin()) << "shallow copied-from byte_buffer::length() got corrupted";
@@ -670,7 +670,7 @@ TEST_F(byte_buffer_tester, copy_byte_buffer_to_span)
   ASSERT_TRUE(pdu.append(bytes));
   len = copy_segments(pdu, dst_span);
   ASSERT_EQ(len, pdu.length());
-  ASSERT_TRUE(std::equal(pdu.begin(), pdu.end(), dst_span.begin(), dst_span.begin() + len));
+  ASSERT_TRUE(equal(pdu.begin(), pdu.end(), dst_span.begin(), dst_span.begin() + len));
   ASSERT_EQ(pdu, dst_span.subspan(0, len));
   ASSERT_EQ(dst_span.data()[len], 0xfe);
 
@@ -710,7 +710,7 @@ TEST_F(byte_buffer_tester, copy_byte_buffer_view_to_span)
   ASSERT_TRUE(pdu.append(bytes));
   len = copy_segments(byte_buffer_view{pdu}, dst_span);
   ASSERT_EQ(len, pdu.length());
-  ASSERT_TRUE(std::equal(pdu.begin(), pdu.end(), dst_span.begin(), dst_span.begin() + len));
+  ASSERT_TRUE(equal(pdu.begin(), pdu.end(), dst_span.begin(), dst_span.begin() + len));
   ASSERT_EQ(pdu, dst_span.subspan(0, len));
   ASSERT_EQ(dst_span.data()[len], 0xfe);
 
@@ -727,6 +727,88 @@ TEST_F(byte_buffer_tester, copy_byte_buffer_view_to_span)
   ASSERT_EQ(len, pdu.length() - 1);
   ASSERT_TRUE(std::equal(dst_subspan.begin(), dst_subspan.end(), pdu.begin()));
   ASSERT_EQ(dst_span.data()[len], 0xfe);
+}
+
+TEST_F(byte_buffer_tester, unqualified_copy_of_byte_iterator_ranges)
+{
+  std::vector<uint8_t> bytes = test_rng::vector_of_uniform_ints<uint8_t>(large_vec_size);
+  byte_buffer          pdu   = byte_buffer::create(bytes).value();
+  ASSERT_FALSE(pdu.is_contiguous());
+
+  // Ranges within one segment, across segments, empty, and up to the end of the buffer.
+  const size_t ranges[][2] = {{0, bytes.size()},
+                              {1, 10},
+                              {memory_block_size / 2, memory_block_size * 2},
+                              {memory_block_size, 0},
+                              {bytes.size() - 5, 5}};
+  for (const auto& range : ranges) {
+    size_t                      start = range[0];
+    size_t                      len   = range[1];
+    span<const uint8_t>         expected(bytes.data() + start, len);
+    std::vector<uint8_t>        dst(len, 0);
+    byte_buffer::const_iterator first = pdu.cbegin() + start;
+    ASSERT_EQ(copy(first, first + len, dst.data()), dst.data() + len);
+    ASSERT_EQ(span<const uint8_t>(dst), expected);
+
+    // Mutable iterators, views, slices and output iterators of other kinds.
+    std::vector<uint8_t> appended;
+    byte_buffer_view     view{pdu, start, len};
+    copy(view.begin(), view.end(), std::back_inserter(appended));
+    ASSERT_EQ(span<const uint8_t>(appended), expected);
+    byte_buffer_slice slice{pdu.copy(), start, len};
+    std::fill(dst.begin(), dst.end(), 0);
+    copy(slice.begin(), slice.end(), dst.begin());
+    ASSERT_EQ(span<const uint8_t>(dst), expected);
+  }
+}
+
+TEST_F(byte_buffer_tester, unqualified_equal_of_byte_iterator_ranges)
+{
+  std::vector<uint8_t> bytes = test_rng::vector_of_uniform_ints<uint8_t>(large_vec_size);
+  byte_buffer          pdu   = byte_buffer::create(bytes).value();
+  size_t               start = memory_block_size / 2;
+  size_t               len   = memory_block_size * 2;
+  auto                 first = pdu.cbegin() + start;
+
+  ASSERT_TRUE(equal(first, first + len, bytes.begin() + start));
+  ASSERT_TRUE(equal(first, first, bytes.begin()));
+  // A difference in a later segment than the first one of the range.
+  std::vector<uint8_t> other = bytes;
+  other[start + len - 1] ^= 0xff;
+  ASSERT_FALSE(equal(first, first + len, other.begin() + start));
+}
+
+TEST_F(byte_buffer_tester, unqualified_equal_of_byte_iterator_and_other_range)
+{
+  std::vector<uint8_t> bytes = test_rng::vector_of_uniform_ints<uint8_t>(large_vec_size);
+  byte_buffer          pdu   = byte_buffer::create(bytes).value();
+
+  ASSERT_TRUE(equal(pdu.begin(), pdu.end(), bytes.begin(), bytes.end()));
+  ASSERT_FALSE(equal(pdu.begin(), pdu.end(), bytes.begin(), bytes.end() - 1));
+  ASSERT_FALSE(equal(pdu.begin(), pdu.begin() + (bytes.size() - 1), bytes.begin(), bytes.end()));
+  byte_buffer other = byte_buffer::create(bytes).value();
+  ASSERT_TRUE(equal(pdu.cbegin(), pdu.cend(), other.cbegin(), other.cend()));
+  other[memory_block_size + 1] ^= 0xff;
+  ASSERT_FALSE(equal(pdu.cbegin(), pdu.cend(), other.cbegin(), other.cend()));
+}
+
+TEST_F(byte_buffer_tester, unqualified_copy_into_byte_buffer)
+{
+  std::vector<uint8_t> bytes = test_rng::vector_of_uniform_ints<uint8_t>(large_vec_size);
+  byte_buffer          src   = byte_buffer::create(bytes).value();
+  // The destination segments split the bytes at other offsets than the source segments.
+  byte_buffer dst = byte_buffer::create(std::vector<uint8_t>(bytes.size(), 0)).value();
+  ASSERT_TRUE(dst.prepend(std::vector<uint8_t>(3, 0)));
+
+  auto out = copy(src.cbegin(), src.cend(), dst.begin() + 3);
+  ASSERT_EQ(out, dst.end());
+  ASSERT_EQ(byte_buffer_view(dst, 3, bytes.size()), bytes);
+
+  // Ranges that are not byte_buffers.
+  std::vector<uint8_t> other = test_rng::vector_of_uniform_ints<uint8_t>(memory_block_size * 2);
+  out                        = copy(other.begin(), other.end(), dst.begin() + 1);
+  ASSERT_EQ(out, dst.begin() + 1 + other.size());
+  ASSERT_EQ(byte_buffer_view(dst, 1, other.size()), other);
 }
 
 TEST_F(byte_buffer_tester, to_span)
@@ -847,7 +929,7 @@ TEST_F(byte_buffer_tester, reserve_prepend)
   ASSERT_EQ(small_vec.size(), pdu.length());
   ASSERT_EQ(small_vec.size(), view.length());
 
-  std::copy(small_vec.begin(), small_vec.end(), view.begin());
+  copy(small_vec.begin(), small_vec.end(), view.begin());
   ASSERT_EQ(pdu, small_vec);
   ASSERT_EQ(view, small_vec);
 
@@ -857,7 +939,7 @@ TEST_F(byte_buffer_tester, reserve_prepend)
   ASSERT_EQ(small_vec.size() + big_vec.size(), pdu.length());
   ASSERT_EQ(big_vec.size(), view2.length());
 
-  std::copy(big_vec.begin(), big_vec.end(), view2.begin());
+  copy(big_vec.begin(), big_vec.end(), view2.begin());
   ASSERT_EQ(view2, big_vec);
 }
 
@@ -1093,7 +1175,7 @@ TEST_F(byte_buffer_slice_tester, ctor_with_span)
     ASSERT_EQ(vec[i], slice[i]);
   }
   // Test iterator.
-  ASSERT_TRUE(std::equal(slice.begin(), slice.end(), vec.begin(), vec.end()));
+  ASSERT_TRUE(equal(slice.begin(), slice.end(), vec.begin(), vec.end()));
   unsigned count = 0;
   for (uint8_t b : slice) {
     ASSERT_EQ(vec[count++], b);

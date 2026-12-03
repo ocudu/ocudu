@@ -75,7 +75,7 @@ TEST_F(ngap_asn1_packer_test, when_packing_successful_then_pdu_matches_tv)
 
   // Compare packed message with captured test vector.
   ASSERT_EQ(gw->last_pdu.length(), sizeof(ng_setup_request_packed));
-  ASSERT_TRUE(std::equal(gw->last_pdu.begin(), gw->last_pdu.end(), ng_setup_request_packed));
+  ASSERT_TRUE(equal(gw->last_pdu.begin(), gw->last_pdu.end(), ng_setup_request_packed));
 }
 
 /// Test successful packing and unpacking.

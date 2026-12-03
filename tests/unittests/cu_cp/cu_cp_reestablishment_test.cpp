@@ -379,7 +379,7 @@ public:
     security::security_context                sec_ctxt;
     const byte_buffer                         k_gnb =
         make_byte_buffer("fe0d9f168ecba3379d8d9a1830b8230a07f827ac3c35c8a2a8b2c80e1118dd66").value();
-    std::copy(k_gnb.begin(), k_gnb.end(), sec_ctxt.k.begin());
+    copy(k_gnb.begin(), k_gnb.end(), sec_ctxt.k.begin());
     sec_ctxt.sel_algos = {true, security::integrity_algorithm::nia2, security::ciphering_algorithm::nea0};
     sec_ctxt.horizontal_key_derivation(cell.pci, cell.meas_timing_cfg.carrier_freq);
 

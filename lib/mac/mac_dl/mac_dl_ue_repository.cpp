@@ -19,7 +19,7 @@ mac_dl_ue_context::mac_dl_ue_context(const mac_ue_create_request& req) : ue_inde
     ocudu_assert(req.ul_ccch_msg->length() >= UE_CON_RES_ID_LEN,
                  "Invalid UL-CCCH message length ({} < 6)",
                  req.ul_ccch_msg->length());
-    std::copy(req.ul_ccch_msg->begin(), req.ul_ccch_msg->begin() + UE_CON_RES_ID_LEN, msg3_subpdu.begin());
+    copy(req.ul_ccch_msg->begin(), req.ul_ccch_msg->begin() + UE_CON_RES_ID_LEN, msg3_subpdu.begin());
   }
 }
 

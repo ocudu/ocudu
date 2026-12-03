@@ -143,7 +143,7 @@ bool bit_decoder::unpack_bytes(span<uint8_t> bytes)
 
   // Aligned case
   if (offset == 0) {
-    std::copy(it, it + bytes.size(), bytes.begin());
+    copy(it, it + bytes.size(), bytes.begin());
     it += bytes.size();
     return true;
   }

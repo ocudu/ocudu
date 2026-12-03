@@ -186,7 +186,7 @@ inline e2_message pack_ric_control_request(ocudulog::basic_logger&              
     ADD_FAILURE() << "Failed to pack E2SM RC control header";
   }
   (void)ric_control_request->ric_ctrl_hdr.resize(ctrl_hdr_buff.length());
-  std::copy(ctrl_hdr_buff.begin(), ctrl_hdr_buff.end(), ric_control_request->ric_ctrl_hdr.begin());
+  copy(ctrl_hdr_buff.begin(), ctrl_hdr_buff.end(), ric_control_request->ric_ctrl_hdr.begin());
 
   ocudu::byte_buffer ctrl_msg_buff;
   asn1::bit_ref      bref_msg(ctrl_msg_buff);
@@ -195,7 +195,7 @@ inline e2_message pack_ric_control_request(ocudulog::basic_logger&              
     ADD_FAILURE() << "Failed to pack E2SM RC control message";
   }
   (void)ric_control_request->ric_ctrl_msg.resize(ctrl_msg_buff.length());
-  std::copy(ctrl_msg_buff.begin(), ctrl_msg_buff.end(), ric_control_request->ric_ctrl_msg.begin());
+  copy(ctrl_msg_buff.begin(), ctrl_msg_buff.end(), ric_control_request->ric_ctrl_msg.begin());
 
   return e2_msg;
 }
@@ -487,7 +487,7 @@ inline e2_message generate_ric_control_request(ocudulog::basic_logger& logger,
   }
 
   (void)ric_control_request->ric_ctrl_hdr.resize(ctrl_hdr_buff.length());
-  std::copy(ctrl_hdr_buff.begin(), ctrl_hdr_buff.end(), ric_control_request->ric_ctrl_hdr.begin());
+  copy(ctrl_hdr_buff.begin(), ctrl_hdr_buff.end(), ric_control_request->ric_ctrl_hdr.begin());
 
   asn1::e2sm::e2sm_rc_ctrl_msg_s ctrl_msg;
   ctrl_msg.ric_ctrl_msg_formats.set_ctrl_msg_format1();
@@ -511,7 +511,7 @@ inline e2_message generate_ric_control_request(ocudulog::basic_logger& logger,
   }
 
   (void)ric_control_request->ric_ctrl_msg.resize(ctrl_msg_buff.length());
-  std::copy(ctrl_msg_buff.begin(), ctrl_msg_buff.end(), ric_control_request->ric_ctrl_msg.begin());
+  copy(ctrl_msg_buff.begin(), ctrl_msg_buff.end(), ric_control_request->ric_ctrl_msg.begin());
   return e2_msg;
 }
 
@@ -891,7 +891,7 @@ generate_e2sm_kpm_ric_action(asn1::e2sm::e2sm_kpm_action_definition_s& action_de
   }
 
   (void)ric_action.ric_action_definition.resize(buf.length());
-  std::copy(buf.begin(), buf.end(), ric_action.ric_action_definition.begin());
+  copy(buf.begin(), buf.end(), ric_action.ric_action_definition.begin());
   return ric_action;
 }
 
@@ -913,7 +913,7 @@ inline e2_message generate_e2sm_kpm_subscription_request(asn1::e2ap::ric_action_
   }
 
   (void)ric_subscript_reqs->ric_sub_details.ric_event_trigger_definition.resize(buf.length());
-  std::copy(buf.begin(), buf.end(), ric_subscript_reqs->ric_sub_details.ric_event_trigger_definition.begin());
+  copy(buf.begin(), buf.end(), ric_subscript_reqs->ric_sub_details.ric_event_trigger_definition.begin());
 
   e2_message e2_msg;
   e2_msg.pdu.set_init_msg();
@@ -938,9 +938,9 @@ inline e2_message generate_e2_ind_msg(byte_buffer& ind_hdr_bytes, byte_buffer& i
 
   // put RIC indication content into message
   (void)e2_ind.indication->ric_ind_msg.resize(ind_msg_bytes.length());
-  std::copy(ind_msg_bytes.begin(), ind_msg_bytes.end(), e2_ind.indication->ric_ind_msg.begin());
+  copy(ind_msg_bytes.begin(), ind_msg_bytes.end(), e2_ind.indication->ric_ind_msg.begin());
   (void)e2_ind.indication->ric_ind_hdr.resize(ind_hdr_bytes.length());
-  std::copy(ind_hdr_bytes.begin(), ind_hdr_bytes.end(), e2_ind.indication->ric_ind_hdr.begin());
+  copy(ind_hdr_bytes.begin(), ind_hdr_bytes.end(), e2_ind.indication->ric_ind_hdr.begin());
 
   e2_message e2_msg;
   e2_msg.pdu.set_init_msg();

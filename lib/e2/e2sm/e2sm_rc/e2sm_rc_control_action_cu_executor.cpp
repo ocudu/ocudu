@@ -226,7 +226,7 @@ bool e2sm_rc_control_action_3_1_cu_executor::parse_action_ran_parameter_value(
   }
   nr_cgi_s             nr_cgi_asn;
   std::vector<uint8_t> cgi_bytes(value_oct.size());
-  std::copy(value_oct.begin(), value_oct.end(), cgi_bytes.begin());
+  copy(value_oct.begin(), value_oct.end(), cgi_bytes.begin());
   byte_buffer    cgi_buf = byte_buffer::create(cgi_bytes.begin(), cgi_bytes.end()).value();
   asn1::cbit_ref bref(cgi_buf);
   if (asn1::unpack(nr_cgi_asn, bref) != asn1::OCUDUASN_SUCCESS) {

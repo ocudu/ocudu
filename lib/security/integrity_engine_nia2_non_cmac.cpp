@@ -82,7 +82,7 @@ integrity_engine_nia2_non_cmac::compute_mac(security::sec_mac& mac, const byte_b
   msg[3] = count & 0xff;
   msg[4] = (bearer_id << 3) | (to_number(direction) << 2);
   std::fill(msg.begin() + 5, msg.begin() + 8, 0);
-  std::copy(v.begin(), v.end(), msg.begin() + 8);
+  copy(v.begin(), v.end(), msg.begin() + 8);
   std::fill(msg.begin() + len + 8, msg.end(), 0);
 
   // MAC-I generation
@@ -175,7 +175,7 @@ security_status integrity_engine_nia2_non_cmac::verify_integrity(byte_buffer& bu
     }
     // Integrity failure.
     security::sec_mac mac_rx;
-    std::copy(m_rx.begin(), m_rx.end(), mac_rx.begin());
+    copy(m_rx.begin(), m_rx.end(), mac_rx.begin());
     logger.warning("Integrity check failed. count={}", count);
     logger.warning("K_int: {}", k_128_int);
     logger.warning("MAC-I received: {}", mac_rx);

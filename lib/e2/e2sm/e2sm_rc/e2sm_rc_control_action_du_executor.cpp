@@ -164,7 +164,7 @@ bool e2sm_rc_control_action_2_6_du_executor::parse_action_ran_parameter_value(
       return false;
     }
     std::array<uint8_t, 3> plmn_bytes;
-    std::copy(plmn_octets.begin(), plmn_octets.end(), plmn_bytes.begin());
+    copy(plmn_octets.begin(), plmn_octets.end(), plmn_bytes.begin());
     expected<plmn_identity> plmn_id = plmn_identity::from_bytes(plmn_bytes);
     if (not plmn_id.has_value()) {
       logger.info("E2SM-RC Slice-level PRB quota Control Request: PLMN (param_id={}) is not a valid PLMN identity.",

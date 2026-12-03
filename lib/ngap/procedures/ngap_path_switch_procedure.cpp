@@ -133,7 +133,7 @@ bool ngap_path_switch_procedure::send_path_switch_request()
     if (!asn1_item.path_switch_request_transfer.resize(pdu.length())) {
       return false;
     }
-    std::copy(pdu.begin(), pdu.end(), asn1_item.path_switch_request_transfer.begin());
+    copy(pdu.begin(), pdu.end(), asn1_item.path_switch_request_transfer.begin());
 
     asn1_path_switch_request->pdu_session_res_to_be_switched_dl_list.push_back(asn1_item);
   }
@@ -155,7 +155,7 @@ bool ngap_path_switch_procedure::send_path_switch_request()
     if (!asn1_failed_item.path_switch_request_setup_failed_transfer.resize(pdu.length())) {
       return false;
     }
-    std::copy(pdu.begin(), pdu.end(), asn1_failed_item.path_switch_request_setup_failed_transfer.begin());
+    copy(pdu.begin(), pdu.end(), asn1_failed_item.path_switch_request_setup_failed_transfer.begin());
 
     asn1_path_switch_request->pdu_session_res_failed_to_setup_list_ps_req.push_back(asn1_failed_item);
   }

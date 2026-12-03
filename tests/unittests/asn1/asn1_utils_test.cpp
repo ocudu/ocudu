@@ -355,7 +355,7 @@ TEST(asn1_octet_string_test, pack_unpack_operators)
   ocudu::byte_buffer buf;
   bit_ref            b{buf};
   ASSERT_EQ(OCUDUASN_SUCCESS, asn1::pack(b, statstr));
-  ASSERT_TRUE(std::equal(buf.begin(), buf.end(), statstr.begin(), statstr.end())); // no prefix in static strings.
+  ASSERT_TRUE(equal(buf.begin(), buf.end(), statstr.begin(), statstr.end())); // no prefix in static strings.
   ASSERT_TRUE(b.distance() == (int)statstr.size() * 8);
   fixed_octstring<5> statstr2;
   cbit_ref           b2 = cbit_ref(buf);
@@ -366,7 +366,7 @@ TEST(asn1_octet_string_test, pack_unpack_operators)
   b = {buf};
   ASSERT_EQ(OCUDUASN_SUCCESS, asn1::pack(b, dynstr));
   ASSERT_TRUE(*buf.begin() == dynstr.size()); // true for small strings.
-  ASSERT_TRUE(std::equal(buf.begin() + 1, buf.end(), dynstr.begin(), dynstr.end()));
+  ASSERT_TRUE(equal(buf.begin() + 1, buf.end(), dynstr.begin(), dynstr.end()));
   ASSERT_TRUE(b.distance() == (int)(dynstr.size() * 8 + 8));
   dyn_octstring dynstr2; // unpacker allocates automatically
   b2 = cbit_ref(buf);
@@ -411,7 +411,7 @@ TEST(asn1_octet_string_test, to_uint_and_to_octet_string_preserve_byte_order)
 
   octet_string_helper::to_octet_string(byte_buffer_octets, number);
   ASSERT_TRUE(byte_buffer_octets.length() == expected_full_octets.size());
-  ASSERT_TRUE(std::equal(
+  ASSERT_TRUE(equal(
       byte_buffer_octets.begin(), byte_buffer_octets.end(), expected_full_octets.begin(), expected_full_octets.end()));
   ASSERT_TRUE(octet_string_helper::to_uint(byte_buffer_octets) == number);
 }
@@ -1285,7 +1285,7 @@ TEST(asn1_integer_test, large_integer_pack_unpack)
   ASSERT_TRUE(asn1::pack(bref, big_integer) == 0);
 
   std::array<uint8_t, 5> bytes{0xc0, 0xbd, 0x12, 0x00, 0x3f};
-  ASSERT_TRUE(std::equal(buffer.begin(), buffer.end(), bytes.begin(), bytes.end()));
+  ASSERT_TRUE(equal(buffer.begin(), buffer.end(), bytes.begin(), bytes.end()));
 
   integer<uint64_t, 0, 4294967295, false, true> big_integer2;
   cbit_ref                                      cbref(buffer);
@@ -1315,7 +1315,7 @@ TEST(asn1_integer_test, unconstrained_integer_pack_uses_minimal_twos_complement)
     bit_ref            bref(buffer);
     ASSERT_EQ(pack_unconstrained_integer(bref, test_vector.first, false, true), OCUDUASN_SUCCESS)
         << "Failed to pack " << test_vector.first;
-    ASSERT_TRUE(std::equal(buffer.begin(), buffer.end(), test_vector.second.begin(), test_vector.second.end()))
+    ASSERT_TRUE(equal(buffer.begin(), buffer.end(), test_vector.second.begin(), test_vector.second.end()))
         << "Unexpected encoding of " << test_vector.first;
   }
 }
@@ -1433,7 +1433,7 @@ TEST(asn1_real_test, real_special_number_pack_unpack)
     ocudu::byte_buffer buffer;
     bit_ref            bref(buffer);
     ASSERT_TRUE(asn1::pack(bref, real_number) == 0);
-    ASSERT_TRUE(std::equal(buffer.begin(), buffer.end(), out_bytes.begin(), out_bytes.end()));
+    ASSERT_TRUE(equal(buffer.begin(), buffer.end(), out_bytes.begin(), out_bytes.end()));
 
     real_s   real_number2;
     cbit_ref cbref(buffer);
@@ -1470,7 +1470,7 @@ TEST(asn1_real_test, real_positive_number_pack_unpack)
     ocudu::byte_buffer buffer;
     bit_ref            bref(buffer);
     ASSERT_TRUE(asn1::pack(bref, real_number) == 0);
-    ASSERT_TRUE(std::equal(buffer.begin(), buffer.end(), out_bytes.begin(), out_bytes.end()));
+    ASSERT_TRUE(equal(buffer.begin(), buffer.end(), out_bytes.begin(), out_bytes.end()));
 
     int8_t   S = ((out_bytes[1] >> 6) & 0x1) ? -1 : 1;
     int8_t   E = static_cast<int8_t>(out_bytes[2]);
@@ -1508,7 +1508,7 @@ TEST(asn1_real_test, real_negative_number_pack_unpack)
     ocudu::byte_buffer buffer;
     bit_ref            bref(buffer);
     ASSERT_TRUE(asn1::pack(bref, real_number) == 0);
-    ASSERT_TRUE(std::equal(buffer.begin(), buffer.end(), out_bytes.begin(), out_bytes.end()));
+    ASSERT_TRUE(equal(buffer.begin(), buffer.end(), out_bytes.begin(), out_bytes.end()));
 
     int8_t   S = ((out_bytes[1] >> 6) & 0x1) ? -1 : 1;
     int8_t   E = static_cast<int8_t>(out_bytes[2]);

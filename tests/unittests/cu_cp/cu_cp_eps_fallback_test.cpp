@@ -215,7 +215,7 @@ TEST_F(cu_cp_eps_fallback_test,
   ASSERT_EQ(dl_dcch.msg.c1().type(), asn1::rrc_nr::dl_dcch_msg_type_c::c1_c_::types::dl_info_transfer);
   const auto& ded_nas_msg = dl_dcch.msg.c1().dl_info_transfer().crit_exts.dl_info_transfer().ded_nas_msg;
   ASSERT_TRUE(ics_req->nas_pdu_present);
-  ASSERT_TRUE(std::equal(ded_nas_msg.begin(), ded_nas_msg.end(), ics_req->nas_pdu.begin(), ics_req->nas_pdu.end()));
+  ASSERT_TRUE(equal(ded_nas_msg.begin(), ded_nas_msg.end(), ics_req->nas_pdu.begin(), ics_req->nas_pdu.end()));
 
   // The Initial Context Setup Response rejects the PDU session with the EPS fallback cause.
   ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "Failed to receive Initial Context Setup Response";

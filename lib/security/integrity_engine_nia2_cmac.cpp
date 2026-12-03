@@ -152,7 +152,7 @@ security_status integrity_engine_nia2_cmac::verify_integrity(byte_buffer& buf, u
     }
     // Integrity failure.
     security::sec_mac mac_rx;
-    std::copy(m.begin(), m.end(), mac_rx.begin());
+    copy(m.begin(), m.end(), mac_rx.begin());
     logger.warning("Integrity check failed. count={}", count);
     logger.warning("K_int: {}", k_128_int);
     logger.warning("MAC-I received: {}", mac_rx);

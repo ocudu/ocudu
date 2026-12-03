@@ -340,7 +340,7 @@ inline bool pdu_session_res_setup_response_item_to_asn1(template_asn1_item&     
   if (!asn1_resp.pdu_session_res_setup_resp_transfer.resize(pdu.length())) {
     return false;
   }
-  std::copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_setup_resp_transfer.begin());
+  copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_setup_resp_transfer.begin());
 
   return true;
 }
@@ -387,7 +387,7 @@ inline bool pdu_session_res_modify_response_item_to_asn1(template_asn1_item& asn
   if (!asn1_resp.pdu_session_res_modify_resp_transfer.resize(pdu.length())) {
     return false;
   }
-  std::copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_modify_resp_transfer.begin());
+  copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_modify_resp_transfer.begin());
 
   return true;
 }
@@ -411,7 +411,7 @@ inline bool pdu_session_res_failed_to_modify_item_to_asn1(template_asn1_item& as
   if (!asn1_resp.pdu_session_res_modify_unsuccessful_transfer.resize(pdu.length())) {
     return false;
   }
-  std::copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_modify_unsuccessful_transfer.begin());
+  copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_modify_unsuccessful_transfer.begin());
 
   return true;
 }
@@ -437,7 +437,7 @@ inline bool pdu_session_res_setup_failed_item_to_asn1(template_asn1_item&       
   if (!asn1_resp.pdu_session_res_setup_unsuccessful_transfer.resize(pdu.length())) {
     return false;
   }
-  std::copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_setup_unsuccessful_transfer.begin());
+  copy(pdu.begin(), pdu.end(), asn1_resp.pdu_session_res_setup_unsuccessful_transfer.begin());
 
   return true;
 }

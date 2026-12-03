@@ -405,8 +405,7 @@ bool pdu_rx_handler::handle_ccch_msg(const decoded_mac_rx_pdu& ctx, const mac_ul
     // TS 38.321, 6.2.3a).
     ue_con_res_id_t        con_res_id{};
     const byte_buffer_view payload = sdu.payload();
-    std::copy(
-        payload.begin(), payload.begin() + std::min<size_t>(payload.length(), UE_CON_RES_ID_LEN), con_res_id.begin());
+    copy(payload.begin(), payload.begin() + std::min<size_t>(payload.length(), UE_CON_RES_ID_LEN), con_res_id.begin());
 
     std::optional<rnti_t> resolved =
         sched.handle_msga_ccch_sdu(ctx.cell_index_rx, ctx.pdu_rx.rnti, *ctx.pdu_rx.rapid, ctx.slot_rx, con_res_id);

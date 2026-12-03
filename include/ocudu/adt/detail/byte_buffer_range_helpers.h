@@ -91,7 +91,7 @@ bool compare_byte_buffer_range(const LhsContainer& lhs, const RhsContainer& rhs)
   }
 
   // Fallback comparison with any type of container.
-  return std::equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
+  return equal(lhs.begin(), lhs.end(), rhs.begin(), rhs.end());
 }
 
 } // namespace detail

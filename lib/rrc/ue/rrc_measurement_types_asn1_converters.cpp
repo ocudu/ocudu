@@ -646,7 +646,7 @@ asn1::rrc_nr::meas_obj_nr_s ocudu::ocucp::meas_obj_nr_to_rrc_asn1(const rrc_meas
         if (ntn.ref_location.has_value()) {
           auto ref_buf = lpp::pack_reference_location(*ntn.ref_location);
           if (ntn_asn1.ref_location_r18.resize(ref_buf.length())) {
-            std::copy(ref_buf.begin(), ref_buf.end(), ntn_asn1.ref_location_r18.begin());
+            copy(ref_buf.begin(), ref_buf.end(), ntn_asn1.ref_location_r18.begin());
           }
         }
       }

@@ -30,7 +30,7 @@ expected<security::sec_key> make_sec_key(const std::string& hex_str)
     return make_unexpected(default_error_t{});
   }
   security::sec_key key = {};
-  std::copy(key_buf.begin(), key_buf.end(), key.begin());
+  copy(key_buf.begin(), key_buf.end(), key.begin());
   return key;
 }
 

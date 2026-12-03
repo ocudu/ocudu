@@ -5,6 +5,7 @@
 #pragma once
 
 #include "ocudu/adt/detail/byte_buffer_segment.h"
+#include <algorithm>
 #include <utility>
 
 namespace ocudu {
@@ -192,7 +193,115 @@ public:
   }
   bool operator!=(const byte_buffer_segment_byte_iterator_impl<T>& other) const { return !(*this == other); }
 
+  /// Copies the bytes of [first, last) to \c out, one segment at a time. Found by unqualified calls to copy().
+  template <typename OutputIt>
+  friend OutputIt
+  copy(byte_buffer_segment_byte_iterator_impl first, byte_buffer_segment_byte_iterator_impl last, OutputIt out)
+  {
+    for_each_span(first, last, [&out](const uint8_t* b, const uint8_t* e) {
+      out = std::copy(b, e, out);
+      return true;
+    });
+    return out;
+  }
+
+  /// \brief Checks whether the bytes of [first1, last1) equal the range starting at \c first2, one segment at a time.
+  ///
+  /// Found by unqualified calls to equal().
+  template <typename InputIt>
+  friend bool
+  equal(byte_buffer_segment_byte_iterator_impl first1, byte_buffer_segment_byte_iterator_impl last1, InputIt first2)
+  {
+    return for_each_span(first1, last1, [&first2](const uint8_t* b, const uint8_t* e) {
+      auto res = std::mismatch(b, e, first2);
+      first2   = res.second;
+      return res.first == e;
+    });
+  }
+
+  /// \brief Checks whether the bytes of [first1, last1) equal the range [first2, last2), one segment at a time.
+  ///
+  /// Found by unqualified calls to equal().
+  template <typename InputIt>
+  friend bool equal(byte_buffer_segment_byte_iterator_impl first1,
+                    byte_buffer_segment_byte_iterator_impl last1,
+                    InputIt                                first2,
+                    InputIt                                last2)
+  {
+    return for_each_span(first1,
+                         last1,
+                         [&first2, &last2](const uint8_t* b, const uint8_t* e) {
+                           auto res = std::mismatch(b, e, first2, last2);
+                           first2   = res.second;
+                           return res.first == e;
+                         }) and
+           first2 == last2;
+  }
+
+  /// \brief Copies the bytes of [first, last) to the byte_buffer bytes starting at \c out, one segment at a time.
+  ///
+  /// Found by unqualified calls to copy().
+  friend byte_buffer_segment_byte_iterator_impl<uint8_t> copy(byte_buffer_segment_byte_iterator_impl          first,
+                                                              byte_buffer_segment_byte_iterator_impl          last,
+                                                              byte_buffer_segment_byte_iterator_impl<uint8_t> out)
+  {
+    for_each_span(first, last, [&out](const uint8_t* b, const uint8_t* e) {
+      write_span(out, b, e);
+      return true;
+    });
+    return out;
+  }
+
+  /// \brief Copies [first, last) to the byte_buffer bytes starting at \c out, one segment at a time.
+  ///
+  /// Found by unqualified calls to copy().
+  template <typename InputIt, typename U = T, std::enable_if_t<not std::is_const<U>::value, bool> = true>
+  friend byte_buffer_segment_byte_iterator_impl
+  copy(InputIt first, InputIt last, byte_buffer_segment_byte_iterator_impl out)
+  {
+    while (first != last) {
+      uint8_t* dst     = out.current_segment->data() + out.offset;
+      uint8_t* dst_end = out.current_segment->data() + out.current_segment->length();
+      size_t   n       = 0;
+      for (; dst != dst_end and first != last; ++dst, ++first, ++n) {
+        *dst = *first;
+      }
+      out += n;
+    }
+    return out;
+  }
+
 private:
+  /// Copies [b, e) to the bytes starting at \c out, advancing it.
+  static void write_span(byte_buffer_segment_byte_iterator_impl<uint8_t>& out, const uint8_t* b, const uint8_t* e)
+  {
+    while (b != e) {
+      auto n = std::min(static_cast<size_t>(e - b), out.current_segment->length() - out.offset);
+      std::copy(b, b + n, out.current_segment->data() + out.offset);
+      b += n;
+      out += n;
+    }
+  }
+
+  /// Calls \c f with the bytes of each segment in [first, last), until \c f returns false.
+  template <typename F>
+  static bool
+  for_each_span(byte_buffer_segment_byte_iterator_impl first, byte_buffer_segment_byte_iterator_impl last, F&& f)
+  {
+    for (; first.current_segment != last.current_segment; first.current_segment = first.current_segment->next) {
+      const uint8_t* seg = first.current_segment->data();
+      if (not f(seg + first.offset, seg + first.current_segment->length())) {
+        return false;
+      }
+      first.offset = 0;
+    }
+    if (first.current_segment == nullptr) {
+      return true;
+    }
+    const uint8_t* seg = first.current_segment->data();
+    return f(seg + first.offset, seg + last.offset);
+  }
+
   template <typename OtherT>
   friend class byte_buffer_segment_byte_iterator_impl;
   template <typename U>

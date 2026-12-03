@@ -93,7 +93,7 @@ e2_ric_control_response e2sm_rc_asn1_packer::pack_ric_control_response(const e2s
         fmt::println("Failed to resize E2SM RC RIC Control Outcome (Ack)");
         return {};
       }
-      std::copy(buf.begin(), buf.end(), e2_control_response.ack->ric_ctrl_outcome.begin());
+      copy(buf.begin(), buf.end(), e2_control_response.ack->ric_ctrl_outcome.begin());
     }
   } else {
     if (e2sm_response.ric_ctrl_outcome_present) {
@@ -108,7 +108,7 @@ e2_ric_control_response e2sm_rc_asn1_packer::pack_ric_control_response(const e2s
         fmt::println("Failed to resize E2SM RC RIC Control Outcome (Failure)");
         return {};
       }
-      std::copy(buf.begin(), buf.end(), e2_control_response.failure->ric_ctrl_outcome.begin());
+      copy(buf.begin(), buf.end(), e2_control_response.failure->ric_ctrl_outcome.begin());
     }
     e2_control_response.failure->cause = e2sm_response.cause;
   }
@@ -159,6 +159,6 @@ asn1::unbounded_octstring<true> e2sm_rc_asn1_packer::pack_ran_function_descripti
     fmt::println("Failed to resize E2SM RC RAN Function Description");
     return ran_function_description;
   }
-  std::copy(buf.begin(), buf.end(), ran_function_description.begin());
+  copy(buf.begin(), buf.end(), ran_function_description.begin());
   return ran_function_description;
 }

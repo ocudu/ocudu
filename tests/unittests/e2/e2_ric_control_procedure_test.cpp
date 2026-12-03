@@ -589,7 +589,7 @@ TEST_F(e2_test_setup, ric_control_procedure_with_unsupported_request_is_failed)
   ASSERT_EQ(asn1::pack(bref, ctrl_msg), asn1::OCUDUASN_SUCCESS);
   auto& request = request_msg.pdu.init_msg().value.ric_ctrl_request();
   ASSERT_TRUE(request->ric_ctrl_msg.resize(ctrl_msg_buff.length()));
-  std::copy(ctrl_msg_buff.begin(), ctrl_msg_buff.end(), request->ric_ctrl_msg.begin());
+  copy(ctrl_msg_buff.begin(), ctrl_msg_buff.end(), request->ric_ctrl_msg.begin());
   e2->handle_message(request_msg);
 
   ASSERT_TRUE(is_ric_control_failure(e2_client->last_tx_e2_pdu));
@@ -611,7 +611,7 @@ TEST_F(e2_test_setup, ric_control_failure_carries_the_control_outcome)
   response.failure->cause.set_misc().value   = asn1::e2ap::cause_misc_e::options::unspecified;
   response.failure->ric_ctrl_outcome_present = true;
   ASSERT_TRUE(response.failure->ric_ctrl_outcome.resize(outcome.size()));
-  std::copy(outcome.begin(), outcome.end(), response.failure->ric_ctrl_outcome.begin());
+  copy(outcome.begin(), outcome.end(), response.failure->ric_ctrl_outcome.begin());
   procedure.send_e2_ric_control_failure(request, response);
 
   ASSERT_TRUE(is_ric_control_failure(sent_msg));
@@ -699,9 +699,9 @@ protected:
     e2_ric_control_request request;
     request.request->ran_function_id = e2sm_ccc_asn1_packer::ran_func_id;
     ASSERT_TRUE(request.request->ric_ctrl_hdr.resize(hdr_json.size()));
-    std::copy(hdr_json.begin(), hdr_json.end(), request.request->ric_ctrl_hdr.begin());
+    copy(hdr_json.begin(), hdr_json.end(), request.request->ric_ctrl_hdr.begin());
     ASSERT_TRUE(request.request->ric_ctrl_msg.resize(msg_json.size()));
-    std::copy(msg_json.begin(), msg_json.end(), request.request->ric_ctrl_msg.begin());
+    copy(msg_json.begin(), msg_json.end(), request.request->ric_ctrl_msg.begin());
 
     async_task<void>         task = launch_async<e2ap_ric_control_procedure>(request, notifier, e2sm_mngr, logger);
     lazy_task_launcher<void> launcher(task);

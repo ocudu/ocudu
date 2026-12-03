@@ -238,7 +238,7 @@ sib19_r17_s ocudu::odu::make_asn1_rrc_cell_sib19(const sib19_info& sib19_params)
     if (!sib19.ref_location_r17.resize(ref_point_buff.length())) {
       ocudu_assertion_failure("Failed to pack reference location in SIB19.");
     }
-    std::copy(ref_point_buff.begin(), ref_point_buff.end(), sib19.ref_location_r17.begin());
+    copy(ref_point_buff.begin(), ref_point_buff.end(), sib19.ref_location_r17.begin());
   }
 
   // Distance Threshold.
@@ -276,7 +276,7 @@ sib19_r17_s ocudu::odu::make_asn1_rrc_cell_sib19(const sib19_info& sib19_params)
     if (!sib19.moving_ref_location_r18.resize(moving_ref_buff.length())) {
       ocudu_assertion_failure("Failed to pack moving reference location in SIB19.");
     }
-    std::copy(moving_ref_buff.begin(), moving_ref_buff.end(), sib19.moving_ref_location_r18.begin());
+    copy(moving_ref_buff.begin(), moving_ref_buff.end(), sib19.moving_ref_location_r18.begin());
   }
 
   // Coverage Enhancements (R18 extension).

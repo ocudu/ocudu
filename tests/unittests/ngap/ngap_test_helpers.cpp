@@ -213,7 +213,7 @@ bool ngap_test::enable_ue_security(cu_cp_ue_index_t ue_index)
   // Setup security.
   byte_buffer key_buf = make_byte_buffer("45cbc3f8a81193fd5c5229300d59edf812e998a115ec4e0ce903ba89367e2628").value();
   security::sec_key sk_gnb = {};
-  std::copy(key_buf.begin(), key_buf.end(), sk_gnb.begin());
+  copy(key_buf.begin(), key_buf.end(), sk_gnb.begin());
 
   // Initialize security context and capabilities.
   security::security_context init_sec_ctx = {};

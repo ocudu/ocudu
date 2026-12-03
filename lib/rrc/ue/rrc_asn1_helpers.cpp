@@ -30,7 +30,7 @@ bool ocudu::ocucp::fill_asn1_rrc_setup_msg(asn1::rrc_nr::rrc_setup_s& rrc_setup,
     return false;
   }
 
-  std::copy(mcg.begin(), mcg.end(), master_cell_group.begin());
+  copy(mcg.begin(), mcg.end(), master_cell_group.begin());
   return true;
 }
 

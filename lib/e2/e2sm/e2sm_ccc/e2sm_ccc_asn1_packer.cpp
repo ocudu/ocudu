@@ -32,7 +32,7 @@ static asn1::unbounded_octstring<true> json_to_octstring(const nlohmann::ordered
     asn1::unbounded_octstring<true> empty;
     return empty;
   }
-  std::copy(json_bytes.begin(), json_bytes.end(), octstr.begin());
+  copy(json_bytes.begin(), json_bytes.end(), octstr.begin());
   return octstr;
 }
 

@@ -186,12 +186,11 @@ inline void fill_asn1_e2ap_setup_request(ocudulog::basic_logger&                
                  resp_copy.length());
 
     if (e2node_cfg_item.e2node_component_cfg.e2node_component_request_part.resize(req_copy.length())) {
-      std::copy(
+      copy(
           req_copy.begin(), req_copy.end(), e2node_cfg_item.e2node_component_cfg.e2node_component_request_part.begin());
     }
     if (e2node_cfg_item.e2node_component_cfg.e2node_component_resp_part.resize(resp_copy.length())) {
-      std::copy(
-          resp_copy.begin(), resp_copy.end(), e2node_cfg_item.e2node_component_cfg.e2node_component_resp_part.begin());
+      copy(resp_copy.begin(), resp_copy.end(), e2node_cfg_item.e2node_component_cfg.e2node_component_resp_part.begin());
     }
   }
 }
