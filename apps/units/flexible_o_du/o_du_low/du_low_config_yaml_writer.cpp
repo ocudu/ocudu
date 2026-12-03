@@ -172,7 +172,9 @@ void ocudu::fill_du_low_config_in_yaml_schema(YAML::Node& node, const du_low_uni
   if (config.hal_config) {
     fill_du_low_hal_section(node["hal"], config.hal_config.value());
   }
-  fill_du_low_cuda_section(node["cuda"], config.cuda_cfg);
+  if (config.cuda_cfg) {
+    fill_du_low_cuda_section(node["cuda"], config.cuda_cfg.value());
+  }
   fill_du_low_power_calibration_section(node["power_calibration"],
                                         config.power_calibration.dbfs_to_dbm_conversion_factor,
                                         config.power_calibration.db_to_dbfs_conversion_factor);

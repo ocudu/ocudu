@@ -438,8 +438,10 @@ static void manage_hal_optional(CLI::App& app, du_low_unit_config& parsed_cfg)
 }
 #endif
 
-static void configure_cli11_cuda_args(CLI::App& app, du_low_unit_cuda_config& cuda_params)
+static void configure_cli11_cuda_args(CLI::App& app, std::optional<du_low_unit_cuda_config>& config)
 {
+  config.emplace();
+
   auto prach_acceleration_mode_check = [](const std::string& value) -> std::string {
     if ((value == "auto") || (value == "enabled") || (value == "disabled")) {
       return {};
@@ -449,10 +451,19 @@ static void configure_cli11_cuda_args(CLI::App& app, du_low_unit_cuda_config& cu
 
   add_option(app,
              "--prach_acceleration_mode",
-             cuda_params.prach_acceleration_mode,
+             config->prach_acceleration_mode,
              "PRACH detection acceleration mode: auto, enabled or disabled")
       ->capture_default_str()
       ->check(prach_acceleration_mode_check);
+}
+
+static void manage_cuda_optional(CLI::App& app, du_low_unit_config& parsed_cfg)
+{
+  // Clean the CUDA optional, so that it holds a value only where the configuration carries the
+  // section. The section is registered in every build, so this runs in every build as well.
+  if (app.get_subcommand("cuda")->count_all() == 0) {
+    parsed_cfg.cuda_cfg.reset();
+  }
 }
 
 static void configure_cli11_metrics_args(CLI::App& app, du_low_unit_metrics_config& metrics_params)
@@ -550,6 +561,8 @@ void ocudu::autoderive_du_low_parameters_after_parsing(CLI::App& app, du_low_uni
   if (expert_cmd->count_all() == 0 || expert_cmd->count("--max_request_headroom_slots") == 0) {
     parsed_cfg.expert_phy_cfg.nof_slots_request_headroom = parsed_cfg.expert_phy_cfg.max_processing_delay_slots;
   }
+
+  manage_cuda_optional(app, parsed_cfg);
 
 #ifdef DPDK_FOUND
   manage_hal_optional(app, parsed_cfg);

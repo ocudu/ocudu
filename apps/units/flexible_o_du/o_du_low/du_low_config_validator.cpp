@@ -143,7 +143,7 @@ bool ocudu::validate_du_low_config(const du_low_unit_config&                  co
     return false;
   }
 
-  if (!validate_cuda_unit_config(config.cuda_cfg)) {
+  if (config.cuda_cfg && !validate_cuda_unit_config(config.cuda_cfg.value())) {
     return false;
   }
 

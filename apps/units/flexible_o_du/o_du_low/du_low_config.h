@@ -331,8 +331,12 @@ struct du_low_unit_config {
   du_low_unit_expert_execution_config expert_execution_cfg;
   /// HAL configuration.
   std::optional<du_low_unit_hal_config> hal_config;
-  /// CUDA configuration.
-  du_low_unit_cuda_config cuda_cfg;
+  /// \brief CUDA configuration.
+  ///
+  /// Holds no value where the configuration carries no \c cuda section. The acceleration then
+  /// runs on the default of \ref du_low_unit_cuda_config::prach_acceleration_mode, as it does for
+  /// a \c cuda section that sets nothing.
+  std::optional<du_low_unit_cuda_config> cuda_cfg;
   /// Metrics configuration.
   du_low_unit_metrics_config metrics_cfg;
   /// Power calibration factors.
