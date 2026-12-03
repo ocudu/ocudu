@@ -716,7 +716,7 @@ __global__ void srs_coeff_partial_kernel(const cuFloatComplex* __restrict__ d_ls
   }
 
   float phase_shift_subcarrier =
-      TWO_PI * time_alignment_s * static_cast<float>(cfg.scs_khz * 1000) * static_cast<float>(cfg.comb_size);
+      TWO_PI * time_alignment_s * static_cast<float>(cfg.scs_khz) * 1000.0f * static_cast<float>(cfg.comb_size);
   float phase_shift_offset = phase_shift_subcarrier * static_cast<float>(cfg.mapping_initial_subcarrier[tx]) /
                              static_cast<float>(cfg.comb_size);
 
@@ -779,7 +779,7 @@ __global__ void srs_noise_partial_kernel(const cuFloatComplex* __restrict__ d_no
   }
 
   float phase_shift_subcarrier =
-      TWO_PI * time_alignment_s * static_cast<float>(cfg.scs_khz * 1000) * static_cast<float>(cfg.comb_size);
+      TWO_PI * time_alignment_s * static_cast<float>(cfg.scs_khz) * 1000.0f * static_cast<float>(cfg.comb_size);
   float phase_shift_offset = phase_shift_subcarrier * static_cast<float>(cfg.mapping_initial_subcarrier[reference_tx]) /
                              static_cast<float>(cfg.comb_size);
 
