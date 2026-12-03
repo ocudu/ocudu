@@ -791,6 +791,8 @@ cu_cp_configuration make_cu_cp_config()
 {
   cu_cp_configuration cfg;
   cfg.admission.max_nof_ues = max_nof_concurrent_ues * 2;
+  // Real-time timers expire before the DU responds when the benchmark runs under valgrind.
+  cfg.f1ap.proc_timeout = std::chrono::seconds{30};
   cfg.ngap.amfs.push_back(cu_cp_configuration::amf_configuration{{supported_tracking_area{
       7, {plmn_item{plmn_identity::test_value(), {s_nssai_t{slice_service_type{1}, slice_differentiator{}}}}}}}});
   return cfg;
