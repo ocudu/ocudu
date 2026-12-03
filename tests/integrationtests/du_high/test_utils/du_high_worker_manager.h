@@ -20,6 +20,8 @@ struct du_high_worker_manager {
   ~du_high_worker_manager();
   void stop();
   void flush_pending_dl_pdus();
+  /// Blocks until all UL PDUs of UEs without a context, i.e. Msg3, are processed.
+  void flush_pending_msg3_pdus();
   void flush_pending_control_tasks();
 
   manual_task_worker        test_worker{task_worker_queue_size};

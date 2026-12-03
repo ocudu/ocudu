@@ -5,6 +5,7 @@
 
 #include "du_high_worker_manager.h"
 #include "ocudu/support/executors/strand_executor.h"
+#include <thread>
 
 using namespace ocudu;
 
@@ -58,6 +59,16 @@ void du_high_worker_manager::flush_pending_dl_pdus()
   }
   ev.wait();
   test_worker.run_pending_tasks();
+}
+
+void du_high_worker_manager::flush_pending_msg3_pdus()
+{
+  task_executor& exec = exec_mapper->ue_mapper().mac_ul_pdu_executor(INVALID_DU_UE_INDEX);
+  // The queue is drained by pool workers, so a full queue eventually frees up.
+  while (not exec.defer([t = ev.get_token()]() {})) {
+    std::this_thread::yield();
+  }
+  ev.wait();
 }
 
 void du_high_worker_manager::flush_pending_control_tasks()

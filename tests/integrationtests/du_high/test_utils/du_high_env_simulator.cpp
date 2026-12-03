@@ -189,6 +189,8 @@ bool du_high_env_simulator::add_ue(rnti_t rnti, du_cell_index_t cell_index)
   // Send UL-CCCH message.
   du_hi->get_pdu_handler().handle_rx_data_indication(
       test_helpers::create_ccch_message(next_slot.without_hyper_sfn(), rnti, cell_index));
+  // Hold slots until Msg3 is decoded, so a stalled worker cannot expire ra-ContentionResolutionTimer.
+  workers.flush_pending_msg3_pdus();
 
   // Wait for Init UL RRC Message to come out of the F1AP and ConRes CE to be scheduled.
   // Note: These events are concurrent.
@@ -717,6 +719,8 @@ du_high_env_simulator::launch_ue_creation_task(rnti_t rnti, du_cell_index_t cell
     // Forward UL-CCCH message.
     du_hi->get_pdu_handler().handle_rx_data_indication(
         test_helpers::create_ccch_message(next_slot.without_hyper_sfn(), rnti, cell_index));
+    // Hold slots until Msg3 is decoded, so a stalled worker cannot expire ra-ContentionResolutionTimer.
+    workers.flush_pending_msg3_pdus();
 
     for (count = 0; (not conres_sent or not init_ul_rrc_msg) and count < ue_creation_timeout; ++count) {
       // On every run_slot.
