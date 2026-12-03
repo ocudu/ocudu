@@ -5,7 +5,10 @@
 #include "radio_config_zmq_validator.h"
 #include "radio_zmq_connection.h"
 #include "fmt/base.h"
-#include <regex>
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <string_view>
 
 using namespace ocudu;
 
@@ -39,21 +42,90 @@ static bool validate_lo_freq(const radio_configuration::lo_frequency& lo_freq)
   return true;
 }
 
-static bool validate_channel_args(const std::string& channel_args)
+/// Returns true if the host of a TCP address is a name or an IPv4 address.
+static bool is_valid_tcp_host(std::string_view host)
 {
-  std::cmatch cmatch;
-  std::regex  exp_tcp_socket(R"(^tcp:\/\/((([a-zA-Z0-9_\-])\.*)*([a-zA-Z0-9])*|\*):[0-9]*$)");
-  std::regex_match(channel_args.c_str(), cmatch, exp_tcp_socket);
+  return !host.empty() && std::all_of(host.begin(), host.end(), [](char c) {
+    return (std::isalnum(static_cast<unsigned char>(c)) != 0) || (c == '.') || (c == '-') || (c == '_');
+  });
+}
 
-  if (cmatch.empty()) {
-    fmt::print("Channel arguments {} does not describe a valid TCP socket.\n", channel_args);
+/// Returns true if the port of a TCP address is a number from 1 to 65535.
+static bool is_valid_tcp_port(std::string_view port)
+{
+  const char*            port_end = port.data() + port.size();
+  unsigned               value    = 0;
+  std::from_chars_result result   = std::from_chars(port.data(), port_end, value);
+  return (result.ec == std::errc()) && (result.ptr == port_end) && (value >= 1) && (value <= 65535);
+}
+
+/// Checks every field of a socket address for the transports that a ZMQ radio socket can use.
+static bool
+validate_channel_address(const std::string& address, radio_zmq_connection connection, const char* socket_name)
+{
+  static constexpr std::string_view transport_separator = "://";
+
+  std::string_view            address_view  = address;
+  std::string_view::size_type transport_end = address_view.find(transport_separator);
+  if (transport_end == std::string_view::npos) {
+    fmt::print("Channel address {} is missing the transport, for example tcp://.\n", address);
+    return false;
+  }
+  std::string_view transport = address_view.substr(0, transport_end);
+  std::string_view endpoint  = address_view.substr(transport_end + transport_separator.size());
+  bool             connects  = (connection == radio_zmq_connection::connect);
+
+  if (transport == "ipc") {
+    if (endpoint.empty()) {
+      fmt::print("Channel address {} is missing the IPC path.\n", address);
+      return false;
+    }
+    // "ipc://*" makes a binding socket pick a unique file name, so there is nothing to connect to.
+    if (connects && (endpoint == "*")) {
+      fmt::print("The {} socket connects and cannot use the wildcard IPC path of {}.\n", socket_name, address);
+      return false;
+    }
+    return true;
+  }
+
+  // Each session has its own ZMQ context, which inproc endpoints cannot cross. pgm and epgm do not support request and
+  // reply sockets, and the other transports are optional in libzmq.
+  if (transport != "tcp") {
+    fmt::print(
+        "Channel address {} uses the unsupported transport {}. Valid transports are: tcp, ipc.\n", address, transport);
+    return false;
+  }
+
+  // The port follows the last colon.
+  std::string_view::size_type port_start = endpoint.rfind(':');
+  if (port_start == std::string_view::npos) {
+    fmt::print("Channel address {} is missing the TCP port.\n", address);
+    return false;
+  }
+  std::string_view host = endpoint.substr(0, port_start);
+  std::string_view port = endpoint.substr(port_start + 1);
+
+  if (host == "*") {
+    // A wildcard host is only meaningful for a socket that binds.
+    if (connects) {
+      fmt::print("The {} socket connects and cannot use the wildcard host of {}.\n", socket_name, address);
+      return false;
+    }
+  } else if (!is_valid_tcp_host(host)) {
+    fmt::print("Channel address {} has an invalid TCP host.\n", address);
+    return false;
+  }
+
+  if (!is_valid_tcp_port(port)) {
+    fmt::print("Channel address {} has an invalid TCP port. The port must be a number from 1 to 65535.\n", address);
     return false;
   }
 
   return true;
 }
 
-static bool validate_channel(const radio_configuration::channel& channel)
+static bool
+validate_channel(const radio_configuration::channel& channel, radio_zmq_connection connection, const char* socket_name)
 {
   if (!validate_lo_freq(channel.freq)) {
     return false;
@@ -69,14 +141,15 @@ static bool validate_channel(const radio_configuration::channel& channel)
     return false;
   }
 
-  if (!validate_channel_args(channel.args)) {
+  if (!validate_channel_address(channel.args, connection, socket_name)) {
     return false;
   }
 
   return true;
 }
 
-static bool validate_stream(const radio_configuration::stream& stream)
+static bool
+validate_stream(const radio_configuration::stream& stream, radio_zmq_connection connection, const char* socket_name)
 {
   if (stream.channels.empty()) {
     fmt::print("Streams must contain at least one channel.\n");
@@ -84,7 +157,7 @@ static bool validate_stream(const radio_configuration::stream& stream)
   }
 
   for (const radio_configuration::channel& channel : stream.channels) {
-    if (!validate_channel(channel)) {
+    if (!validate_channel(channel, connection, socket_name)) {
       return false;
     }
   }
@@ -92,19 +165,6 @@ static bool validate_stream(const radio_configuration::stream& stream)
   if (!stream.args.empty()) {
     fmt::print("Stream arguments are not currently supported.\n");
     return false;
-  }
-
-  return true;
-}
-
-static bool validate_connect_addresses(const radio_configuration::stream& stream, const char* socket_name)
-{
-  // A wildcard host is only meaningful for a socket that binds.
-  for (const radio_configuration::channel& channel : stream.channels) {
-    if (channel.args.rfind("tcp://*:", 0) == 0) {
-      fmt::print("The {} socket connects and cannot use the wildcard host of {}.\n", socket_name, channel.args);
-      return false;
-    }
   }
 
   return true;
@@ -163,22 +223,14 @@ bool radio_config_zmq_config_validator::is_configuration_valid(const radio_confi
     return false;
   }
 
-  bool tx_connects = (*tx_connection == radio_zmq_connection::connect);
   for (const radio_configuration::stream& tx_stream : config.tx_streams) {
-    if (!validate_stream(tx_stream)) {
-      return false;
-    }
-    if (tx_connects && !validate_connect_addresses(tx_stream, "transmit")) {
+    if (!validate_stream(tx_stream, *tx_connection, "transmit")) {
       return false;
     }
   }
 
-  bool rx_connects = (*rx_connection == radio_zmq_connection::connect);
   for (const radio_configuration::stream& rx_stream : config.rx_streams) {
-    if (!validate_stream(rx_stream)) {
-      return false;
-    }
-    if (rx_connects && !validate_connect_addresses(rx_stream, "receive")) {
+    if (!validate_stream(rx_stream, *rx_connection, "receive")) {
       return false;
     }
   }
