@@ -54,31 +54,35 @@ public:
         cu_up_ue_index_t::MIN_CU_UP_UE_INDEX, cfg, dummy_pcap, tx_upper_dummy);
   }
 
-  byte_buffer
-  create_gtpu_pdu(byte_buffer buf, gtpu_teid_t teid, uint32_t pdcp_pdu_number, std::optional<uint16_t> gtpu_sn)
+  byte_buffer create_gtpu_pdu(byte_buffer             buf,
+                              gtpu_teid_t             teid,
+                              std::optional<uint32_t> pdcp_pdu_number,
+                              std::optional<uint16_t> gtpu_sn)
   {
     gtpu_header hdr         = {};
     hdr.flags.version       = GTPU_FLAGS_VERSION_V1;
     hdr.flags.protocol_type = GTPU_FLAGS_GTP_PROTOCOL;
     hdr.flags.seq_number    = gtpu_sn.has_value();
-    hdr.flags.ext_hdr       = true;
+    hdr.flags.ext_hdr       = pdcp_pdu_number.has_value();
     hdr.message_type        = GTPU_MSG_DATA_PDU;
     hdr.length              = buf.length() + 4 + 4;
     hdr.teid                = teid;
-    hdr.next_ext_hdr_type   = gtpu_extension_header_type::pdcp_pdu_number;
+    hdr.next_ext_hdr_type   = pdcp_pdu_number.has_value() ? gtpu_extension_header_type::pdcp_pdu_number
+                                                          : gtpu_extension_header_type::no_more_extension_headers;
 
     // Put PDCP PDU number.
     byte_buffer ext_buf;
-    bit_encoder encoder{ext_buf};
-    encoder.pack(0, 4);                // Spare.
-    encoder.pack(pdcp_pdu_number, 12); // PDCP PDU number.
+    if (pdcp_pdu_number.has_value()) {
+      bit_encoder encoder{ext_buf};
+      encoder.pack(0, 4);                 // Spare.
+      encoder.pack(*pdcp_pdu_number, 12); // PDCP PDU number.
 
-    gtpu_extension_header ext;
-    ext.extension_header_type = gtpu_extension_header_type::pdcp_pdu_number;
-    ext.container             = ext_buf;
+      gtpu_extension_header ext;
+      ext.extension_header_type = gtpu_extension_header_type::pdcp_pdu_number;
+      ext.container             = ext_buf;
 
-    hdr.ext_list.push_back(ext);
-
+      hdr.ext_list.push_back(ext);
+    }
     if (gtpu_sn.has_value()) {
       hdr.flags.seq_number = true;
       hdr.seq_number       = *gtpu_sn;
@@ -107,10 +111,12 @@ public:
 class gtpu_tunnel_rx_lower_dummy final : public gtpu_tunnel_pdcp_rx_lower_layer_notifier
 {
 public:
-  void on_new_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) override
+  void on_new_sdu(byte_buffer tpdu, std::optional<uint32_t> pdcp_pdu_number) override
   {
     rx_tpdus.push_back(std::move(tpdu));
-    rx_pdcp_pdu_nums.push_back(pdcp_pdu_number);
+    if (pdcp_pdu_number.has_value()) {
+      rx_pdcp_pdu_nums.push_back(*pdcp_pdu_number);
+    }
   }
   void on_end_marker_received() override {}
 
@@ -339,6 +345,32 @@ TEST_P(gtpu_tunnel_pdcp_rx_test_cfg_sn, rx_out_of_order)
 
     EXPECT_EQ(rx_lower.rx_tpdus.size(), 5);
     EXPECT_EQ(rx_lower.rx_pdcp_pdu_nums.size(), 5);
+  }
+
+  // Check warnings or errors
+  EXPECT_EQ(test_spy.get_warning_counter(), 0);
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
+
+/// \brief Test in-order reception of PDUs
+TEST_P(gtpu_tunnel_pdcp_rx_test_cfg_sn, rx_without_pdcp_sn)
+{
+  bool     warn_on_drop = std::get<bool>(GetParam());
+  uint16_t start_sn     = std::get<uint16_t>(GetParam());
+  create_gtpu_rx_entity(warn_on_drop);
+  ASSERT_NE(rx, nullptr);
+
+  sockaddr_storage src_addr;
+
+  for (unsigned i = 0; i < 3; i++) {
+    byte_buffer sdu;
+    EXPECT_TRUE(sdu.append(0x11));
+    byte_buffer pdu = pdu_generator.create_gtpu_pdu(sdu.deep_copy().value(), local_teid, std::nullopt, start_sn + i);
+    gtpu_tunnel_base_rx* rx_base = rx.get();
+    rx_base->handle_pdu(std::move(pdu), src_addr);
+
+    EXPECT_EQ(rx_lower.rx_pdcp_pdu_nums.size(), 0);
+    EXPECT_EQ(rx_lower.rx_tpdus[i], sdu);
   }
 
   // Check warnings or errors

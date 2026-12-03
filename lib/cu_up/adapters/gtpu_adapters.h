@@ -88,7 +88,7 @@ public:
   void connect_pdcp(pdcp_tx_upper_data_interface& pdcp_handler_) { pdcp_handler = &pdcp_handler_; }
 
   // See interface for documentation.
-  void on_new_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) override
+  void on_new_sdu(byte_buffer tpdu, std::optional<uint32_t> pdcp_pdu_number) override
   {
     if (!pdcp_handler) {
       logger.warning("Dropped DL forwarded GTP-U SDU. PDCP DRB not connected.");

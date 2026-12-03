@@ -42,10 +42,9 @@ void gtpu_tunnel_pdcp_rx_impl::handle_pdu(gtpu_dissected_pdu&& pdu, const sockad
     return;
   }
 
-  size_t      pdu_len              = pdu.buf.length();
-  gtpu_teid_t teid                 = pdu.hdr.teid;
-  uint32_t    pdcp_pdu_number      = 0;
-  bool        have_pdcp_pdu_number = false;
+  size_t   pdu_len              = pdu.buf.length();
+  uint32_t pdcp_pdu_number      = 0;
+  bool     have_pdcp_pdu_number = false;
   for (auto ext_hdr : pdu.hdr.ext_list) {
     switch (ext_hdr.extension_header_type) {
       case gtpu_extension_header_type::pdcp_pdu_number:
@@ -83,17 +82,14 @@ void gtpu_tunnel_pdcp_rx_impl::handle_pdu(gtpu_dissected_pdu&& pdu, const sockad
                            pdu_len);
     }
   }
-  if (!have_pdcp_pdu_number) {
-    logger.log_warning("Incomplete PDU at Xn-U interface: missing PDCP PDU number. pdu_len={} teid={}", pdu_len, teid);
-    // TS 38.300 Sec. 9.2.3.2.3: The SN of forwarded PDCP SDUs is carried in the "PDCP PDU number"
-    // field of the GTP-U extension header.
-    return;
-  }
 
   logger.log_debug(pdu.buf.begin(), pdu.buf.end(), "RX PDU. pdu_len={}", pdu_len);
 
   byte_buffer            rx_sdu      = gtpu_extract_msg(std::move(pdu)); // header is invalidated after extraction.
-  gtpu_pdcp_rx_tpdu_info rx_sdu_info = {std::move(rx_sdu), pdcp_pdu_number};
+  gtpu_pdcp_rx_tpdu_info rx_sdu_info = {
+      std::move(rx_sdu),
+      have_pdcp_pdu_number ? std::optional<uint32_t>{pdcp_pdu_number} : std::nullopt,
+  };
   deliver_sdu(rx_sdu_info);
 }
 
