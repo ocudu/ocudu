@@ -225,13 +225,13 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
   metrics.add_sdus(1, buf.length());
   logger.log_debug(buf.begin(), buf.end(), "TX SDU. sdu_len={}", buf.length());
 
-  if (OCUDU_UNLIKELY(stopped)) {
-    if (not cfg.custom.warn_on_drop) {
-      logger.log_info("Dropping SDU. Entity is stopped");
-    } else {
-      logger.log_warning("Dropping SDU. Entity is stopped");
-    }
-    metrics.add_lost_sdus(1);
+  // Drop SDU if too large.
+  if (OCUDU_UNLIKELY(drop_sdu_if_stopped())) {
+    return;
+  }
+
+  // Drop SDU if too large.
+  if (OCUDU_UNLIKELY(drop_oversized_sdu(buf))) {
     return;
   }
 
@@ -261,6 +261,23 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
 
 void pdcp_entity_tx::handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> forward_sn)
 {
+  metrics.add_sdus(1, buf.length());
+  if (not forward_sn) {
+    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={}", buf.length());
+  } else {
+    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={} sn={}", buf.length(), *forward_sn);
+  }
+
+  // Drop SDU if too large.
+  if (OCUDU_UNLIKELY(drop_sdu_if_stopped())) {
+    return;
+  }
+
+  // Drop SDU if too large.
+  if (OCUDU_UNLIKELY(drop_oversized_sdu(buf))) {
+    return;
+  }
+
   // Target forwarding buffering in place.
   if (target_fwd_st == target_forwarding_st::buffering) {
     buffer_forwarded_sdu(std::move(buf), forward_sn);
@@ -270,12 +287,6 @@ void pdcp_entity_tx::handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_
   // Forwarding finished, drop any incoming PDUs.
   if (target_fwd_st == target_forwarding_st::not_forwarding) {
     return;
-  }
-
-  if (not forward_sn) {
-    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={}", buf.length());
-  } else {
-    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={} sn={}", buf.length(), *forward_sn);
   }
 
   if (forward_sn.has_value()) {
@@ -1773,4 +1784,29 @@ void pdcp_entity_tx::stop_target_dl_forwarding()
     sdu_buffer.pop();
     handle_sdu(std::move(buf));
   }
+}
+
+bool pdcp_entity_tx::drop_sdu_if_stopped()
+{
+  if (OCUDU_UNLIKELY(stopped)) {
+    if (not cfg.custom.warn_on_drop) {
+      logger.log_info("Dropping SDU. Entity is stopped");
+    } else {
+      logger.log_warning("Dropping SDU. Entity is stopped");
+    }
+    metrics.add_lost_sdus(1);
+    return true;
+  }
+  return false;
+}
+
+bool pdcp_entity_tx::drop_oversized_sdu(const byte_buffer& buf)
+{
+  if (OCUDU_UNLIKELY(buf.length() > PDCP_SDU_MAX_SIZE)) {
+    logger.log_warning(
+        "Dropping SDU. Cause: SDU too large. sdu_len={} max_sdu_len={}", buf.length(), PDCP_SDU_MAX_SIZE);
+    metrics.add_lost_sdus(1);
+    return true;
+  }
+  return false;
 }

@@ -400,6 +400,16 @@ private:
   /// \brief Estimate the PDCP COUNT from the received SN that was forwarded along the SDU.
   expected<uint32_t> estimate_forwarded_sdu_count(uint32_t sn);
 
+  /// \breif Wether the SDU should be dropped because the entity is stopped.
+  /// \return true if SDU should be dropped.
+  bool drop_sdu_if_stopped();
+
+  /// \breif Drop SDUs above the maximum PDCP SDU size (TS 38.323 Sec. 4.3.1). The security engines size their buffers
+  /// for PDUs built from SDUs within this limit.
+  /// \param sdu SDU to check wether it is oversize.
+  /// \return true if SDU should be dropped.
+  bool drop_oversized_sdu(const byte_buffer& buf);
+
   pdcp_tx_metrics          metrics;
   pdcp_metrics_aggregator& metrics_agg;
 };
