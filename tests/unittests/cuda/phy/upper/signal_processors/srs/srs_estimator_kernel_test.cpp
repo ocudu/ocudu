@@ -351,3 +351,45 @@ TEST_F(srs_estimator_kernel_test, estimating_without_a_configuration_is_reported
       created.value().estimate(result, nullptr, std::chrono::milliseconds(100), stream);
   EXPECT_FALSE(outcome.has_value());
 }
+
+TEST_F(srs_estimator_kernel_test, an_estimator_holds_a_shape_only_while_a_configure_has_succeeded)
+{
+  srs_resource_configuration resource = make_resource(2);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 2, 2, sequences);
+
+  cuda::cuda_expected<cuda::srs_estimator_backend> created = cuda::srs_estimator_backend::create();
+  ASSERT_TRUE(created.has_value()) << created.error();
+
+  // The estimator reserves the device memory an estimate works in when it is configured, so until
+  // a configure has succeeded there is nothing for the kernels to read or write.
+  EXPECT_FALSE(created.value().is_valid());
+
+  cuda::cuda_expected<cuda::device_vector<cbf16_t>> d_grid = cuda::device_vector<cbf16_t>::create(grid.size());
+  ASSERT_TRUE(d_grid.has_value());
+  ASSERT_TRUE(cuda::copy_to_device(d_grid.value(), span<const cbf16_t>(grid)).has_value());
+
+  // The grid is one the estimator could read, so the refusal rests on the shape it does not hold.
+  cuda::srs_estimator_result result;
+  EXPECT_FALSE(
+      created.value().estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream).has_value());
+
+  cuda::srs_estimator_geometry valid = make_geometry(resource, 2, 2);
+  ASSERT_TRUE(created.value().configure(valid, span<const cf_t>(sequences), stream).has_value());
+  EXPECT_TRUE(created.value().is_valid());
+
+  // A configure that is refused takes the shape with it, so the shape the previous configure left
+  // is not what a later estimate runs against.
+  cuda::srs_estimator_geometry refused = valid;
+  refused.scs_khz                      = 0;
+  EXPECT_FALSE(created.value().configure(refused, span<const cf_t>(sequences), stream).has_value());
+  EXPECT_FALSE(created.value().is_valid());
+  EXPECT_FALSE(
+      created.value().estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream).has_value());
+
+  // A configure that succeeds makes the estimator usable again.
+  ASSERT_TRUE(created.value().configure(valid, span<const cf_t>(sequences), stream).has_value());
+  EXPECT_TRUE(created.value().is_valid());
+  EXPECT_TRUE(
+      created.value().estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream).has_value());
+}

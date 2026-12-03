@@ -100,6 +100,12 @@ public:
 
   srs_estimator_config_t config = {};
 
+  /// \brief True once a configure() has set the shape and reserved everything an estimate reads.
+  ///
+  /// A configure that gives up part way leaves the buffers at sizes that belong to neither shape,
+  /// so it leaves this false and an estimate is refused until a configure succeeds.
+  bool configured = false;
+
   device_vector<cuFloatComplex>                 d_sequences;
   device_vector<cuFloatComplex>                 d_lse;
   device_vector<cuFloatComplex>                 d_idft;
@@ -1023,6 +1029,11 @@ cuda_result srs_estimator_backend::impl::configure(srs_estimator_backend::impl* 
   if (handle == nullptr || cfg == nullptr || sequences == nullptr) {
     return make_unexpected(std::string("The SRS estimation call carries an invalid configuration"));
   }
+
+  // The shape stops being in effect here and is in effect again only where this function
+  // succeeds, so no path out of it leaves an estimate running against what it half built.
+  handle->configured = false;
+
   if (!validate_config(*cfg)) {
     return make_unexpected(std::string("The SRS estimation call carries an invalid configuration"));
   }
@@ -1059,6 +1070,7 @@ cuda_result srs_estimator_backend::impl::configure(srs_estimator_backend::impl* 
     handle->twiddles_valid          = true;
   }
 
+  handle->configured = true;
   return {};
 }
 
@@ -1070,8 +1082,8 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
                                               std::chrono::microseconds       wait_timeout,
                                               const cuda_stream&              stream)
 {
-  if (handle == nullptr || d_grid_cbf16 == nullptr || time_alignment == nullptr || metrics == nullptr ||
-      handle->d_result.data() == nullptr || handle->h_result == nullptr) {
+  if (handle == nullptr || !handle->configured || d_grid_cbf16 == nullptr || time_alignment == nullptr ||
+      metrics == nullptr || handle->d_result.data() == nullptr || handle->h_result == nullptr) {
     return make_unexpected(std::string("The SRS estimation call carries an invalid configuration"));
   }
 
@@ -1179,7 +1191,7 @@ srs_estimator_backend::~srs_estimator_backend() = default;
 
 bool srs_estimator_backend::is_valid() const
 {
-  return pimpl != nullptr;
+  return (pimpl != nullptr) && pimpl->configured;
 }
 
 cuda_result srs_estimator_backend::configure(const srs_estimator_geometry& geometry,
@@ -1189,6 +1201,11 @@ cuda_result srs_estimator_backend::configure(const srs_estimator_geometry& geome
   if (pimpl == nullptr) {
     return make_unexpected(std::string("The SRS estimator holds no state"));
   }
+
+  // This function gives up on its own before it reaches the one that reserves, so it drops the
+  // shape here rather than leave one in effect that nothing has reserved for.
+  pimpl->configured = false;
+
   if (geometry.nof_rx_ports > SRS_ESTIMATOR_MAX_RX_PORTS || geometry.nof_tx_ports > SRS_ESTIMATOR_MAX_TX_PORTS) {
     return make_unexpected(std::string("The sounding uses more ports than the estimator holds"));
   }

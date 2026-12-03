@@ -144,7 +144,10 @@ public:
   srs_estimator_backend(srs_estimator_backend&& other) noexcept;
   srs_estimator_backend& operator=(srs_estimator_backend&& other) noexcept;
 
-  /// Returns true if the estimator holds the state an estimate needs.
+  /// \brief Returns true if the estimator holds the state an estimate needs.
+  ///
+  /// A configure() that does not succeed leaves the estimator holding no shape, and this stays
+  /// false until one succeeds. An estimate is refused while it is false.
   bool is_valid() const;
 
   /// \brief Sets the sounding shape the estimator accepts, reserving the device memory it needs.
