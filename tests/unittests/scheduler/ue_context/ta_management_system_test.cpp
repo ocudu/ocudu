@@ -313,6 +313,34 @@ TEST_F(single_ue_ta_manager_test, n_ta_indications_considered_after_prohibit_per
   ASSERT_EQ(ta_cmd_ce.ta_cmd, new_ta_cmd2) << "New TA command does not match the expected TA command value";
 }
 
+TEST_F(single_ue_ta_manager_test, ta_cmd_is_clamped_to_its_maximum_for_a_late_ue_beyond_its_range)
+{
+  const float   ul_sinr      = expert_cfg.ue.ta_control.update_measurement_ul_sinr_threshold + 10;
+  const int64_t ta_unit_n_ta = 16 * 64 / pow2(to_numerology_value(ul_scs));
+
+  // The UE arrives 40 TA units late, beyond the +32 units that one TA command can correct.
+  ta_mgr->handle_ul_n_ta_update_indication(
+      time_alignment_group::id_t{0}, compute_n_ta_diff_leading_to_new_ta_cmd(31) + 40 * ta_unit_n_ta, ul_sinr);
+
+  std::optional<dl_msg_lc_info> ta_cmd_mac_ce_alloc = run_until_next_ta_cmd();
+  ASSERT_TRUE(ta_cmd_mac_ce_alloc.has_value()) << "Missing TA command CE allocation";
+  ASSERT_EQ(std::get<ta_cmd_ce_payload>(ta_cmd_mac_ce_alloc->ce_payload).ta_cmd, 63);
+}
+
+TEST_F(single_ue_ta_manager_test, ta_cmd_is_clamped_to_its_minimum_for_an_early_ue_beyond_its_range)
+{
+  const float   ul_sinr      = expert_cfg.ue.ta_control.update_measurement_ul_sinr_threshold + 10;
+  const int64_t ta_unit_n_ta = 16 * 64 / pow2(to_numerology_value(ul_scs));
+
+  // The UE arrives 40 TA units early, beyond the -31 units that one TA command can correct.
+  ta_mgr->handle_ul_n_ta_update_indication(
+      time_alignment_group::id_t{0}, compute_n_ta_diff_leading_to_new_ta_cmd(31) - 40 * ta_unit_n_ta, ul_sinr);
+
+  std::optional<dl_msg_lc_info> ta_cmd_mac_ce_alloc = run_until_next_ta_cmd();
+  ASSERT_TRUE(ta_cmd_mac_ce_alloc.has_value()) << "Missing TA command CE allocation";
+  ASSERT_EQ(std::get<ta_cmd_ce_payload>(ta_cmd_mac_ce_alloc->ce_payload).ta_cmd, 0);
+}
+
 TEST_F(single_ue_ta_manager_test, ta_cmd_is_not_delayed_by_samples_of_measurement_windows_without_ta_cmd)
 {
   const unsigned meas_period = expert_cfg.ue.ta_control.measurement_period;

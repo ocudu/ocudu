@@ -9,6 +9,7 @@
 #include "ocudu/ran/du_types.h"
 #include "ocudu/support/error_handling.h"
 #include "ocudu/support/math/math_utils.h"
+#include <algorithm>
 #include <cmath>
 
 using namespace ocudu;
@@ -164,7 +165,7 @@ void ta_management_system::handle_ue_ta_cmds(ue_ta_context& u)
     if (abs(ta_meas.last_t_a - ta_cmd_offset_zero) >= ta_cfg.ta_cmd_offset_threshold) {
       // Send Timing Advance Command to UE.
       const time_alignment_group::id_t tag_id = ta_meas.tag_id;
-      const unsigned                   ta_cmd = std::max(0, ta_meas.last_t_a);
+      const unsigned                   ta_cmd = static_cast<unsigned>(ta_meas.last_t_a);
       u.lc_ch_mgr.handle_mac_ce_indication(
           {.ce_lcid = lcid_dl_sch_t::TA_CMD, .ce_payload = ta_cmd_ce_payload{tag_id, ta_cmd}});
       ta_cmd_sent = true;
@@ -208,9 +209,13 @@ void ta_management_system::update_tags(soa::row_id ue_id, span<const time_alignm
 
 unsigned ta_management_system::compute_new_t_a(int64_t n_ta_diff, subcarrier_spacing ul_scs) const
 {
-  const float ta_offset = static_cast<float>(ta_cmd_offset_zero) - ta_cfg.target;
-  return static_cast<unsigned>(std::round(
-      static_cast<float>(n_ta_diff * get_nof_slots_per_subframe(ul_scs)) / static_cast<float>(16U * 64U) + ta_offset));
+  // The Timing Advance Command field has 6 bits, as per TS 38.321, Section 6.1.3.4. A correction outside its range is
+  // clamped, and the next measurement windows correct the rest.
+  static constexpr float max_t_a   = 63.0F;
+  const float            ta_offset = static_cast<float>(ta_cmd_offset_zero) - ta_cfg.target;
+  const float            t_a       = std::round(
+      static_cast<float>(n_ta_diff * get_nof_slots_per_subframe(ul_scs)) / static_cast<float>(16U * 64U) + ta_offset);
+  return static_cast<unsigned>(std::clamp(t_a, 0.0F, max_t_a));
 }
 
 int64_t ta_management_system::compute_avg_n_ta_difference(const tag_measurement& report)
