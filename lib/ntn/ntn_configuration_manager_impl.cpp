@@ -823,6 +823,44 @@ void ntn_configuration_manager_impl::periodic_ntn_config_update_task(const nr_ce
                                              serving_ntn_info.ta_info,
                                              serving_ntn_info.ephemeris_info};
         logger.debug("SIB19 msg update, NTN serving cell={:#x}: {}", nr_cgi.nci, serving_info);
+        // The sat-switch target is broadcast in the same SIB19, so log the ephemeris the UE gets for it.
+        if (sat_sw_ntn_info.has_value()) {
+          assistance_info_wrapper sat_sw_info{next_si_win_start,
+                                              next_si_win_end,
+                                              epoch_slot,
+                                              epoch_time,
+                                              sat_sw_ntn_info->ta_info,
+                                              sat_sw_ntn_info->ephemeris_info};
+          logger.debug("SIB19 msg update, NTN sat-switch cell={:#x} satellite={} state_vector={}: {}",
+                       nr_cgi.nci,
+                       cell_cfg.sat_switch->satellite_index,
+                       cell_cfg.sat_switch->use_state_vector.value_or(false),
+                       sat_sw_info);
+        }
+        // The neighbours are broadcast in the same SIB19, so log what each of them contributes. Only a neighbour with
+        // a feeder link carries ta-Info, see ntn_neighbor_cell_config::has_feeder_link.
+        for (size_t i = 0; i != cell_cfg.ncells.size(); ++i) {
+          const ntn_neighbor_cell_config& nc = cell_cfg.ncells[i];
+          if (not ncell_ntn_info[i].success) {
+            continue;
+          }
+          assistance_info_wrapper ncell_info{next_si_win_start,
+                                             next_si_win_end,
+                                             epoch_slot,
+                                             epoch_time,
+                                             nc.has_feeder_link ? ncell_ntn_info[i].ta_info : std::nullopt,
+                                             ncell_ntn_info[i].ephemeris_info};
+          logger.debug("SIB19 msg update, NTN neighbour cell={:#x} ncell={} satellite={} pci={} carrier_freq={} "
+                       "feeder_link={} state_vector={}: {}",
+                       nr_cgi.nci,
+                       i,
+                       nc.satellite_index,
+                       nc.phys_cell_id.has_value() ? static_cast<int>(*nc.phys_cell_id) : -1,
+                       nc.carrier_freq.has_value() ? static_cast<int64_t>(nc.carrier_freq->value()) : -1,
+                       nc.has_feeder_link,
+                       nc.use_state_vector.value_or(false),
+                       ncell_info);
+        }
       } else {
         logger.debug(
             "SIB19 msg update, TN cell={:#x}: si_window={}-{} epoch_slot={} epoch_time={:%T} nof_ntn_neighbors={}",
