@@ -282,9 +282,9 @@ protected:
     auto& st = *rx_state;
 
     // Forward all SDUs of a QFI. Do not touch the state or the reordering timer.
-    for (uint32_t sn = st.rx_deliv; sn != st.rx_next; ++sn) {
-      if (rx_window.has_sn(st.rx_deliv)) {
-        gtpu_rx_sdu_info& sdu_info = rx_window[st.rx_deliv];
+    for (uint16_t sn = st.rx_deliv; sn != st.rx_next; ++sn) {
+      if (rx_window.has_sn(sn)) {
+        gtpu_rx_sdu_info& sdu_info = rx_window[sn];
         if (sdu_info.qos_flow_id == qfi) {
           deliver_sdu(sdu_info);
           rx_window.remove_sn(st.rx_deliv);

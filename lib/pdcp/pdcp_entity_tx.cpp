@@ -1711,7 +1711,7 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
 void pdcp_entity_tx::handle_end_marker()
 {
   if (!forward_dn) {
-    logger.log_warning("Request to stop forwarding received, but forwarding is not enabled.");
+    logger.log_info("Request to stop forwarding received, but forwarding is not enabled");
     return;
   }
   forward_dn->on_forwarding_stopped();
