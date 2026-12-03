@@ -497,6 +497,14 @@ TEST_P(CsiReportPucchFixture, CsiReportPucchUnpacking)
   ASSERT_EQ(expected_unpacked, unpacked);
 }
 
+TEST_P(CsiReportPucchFixture, CsiReportPucchPacking)
+{
+  const csi_report_configuration& configuration = GetParam();
+
+  csi_report_packed packed = csi_report_pack_pucch(expected_unpacked, configuration);
+  ASSERT_EQ(packed_pucch_data, packed);
+}
+
 static std::vector<csi_report_configuration> generate_test_cases()
 {
   std::mt19937                           rgen;

@@ -10,6 +10,7 @@
 #include "ocudu/ran/precoding/precoding_codebook_type1_helpers.h"
 #include "ocudu/scheduler/result/pucch_info.h"
 #include "ocudu/scheduler/result/pusch_info.h"
+#include "ocudu/support/math/bit_ops.h"
 #include <algorithm>
 
 using namespace ocudu;
@@ -64,41 +65,44 @@ static unsigned select_reported_rank(const ri_restriction_type& ri_restriction, 
   return static_cast<unsigned>((rank_bit >= 0) ? rank_bit : ri_restriction.find_lowest(true)) + 1;
 }
 
-/// Gets the index of a rank within the allowed rank values, as per TS 38.214 Section 5.2.2.2.1.
-static unsigned get_rank_index(const ri_restriction_type& ri_restriction, unsigned rank)
+/// Truncates a value to the given field bit-width.
+static uint8_t truncate_field(unsigned value, unsigned nof_bits)
 {
-  // The rank is the number of layers, starting at one, whereas bit i of the RI restriction enables rank i + 1.
-  const auto  allowed_ranks = ri_restriction.get_bit_positions();
-  const auto* rank_it       = std::find(allowed_ranks.begin(), allowed_ranks.end(), static_cast<size_t>(rank - 1));
-  return (rank_it != allowed_ranks.end()) ? static_cast<unsigned>(rank_it - allowed_ranks.begin()) : 0;
+  return static_cast<uint8_t>(value & mask_lsb_ones<unsigned>(nof_bits));
 }
 
-/// Appends the PMI fields configured for the test mode UE, whose bit-widths are given in TS 38.212 Table 6.3.1.1.2-1.
-static void fill_pmi_bits(csi_report_packed&                              packed,
-                          const pmi_codebook_config&                      pmi_codebook,
-                          unsigned                                        rank,
-                          const du_test_mode_config::test_mode_ue_config& test_ue_cfg)
+/// Builds the PMI configured for the test mode UE, with each field truncated to its bit-width in TS 38.212
+/// Table 6.3.1.1.2-1.
+static precoding_matrix_indicator make_test_pmi(const pmi_codebook_config&                      pmi_codebook,
+                                                unsigned                                        rank,
+                                                const du_test_mode_config::test_mode_ue_config& test_ue_cfg)
 {
   if (std::holds_alternative<pmi_codebook_two_port>(pmi_codebook)) {
-    packed.push_back(test_ue_cfg.pmi, (rank == 1) ? 2U : 1U);
-    return;
+    return pmi_two_antenna_port{truncate_field(test_ue_cfg.pmi, csi_report_get_size_pmi(pmi_codebook, rank))};
   }
 
   const auto* single_panel = std::get_if<pmi_codebook_typeI_single_panel>(&pmi_codebook);
   if (single_panel == nullptr) {
-    return;
+    return {};
   }
 
-  // The fields that the panel topology and the rank do not report have a zero bit-width.
   const pmi_typeI_single_panel_param_sizes sizes =
       get_pmi_sizes_typeI_single_panel(get_single_panel_info(single_panel->n1_n2), rank);
-  packed.push_back(test_ue_cfg.i_1_1, sizes.i_1_1);
-  packed.push_back(test_ue_cfg.i_1_2.value_or(0), sizes.i_1_2);
-  packed.push_back(test_ue_cfg.i_1_3.value_or(0), sizes.i_1_3);
-  packed.push_back(test_ue_cfg.i_2, sizes.i_2);
+  pmi_typeI_single_panel pmi{.panel_config = *single_panel,
+                             .i_1_1        = truncate_field(test_ue_cfg.i_1_1, sizes.i_1_1),
+                             .i_1_2        = std::nullopt,
+                             .i_1_3        = std::nullopt,
+                             .i_2          = truncate_field(test_ue_cfg.i_2, sizes.i_2)};
+  if (sizes.i_1_2 > 0) {
+    pmi.i_1_2 = truncate_field(test_ue_cfg.i_1_2.value_or(0), sizes.i_1_2);
+  }
+  if (sizes.i_1_3 > 0) {
+    pmi.i_1_3 = truncate_field(test_ue_cfg.i_1_3.value_or(0), sizes.i_1_3);
+  }
+  return pmi;
 }
 
-/// Fills a CSI Part 1 payload with the values configured for the test mode UE, following TS 38.212 Table 6.3.1.1.2-7.
+/// Fills a CSI Part 1 payload with the values configured for the test mode UE.
 static void fill_csi_bits(csi_report_packed&                              payload,
                           const csi_report_configuration&                 csi_rep_cfg,
                           const du_test_mode_config::test_mode_ue_config& test_ue_cfg)
@@ -112,40 +116,23 @@ static void fill_csi_bits(csi_report_packed&                              payloa
     return;
   }
 
-  const unsigned            rank  = select_reported_rank(csi_rep_cfg.ri_restriction, test_ue_cfg.ri);
-  const ri_li_cqi_cri_sizes sizes = get_ri_li_cqi_cri_sizes(
-      csi_rep_cfg.pmi_codebook, csi_rep_cfg.ri_restriction, rank, csi_rep_cfg.nof_csi_rs_resources);
+  const unsigned rank = select_reported_rank(csi_rep_cfg.ri_restriction, test_ue_cfg.ri);
 
-  // CRI. The test mode UE always reports the first CSI-RS resource.
-  payload.push_back(0U, sizes.cri);
-
-  // RI.
-  payload.push_back(get_rank_index(csi_rep_cfg.ri_restriction, rank), sizes.ri);
-
-  // LI.
-  if (csi_rep_cfg.quantities == csi_report_quantities::cri_ri_li_pmi_cqi) {
-    payload.push_back(0U, sizes.li);
-  }
-
-  // Padding, which makes the report size independent of the reported rank, precedes the PMI.
-  const unsigned nof_pmi_bits   = has_pmi ? csi_report_get_size_pmi(csi_rep_cfg.pmi_codebook, rank) : 0;
-  const unsigned nof_cqi_bits   = sizes.wideband_cqi_first_tb + sizes.wideband_cqi_second_tb;
-  const unsigned report_size    = get_csi_report_pucch_size(csi_rep_cfg).part1_size.value();
-  const unsigned nof_field_bits = payload.size() + nof_pmi_bits + nof_cqi_bits;
-  ocudu_assert(report_size >= nof_field_bits,
-               "The CSI report size (i.e., {} bits) is smaller than the generated fields (i.e., {} bits).",
-               report_size,
-               nof_field_bits);
-  payload.push_back(0U, report_size - nof_field_bits);
-
-  // PMI.
+  csi_report_data data;
+  // The test mode UE always reports the first CSI-RS resource.
+  data.cri.push_back(0);
+  data.ri.emplace(rank);
+  data.li.emplace(0);
   if (has_pmi) {
-    fill_pmi_bits(payload, csi_rep_cfg.pmi_codebook, rank, test_ue_cfg);
+    data.pmi.emplace(make_test_pmi(csi_rep_cfg.pmi_codebook, rank, test_ue_cfg));
+  }
+  data.first_tb_wideband_cqi.emplace(test_ue_cfg.cqi);
+  data.second_tb_wideband_cqi.emplace(test_ue_cfg.cqi);
+  if (csi_rep_cfg.subband.has_value()) {
+    data.first_tb_subband_diff_cqi.emplace(csi_rep_cfg.subband->nof_subbands.value(), 0);
   }
 
-  // Wideband CQI for the first TB and, for a rank higher than four, for the second TB.
-  payload.push_back(test_ue_cfg.cqi, sizes.wideband_cqi_first_tb);
-  payload.push_back(test_ue_cfg.cqi, sizes.wideband_cqi_second_tb);
+  payload = csi_report_pack_pucch(data, csi_rep_cfg);
 }
 
 static mac_uci_pdu::pucch_f0_or_f1_type make_f0f1_uci_pdu(const pucch_info&                               pucch,

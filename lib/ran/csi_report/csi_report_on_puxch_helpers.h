@@ -68,6 +68,44 @@ precoding_matrix_indicator csi_report_unpack_pmi(const csi_report_packed&     pa
 csi_report_data::ri_type csi_report_unpack_ri(const csi_report_packed&   ri_packed,
                                               const ri_restriction_type& ri_restriction);
 
+/// \brief Appends a CSI report field to a packed CSI report.
+///
+/// An assertion is triggered if \c value does not fit in \c nof_bits bits.
+void csi_report_pack_field(csi_report_packed& packed, unsigned value, unsigned nof_bits);
+
+/// \brief Packs the RI as per TS 38.212 Section 6.3.1.1.2. and TS 38.214 Section 5.2.2.2.1.
+///
+/// \param[in,out] packed         Packed CSI report the RI field is appended to.
+/// \param[in]     ri             The value of the rank.
+/// \param[in]     ri_restriction Rank Indicator restriction.
+/// \param[in]     nof_bits       RI field bit-width.
+void csi_report_pack_ri(csi_report_packed&         packed,
+                        csi_report_data::ri_type   ri,
+                        const ri_restriction_type& ri_restriction,
+                        unsigned                   nof_bits);
+
+/// \brief Packs the PMI fields of a CSI report.
+///
+/// Type II PMI packing is not supported.
+///
+/// \param[in,out] packed   Packed CSI report the PMI fields are appended to.
+/// \param[in]     pmi      Precoding Matrix Indicator.
+/// \param[in]     codebook PMI codebook configuration.
+/// \param[in]     ri       The value of the rank.
+void csi_report_pack_pmi(csi_report_packed&                packed,
+                         const precoding_matrix_indicator& pmi,
+                         const pmi_codebook_config&        codebook,
+                         csi_report_data::ri_type          ri);
+
+/// \brief Packs \e cri-RSRP and \e ssb-Index-RSRP CSI reports as per TS 38.212 Table 6.3.1.1.2-8.
+///
+/// \param[in] data                 CSI report data.
+/// \param[in] nof_csi_rs_resources The number of CSI-RS resources in the corresponding resource set.
+/// \param[in] nof_reported_rs      Number of reported Resource Sets.
+csi_report_packed csi_report_pack_cri_ssbri_rsrp(const csi_report_data& data,
+                                                 unsigned               nof_csi_rs_resources,
+                                                 bounded_integer<uint8_t, 1, csi_max_nof_reported_rs> nof_reported_rs);
+
 /// \brief Unpacks \e cri-RSRP and \e ssb-Index-RSRP CSI reports as per TS 38.212 Table 6.3.1.1.2-8.
 ///
 /// \param[in] packed               Packed CSI report.

@@ -282,6 +282,102 @@ static csi_report_data csi_report_unpack_pucch_part1_subband(const csi_report_pa
   return data;
 }
 
+static csi_report_packed csi_report_pack_pucch_cri_ri_li_pmi_cqi(const csi_report_data&          data,
+                                                                 const csi_report_configuration& config)
+{
+  ocudu_assert(data.ri.has_value(), "The CSI report data does not contain the RI.");
+  ocudu_assert(data.first_tb_wideband_cqi.has_value(), "The CSI report data does not contain the wideband CQI.");
+
+  const csi_report_data::ri_type ri = data.ri.value();
+  const ri_li_cqi_cri_sizes      sizes =
+      get_ri_li_cqi_cri_sizes(config.pmi_codebook, config.ri_restriction, ri, config.nof_csi_rs_resources);
+
+  // Packs bits following the order in TS 38.212 Table 6.3.1.1.2-7.
+  csi_report_packed packed;
+
+  // CRI.
+  csi_report_pack_field(packed, data.cri.empty() ? 0U : data.cri.front(), sizes.cri);
+
+  // RI.
+  csi_report_pack_ri(packed, ri, config.ri_restriction, sizes.ri);
+
+  // LI.
+  if (config.quantities == csi_report_quantities::cri_ri_li_pmi_cqi) {
+    csi_report_pack_field(packed, data.li.has_value() ? data.li->value() : 0U, sizes.li);
+  }
+
+  // Padding bits, which make the report size independent of the rank.
+  const units::bits report_size    = get_csi_report_pucch_size(config).part1_size;
+  const units::bits report_size_ri = get_csi_report_pucch_size_cri_ri_li_pmi_cqi(config, ri);
+  ocudu_assert(
+      report_size >= report_size_ri,
+      "The report size (i.e., {}) must be equal to or greater than the report size without padding (i.e., {}).",
+      report_size,
+      report_size_ri);
+  packed.push_back(0U, report_size.value() - report_size_ri.value());
+
+  // PMI.
+  if ((config.quantities == csi_report_quantities::cri_ri_pmi_cqi) ||
+      (config.quantities == csi_report_quantities::cri_ri_li_pmi_cqi)) {
+    if (csi_report_get_size_pmi(config.pmi_codebook, ri) != 0) {
+      ocudu_assert(data.pmi.has_value(), "The CSI report data does not contain the PMI.");
+      csi_report_pack_pmi(packed, data.pmi.value(), config.pmi_codebook, ri);
+    }
+  }
+
+  // Wideband CQI for the first TB and, if reported, for the second TB.
+  csi_report_pack_field(packed, data.first_tb_wideband_cqi->value(), sizes.wideband_cqi_first_tb);
+  if (sizes.wideband_cqi_second_tb != 0) {
+    ocudu_assert(data.second_tb_wideband_cqi.has_value(),
+                 "The CSI report data does not contain the wideband CQI for the second TB.");
+    csi_report_pack_field(packed, data.second_tb_wideband_cqi->value(), sizes.wideband_cqi_second_tb);
+  }
+
+  ocudu_assert(packed.size() == report_size.value(),
+               "The number of packed bits (i.e., {}) is not equal to the CSI report size (i.e., {}).",
+               units::bits(packed.size()),
+               report_size);
+
+  return packed;
+}
+
+static csi_report_packed csi_report_pack_pucch_part1_subband(const csi_report_data&          data,
+                                                             const csi_report_configuration& config)
+{
+  ocudu_assert(data.ri.has_value(), "The CSI report data does not contain the RI.");
+  ocudu_assert(data.first_tb_wideband_cqi.has_value(), "The CSI report data does not contain the wideband CQI.");
+  ocudu_assert(data.first_tb_subband_diff_cqi.has_value() &&
+                   (data.first_tb_subband_diff_cqi->size() == config.subband->nof_subbands.value()),
+               "The CSI report data does not contain the subband differential CQI of every subband.");
+
+  const csi_report_data::ri_type ri = data.ri.value();
+  const ri_li_cqi_cri_sizes      sizes =
+      get_ri_li_cqi_cri_sizes(config.pmi_codebook, config.ri_restriction, ri, config.nof_csi_rs_resources);
+
+  csi_report_packed packed;
+
+  // CRI.
+  csi_report_pack_field(packed, data.cri.empty() ? 0U : data.cri.front(), sizes.cri);
+
+  // RI.
+  csi_report_pack_ri(packed, ri, config.ri_restriction, sizes.ri);
+
+  // Wideband CQI for the first TB.
+  csi_report_pack_field(packed, data.first_tb_wideband_cqi->value(), sizes.wideband_cqi_first_tb);
+
+  // Subband differential CQI for the first TB.
+  for (csi_report_data::subband_diff_cqi_type diff_cqi : data.first_tb_subband_diff_cqi.value()) {
+    csi_report_pack_field(packed, diff_cqi.value(), sizes.subband_diff_cqi_first_tb);
+  }
+
+  ocudu_assert(packed.size() == get_csi_report_pucch_part1_size_subband(config).value(),
+               "The number of packed bits (i.e., {}) is not equal to the CSI Part 1 report size (i.e., {}).",
+               units::bits(packed.size()),
+               get_csi_report_pucch_part1_size_subband(config));
+
+  return packed;
+}
+
 /// Gets the CSI report size as a function of the RI.
 static units::bits get_csi_report_size_ri(const csi_report_configuration& config, csi_report_data::ri_type ri)
 {
@@ -470,6 +566,32 @@ csi_report_data ocudu::csi_report_unpack_pucch(const csi_report_packed& packed, 
     case csi_report_quantities::cri_rsrp:
     case csi_report_quantities::ssb_index_rsrp:
       return csi_report_unpack_cri_ssbri_rsrp(packed, config.nof_csi_rs_resources, config.nof_reported_rs);
+    case csi_report_quantities::other:
+    default:
+      report_error("Invalid CSI report quantities.");
+  }
+}
+
+csi_report_packed ocudu::csi_report_pack_pucch(const csi_report_data& data, const csi_report_configuration& config)
+{
+  // The Type II CSI reporting is restricted to PUSCH, as per TS 38.214 Section 5.2.1.4.
+  ocudu_assert(!std::holds_alternative<pmi_codebook_typeII>(config.pmi_codebook),
+               "Type II CSI reports are not supported on PUCCH.");
+
+  if (config.subband.has_value()) {
+    ocudu_assert(config.subband->cqi, "PUCCH subband CSI reports require subband CQI.");
+    ocudu_assert(!config.subband->pmi, "Subband PMI CSI reports are not supported on PUCCH.");
+    return csi_report_pack_pucch_part1_subband(data, config);
+  }
+
+  switch (config.quantities) {
+    case csi_report_quantities::cri_ri_pmi_cqi:
+    case csi_report_quantities::cri_ri_cqi:
+    case csi_report_quantities::cri_ri_li_pmi_cqi:
+      return csi_report_pack_pucch_cri_ri_li_pmi_cqi(data, config);
+    case csi_report_quantities::cri_rsrp:
+    case csi_report_quantities::ssb_index_rsrp:
+      return csi_report_pack_cri_ssbri_rsrp(data, config.nof_csi_rs_resources, config.nof_reported_rs);
     case csi_report_quantities::other:
     default:
       report_error("Invalid CSI report quantities.");

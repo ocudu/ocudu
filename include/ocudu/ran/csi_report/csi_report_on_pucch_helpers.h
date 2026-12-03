@@ -38,6 +38,15 @@ bool validate_pucch_csi_payload(const csi_report_packed& packed, const csi_repor
 /// \return The CSI report data.
 csi_report_data csi_report_unpack_pucch(const csi_report_packed& packed, const csi_report_configuration& config);
 
+/// \brief Packs a Channel State Information (CSI) report multiplexed in PUCCH.
+///
+/// The packing is the inverse of \ref csi_report_unpack_pucch. For subband reports, only CSI Part 1 is packed.
+///
+/// \param[in] data   CSI report data.
+/// \param[in] config CSI report configuration.
+/// \return The packed CSI report.
+csi_report_packed csi_report_pack_pucch(const csi_report_data& data, const csi_report_configuration& config);
+
 /// \brief Unpacks CSI Part 2 wideband information multiplexed in PUCCH.
 ///
 /// The unpacking is defined in TS 38.212 Table 6.3.1.1.2-10.

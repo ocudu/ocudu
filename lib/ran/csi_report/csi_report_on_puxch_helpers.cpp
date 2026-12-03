@@ -394,6 +394,51 @@ struct pmi_unpacker {
   }
 };
 
+/// Precoding Matrix Indicator (PMI) packing helper.
+struct pmi_packer {
+  /// Packed CSI report the PMI fields are appended to.
+  csi_report_packed& packed;
+  /// Precoding Matrix Indicator to pack.
+  const precoding_matrix_indicator& pmi;
+  /// Rank Indicator (RI).
+  csi_report_data::ri_type ri;
+
+  /// The default codebook reports an error.
+  void operator()(const std::monostate&) const { report_error("Failed to pack PMI: invalid codebook configuration."); }
+
+  /// PMI is not reported for single-antenna port.
+  void operator()(const pmi_codebook_one_port&) const {}
+
+  /// Packs the PMI for the two-antenna-port configuration.
+  void operator()(const pmi_codebook_two_port& codebook) const
+  {
+    const auto* two_port = std::get_if<pmi_two_antenna_port>(&pmi);
+    ocudu_assert(two_port != nullptr, "The PMI type does not match the two-antenna-port codebook.");
+    csi_report_pack_field(packed, two_port->pmi, csi_report_get_size_pmi(codebook, ri));
+  }
+
+  /// Packs the PMI for Type I Single-panel codebook configuration.
+  void operator()(const pmi_codebook_typeI_single_panel& codebook) const
+  {
+    ocudu_assert(codebook.mode == pmi_codebook_typeI_mode::one, "Only mode 1 is currently supported.");
+    const auto* single_panel = std::get_if<pmi_typeI_single_panel>(&pmi);
+    ocudu_assert(single_panel != nullptr, "The PMI type does not match the Type I single-panel codebook.");
+
+    const pmi_typeI_single_panel_param_sizes sizes =
+        get_pmi_sizes_typeI_single_panel(get_single_panel_info(codebook.n1_n2), ri.value());
+    ocudu_assert((sizes.i_1_2 == 0) || single_panel->i_1_2.has_value(), "The PMI i_1_2 field is missing.");
+    ocudu_assert((sizes.i_1_3 == 0) || single_panel->i_1_3.has_value(), "The PMI i_1_3 field is missing.");
+
+    csi_report_pack_field(packed, single_panel->i_1_1, sizes.i_1_1);
+    csi_report_pack_field(packed, single_panel->i_1_2.value_or(0), sizes.i_1_2);
+    csi_report_pack_field(packed, single_panel->i_1_3.value_or(0), sizes.i_1_3);
+    csi_report_pack_field(packed, single_panel->i_2, sizes.i_2);
+  }
+
+  /// Type II PMI packing is not supported.
+  void operator()(const pmi_codebook_typeII&) const { report_error("Type II PMI packing is not supported."); }
+};
+
 } // namespace
 
 ri_li_cqi_cri_sizes ocudu::get_ri_li_cqi_cri_sizes(const pmi_codebook_config& pmi_codebook,
@@ -508,4 +553,77 @@ csi_report_data ocudu::csi_report_unpack_cri_ssbri_rsrp(const csi_report_packed&
                offset);
   result.valid = true;
   return result;
+}
+
+void ocudu::csi_report_pack_field(csi_report_packed& packed, unsigned value, unsigned nof_bits)
+{
+  ocudu_assert(
+      (nof_bits >= 32) || (value < (1U << nof_bits)), "The value (i.e., {}) does not fit in {} bits.", value, nof_bits);
+  packed.push_back(value, nof_bits);
+}
+
+void ocudu::csi_report_pack_ri(csi_report_packed&         packed,
+                               csi_report_data::ri_type   ri,
+                               const ri_restriction_type& ri_restriction,
+                               unsigned                   nof_bits)
+{
+  if (ri_restriction.empty()) {
+    ocudu_assert(ri == 1, "Without RI restriction, the rank (i.e., {}) must be one.", ri);
+    csi_report_pack_field(packed, 0, nof_bits);
+    return;
+  }
+
+  // The packed RI is the index of the rank within the ranks allowed by the restriction.
+  const unsigned rank_bit = ri.value() - 1;
+  ocudu_assert((rank_bit < ri_restriction.size()) && ri_restriction.test(rank_bit),
+               "The rank (i.e., {}) is not allowed by the RI restriction (i.e., {}).",
+               ri,
+               ri_restriction);
+  const unsigned ri_index = (rank_bit == 0) ? 0U : static_cast<unsigned>(ri_restriction.slice(0, rank_bit).count());
+  csi_report_pack_field(packed, ri_index, nof_bits);
+}
+
+void ocudu::csi_report_pack_pmi(csi_report_packed&                packed,
+                                const precoding_matrix_indicator& pmi,
+                                const pmi_codebook_config&        codebook,
+                                csi_report_data::ri_type          ri)
+{
+  std::visit(pmi_packer{packed, pmi, ri}, codebook);
+}
+
+csi_report_packed ocudu::csi_report_pack_cri_ssbri_rsrp(const csi_report_data&         data,
+                                                        unsigned                       nof_csi_rs_resources,
+                                                        bounded_integer<uint8_t, 1, 4> nof_reported_rs_)
+{
+  const cri_ssbri_rsrp_sizes sizes           = get_cri_ssbri_rsrp_sizes(nof_csi_rs_resources);
+  const unsigned             nof_reported_rs = nof_reported_rs_.value();
+  ocudu_assert(data.cri.size() == nof_reported_rs,
+               "The number of CRI (i.e., {}) does not match the number of reported resource sets (i.e., {}).",
+               data.cri.size(),
+               nof_reported_rs);
+  ocudu_assert(data.rsrp_dBm.size() == nof_reported_rs,
+               "The number of RSRP (i.e., {}) does not match the number of reported resource sets (i.e., {}).",
+               data.rsrp_dBm.size(),
+               nof_reported_rs);
+
+  csi_report_packed packed;
+  for (uint8_t cri : data.cri) {
+    csi_report_pack_field(packed, cri, sizes.cri);
+  }
+
+  // The RSRP is expressed in 1 dB steps from -140 dBm, as per TS 38.214 Section 5.2.1.4.3.
+  const int reference_rsrp = data.rsrp_dBm.front();
+  ocudu_assert(reference_rsrp >= -140, "The RSRP (i.e., {} dBm) is below -140 dBm.", reference_rsrp);
+  csi_report_pack_field(packed, static_cast<unsigned>(reference_rsrp + 140), sizes.rsrp);
+
+  // The differential RSRP is expressed in 2 dB steps below the reference RSRP, as per TS 38.214 Section 5.2.1.4.3.
+  for (unsigned i = 1; i != nof_reported_rs; ++i) {
+    const int diff_rsrp = reference_rsrp - data.rsrp_dBm[i];
+    ocudu_assert((diff_rsrp >= 0) && (diff_rsrp % 2 == 0),
+                 "The differential RSRP (i.e., {} dB) must be a non-negative multiple of 2 dB.",
+                 diff_rsrp);
+    csi_report_pack_field(packed, static_cast<unsigned>(diff_rsrp / 2), sizes.diff_rsrp);
+  }
+
+  return packed;
 }
