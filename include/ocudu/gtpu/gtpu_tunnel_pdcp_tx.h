@@ -47,8 +47,9 @@ public:
 
   /// \brief Interface for the lower layer (i.e. PDCP) to pass a T-PDU (i.e. PDCP SDU) into the GTP-U.
   /// \param tpdu T-PDU (PDCP SDU) to be handled.
-  /// \param pdcp_pdu_number PDCP PDU number. Conveys a 12-bit PDCP SN or a 18-bit PDCP SN.
-  virtual void handle_sdu(byte_buffer tpdu, uint32_t pdcp_pdu_number) = 0;
+  /// \param pdcp_pdu_number Optional PDCP PDU number. Conveys a 12-bit PDCP SN, a 18-bit PDCP SN or none if it is a
+  /// fresh PDU.
+  virtual void handle_sdu(byte_buffer tpdu, std::optional<uint32_t> pdcp_pdu_number) = 0;
 
   /// \brief Interface for the lower layer (i.e. PDCP) to trigger sending the end-marker to the target.
   virtual void handle_forwarding_stopped() = 0;

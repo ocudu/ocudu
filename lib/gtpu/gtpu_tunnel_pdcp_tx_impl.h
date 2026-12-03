@@ -29,7 +29,7 @@ public:
   ~gtpu_tunnel_pdcp_tx_impl() override = default;
 
   void stop();
-  void handle_sdu(byte_buffer buf, uint32_t pdcp_pdu_number) override;
+  void handle_sdu(byte_buffer buf, std::optional<uint32_t> pdcp_pdu_number) override;
   void handle_forwarding_stopped() override;
 
 private:

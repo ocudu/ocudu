@@ -192,7 +192,7 @@ public:
   void disconnect_gtpu_forward() { gtpu_handler = nullptr; }
 
   // See interface for documentation.
-  void on_new_pdu(byte_buffer pdu, uint32_t sn) override
+  void on_new_pdu(byte_buffer pdu, std::optional<uint32_t> sn) override
   {
     if (gtpu_handler == nullptr) {
       ocudulog::fetch_basic_logger("PDCP").warning(

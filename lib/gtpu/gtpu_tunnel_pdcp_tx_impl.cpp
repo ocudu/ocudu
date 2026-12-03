@@ -37,7 +37,7 @@ void gtpu_tunnel_pdcp_tx_impl::stop()
  * SDU/PDU handlers
  */
 
-void gtpu_tunnel_pdcp_tx_impl::handle_sdu(byte_buffer buf, uint32_t pdcp_pdu_number)
+void gtpu_tunnel_pdcp_tx_impl::handle_sdu(byte_buffer buf, std::optional<uint32_t> pdcp_pdu_number)
 {
   if (stopped) {
     return;
@@ -46,7 +46,7 @@ void gtpu_tunnel_pdcp_tx_impl::handle_sdu(byte_buffer buf, uint32_t pdcp_pdu_num
   gtpu_header hdr         = {};
   hdr.flags.version       = GTPU_FLAGS_VERSION_V1;
   hdr.flags.protocol_type = GTPU_FLAGS_GTP_PROTOCOL;
-  hdr.flags.ext_hdr       = true;
+  hdr.flags.ext_hdr       = pdcp_pdu_number.has_value();
   hdr.message_type        = GTPU_MSG_DATA_PDU;
   hdr.length              = buf.length() + 4 + 4;
   hdr.teid                = current_peer_teid;
@@ -55,14 +55,14 @@ void gtpu_tunnel_pdcp_tx_impl::handle_sdu(byte_buffer buf, uint32_t pdcp_pdu_num
   // Put PDCP PDU number.
   byte_buffer ext_buf;
   if (cfg_pdcp_pdu_number_extension_type == gtpu_extension_header_type::pdcp_pdu_number) {
-    if (!pdcp_pdu_number_packer.pack(ext_buf, pdcp_pdu_number)) {
+    if (!pdcp_pdu_number_packer.pack(ext_buf, *pdcp_pdu_number)) {
       logger.log_error("Dropped T-PDU, error writing PDCP PDU number to GTP-U extension header. teid={} ext_len={}",
                        hdr.teid,
                        ext_buf.length());
       return;
     }
   } else {
-    if (!long_pdcp_pdu_number_packer.pack(ext_buf, pdcp_pdu_number)) {
+    if (!long_pdcp_pdu_number_packer.pack(ext_buf, *pdcp_pdu_number)) {
       logger.log_error(
           "Dropped T-PDU, error writing long PDCP PDU number to GTP-U extension header. teid={} ext_len={}",
           hdr.teid,

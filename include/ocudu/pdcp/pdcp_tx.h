@@ -61,7 +61,7 @@ public:
   pdcp_tx_forward_notifier& operator=(pdcp_tx_forward_notifier&&)      = delete;
 
   /// Forward DL PDCP SDU to GTP-U tunnel, along the sequence number.
-  virtual void on_new_pdu(byte_buffer pdu, uint32_t pdcp_sn) = 0;
+  virtual void on_new_pdu(byte_buffer pdu, std::optional<uint32_t> pdcp_sn) = 0;
 
   /// Notify the GTP-U that forwarding is stopped and the end-marker must be sent to the target.
   virtual void on_forwarding_stopped() = 0;

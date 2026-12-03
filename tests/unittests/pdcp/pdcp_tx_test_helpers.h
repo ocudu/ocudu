@@ -108,7 +108,7 @@ public:
     }
   }
 
-  void on_new_pdu(byte_buffer pdu, uint32_t pdcp_sn) override { forwarding_queue.push(std::move(pdu)); }
+  void on_new_pdu(byte_buffer pdu, std::optional<uint32_t> pdcp_sn) override { forwarding_queue.push(std::move(pdu)); }
 
   void on_discard_pdu(uint32_t pdcp_sn) final { sdu_discard_queue.push(pdcp_sn); }
 
