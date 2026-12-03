@@ -1096,11 +1096,10 @@ TEST_F(ntn_config_update_remote_command_test, when_an_epoch_is_beyond_the_clock_
 {
   OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
 
-  nlohmann::json req = make_request(make_cell());
-  req["satellites"]  = nlohmann::json::array({make_satellite(1, 0)});
-  // Assigned on its own so that it keeps the unsigned type make_satellite gives the field.
+  nlohmann::json req                      = make_request(make_cell());
+  req["satellites"]                       = nlohmann::json::array({make_satellite(1, 0)});
   req["satellites"][0]["epoch_timestamp"] = 99999999999999ULL;
-  expect_error(req, "'epoch_timestamp' must be at most");
+  expect_error(req, "'epoch_timestamp' must be in range");
 }
 
 TEST_F(ntn_config_update_remote_command_test, when_t_service_is_fractional_then_error_is_returned)

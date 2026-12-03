@@ -4,15 +4,12 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "ntn_config_update_remote_command.h"
+#include "apps/helpers/ntn/ntn_timestamp.h"
 #include "nlohmann/json.hpp"
 #include "ocudu/adt/expected.h"
 #include "ocudu/ran/ntn.h"
 #include "ocudu/support/json_utils.h"
-#include <cctype>
-#include <ctime>
 #include <initializer_list>
-#include <iomanip>
-#include <sstream>
 #include <string_view>
 
 using namespace ocudu;
@@ -73,51 +70,6 @@ static expected<nr_cell_identity, std::string> parse_nci(const nlohmann::json& j
   return *nci;
 }
 
-/// Accepted formats of a time string, quoted in error messages.
-static constexpr const char* timestamp_format = "YYYY-MM-DDTHH:MM:SS[.mmm][Z]";
-
-/// Parses a UTC date-time into milliseconds since the Unix epoch. The only zone designator accepted is Z: an offset is
-/// rejected rather than ignored. Fraction digits after the third are dropped.
-static expected<int64_t, std::string> parse_timestamp_ms(const std::string& datetime)
-{
-  const auto format_error = [&]() {
-    return make_unexpected(fmt::format("Invalid datetime format (expected {})", timestamp_format));
-  };
-  const auto is_digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
-
-  // The fraction or the zone follows the seconds, so the search for them starts after the date.
-  size_t             base_end = datetime.find_first_of(".Zz", 10);
-  std::tm            tm       = {};
-  std::istringstream ss(datetime.substr(0, base_end));
-  ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
-  if (ss.fail() || ss.peek() != std::istringstream::traits_type::eof()) {
-    return format_error();
-  }
-  std::string_view rest =
-      base_end == std::string::npos ? std::string_view{} : std::string_view(datetime).substr(base_end);
-
-  int64_t milliseconds = 0;
-  if (!rest.empty() && rest.front() == '.') {
-    rest.remove_prefix(1);
-    size_t nof_digits = 0;
-    while (nof_digits < rest.size() && is_digit(rest[nof_digits])) {
-      ++nof_digits;
-    }
-    if (nof_digits == 0) {
-      return format_error();
-    }
-    for (size_t i = 0; i != 3; ++i) {
-      milliseconds = milliseconds * 10 + (i < nof_digits ? rest[i] - '0' : 0);
-    }
-    rest.remove_prefix(nof_digits);
-  }
-
-  if (!rest.empty() && rest != "Z" && rest != "z") {
-    return format_error();
-  }
-  return static_cast<int64_t>(timegm(&tm)) * 1000 + milliseconds;
-}
-
 /// \brief Largest count of milliseconds since the Unix epoch that a system clock time point holds.
 ///
 /// The clock counts nanoseconds, so converting a larger count overflows the multiplication instead of saturating.
@@ -145,7 +97,7 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_time_v
   } else if (json.is_number_integer()) {
     ms = json.get<int64_t>();
   } else if (json.is_string()) {
-    auto ms_result = parse_timestamp_ms(json.get<std::string>());
+    auto ms_result = parse_ntn_timestamp_ms(json.get<std::string>());
     if (!ms_result) {
       return make_unexpected(fmt::format("Failed to parse '{}': {}", key, ms_result.error()));
     }
@@ -153,7 +105,7 @@ static expected<std::chrono::system_clock::time_point, std::string> parse_time_v
   } else {
     // A fractional number lands here: reading one as an integer is undefined once it leaves the integer range.
     return make_unexpected(
-        fmt::format("'{}' must be either a number (milliseconds) or a string ({})", key, timestamp_format));
+        fmt::format("'{}' must be either a number (milliseconds) or a string ({})", key, ntn_timestamp_format));
   }
   if (ms > max_timestamp_ms or ms < -max_timestamp_ms) {
     return range_error();
@@ -206,48 +158,6 @@ reject_unknown_fields(const nlohmann::json& json, std::string_view path, std::in
     }
   }
   return {};
-}
-
-static expected<std::chrono::system_clock::time_point, std::string> parse_epoch_time(const nlohmann::json& json)
-{
-  auto epoch_field = json.find("epoch_timestamp");
-  if (epoch_field == json.end()) {
-    return make_unexpected("'epoch_timestamp' field is required");
-  }
-
-  // Parse epoch_timestamp as milliseconds (number or ISO string).
-  int64_t epoch_ms;
-
-  if (epoch_field->is_number()) {
-    // Parse as milliseconds (Unix timestamp).
-    auto epoch_ms_result = validate_json<uint64_t>(json, "epoch_timestamp");
-    if (!epoch_ms_result) {
-      return make_unexpected(epoch_ms_result.error());
-    }
-    // Check the range before narrowing, as a count above the signed range wraps around when read as int64.
-    if (epoch_ms_result->get<uint64_t>() > static_cast<uint64_t>(max_timestamp_ms)) {
-      return make_unexpected(
-          fmt::format("'epoch_timestamp' must be at most {} milliseconds", static_cast<uint64_t>(max_timestamp_ms)));
-    }
-    epoch_ms = static_cast<int64_t>(epoch_ms_result->get<uint64_t>());
-  } else if (epoch_field->is_string()) {
-    // Parse as a UTC time string.
-    auto epoch_ms_result = parse_timestamp_ms(epoch_field->get<std::string>());
-    if (!epoch_ms_result) {
-      return make_unexpected(fmt::format("Failed to parse 'epoch_timestamp': {}", epoch_ms_result.error()));
-    }
-    epoch_ms = *epoch_ms_result;
-  } else {
-    return make_unexpected(
-        fmt::format("'epoch_timestamp' must be either a number (milliseconds) or a string ({})", timestamp_format));
-  }
-  if (epoch_ms > max_timestamp_ms) {
-    return make_unexpected(
-        fmt::format("'epoch_timestamp' must be at most {} milliseconds", static_cast<uint64_t>(max_timestamp_ms)));
-  }
-
-  // The epoch may lie in the past: the orbit is propagated from it.
-  return std::chrono::system_clock::time_point(std::chrono::milliseconds(epoch_ms));
 }
 
 static expected<std::optional<feeder_link_info_t>, std::string> parse_feeder_link_info(const nlohmann::json& json)
@@ -614,7 +524,7 @@ static expected<ntn_satellite_update_info, std::string> parse_satellite(const nl
   }
   sat.satellite_idx = *sat_idx_result;
 
-  auto epoch_result = parse_epoch_time(json);
+  auto epoch_result = parse_time_field(json, "epoch_timestamp");
   if (!epoch_result) {
     return make_unexpected(fmt::format("'satellites[{}]': {}", index, epoch_result.error()));
   }

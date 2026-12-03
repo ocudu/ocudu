@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "ntn_config_cli11_schema.h"
+#include "apps/helpers/ntn/ntn_timestamp.h"
 #include "ntn_satellite_config.h"
 #include "ocudu/support/cli11_utils.h"
 #include "ocudu/support/config_parsers.h"
@@ -15,50 +16,6 @@ using namespace ocudu;
 static bool is_number(const std::string& s)
 {
   return !s.empty() && std::all_of(s.begin(), s.end(), ::isdigit);
-}
-
-static bool is_valid_timestamp(const std::string& input)
-{
-  static const std::regex timestamp_regex(R"(^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?$)",
-                                          std::regex::ECMAScript);
-
-  return std::regex_match(input, timestamp_regex);
-}
-
-/// Parse ISO 8601 with optional milliseconds: "YYYY-MM-DDTHH:MM:SS[.mmm]" and return UTC timepoint.
-static expected<std::chrono::system_clock::time_point, std::string> parse_timestamp_ms(const std::string& datetime)
-{
-  std::tm tm           = {};
-  int     milliseconds = 0;
-
-  size_t      dot_pos = datetime.find('.');
-  std::string base    = datetime;
-
-  if (dot_pos != std::string::npos) {
-    base = datetime.substr(0, dot_pos);
-  }
-
-  std::istringstream ss(base);
-  ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
-  if (ss.fail()) {
-    return make_unexpected("Invalid datetime format (expected YYYY-MM-DDTHH:MM:SS[.mmm])");
-  }
-
-  if (dot_pos != std::string::npos) {
-    std::string ms_str = datetime.substr(dot_pos + 1);
-    if (ms_str.length() > 3) {
-      ms_str = ms_str.substr(0, 3);
-    }
-    while (ms_str.length() < 3) {
-      ms_str += '0';
-    }
-    milliseconds = std::stoi(ms_str);
-  }
-
-  time_t seconds = timegm(&tm);
-  auto   tp      = std::chrono::system_clock::from_time_t(seconds);
-  tp += std::chrono::milliseconds(milliseconds);
-  return tp;
 }
 
 CLI::Option* ocudu::add_ntn_timestamp_option(CLI::App&                                             app,
@@ -76,12 +33,16 @@ CLI::Option* ocudu::add_ntn_timestamp_option(CLI::App&                          
                                            fmt::format("Invalid {} value '{}'", name, value).c_str());
                  dest = std::chrono::system_clock::time_point(std::chrono::milliseconds(*ms_since_epoch));
                } else {
-                 dest = parse_timestamp_ms(value).value();
+                 dest = parse_ntn_timestamp(value).value();
                }
              },
              desc)
       ->check([](const std::string& input) -> std::string {
-        return (!is_number(input) && !is_valid_timestamp(input)) ? "Invalid timestamp format" : std::string{};
+        if (is_number(input)) {
+          return {};
+        }
+        auto result = parse_ntn_timestamp_ms(input);
+        return result.has_value() ? std::string{} : result.error();
       });
 }
 
