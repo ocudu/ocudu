@@ -169,6 +169,16 @@ protected:
 
     cuda::cuda_expected<cuda::srs_estimator_outcome> outcome =
         gpu.estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream);
+
+    // An estimate that gives up on the bound, and one that fails, leave their kernels queued, and
+    // those kernels read the grid and the sequences this function holds. The stream is drained
+    // before the outcome is reported, so nothing returns from here while a kernel is still
+    // reading a buffer that the return destroys. An estimate that runs has drained it already.
+    if (!outcome.has_value() || (outcome.value() != cuda::srs_estimator_outcome::estimated)) {
+      cuda::cuda_result drained = stream.synchronize();
+      EXPECT_TRUE(drained.has_value()) << drained.error();
+    }
+
     ASSERT_TRUE(outcome.has_value()) << outcome.error();
     ASSERT_EQ(outcome.value(), cuda::srs_estimator_outcome::estimated);
   }
@@ -229,14 +239,43 @@ TEST_F(srs_estimator_kernel_test, a_sounding_that_arrives_without_delay_reports_
 
 TEST_F(srs_estimator_kernel_test, the_powers_the_measurement_rests_on_are_reported)
 {
-  cuda::srs_estimator_result result;
-  ASSERT_NO_FATAL_FAILURE(estimate(1, 1, result));
+  // The sounding sequence is unit modulus and the grid carries it through a channel that adds no
+  // noise, so a received pilot holds the power of the channel it came through. The energy per
+  // resource element sums the transmit ports that share a resource element and averages over the
+  // receive ports, and the received power of the reference signal averages over the port pairs.
+  //
+  // The grid is held as brain floating point, which keeps 8 bits of mantissa, so the powers are
+  // compared within a tolerance well above that quantization and well under the distance to any
+  // value that does not depend on the grid.
+  constexpr float tolerance = 0.02F;
 
-  // A noiseless grid carries all of its energy in the sounding, so the received power accounts for
-  // the energy per resource element and the variance left over is small beside it.
-  EXPECT_GT(result.measurements.epre_linear, 0.0F);
-  EXPECT_GT(result.measurements.rsrp_linear, 0.0F);
-  EXPECT_LT(result.measurements.noise_variance, result.measurements.rsrp_linear);
+  cuda::srs_estimator_result one_pair;
+  ASSERT_NO_FATAL_FAILURE(estimate(1, 1, one_pair));
+
+  float one_pair_power = std::norm(make_channel_coefficient(0, 0));
+  EXPECT_NEAR(one_pair.measurements.epre_linear, one_pair_power, tolerance * one_pair_power);
+  EXPECT_NEAR(one_pair.measurements.rsrp_linear, one_pair_power, tolerance * one_pair_power);
+
+  // A noiseless grid leaves the fit nothing to account for, so what the variance holds is the
+  // quantization of the grid alone.
+  EXPECT_LT(one_pair.measurements.noise_variance, tolerance * one_pair.measurements.rsrp_linear);
+
+  cuda::srs_estimator_result four_pairs;
+  ASSERT_NO_FATAL_FAILURE(estimate(2, 2, four_pairs));
+
+  float total_power = 0.0F;
+  for (unsigned i_rx_port = 0; i_rx_port != 2; ++i_rx_port) {
+    for (unsigned i_tx_port = 0; i_tx_port != 2; ++i_tx_port) {
+      total_power += std::norm(make_channel_coefficient(i_rx_port, i_tx_port));
+    }
+  }
+
+  // 2 transmit ports sound 2 receive ports here, so the energy per resource element is half of
+  // the power of the 4 port pairs and the received power a quarter of it. Neither is what the
+  // case above reports, and neither is a constant the estimate could carry.
+  EXPECT_NEAR(four_pairs.measurements.epre_linear, total_power / 2.0F, tolerance * total_power / 2.0F);
+  EXPECT_NEAR(four_pairs.measurements.rsrp_linear, total_power / 4.0F, tolerance * total_power / 4.0F);
+  EXPECT_LT(four_pairs.measurements.noise_variance, tolerance * four_pairs.measurements.rsrp_linear);
 }
 
 TEST_F(srs_estimator_kernel_test, a_geometry_the_kernels_cannot_index_is_rejected)
@@ -341,14 +380,20 @@ TEST_F(srs_estimator_kernel_test, a_correlation_window_short_of_the_time_alignme
   EXPECT_TRUE(gpu.configure(short_search, span<const cf_t>(sequences), stream).has_value());
 }
 
-TEST_F(srs_estimator_kernel_test, estimating_without_a_configuration_is_reported)
+TEST_F(srs_estimator_kernel_test, estimating_without_a_grid_is_reported)
 {
-  cuda::cuda_expected<cuda::srs_estimator_backend> created = cuda::srs_estimator_backend::create();
-  ASSERT_TRUE(created.has_value());
+  srs_resource_configuration resource = make_resource(1);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 1, 1, sequences);
 
+  cuda::srs_estimator_geometry geometry = make_geometry(resource, 1, 1);
+  ASSERT_TRUE(gpu.configure(geometry, span<const cf_t>(sequences), stream).has_value());
+
+  // The estimator holds everything else an estimate reads, and the cases above run this geometry,
+  // so the refusal rests on the grid that is not there.
   cuda::srs_estimator_result                       result;
   cuda::cuda_expected<cuda::srs_estimator_outcome> outcome =
-      created.value().estimate(result, nullptr, std::chrono::milliseconds(100), stream);
+      gpu.estimate(result, nullptr, std::chrono::milliseconds(100), stream);
   EXPECT_FALSE(outcome.has_value());
 }
 

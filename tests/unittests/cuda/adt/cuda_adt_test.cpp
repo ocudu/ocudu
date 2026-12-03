@@ -10,12 +10,13 @@
 #include "ocudu/cuda/support/cuda_device.h"
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <limits>
+#include <mutex>
 #include <numeric>
-#include <thread>
 #include <vector>
 
 using namespace ocudu;
@@ -36,13 +37,37 @@ protected:
   void SetUp() override { ASSERT_TRUE(has_cuda_device()) << "No CUDA device available."; }
 };
 
-/// Time how long a host function queued with occupy_stream() holds its stream for.
-constexpr std::chrono::milliseconds occupy_stream_for{200};
-
-/// Occupies the stream it is queued on for \c occupy_stream_for, without touching the GPU device.
-void CUDART_CB occupy_stream(void* /* unused */)
+/// Holds a host function until the case that queued it lets it go.
+class stream_gate
 {
-  std::this_thread::sleep_for(occupy_stream_for);
+public:
+  /// Returns once release() has been called, and at once after that.
+  void wait()
+  {
+    std::unique_lock<std::mutex> lock(mutex);
+    released_cvar.wait(lock, [this]() { return released; });
+  }
+
+  /// Lets every call to wait() return.
+  void release()
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      released = true;
+    }
+    released_cvar.notify_all();
+  }
+
+private:
+  std::mutex              mutex;
+  std::condition_variable released_cvar;
+  bool                    released = false;
+};
+
+/// Occupies the stream it is queued on until the gate it is given is released.
+void CUDART_CB occupy_stream(void* gate)
+{
+  static_cast<stream_gate*>(gate)->wait();
 }
 
 } // namespace
@@ -74,17 +99,20 @@ TEST_F(cuda_adt_test, bounded_wait_gives_up_on_work_that_outlasts_it)
   cuda_expected<cuda_stream> stream = cuda_stream::create();
   ASSERT_TRUE(stream.has_value()) << stream.error();
 
-  // A host function holds the stream for longer than the wait allows, so the wait has to give up
-  // without the outcome resting on how fast the device is.
-  ASSERT_EQ(cudaLaunchHostFunc(static_cast<cudaStream_t>(stream.value().native()), occupy_stream, nullptr),
-            cudaSuccess);
+  // A host function holds the stream until this case releases it, so the wait has to give up
+  // whatever the host scheduler does to the thread that waits.
+  stream_gate gate;
+  ASSERT_EQ(cudaLaunchHostFunc(static_cast<cudaStream_t>(stream.value().native()), occupy_stream, &gate), cudaSuccess);
 
   cuda_expected<cuda_wait_outcome> outcome = stream.value().synchronize_for(std::chrono::milliseconds(1));
+
+  // The gate is released and the stream drained here rather than below, because the host function
+  // reads the gate and nothing that reports a failure below would reach either.
+  gate.release();
+  cuda_result drained = stream.value().synchronize();
+
   ASSERT_TRUE(outcome.has_value()) << outcome.error();
   ASSERT_EQ(outcome.value(), cuda_wait_outcome::timed_out);
-
-  // Giving up leaves the work queued, so the stream is drained before it is destroyed.
-  cuda_result drained = stream.value().synchronize();
   ASSERT_TRUE(drained.has_value()) << drained.error();
 }
 
@@ -144,19 +172,23 @@ TEST_F(cuda_adt_test, a_stream_waits_for_an_event_recorded_in_another_stream)
   cuda_expected<cuda_event> event = cuda_event::create();
   ASSERT_TRUE(event.has_value()) << event.error();
 
-  // The host function holds the first stream long enough for the second one to be seen held back
-  // while it runs.
-  ASSERT_EQ(cudaLaunchHostFunc(static_cast<cudaStream_t>(busy.value().native()), occupy_stream, nullptr), cudaSuccess);
+  // The host function holds the first stream until this case releases it, so the second one is
+  // held back for as long as the case takes to look at it.
+  stream_gate gate;
+  ASSERT_EQ(cudaLaunchHostFunc(static_cast<cudaStream_t>(busy.value().native()), occupy_stream, &gate), cudaSuccess);
 
   cuda_result recorded = event.value().record(busy.value());
-  ASSERT_TRUE(recorded.has_value()) << recorded.error();
+  cuda_result waited   = waiting.value().wait_event(event.value());
+  bool        held     = !waiting.value().is_completed();
 
-  cuda_result waited = waiting.value().wait_event(event.value());
-  ASSERT_TRUE(waited.has_value()) << waited.error();
-
-  EXPECT_FALSE(waiting.value().is_completed());
-
+  // The gate is released and the second stream drained here rather than below, because the host
+  // function reads the gate and nothing that reports a failure below would reach either.
+  gate.release();
   cuda_result drained = waiting.value().synchronize();
+
+  ASSERT_TRUE(recorded.has_value()) << recorded.error();
+  ASSERT_TRUE(waited.has_value()) << waited.error();
+  EXPECT_TRUE(held);
   ASSERT_TRUE(drained.has_value()) << drained.error();
   EXPECT_TRUE(busy.value().is_completed());
 }
