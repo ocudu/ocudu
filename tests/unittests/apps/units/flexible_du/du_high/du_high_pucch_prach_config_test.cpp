@@ -6,7 +6,14 @@
 #include "apps/units/flexible_o_du/o_du_high/du_high/du_high_config_cli11_schema.h"
 #include "apps/units/flexible_o_du/o_du_high/du_high/du_high_config_translators.h"
 #include "apps/units/flexible_o_du/o_du_high/du_high/du_high_config_validator.h"
+#include "ocudu/adt/format.h"
 #include "ocudu/du/du_cell_config_validation.h"
+#include "ocudu/du/du_update_config_helpers.h"
+#include "ocudu/ran/band_helper.h"
+#include "ocudu/ran/prach/prach_configuration.h"
+#include "ocudu/ran/prach/prach_frequency_mapping.h"
+#include "ocudu/ran/prach/prach_preamble_information.h"
+#include "ocudu/scheduler/config/pucch_resource_generator.h"
 #include "ocudu/support/config_parsers.h"
 #include <gtest/gtest.h>
 #include <sstream>
@@ -48,6 +55,24 @@ du_high_unit_config parse_config(const std::string& yaml)
 class du_high_pucch_prach_config_test : public ::testing::TestWithParam<carrier_params>
 {};
 
+/// PRACH configuration of an FDD cell, for which the PRACH frequency start is auto-derived.
+struct prach_guardband_params {
+  unsigned bw_mhz;
+  unsigned prach_config_index;
+  unsigned nof_prach_guardbands_rbs;
+};
+
+void PrintTo(const prach_guardband_params& params, std::ostream* os)
+{
+  *os << fmt::format("bw={}MHz prach_config_index={} nof_prach_guardbands_rbs={}",
+                     params.bw_mhz,
+                     params.prach_config_index,
+                     params.nof_prach_guardbands_rbs);
+}
+
+class du_high_prach_guardband_config_test : public ::testing::TestWithParam<prach_guardband_params>
+{};
+
 } // namespace
 
 /// With the default PUCCH and PRACH parameters, the PRACH and its guardbands fit in between the PUCCH resources.
@@ -84,3 +109,67 @@ INSTANTIATE_TEST_SUITE_P(narrow_and_wide_bandwidths,
                                            carrier_params{41, 520002, 15, 10},
                                            carrier_params{3, 368500, 15, 5},
                                            carrier_params{3, 368500, 15, 20}));
+
+TEST_P(du_high_prach_guardband_config_test, auto_derived_prach_and_guardbands_do_not_overlap_pucch)
+{
+  const prach_guardband_params& params = GetParam();
+  const du_high_unit_config     cfg    = parse_config(fmt::format(R"(
+cell_cfg:
+  dl_arfcn: 368500
+  band: 3
+  channel_bandwidth_MHz: {}
+  common_scs: 15
+  pci: 1
+  prach:
+    prach_config_index: {}
+    nof_prach_guardbands_rbs: {}
+)",
+                                                           params.bw_mhz,
+                                                           params.prach_config_index,
+                                                           params.nof_prach_guardbands_rbs));
+  ASSERT_TRUE(validate_du_high_config(cfg));
+
+  const std::vector<odu::du_cell_config> cells = generate_du_cell_config(cfg);
+  ASSERT_EQ(cells.size(), 1);
+  const odu::du_cell_config& cell     = cells.front();
+  const validator_result     du_check = is_du_cell_config_valid(cell);
+  ASSERT_TRUE(du_check.has_value()) << du_check.error();
+
+  const auto&               ul_bwp    = cell.ran.ul_cfg_common.init_ul_bwp;
+  const rach_config_common& rach_cfg  = ul_bwp.rach_cfg_common.value();
+  const prach_configuration prach_cfg = prach_configuration_get(band_helper::get_freq_range(cell.ran.dl_carrier.band),
+                                                                band_helper::get_duplex_mode(cell.ran.dl_carrier.band),
+                                                                rach_cfg.rach_cfg_generic.prach_config_index);
+  ASSERT_TRUE(is_long_preamble(prach_cfg.format));
+  const unsigned prach_nof_prbs =
+      prach_frequency_mapping_get(get_prach_preamble_long_info(prach_cfg.format).scs, ul_bwp.generic_params.scs)
+          .nof_rb_ra;
+
+  const unsigned     bwp_size      = ul_bwp.generic_params.crbs.length();
+  const prb_interval no_pucch_prbs = config_helpers::find_largest_prb_interval_without_pucch(
+      cell.ran.init_bwp.pucch.resources,
+      bwp_size,
+      config_helpers::get_dedicated_pucch_rb_start(
+          cell.ran.init_bwp.pucch.resources, ul_bwp.pucch_cfg_common->pucch_resource_common, bwp_size));
+
+  // PRBs that the scheduler reserves in the PRACH slots.
+  const unsigned prach_start = rach_cfg.rach_cfg_generic.msg1_frequency_start;
+  const unsigned prach_stop  = prach_start + rach_cfg.rach_cfg_generic.msg1_fdm * prach_nof_prbs;
+  ASSERT_GE(prach_start, params.nof_prach_guardbands_rbs);
+  const prb_interval reserved_prbs{prach_start - params.nof_prach_guardbands_rbs,
+                                   prach_stop + params.nof_prach_guardbands_rbs};
+
+  EXPECT_GE(reserved_prbs.start(), no_pucch_prbs.start()) << fmt::format(
+      "PRACH reserved PRBs {} overlap with the PUCCH resources outside {}", reserved_prbs, no_pucch_prbs);
+  EXPECT_LE(reserved_prbs.stop(), no_pucch_prbs.stop()) << fmt::format(
+      "PRACH reserved PRBs {} overlap with the PUCCH resources outside {}", reserved_prbs, no_pucch_prbs);
+}
+
+INSTANTIATE_TEST_SUITE_P(long_prach_formats,
+                         du_high_prach_guardband_config_test,
+                         ::testing::Values(prach_guardband_params{10, 0, 3},
+                                           prach_guardband_params{10, 16, 3},
+                                           prach_guardband_params{10, 27, 3},
+                                           prach_guardband_params{20, 16, 1},
+                                           prach_guardband_params{20, 16, 3},
+                                           prach_guardband_params{20, 27, 5}));

@@ -1883,7 +1883,7 @@ static void configure_cli11_prach_args(CLI::App& app, du_high_unit_rach_config& 
   add_option(app,
              "--nof_prach_guardbands_rbs",
              prach_params.nof_prach_guardbands_rbs,
-             "Number of RBs that are used as guardband on each side of the PRACH RBs interval for short PRACH formats.")
+             "Number of RBs that are used as guardband on each side of the PRACH RBs interval.")
       ->capture_default_str()
       ->range(1U, 10U);
   add_option_object_list<du_high_unit_rach_config::ra_prioritization_slice_info>(

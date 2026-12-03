@@ -127,7 +127,7 @@ protected:
             bwp_size,
             get_pucch_default_nof_edge_prbs(
                 cell_req.ran.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common, bwp_size),
-            false);
+            scheduler_ra_expert_config{}.nof_prach_guardbands_rbs);
     if (srs_enabled) {
       // Regenerate the common PUSCH time-domain-resource table with SRS awareness, adding a shortened candidate per
       // slot so Msg3/RAR PUSCH can still be scheduled once SRS occupies the tail of the slot.

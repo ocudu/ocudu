@@ -66,12 +66,10 @@ prb_interval config_helpers::find_largest_prb_interval_without_pucch(const pucch
 unsigned config_helpers::compute_prach_frequency_start(const pucch_resource_builder_params& user_params,
                                                        unsigned                             bwp_size,
                                                        unsigned                             dedicated_pucch_rb_start,
-                                                       bool                                 is_long_prach)
+                                                       unsigned                             nof_prach_guardband_rbs)
 {
-  // This is to preserve a guardband between the PUCCH and PRACH.
-  const unsigned pucch_to_prach_guardband = is_long_prach ? 0U : 3U;
   return find_largest_prb_interval_without_pucch(user_params, bwp_size, dedicated_pucch_rb_start).start() +
-         pucch_to_prach_guardband;
+         nof_prach_guardband_rbs;
 }
 
 void config_helpers::compute_nof_sr_csi_pucch_res(pucch_resource_builder_params& user_params,

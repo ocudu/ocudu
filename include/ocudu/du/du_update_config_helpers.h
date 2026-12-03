@@ -40,12 +40,12 @@ prb_interval find_largest_prb_interval_without_pucch(const pucch_resource_builde
 /// \param user_params parameters passed by the user for the generation the PUCCH resource list.
 /// \param bwp_size size of the BWP in RBs.
 /// \param dedicated_pucch_rb_start Number of PRBs at each BWP edge reserved before the dedicated PUCCH resources.
-/// \param is_long_prach whether the PRACH uses long preambles.
+/// \param nof_prach_guardband_rbs Number of RBs the scheduler reserves as guardband on each side of the PRACH.
 /// \return PRACH frequency start.
 unsigned compute_prach_frequency_start(const pucch_resource_builder_params& user_params,
                                        unsigned                             bwp_size,
                                        unsigned                             dedicated_pucch_rb_start,
-                                       bool                                 is_long_prach);
+                                       unsigned                             nof_prach_guardband_rbs);
 
 /// \brief Compute the number of PUCCH resources that are used for SR and CSI.
 ///

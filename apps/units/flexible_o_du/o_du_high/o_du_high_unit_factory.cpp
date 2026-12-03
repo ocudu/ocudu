@@ -25,6 +25,8 @@
 #include "ocudu/du/du_update_config_helpers.h"
 #include "ocudu/e2/e2_du_metrics_connector.h"
 #include "ocudu/ocudulog/ocudulog.h"
+#include "ocudu/ran/prach/prach_frequency_mapping.h"
+#include "ocudu/ran/prach/prach_preamble_information.h"
 #include "ocudu/scheduler/config/pucch_resource_generator.h"
 
 using namespace ocudu;
@@ -236,40 +238,59 @@ static application_unit_commands create_application_unit_commands(
 /// \brief Validates the derived parameters of the given DU cells.
 ///
 /// Reports through the given logger and STDOUT when the PRACH opportunities overlap with the PUCCH resources.
-static void validate_derived_du_params(span<const odu::du_cell_config> cells, ocudulog::basic_logger& logger)
+static void validate_derived_du_params(span<const odu::du_cell_config> cells,
+                                       unsigned                        nof_prach_guardband_rbs,
+                                       ocudulog::basic_logger&         logger)
 {
   for (const auto& cell_cfg : cells) {
     const rach_config_common& rach_cfg = cell_cfg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common.value();
+    const auto&               ul_bwp   = cell_cfg.ran.ul_cfg_common.init_ul_bwp.generic_params;
 
     frequency_range freq_range = band_helper::get_freq_range(cell_cfg.ran.dl_carrier.band);
     duplex_mode     dplx_mode  = band_helper::get_duplex_mode(cell_cfg.ran.dl_carrier.band);
 
     const auto prach_cfg = prach_configuration_get(freq_range, dplx_mode, rach_cfg.rach_cfg_generic.prach_config_index);
+    const prach_preamble_information info =
+        is_long_preamble(prach_cfg.format)
+            ? get_prach_preamble_long_info(prach_cfg.format)
+            : get_prach_preamble_short_info(prach_cfg.format, to_ra_subcarrier_spacing(ul_bwp.scs), false);
+    const unsigned prach_nof_prbs = prach_frequency_mapping_get(info.scs, ul_bwp.scs).nof_rb_ra;
 
-    const unsigned bwp_size                 = cell_cfg.ran.ul_cfg_common.init_ul_bwp.generic_params.crbs.length();
+    const unsigned bwp_size                 = ul_bwp.crbs.length();
     const unsigned dedicated_pucch_rb_start = config_helpers::get_dedicated_pucch_rb_start(
         cell_cfg.ran.init_bwp.pucch.resources,
         cell_cfg.ran.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common,
         bwp_size);
-    prb_interval prb_interval_no_pucch = config_helpers::find_largest_prb_interval_without_pucch(
+    const prb_interval prb_interval_no_pucch = config_helpers::find_largest_prb_interval_without_pucch(
         cell_cfg.ran.init_bwp.pucch.resources, bwp_size, dedicated_pucch_rb_start);
 
-    // This is to preserve a guardband between the PUCCH and PRACH.
-    const unsigned pucch_to_prach_guardband = is_long_preamble(prach_cfg.format) ? 0U : 3U;
-
-    if (rach_cfg.rach_cfg_generic.msg1_frequency_start < prb_interval_no_pucch.start() + pucch_to_prach_guardband) {
-      fmt::print("Warning: With the given prach_frequency_start={}, the PRACH opportunities overlap with the PUCCH "
-                 "resources/guardband in prbs=[0, {}). Some interference between PUCCH and PRACH should be "
-                 "expected\n",
-                 rach_cfg.rach_cfg_generic.msg1_frequency_start,
-                 prb_interval_no_pucch.start() + pucch_to_prach_guardband);
-
-      logger.warning(
-          "With the given prach_frequency_start={}, the PRACH opportunities overlap with the PUCCH resources/guardband "
-          "in prbs=[0, {}). Some interference between PUCCH and PRACH should be expected",
-          rach_cfg.rach_cfg_generic.msg1_frequency_start,
-          prb_interval_no_pucch.start() + pucch_to_prach_guardband);
+    const unsigned prach_start = rach_cfg.rach_cfg_generic.msg1_frequency_start;
+    const unsigned prach_stop  = prach_start + rach_cfg.rach_cfg_generic.msg1_fdm * prach_nof_prbs;
+    if (prach_start >= prb_interval_no_pucch.start() + nof_prach_guardband_rbs and
+        prach_stop + nof_prach_guardband_rbs <= prb_interval_no_pucch.stop()) {
+      continue;
     }
+
+    fmt::print(
+        "Warning: With the given prach_frequency_start={}, the PRACH opportunities in prbs=[{}, {}) and their "
+        "guardband of {} PRBs overlap with the PUCCH resources outside prbs=[{}, {}). The PUCCH resources in the "
+        "overlap cannot be allocated in the PRACH slots\n",
+        prach_start,
+        prach_start,
+        prach_stop,
+        nof_prach_guardband_rbs,
+        prb_interval_no_pucch.start(),
+        prb_interval_no_pucch.stop());
+    logger.warning(
+        "With the given prach_frequency_start={}, the PRACH opportunities in prbs=[{}, {}) and their "
+        "guardband of {} PRBs overlap with the PUCCH resources outside prbs=[{}, {}). The PUCCH resources in "
+        "the overlap cannot be allocated in the PRACH slots",
+        prach_start,
+        prach_start,
+        prach_stop,
+        nof_prach_guardband_rbs,
+        prb_interval_no_pucch.start(),
+        prb_interval_no_pucch.stop());
   }
 }
 
@@ -278,7 +299,8 @@ o_du_high_unit ocudu::make_o_du_high_unit(const o_du_high_unit_config&       o_d
 {
   // Generate the DU high configuration and validate its derived parameters.
   odu::du_high_configuration du_hi_cfg = generate_du_high_config(o_du_high_unit_cfg.du_high_cfg.config);
-  validate_derived_du_params(du_hi_cfg.ran.cells, dependencies.du_logger);
+  validate_derived_du_params(
+      du_hi_cfg.ran.cells, du_hi_cfg.ran.sched_cfg.ra.nof_prach_guardbands_rbs, dependencies.du_logger);
 
   // Create the DU high metrics.
   o_du_high_metrics metrics = build_o_du_high_metrics(o_du_high_unit_cfg, dependencies);

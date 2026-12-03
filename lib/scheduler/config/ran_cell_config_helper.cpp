@@ -20,6 +20,7 @@
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
 #include "ocudu/scheduler/config/pucch_guardbands.h"
 #include "ocudu/scheduler/config/pucch_resource_generator.h"
+#include "ocudu/scheduler/config/scheduler_expert_config.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
 #include "ocudu/scheduler/config/time_domain_resource_helper.h"
 #include "ocudu/scheduler/result/dmrs_info.h"
@@ -379,7 +380,7 @@ static unsigned compute_default_msg1_frequency_start(const ran_cell_config& cfg)
   const int        last_pucch_prb = pucch_prbs.find_highest(0, bwp_size / 2, true);
 
   // Guardband between the PUCCH and the short PRACH formats.
-  const unsigned guardband = ul_bwp.rach_cfg_common->is_prach_root_seq_index_l839 ? 0U : 3U;
+  const unsigned guardband = scheduler_ra_expert_config{}.nof_prach_guardbands_rbs;
   return static_cast<unsigned>(last_pucch_prb + 1) + guardband;
 }
 

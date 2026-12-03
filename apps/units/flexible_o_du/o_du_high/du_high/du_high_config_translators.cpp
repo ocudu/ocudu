@@ -1238,7 +1238,7 @@ std::vector<odu::du_cell_config> ocudu::generate_du_cell_config(const du_high_un
       const unsigned dedicated_pucch_rb_start = config_helpers::get_dedicated_pucch_rb_start(
           du_pucch_cfg, out_cell.ran.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common, bwp_size);
       rach_cfg.rach_cfg_generic.msg1_frequency_start = config_helpers::compute_prach_frequency_start(
-          du_pucch_cfg, bwp_size, dedicated_pucch_rb_start, is_long_prach);
+          du_pucch_cfg, bwp_size, dedicated_pucch_rb_start, base_cell.prach_cfg.nof_prach_guardbands_rbs);
     }
 
     // Slicing configuration.

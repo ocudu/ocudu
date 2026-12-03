@@ -785,15 +785,13 @@ static check_outcome check_prach_config(const du_cell_config& cell_cfg)
       cell_cfg.ran.init_bwp.pucch.resources, bwp_size, dedicated_pucch_rb_start);
 
   // This is to preserve a guardband between the PUCCH and PRACH.
-  const unsigned pucch_to_prach_guardband = is_long_preamble(prach_cfg.format) ? 0U : 3U;
-
-  CHECK_TRUE(prach_prb_stop + pucch_to_prach_guardband <= prb_interval_no_pucch.stop(),
+  CHECK_TRUE(prach_prb_stop <= prb_interval_no_pucch.stop(),
              "With the given prach_frequency_start={}, the PRACH opportunities in prbs=[{}, {}) overlap with the PUCCH "
-             "resources/guardband in PRBs=[{}, {})",
+             "resources in PRBs=[{}, {})",
              rach_cfg.rach_cfg_generic.msg1_frequency_start,
              rach_cfg.rach_cfg_generic.msg1_frequency_start,
              prach_prb_stop,
-             prb_interval_no_pucch.stop() - pucch_to_prach_guardband,
+             prb_interval_no_pucch.stop(),
              cell_cfg.ran.ul_cfg_common.init_ul_bwp.generic_params.crbs.length());
 
   return {};
