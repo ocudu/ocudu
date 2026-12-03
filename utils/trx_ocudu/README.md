@@ -50,20 +50,20 @@ And finally, the UE's RF configuration shall be:
   },
 ```
 
-## Connection role
+## Socket connections
 
-The optional `zmq_role` parameter selects which side opens the TCP connections. It applies to every port of the side
-that sets it:
+The optional `tx_connection` and `rx_connection` parameters select whether the transmit and the receive sockets bind
+their addresses or connect to the peer. Each applies to every port of the side that sets it:
 
-| `zmq_role`         | Transmit socket | Receive socket |
-| ------------------ | --------------- | -------------- |
-| `legacy` (default) | binds           | connects       |
-| `listen`           | binds           | binds          |
-| `connect`          | connects        | connects       |
+| Parameter       | Values            | Default   |
+| --------------- | ----------------- | --------- |
+| `tx_connection` | `bind`, `connect` | `bind`    |
+| `rx_connection` | `bind`, `connect` | `connect` |
 
-The gNB takes the role in `ru_sdr.device_args` and the UE in `rf_driver`. Both sides must form one of the pairs below.
-Any other pair leaves a port that both sides bind or both sides connect, and that port never carries samples. No error
-is printed. The examples use one port on each side.
+The gNB takes the same keys in `ru_sdr.device_args` and the UE in `rf_driver`. Each port needs one side that binds and
+one side that connects, so the transmit socket of one side and the receive socket of the other must take opposite
+values. A port that both sides bind or both sides connect never carries samples, and no error is printed. The examples
+use one port on each side.
 
 The gNB and the UE each bind one port and connect to the other. This is the default, and the configuration above:
 
@@ -86,7 +86,7 @@ The gNB binds both ports and the UE opens both connections, for example when onl
 ```yaml
 ru_sdr:
   device_driver: zmq
-  device_args: tx_port=tcp://*:5000,rx_port=tcp://*:6000,zmq_role=listen
+  device_args: tx_port=tcp://*:5000,rx_port=tcp://*:6000,rx_connection=bind
 ```
 
 ```cfg
@@ -94,7 +94,7 @@ ru_sdr:
     name: "ocudu",
     tx_port0: "tcp://<gNB address>:6000",
     rx_port0: "tcp://<gNB address>:5000",
-    zmq_role: "connect",
+    tx_connection: "connect",
   },
 ```
 
@@ -103,7 +103,7 @@ The UE binds both ports and the gNB opens both connections:
 ```yaml
 ru_sdr:
   device_driver: zmq
-  device_args: tx_port=tcp://<UE address>:5000,rx_port=tcp://<UE address>:6000,zmq_role=connect
+  device_args: tx_port=tcp://<UE address>:5000,rx_port=tcp://<UE address>:6000,tx_connection=connect
 ```
 
 ```cfg
@@ -111,9 +111,11 @@ ru_sdr:
     name: "ocudu",
     tx_port0: "tcp://*:6000",
     rx_port0: "tcp://*:5000",
-    zmq_role: "listen",
+    rx_connection: "bind",
   },
 ```
 
-An invalid or repeated `zmq_role` stops the gNB at configuration validation and makes the UE fail to start its session.
-A connecting port with a wildcard host, such as `tcp://*:5000`, also stops the gNB at configuration validation.
+An invalid or repeated `tx_connection` or `rx_connection` stops the gNB at configuration validation and makes the UE
+fail to start its session. The gNB also checks each port address at configuration validation. It accepts `tcp://` with
+a host and a port from 1 to 65535, and `ipc://` with a path. The wildcard host of `tcp://*:5000` and the wildcard path
+of `ipc://*` are only accepted on a socket that binds.
