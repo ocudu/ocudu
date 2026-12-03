@@ -74,10 +74,13 @@ struct cuda_device_description {
 /// milliseconds. A caller that asks on a start-up path, or asks more than once, should cache the
 /// answer rather than ask again.
 ///
-/// A failed query latches an error on the CUDA context, and this function also reads that error
-/// away so that it does not surface at an unrelated call. It discards an error which the caller
-/// latched and has not read yet as well, so a caller that reads cudaGetLastError() itself reads it
-/// before asking.
+/// A failed query latches an error on the CUDA context, and this function reads that error away so
+/// that it does not surface at an unrelated call. The CUDA runtime keeps 1 error per thread, so
+/// that read takes an error the caller latched earlier and has not read with it.
+///
+/// A query that succeeds reads nothing away and leaves such an error where it was. A caller that
+/// reads cudaGetLastError() itself therefore reads it before asking, rather than counting on this
+/// function to leave it or to take it.
 ///
 /// \return A description of the device or a phrase naming what prevents CUDA from being used,
 /// written to read after "but".
