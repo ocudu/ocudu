@@ -172,6 +172,13 @@ public:
   //
   // SDU/PDU handlers
   //
+
+  /// \brief Receive an SDU from the upper layers, apply encryption
+  /// and integrity protection and pass the resulting PDU
+  /// to the lower layers.
+  ///
+  /// \param sdu Buffer that hold the SDU from higher layers.
+  /// \ref TS 38.323 section 5.2.1: Transmit operation
   void handle_sdu(byte_buffer buf) override;
   void handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> sn = std::nullopt) override;
 
@@ -316,7 +323,11 @@ private:
   bool suspended        = false;
   bool resume_requested = false;
 
-  enum class target_forwarding_st { not_forwarding, buffering, forwarding } target_fwd_st;
+  enum class target_forwarding_st {
+    not_forwarding,
+    buffering,
+    forwarding
+  } target_fwd_st = target_forwarding_st::not_forwarding;
 
   ring_buffer<byte_buffer> sdu_buffer{2048};
 
@@ -327,8 +338,12 @@ private:
   ring_buffer<forward_sdu_info> forward_buffer{2048};
   bool                          fwd_state_updated = false;
 
+  /// Implementation of the handle_sdu() function. Avoids metrics being counted twice when flushing buffers.
+  void handle_sdu_impl(byte_buffer buf);
+  /// Implementation of the handle_forwareded_sdu() function. Avoids metrics being counted twice when flushing buffers.
+  void handle_forwarded_sdu_impl(byte_buffer buf, std::optional<uint32_t> sn = std::nullopt);
   /// Common code for both forwarded SDUs and regular SDUs.
-  void handle_sdu_impl(byte_buffer sdu, std::optional<uint32_t> pdu_count);
+  void handle_sdu_common(byte_buffer sdu, std::optional<uint32_t> pdu_count);
 
   /// Apply ciphering and integrity protection to SDU+header buffer.
   /// It will pass this buffer to the crypto engine for parallization.

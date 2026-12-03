@@ -154,7 +154,7 @@ void pdcp_entity_tx::end_buffering()
   while (not sdu_buffer.empty()) {
     byte_buffer buf = std::move(sdu_buffer.top());
     sdu_buffer.pop();
-    handle_sdu(std::move(buf));
+    handle_sdu_impl(std::move(buf));
   }
 }
 
@@ -214,15 +214,14 @@ manual_event_flag& pdcp_entity_tx::crypto_awaitable()
   return token_mngr.get_awaitable();
 }
 
-/// \brief Receive an SDU from the upper layers, apply encryption
-/// and integrity protection and pass the resulting PDU
-/// to the lower layers.
-///
-/// \param sdu Buffer that hold the SDU from higher layers.
-/// \ref TS 38.323 section 5.2.1: Transmit operation
 void pdcp_entity_tx::handle_sdu(byte_buffer buf)
 {
   metrics.add_sdus(1, buf.length());
+  handle_sdu_impl(std::move(buf));
+}
+
+void pdcp_entity_tx::handle_sdu_impl(byte_buffer buf)
+{
   logger.log_debug(buf.begin(), buf.end(), "TX SDU. sdu_len={}", buf.length());
 
   // Drop SDU if too large.
@@ -232,15 +231,6 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
 
   // Drop SDU if too large.
   if (OCUDU_UNLIKELY(drop_oversized_sdu(buf))) {
-    return;
-  }
-
-  // Drop SDUs above the maximum PDCP SDU size (TS 38.323 Sec. 4.3.1). The security engines size their buffers
-  // for PDUs built from SDUs within this limit.
-  if (OCUDU_UNLIKELY(buf.length() > PDCP_SDU_MAX_SIZE)) {
-    logger.log_warning(
-        "Dropping SDU. Cause: SDU too large. sdu_len={} max_sdu_len={}", buf.length(), PDCP_SDU_MAX_SIZE);
-    metrics.add_lost_sdus(1);
     return;
   }
 
@@ -256,12 +246,17 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
     return;
   }
 
-  handle_sdu_impl(std::move(buf), std::nullopt);
+  handle_sdu_common(std::move(buf), std::nullopt);
 }
 
 void pdcp_entity_tx::handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> forward_sn)
 {
   metrics.add_sdus(1, buf.length());
+  handle_forwarded_sdu_impl(std::move(buf), forward_sn);
+}
+
+void pdcp_entity_tx::handle_forwarded_sdu_impl(byte_buffer buf, std::optional<uint32_t> forward_sn)
+{
   if (not forward_sn) {
     logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={}", buf.length());
   } else {
@@ -309,14 +304,14 @@ void pdcp_entity_tx::handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_
       fwd_state_updated  = true;
       logger.log_debug("Updated PDCP from forwarded SDU. st=[{}]", st);
     }
-    handle_sdu_impl(std::move(buf), pdu_count);
+    handle_sdu_common(std::move(buf), pdu_count);
   } else {
     logger.log_debug("Forwarding SDU without COUNT");
-    handle_sdu_impl(std::move(buf), std::nullopt);
+    handle_sdu_common(std::move(buf), std::nullopt);
   }
 }
 
-void pdcp_entity_tx::handle_sdu_impl(byte_buffer buf, std::optional<uint32_t> fwd_count)
+void pdcp_entity_tx::handle_sdu_common(byte_buffer buf, std::optional<uint32_t> fwd_count)
 {
   trace_point                           tx_tp           = up_tracer.now();
   std::chrono::steady_clock::time_point time_of_arrival = std::chrono::steady_clock::now();
@@ -1688,6 +1683,12 @@ void pdcp_entity_tx::buffer_regular_sdu(byte_buffer buf)
 
 void pdcp_entity_tx::buffer_forwarded_sdu(byte_buffer buf, std::optional<uint32_t> sn)
 {
+  if (not sn) {
+    logger.log_debug(buf.begin(), buf.end(), "Buffering forwarded SDU. sdu_len={}", buf.length());
+  } else {
+    logger.log_debug(buf.begin(), buf.end(), "Buffering forwarded SDU. sdu_len={} sn={}", buf.length(), *sn);
+  }
+
   if (not forward_buffer.try_push(forward_sdu_info{std::move(buf), sn})) {
     if (cfg.custom.warn_on_drop) {
       logger.log_warning("Dropping forwarded SDU. SDU buffer is full");
@@ -1696,12 +1697,6 @@ void pdcp_entity_tx::buffer_forwarded_sdu(byte_buffer buf, std::optional<uint32_
     }
     metrics.add_lost_sdus(1);
     return;
-  }
-
-  if (not sn) {
-    logger.log_debug(buf.begin(), buf.end(), "Buffered forwarded SDU. sdu_len={}", buf.length());
-  } else {
-    logger.log_debug(buf.begin(), buf.end(), "Buffered forwarded SDU. sdu_len={} sn={}", buf.length(), *sn);
   }
 }
 
@@ -1755,7 +1750,7 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
   while (not forward_buffer.empty()) {
     forward_sdu_info fwd = std::move(forward_buffer.top());
     forward_buffer.pop();
-    handle_forwarded_sdu(std::move(fwd.buf), fwd.sn);
+    handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
   }
 }
 
@@ -1782,7 +1777,7 @@ void pdcp_entity_tx::stop_target_dl_forwarding()
   while (not sdu_buffer.empty()) {
     byte_buffer buf = std::move(sdu_buffer.top());
     sdu_buffer.pop();
-    handle_sdu(std::move(buf));
+    handle_sdu_impl(std::move(buf));
   }
 }
 
