@@ -38,7 +38,7 @@ protected:
                                bool                                                        auto_feedback = false,
                                cell_config_builder_profiles::tdd_pattern_profile_fr1_30khz tdd_pattern =
                                    cell_config_builder_profiles::tdd_pattern_profile_fr1_30khz::DDDDDDDSUU,
-                               std::optional<slot_point> start_slot = std::nullopt) :
+                               std::optional<uint8_t> min_k1 = std::nullopt) :
     scheduler_test_simulator(scheduler_test_sim_config{.sched_cfg =
                                                            [sinr_rep_threshold, initial_ul_sinr, force_rep]() {
                                                              auto expert_cfg =
@@ -54,13 +54,15 @@ protected:
                                                              expert_cfg.ue.pusch_crb_limits = {10, 40};
                                                              return expert_cfg;
                                                            }(),
-                                                       .max_scs    = subcarrier_spacing::kHz30,
-                                                       .auto_uci   = auto_feedback,
-                                                       .auto_crc   = auto_feedback,
-                                                       .start_slot = start_slot})
+                                                       .max_scs  = subcarrier_spacing::kHz30,
+                                                       .auto_uci = auto_feedback,
+                                                       .auto_crc = auto_feedback})
   {
     params                      = cell_config_builder_profiles::create(duplex_mode::TDD);
     params.tdd_ul_dl_cfg_common = cell_config_builder_profiles::create_tdd_pattern(tdd_pattern);
+    if (min_k1.has_value()) {
+      params.min_k1 = *min_k1;
+    }
 
     // Add Cell.
     auto cell_req = sched_config_helper::make_default_sched_cell_configuration_request(params);
@@ -367,16 +369,16 @@ TEST_F(scheduler_pusch_repetition_fallback_test, when_no_bundle_fits_then_a_sing
 class scheduler_pusch_repetition_dai_test : public base_pusch_repetition_tester, public ::testing::Test
 {
 protected:
-  /// A pattern with three consecutive UL slots keeps the occasions of a bundle close enough together that several of
-  /// them fall within the k1 range over which the DL allocations book their HARQ-ACK PUCCHs. Which slots those are
-  /// depends on where the periodic SR/CSI opportunities fall, so the simulation starts at a fixed slot.
+  /// A pattern with three consecutive UL slots places the first occasions of a bundle in consecutive slots. With a
+  /// minimum k1 one above k2, the PDSCH sent with the DCI of a bundle reports its HARQ-ACK on the second occasion, and
+  /// the earlier PDSCHs on the first one.
   scheduler_pusch_repetition_dai_test() :
     base_pusch_repetition_tester(10.0F,
                                  20.0,
                                  /*force_rep=*/true,
                                  /*auto_feedback=*/true,
                                  cell_config_builder_profiles::tdd_pattern_profile_fr1_30khz::DDDDDDSUUU,
-                                 slot_point{subcarrier_spacing::kHz30, 30})
+                                 /*min_k1=*/5)
   {
   }
 
