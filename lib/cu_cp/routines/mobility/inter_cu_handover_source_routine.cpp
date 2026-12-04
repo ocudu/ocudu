@@ -211,15 +211,26 @@ bool inter_cu_handover_source_routine::fill_status_transfer()
         if (drb_ctx == pdu_session_ctx.drbs.end()) {
           return false;
         }
+        /// TODO status transfer should not be done in UM bearers.
+        /// Set it to 0 if UM, for now.
         cu_cp_drbs_subject_to_status_transfer_item drb_item;
         drb_item.drb_id                     = drb_modified.drb_id;
         drb_item.drb_status_dl.sn_size      = drb_ctx->second.pdcp_cfg.tx.sn_size;
-        drb_item.drb_status_dl.dl_count.hfn = drb_modified.pdcp_sn_status_info->pdcp_status_transfer_dl.hfn;
-        drb_item.drb_status_dl.dl_count.sn  = drb_modified.pdcp_sn_status_info->pdcp_status_transfer_dl.pdcp_sn;
+        drb_item.drb_status_dl.dl_count.hfn = drb_ctx->second.pdcp_cfg.rlc_mode == pdcp_rlc_mode::am
+                                                  ? drb_modified.pdcp_sn_status_info->pdcp_status_transfer_dl.hfn
+                                                  : 0;
+        drb_item.drb_status_dl.dl_count.sn  = drb_ctx->second.pdcp_cfg.rlc_mode == pdcp_rlc_mode::am
+                                                  ? drb_modified.pdcp_sn_status_info->pdcp_status_transfer_dl.pdcp_sn
+                                                  : 0;
         drb_item.drb_status_ul.sn_size      = drb_ctx->second.pdcp_cfg.rx.sn_size;
-        drb_item.drb_status_ul.ul_count.hfn = drb_modified.pdcp_sn_status_info->pdcp_status_transfer_ul.count_value.hfn;
+        drb_item.drb_status_ul.ul_count.hfn =
+            drb_ctx->second.pdcp_cfg.rlc_mode == pdcp_rlc_mode::am
+                ? drb_modified.pdcp_sn_status_info->pdcp_status_transfer_ul.count_value.hfn
+                : 0;
         drb_item.drb_status_ul.ul_count.sn =
-            drb_modified.pdcp_sn_status_info->pdcp_status_transfer_ul.count_value.pdcp_sn;
+            drb_ctx->second.pdcp_cfg.rlc_mode == pdcp_rlc_mode::am
+                ? drb_modified.pdcp_sn_status_info->pdcp_status_transfer_ul.count_value.pdcp_sn
+                : 0;
         status_transfer.drbs_subject_to_status_transfer_list.emplace(drb_modified.drb_id, drb_item);
       }
     }
