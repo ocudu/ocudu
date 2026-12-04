@@ -240,7 +240,8 @@ void pdcp_entity_tx::handle_sdu_impl(byte_buffer buf)
     upper_cn.on_resume_required();
   }
 
-  if (target_fwd_st == target_forwarding_st::buffering || target_fwd_st == target_forwarding_st::forwarding) {
+  if (target_fwd_st == target_forwarding_st::buffering || target_fwd_st == target_forwarding_st::forwarding ||
+      target_fwd_st == target_forwarding_st::end_marker_without_st) {
     buffer_regular_sdu_while_forwarding(std::move(buf));
     return;
   }

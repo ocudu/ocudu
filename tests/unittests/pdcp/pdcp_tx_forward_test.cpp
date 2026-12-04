@@ -69,28 +69,28 @@ TEST_P(pdcp_tx_forward_test, when_forward_sdu_has_valid_sn_pdu_is_forwarded)
   // State the PDCP will be set to.
   pdcp_count_info fwd_count_info{.sn = 5, .hfn = 0};
 
-  // Write 3 forwarded SDUs.
+  // Write forwarded SDUs.
   uint32_t n_fwd_pdus = 3;
   for (uint32_t i = 0; i < n_fwd_pdus; i++) {
     byte_buffer sdu = byte_buffer::create(sdu1).value();
     pdcp_tx->handle_forwarded_sdu(std::move(sdu), i);
   }
 
-  // Write 3 forwarded SDUs with invalid SNs.
+  // Write forwarded SDUs with invalid SNs.
   uint32_t n_invalid_fwd_pdus = 3;
   for (uint32_t i = fwd_count_info.sn; i < fwd_count_info.sn + n_invalid_fwd_pdus; i++) {
     byte_buffer sdu = byte_buffer::create(sdu1).value();
     pdcp_tx->handle_forwarded_sdu(std::move(sdu), i);
   }
 
-  // Write 5 SDUs forwarded from the target, without a SN.
+  // Write SDUs forwarded from the target, without a SN.
   uint32_t n_fwd_pdus_without_sn = 5;
   for (uint32_t i = 0; i < n_fwd_pdus_without_sn; i++) {
     byte_buffer sdu = byte_buffer::create(sdu1).value();
     pdcp_tx->handle_forwarded_sdu(std::move(sdu), std::nullopt);
   }
 
-  // Write 5 SDUs forwarded from the target.
+  // Write SDUs arriving from the NG-U.
   uint32_t n_ngu_pdus = 5;
   for (uint32_t i = 0; i < n_ngu_pdus; i++) {
     byte_buffer sdu = byte_buffer::create(sdu1).value();
@@ -178,6 +178,13 @@ TEST_P(pdcp_tx_forward_test, when_end_marker_arrives_before_pdcp_state_sdus_are_
   // Receive end-marker. Nothing should be flushed as the state has not been set yet.
   pdcp_tx->stop_target_dl_forwarding();
 
+  // Write SDUs from the UPF after end-marker.
+  uint32_t n_ngu_pdus_after_end_marker = 2;
+  for (uint32_t i = 0; i < n_ngu_pdus_after_end_marker; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_sdu(std::move(sdu));
+  }
+
   wait_pending_crypto();
   worker.run_pending_tasks();
 
@@ -194,8 +201,10 @@ TEST_P(pdcp_tx_forward_test, when_end_marker_arrives_before_pdcp_state_sdus_are_
   // We comput the size of the TX window as TX_NEXT - TX_NEXT_ACK.
   // This is should be the COUNT that was set, plus the SDUs without SN that were forwarded and the NG-U SDUs that were
   // received.
-  FLUSH_AND_ASSERT_EQ(fwd_count_info.sn + n_fwd_pdus_without_sn + n_ngu_pdus, pdcp_tx->nof_pdus_in_window());
-  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_fwd_pdus + n_fwd_pdus_without_sn + n_ngu_pdus);
+  FLUSH_AND_ASSERT_EQ(fwd_count_info.sn + n_fwd_pdus_without_sn + n_ngu_pdus + n_ngu_pdus_after_end_marker,
+                      pdcp_tx->nof_pdus_in_window());
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(),
+                      n_fwd_pdus + n_fwd_pdus_without_sn + n_ngu_pdus + n_ngu_pdus_after_end_marker);
 
   EXPECT_EQ(test_spy.get_warning_counter(), 0);
   EXPECT_EQ(test_spy.get_error_counter(), 0);
