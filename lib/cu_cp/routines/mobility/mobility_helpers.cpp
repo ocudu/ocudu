@@ -260,6 +260,25 @@ bool ocudu::ocucp::handle_bearer_context_modification_response(
   return bearer_context_modification_response.success;
 }
 
+std::optional<std::chrono::milliseconds> ocudu::ocucp::get_t304_from_cho_rrc_recfg(const byte_buffer& packed_rrc_recfg)
+{
+  asn1::rrc_nr::rrc_recfg_s rrc_recfg;
+  asn1::cbit_ref            bref(packed_rrc_recfg);
+  if (asn1::unpack(rrc_recfg, bref) != asn1::OCUDUASN_SUCCESS or
+      rrc_recfg.crit_exts.type() != asn1::rrc_nr::rrc_recfg_s::crit_exts_c_::types_opts::rrc_recfg or
+      not rrc_recfg.crit_exts.rrc_recfg().non_crit_ext_present) {
+    return std::nullopt;
+  }
+
+  asn1::rrc_nr::cell_group_cfg_s cell_group_cfg;
+  asn1::cbit_ref                 bref2(rrc_recfg.crit_exts.rrc_recfg().non_crit_ext.master_cell_group);
+  if (asn1::unpack(cell_group_cfg, bref2) != asn1::OCUDUASN_SUCCESS or not cell_group_cfg.sp_cell_cfg_present or
+      not cell_group_cfg.sp_cell_cfg.recfg_with_sync_present) {
+    return std::nullopt;
+  }
+  return std::chrono::milliseconds{cell_group_cfg.sp_cell_cfg.recfg_with_sync.t304.to_number()};
+}
+
 unsigned ocudu::ocucp::cancel_cho_candidates(cu_cp_ue&                          source_ue,
                                              ue_manager&                        ue_mng,
                                              xnap_repository*                   xnap_db,

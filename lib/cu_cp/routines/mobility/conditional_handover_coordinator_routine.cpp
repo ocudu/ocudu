@@ -9,6 +9,7 @@
 #include "../../ue_manager/ue_manager_impl.h"
 #include "conditional_handover_reconfiguration_routine.h"
 #include "intra_cu_handover_routine.h"
+#include "mobility_helpers.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/xnap/xnap_handover.h"
 
@@ -79,6 +80,7 @@ std::vector<async_task<cu_cp_cho_candidate>> conditional_handover_coordinator_ro
       if (ho_result.success && ho_result.cho_preparation_result.has_value()) {
         cand.target_ue_index             = ho_result.cho_preparation_result->target_ue_index;
         cand.prepared_rrc_recfg          = std::move(ho_result.cho_preparation_result->packed_rrc_recfg);
+        cand.t304                        = get_t304_from_cho_rrc_recfg(cand.prepared_rrc_recfg);
         cand.rrc_reconfig_transaction_id = ho_result.cho_preparation_result->transaction_id;
         cand.bearer_context_mod_request.ng_ran_bearer_context_mod_request =
             std::move(ho_result.cho_preparation_result->ng_ran_bearer_context_mod_request);
@@ -175,6 +177,7 @@ std::vector<async_task<cu_cp_cho_candidate>> conditional_handover_coordinator_ro
       CORO_AWAIT_VALUE(resp, xnap->handle_handover_request_required(ho_request));
       if (resp.success) {
         cand.prepared_rrc_recfg          = std::move(resp.packed_rrc_recfg);
+        cand.t304                        = get_t304_from_cho_rrc_recfg(cand.prepared_rrc_recfg);
         cand.rrc_reconfig_transaction_id = resp.rrc_transaction_id;
         cand.peer_xnap_ue_id             = resp.peer_xnap_ue_id;
       }

@@ -93,6 +93,8 @@ struct cu_cp_cho_candidate {
   std::optional<xnc_peer_index_t> xnc_index;
   /// Target XNAP UE ID returned in HO Request Ack; needed for ConditionalHandoverCancel.
   peer_xnap_ue_id_t peer_xnap_ue_id = peer_xnap_ue_id_t::invalid;
+  /// T304 set by the target; empty if not found in its RRCReconfiguration.
+  std::optional<std::chrono::milliseconds> t304;
 
   /// \brief Returns true if this candidate targets a remote CU-CP (Xn-based CHO).
   bool is_inter_cu() const { return xnc_index.has_value(); }

@@ -85,7 +85,46 @@ ocudulog::basic_logger& test_logger()
   return ocudulog::fetch_basic_logger("CU-CP");
 }
 
+/// Packs a CHO candidate RRCReconfiguration, with a reconfigurationWithSync carrying the given T304 if any.
+byte_buffer pack_cho_rrc_recfg(std::optional<asn1::rrc_nr::recfg_with_sync_s::t304_e_> t304)
+{
+  asn1::rrc_nr::cell_group_cfg_s cell_group_cfg;
+  if (t304.has_value()) {
+    cell_group_cfg.sp_cell_cfg_present                   = true;
+    cell_group_cfg.sp_cell_cfg.recfg_with_sync_present   = true;
+    cell_group_cfg.sp_cell_cfg.recfg_with_sync.new_ue_id = 0x4602;
+    cell_group_cfg.sp_cell_cfg.recfg_with_sync.t304      = *t304;
+  }
+  byte_buffer   packed_cell_group;
+  asn1::bit_ref cell_group_writer{packed_cell_group};
+  report_fatal_error_if_not(asn1::pack(cell_group_writer, cell_group_cfg) == asn1::OCUDUASN_SUCCESS,
+                            "Invalid cell group configuration");
+
+  asn1::rrc_nr::rrc_recfg_s rrc_recfg;
+  auto&                     ies      = rrc_recfg.crit_exts.set_rrc_recfg();
+  ies.non_crit_ext_present           = true;
+  ies.non_crit_ext.master_cell_group = std::move(packed_cell_group);
+
+  byte_buffer   result;
+  asn1::bit_ref writer{result};
+  report_fatal_error_if_not(asn1::pack(writer, rrc_recfg) == asn1::OCUDUASN_SUCCESS, "Invalid RRCReconfiguration");
+  return result;
+}
+
 } // namespace
+
+TEST(mobility_helpers_test, when_cho_rrc_recfg_has_reconfiguration_with_sync_then_t304_is_decoded)
+{
+  const byte_buffer packed = pack_cho_rrc_recfg(asn1::rrc_nr::recfg_with_sync_s::t304_opts::ms2000);
+
+  ASSERT_EQ(get_t304_from_cho_rrc_recfg(packed), std::chrono::milliseconds{2000});
+}
+
+TEST(mobility_helpers_test, when_cho_rrc_recfg_has_no_reconfiguration_with_sync_then_no_t304_is_decoded)
+{
+  ASSERT_FALSE(get_t304_from_cho_rrc_recfg(pack_cho_rrc_recfg(std::nullopt)).has_value());
+  ASSERT_FALSE(get_t304_from_cho_rrc_recfg(byte_buffer{}).has_value());
+}
 
 TEST(mobility_helpers_test, when_as_config_contains_meas_config_then_it_is_decoded)
 {

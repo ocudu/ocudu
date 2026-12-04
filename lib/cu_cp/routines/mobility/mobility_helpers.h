@@ -55,6 +55,10 @@ bool handle_bearer_context_modification_response(
     up_config_update&                                next_config,
     const ocudulog::basic_logger&                    logger);
 
+/// \brief Gets T304 from the plain RRCReconfiguration prepared for a CHO candidate.
+/// \return T304, or std::nullopt if the message has no reconfigurationWithSync.
+std::optional<std::chrono::milliseconds> get_t304_from_cho_rrc_recfg(const byte_buffer& packed_rrc_recfg);
+
 /// \brief Cancel each non-winning CHO candidate. Intra-CU candidates have their RRC reconfiguration transaction
 /// cancelled so the waiting target routine self-releases. Inter-CU candidates are cancelled via Xn when xnap_db is
 /// provided. Candidates with invalid ue_index and candidates aliasing the source UE are always skipped.

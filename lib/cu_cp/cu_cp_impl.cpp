@@ -2342,10 +2342,13 @@ bool cu_cp_impl::handle_cho_source_radio_link_failure(const cu_cp_ue_context_rel
     return false;
   }
 
-  // Preparing an intra-CU candidate stores its T304 here. Longest T304 (TS 38.331 section 6.3.2) when unknown.
+  // Longest T304 among the candidates; the longest allowed (TS 38.331 section 6.3.2) when unknown.
   static constexpr std::chrono::milliseconds max_t304{10000};
   const rrc_timers_t&                        ue_timers = ue->get_rrc_ue()->get_cell_context().timers;
-  const std::chrono::milliseconds            t304      = ue_timers.t304.value_or(max_t304);
+  std::chrono::milliseconds                  t304{0};
+  for (const auto& candidate : cho_ctx.candidates) {
+    t304 = std::max(t304, candidate.t304.value_or(max_t304));
+  }
 
   // A UE that executed the CHO goes silent and may still reach a candidate within T304, retry one within T311 under a
   // fresh T304, or reestablish within T311 + T301 (TS 38.331 section 5.3.5.8.3). The DU already waited t310 + t311.
