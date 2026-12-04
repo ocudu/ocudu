@@ -2267,13 +2267,20 @@ static bool validate_cell_unit_config(const du_high_unit_cell_config& config)
 /// Validates the given list of cell application configuration. Returns true on success, otherwise false.
 static bool validate_cells_unit_config(span<const du_high_unit_cell_config> config, const gnb_id_t& gnb_id)
 {
-  tac_t tac = config[0].cell.tac;
+  tac_t          tac                      = config[0].cell.tac;
+  const unsigned nof_prach_guardbands_rbs = config[0].cell.prach_cfg.nof_prach_guardbands_rbs;
   for (const auto& cell : config) {
     if (!validate_cell_unit_config(cell)) {
       return false;
     }
     if (cell.cell.tac != tac) {
       fmt::print("The TAC must be the same for all cells\n");
+      return false;
+    }
+
+    if (cell.cell.prach_cfg.nof_prach_guardbands_rbs != nof_prach_guardbands_rbs) {
+      fmt::print("The PRACH guardband (nof_prach_guardbands_rbs={}) must be the same for all cells\n",
+                 cell.cell.prach_cfg.nof_prach_guardbands_rbs);
       return false;
     }
 

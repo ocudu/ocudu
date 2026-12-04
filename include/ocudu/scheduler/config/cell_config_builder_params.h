@@ -10,6 +10,7 @@
 #include "ocudu/ran/pdcch/search_space.h"
 #include "ocudu/ran/ssb/ssb_properties.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
+#include "ocudu/scheduler/config/pucch_resource_builder_params.h"
 
 namespace ocudu {
 
@@ -56,6 +57,8 @@ struct cell_config_builder_params {
   std::optional<subcarrier_spacing> scs_ssb;
   /// Whether UL frequency shift of 7.5 kHz is enabled.
   bool freq_shift_7p5khz = false;
+  /// \brief PUCCH resources of the cell. If not set, the default PUCCH resources are used.
+  std::optional<pucch_resource_builder_params> pucch_resources;
 
   /// \brief Helper builder method to auto-derive dependent parameters, namely band, SSB SCS,
   /// offset-to-pointA, k_SSB and coreset0 index.

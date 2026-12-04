@@ -13,6 +13,7 @@
 #include "ocudu/du/du_cell_config_validation.h"
 #include "ocudu/pcap/mac_pcap.h"
 #include "ocudu/ran/sib/system_info_config.h"
+#include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -21,6 +22,9 @@ using namespace odu;
 // Global variables for PCAP support, required by du_manager_converters.
 bool             g_enable_pcap = false;
 ocudu::mac_pcap* g_pcap        = nullptr;
+
+/// Scheduler expert configuration of the DU, with its default values.
+static const scheduler_expert_config default_sched_cfg = config_helpers::make_default_scheduler_expert_config();
 
 /// A cell provisioned for an ETWS primary notification, with no content configured for it -- i.e. it stays dormant
 /// until a Write-Replace Warning provides one.
@@ -270,14 +274,14 @@ TEST(asn1_sib1_sched_info_test, warning_sib_mapped_to_an_si_scheduling_info_entr
   du_cell_config cell_cfg = make_cell_config_with_dormant_pws_si_message();
   cell_cfg.si.si_config->si_sched_info.push_back(si_message_sched_info{{sib_type::sib6}, 32});
 
-  ASSERT_FALSE(is_du_cell_config_valid(cell_cfg).has_value());
+  ASSERT_FALSE(is_du_cell_config_valid(cell_cfg, default_sched_cfg).has_value());
 }
 
 TEST(asn1_sib1_sched_info_test, cell_provisioned_for_a_warning_with_no_other_si_message_is_accepted)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-5", "CU-GEN-1");
 
-  ASSERT_TRUE(is_du_cell_config_valid(make_cell_config_with_dormant_pws_si_message()).has_value());
+  ASSERT_TRUE(is_du_cell_config_valid(make_cell_config_with_dormant_pws_si_message(), default_sched_cfg).has_value());
 }
 
 int main(int argc, char** argv)
@@ -329,22 +333,22 @@ TEST(asn1_sib1_sched_info_test, redcap_broadcast_is_opt_in)
 TEST(asn1_sib1_sched_info_test, redcap_rejects_carriers_or_initial_bwps_above_20_mhz)
 {
   const auto valid = make_redcap_cell();
-  ASSERT_TRUE(is_du_cell_config_valid(valid).has_value());
+  ASSERT_TRUE(is_du_cell_config_valid(valid, default_sched_cfg).has_value());
   auto cfg           = valid;
   cfg.redcap.enabled = false;
-  EXPECT_TRUE(is_du_cell_config_valid(cfg).has_value());
+  EXPECT_TRUE(is_du_cell_config_valid(cfg, default_sched_cfg).has_value());
   cfg                           = valid;
   cfg.ran.dl_carrier.carrier_bw = bs_channel_bandwidth::MHz40;
-  EXPECT_FALSE(is_du_cell_config_valid(cfg).has_value());
+  EXPECT_FALSE(is_du_cell_config_valid(cfg, default_sched_cfg).has_value());
   cfg                           = valid;
   cfg.ran.ul_carrier.carrier_bw = bs_channel_bandwidth::MHz40;
-  EXPECT_FALSE(is_du_cell_config_valid(cfg).has_value());
+  EXPECT_FALSE(is_du_cell_config_valid(cfg, default_sched_cfg).has_value());
   cfg                                                   = valid;
   cfg.ran.dl_cfg_common.init_dl_bwp.generic_params.crbs = crb_interval(0, 106);
-  EXPECT_FALSE(is_du_cell_config_valid(cfg).has_value());
+  EXPECT_FALSE(is_du_cell_config_valid(cfg, default_sched_cfg).has_value());
   cfg                                                   = valid;
   cfg.ran.ul_cfg_common.init_ul_bwp.generic_params.crbs = crb_interval(0, 106);
-  EXPECT_FALSE(is_du_cell_config_valid(cfg).has_value());
+  EXPECT_FALSE(is_du_cell_config_valid(cfg, default_sched_cfg).has_value());
 }
 
 TEST(asn1_sib1_sched_info_test, redcap_barring_and_reselection_choices_are_encoded)

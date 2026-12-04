@@ -689,10 +689,139 @@ static void fill_si_acquisition_info(si_acquisition_info& si, const du_high_unit
   si.ue_timers_and_constants.t304 = std::chrono::milliseconds(cli_cfg.sib_cfg.ue_timers_and_constants.t304);
 }
 
+static scheduler_expert_config generate_scheduler_expert_config(const du_high_unit_config& config)
+{
+  scheduler_expert_config out_cfg = config_helpers::make_default_scheduler_expert_config();
+
+  const du_high_unit_base_cell_config& cell = config.cells_cfg.front().cell;
+
+  // UE parameters.
+  const du_high_unit_pdsch_config&     pdsch                = cell.pdsch_cfg;
+  const du_high_unit_pdcch_config&     pdcch                = cell.pdcch_cfg;
+  const du_high_unit_pusch_config&     pusch                = cell.pusch_cfg;
+  const du_high_unit_scheduler_config& app_sched_expert_cfg = cell.scheduler_cfg;
+  out_cfg.ue.dl_mcs                                         = {pdsch.min_ue_mcs, pdsch.max_ue_mcs};
+  out_cfg.ue.pdsch_rv_sequence.assign(pdsch.rv_sequence.begin(), pdsch.rv_sequence.end());
+  out_cfg.ue.pdsch_cqi_rep_threshold           = pdsch.cqi_rep_threshold;
+  out_cfg.ue.pusch_sinr_rep_threshold          = pusch.sinr_rep_threshold;
+  out_cfg.ue.pusch_force_rep                   = pusch.force_rep;
+  out_cfg.ue.dl_harq_la_cqi_drop_threshold     = pdsch.harq_la_cqi_drop_threshold;
+  out_cfg.ue.dl_harq_la_ri_drop_threshold      = pdsch.harq_la_ri_drop_threshold;
+  out_cfg.ue.max_nof_dl_harq_retxs             = pdsch.max_nof_harq_retxs;
+  out_cfg.ue.max_nof_ul_harq_retxs             = pusch.max_nof_harq_retxs;
+  out_cfg.ue.dl_harq_retx_timeout              = std::chrono::milliseconds{pdsch.harq_retx_timeout};
+  out_cfg.ue.ul_harq_retx_timeout              = std::chrono::milliseconds{pusch.harq_retx_timeout};
+  out_cfg.ue.max_pdschs_per_slot               = pdsch.max_pdschs_per_slot;
+  out_cfg.ue.max_pdcch_alloc_attempts_per_slot = pdsch.max_pdcch_alloc_attempts_per_slot;
+  out_cfg.ue.pdcch_al_cqi_offset               = pdcch.dedicated.al_cqi_offset;
+  out_cfg.ue.pdsch_nof_rbs                     = {pdsch.min_rb_size, pdsch.max_rb_size};
+  out_cfg.ue.pusch_nof_rbs                     = {pusch.min_rb_size, pusch.max_rb_size};
+  out_cfg.ue.olla_dl_target_bler               = pdsch.olla_target_bler;
+  out_cfg.ue.olla_cqi_inc                      = pdsch.olla_cqi_inc;
+  out_cfg.ue.olla_max_cqi_offset               = pdsch.olla_max_cqi_offset;
+  out_cfg.ue.ul_mcs                            = {pusch.min_ue_mcs, pusch.max_ue_mcs};
+  out_cfg.ue.pusch_rv_sequence.assign(pusch.rv_sequence.begin(), pusch.rv_sequence.end());
+  out_cfg.ue.enable_csi_rs_pdsch_multiplexing = pdsch.enable_csi_rs_pdsch_multiplexing;
+  out_cfg.ue.initial_ul_dc_offset             = pusch.dc_offset;
+  out_cfg.ue.max_puschs_per_slot              = pusch.max_puschs_per_slot;
+  out_cfg.ue.olla_ul_target_bler              = pusch.olla_target_bler;
+  out_cfg.ue.olla_ul_snr_inc                  = pusch.olla_snr_inc;
+  out_cfg.ue.olla_max_ul_snr_offset           = pusch.olla_max_snr_offset;
+  out_cfg.ue.olla_ul_min_pusch_snr            = pusch.olla_min_pusch_snr;
+  out_cfg.ue.pdsch_crb_limits                 = {pdsch.start_rb, pdsch.end_rb};
+  out_cfg.ue.pdsch_interleaving_bundle_size   = pdsch.interleaving_bundle_size;
+  out_cfg.ue.pusch_crb_limits                 = {pusch.start_rb, pusch.end_rb};
+  if (app_sched_expert_cfg.policy_cfg.has_value()) {
+    out_cfg.ue.policy_cfg = *app_sched_expert_cfg.policy_cfg;
+  }
+  out_cfg.ue.ul_power_ctrl.enable_pusch_cl_pw_control        = pusch.enable_closed_loop_pw_control;
+  out_cfg.ue.ul_power_ctrl.enable_phr_bw_adaptation          = pusch.enable_phr_bw_adaptation;
+  out_cfg.ue.ul_power_ctrl.target_pusch_sinr                 = pusch.target_pusch_sinr;
+  out_cfg.ue.ul_power_ctrl.path_loss_for_target_pusch_sinr   = pusch.path_loss_for_target_pusch_sinr;
+  out_cfg.ue.ul_power_ctrl.ema_alpha_cl_pw_control_sinr      = pusch.ema_alpha_cl_pw_control_sinr;
+  out_cfg.ue.ta_control.ta_cmd_offset_threshold              = cell.ta_cfg.ta_cmd_offset_threshold;
+  out_cfg.ue.ta_control.target                               = cell.ta_cfg.ta_target;
+  out_cfg.ue.ta_control.measurement_period                   = cell.ta_cfg.ta_measurement_slot_period;
+  out_cfg.ue.ta_control.measurement_prohibit_period          = cell.ta_cfg.ta_measurement_slot_prohibit_period;
+  out_cfg.ue.ta_control.update_measurement_ul_sinr_threshold = cell.ta_cfg.ta_update_measurement_ul_sinr_threshold;
+  out_cfg.ue.ta_control.outlier_detection_zscore_threshold   = cell.ta_cfg.ta_outlier_detection_zscore_threshold;
+  out_cfg.ue.pre_policy_rr_ue_group_size                     = app_sched_expert_cfg.nof_preselected_newtx_ues;
+  const srs_periodicity srs_prohibit_time                    = static_cast<srs_periodicity>(static_cast<unsigned>(
+      static_cast<float>(get_nof_slots_per_subframe(cell.common_scs)) * cell.srs_cfg.srs_period_prohibit_time_ms));
+  // This is only set with aperiodic SRS.
+  out_cfg.ue.srs_prohibit_time =
+      cell.srs_cfg.srs_type_enabled == "aperiodic" ? std::optional<srs_periodicity>(srs_prohibit_time) : std::nullopt;
+
+  // PUCCH and scheduler expert parameters.
+  out_cfg.ue.max_ul_grants_per_slot                           = cell.ul_common_cfg.max_ul_grants_per_slot;
+  out_cfg.ue.max_pucchs_per_slot                              = cell.ul_common_cfg.max_pucchs_per_slot;
+  out_cfg.ue.min_pucch_pusch_prb_distance                     = cell.ul_common_cfg.min_pucch_pusch_prb_distance;
+  const du_high_unit_pucch_config& pucch                      = cell.pucch_cfg;
+  out_cfg.ue.pucch_sinr_threshold_dB                          = pucch.sinr_threshold_dB;
+  out_cfg.ue.cg_pusch_sinr_threshold_dB                       = cell.cg_cfg.sinr_threshold_dB;
+  out_cfg.ue.ul_power_ctrl.enable_pucch_cl_pw_control         = pucch.enable_closed_loop_pw_control;
+  out_cfg.ue.ul_power_ctrl.pucch_f0_sinr_target_dB            = pucch.pucch_f0_sinr_target_dB;
+  out_cfg.ue.ul_power_ctrl.pucch_f2_sinr_target_dB            = pucch.pucch_f2_sinr_target_dB;
+  out_cfg.ue.ul_power_ctrl.pucch_f3_sinr_target_dB            = pucch.pucch_f3_sinr_target_dB;
+  out_cfg.ue.ul_power_ctrl.ema_alpha_cl_pw_control_pucch_sinr = pucch.ema_alpha_cl_pw_control_sinr;
+
+  // RA parameters.
+  const du_high_unit_rach_config& prach = cell.prach_cfg;
+
+  out_cfg.ra.rar_mcs_index                      = pdsch.fixed_rar_mcs;
+  out_cfg.ra.max_nof_msg3_harq_retxs            = prach.max_msg3_harq_retx;
+  out_cfg.ra.msg3_mcs_index                     = prach.fixed_msg3_mcs;
+  out_cfg.ra.nof_prach_guardbands_rbs           = prach.nof_prach_guardbands_rbs;
+  out_cfg.ra.msg3_dtx_sinr_threshold_dB         = prach.msg3_dtx_sinr_threshold;
+  out_cfg.ra.backoff_indicator_snr_threshold_dB = prach.backoff_indicator_snr_threshold;
+  out_cfg.ra.backoff_indicator_max_preambles    = prach.backoff_indicator_max_preambles;
+  out_cfg.ra.backoff_indicator_duration         = std::chrono::milliseconds{prach.backoff_indicator_duration_ms};
+  out_cfg.ra.multiplex_uci_on_cf_rar_ul_grant   = prach.multiplex_uci_on_cf_rar_ul_grant;
+
+  // SI parameters.
+  out_cfg.si.sib1_mcs_index    = pdsch.fixed_sib1_mcs;
+  out_cfg.si.sib1_dci_aggr_lev = aggregation_level::n4;
+
+  // Paging parameters.
+  out_cfg.pg.paging_mcs_index   = sch_mcs_index{static_cast<uint8_t>(app_sched_expert_cfg.paging_mcs_index)};
+  out_cfg.pg.max_paging_retries = app_sched_expert_cfg.max_paging_retries;
+  switch (app_sched_expert_cfg.paging_dci_aggr_lev) {
+    case 1:
+      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n1;
+      break;
+    case 2:
+      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n2;
+      break;
+    case 4:
+      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n4;
+      break;
+    case 8:
+      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n8;
+      break;
+    case 16:
+      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n16;
+      break;
+    default:
+      report_error("Invalid paging_dci_aggr_lev={}\n", app_sched_expert_cfg.paging_dci_aggr_lev);
+  }
+
+  // Logging and tracing.
+  out_cfg.log_broadcast_messages       = config.loggers.broadcast_enabled;
+  out_cfg.log_high_latency_diagnostics = config.loggers.high_latency_diagnostics_enabled;
+
+  const error_type<std::string> error = is_scheduler_expert_config_valid(out_cfg);
+  if (!error) {
+    report_error("Invalid scheduler expert configuration detected.\n");
+  }
+
+  return out_cfg;
+}
+
 std::vector<odu::du_cell_config> ocudu::generate_du_cell_config(const du_high_unit_config& config)
 {
   std::vector<odu::du_cell_config> out_cfg;
   out_cfg.reserve(config.cells_cfg.size());
+  const scheduler_expert_config sched_cfg = generate_scheduler_expert_config(config);
 
   for (const auto& cell : config.cells_cfg) {
     nr_band         band       = cell.cell.band.value();
@@ -1238,7 +1367,7 @@ std::vector<odu::du_cell_config> ocudu::generate_du_cell_config(const du_high_un
       const unsigned dedicated_pucch_rb_start = config_helpers::get_dedicated_pucch_rb_start(
           du_pucch_cfg, out_cell.ran.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common, bwp_size);
       rach_cfg.rach_cfg_generic.msg1_frequency_start = config_helpers::compute_prach_frequency_start(
-          du_pucch_cfg, bwp_size, dedicated_pucch_rb_start, base_cell.prach_cfg.nof_prach_guardbands_rbs);
+          du_pucch_cfg, bwp_size, dedicated_pucch_rb_start, sched_cfg.ra.nof_prach_guardbands_rbs);
     }
 
     // Slicing configuration.
@@ -1246,7 +1375,7 @@ std::vector<odu::du_cell_config> ocudu::generate_du_cell_config(const du_high_un
     out_cell.rrm_policy_members = generate_du_slicing_rrm_policy_config(
         cell_plmns, base_cell.slice_cfg, nof_crbs, *cell.cell.scheduler_cfg.policy_cfg);
 
-    error_type<std::string> error = is_du_cell_config_valid(out_cfg.back());
+    error_type<std::string> error = is_du_cell_config_valid(out_cfg.back(), sched_cfg);
     if (!error) {
       report_error("Invalid configuration DU cell detected.\n> {}\n", error.error());
     }
@@ -1454,135 +1583,6 @@ static mac_expert_config generate_mac_expert_config(const du_high_unit_config& c
   return mac_expert_config{.initial_crnti = mac_expert_config::default_initial_crnti,
                            .configs       = generate_mac_expert_configurations()};
 }
-
-static scheduler_expert_config generate_scheduler_expert_config(const du_high_unit_config& config)
-{
-  scheduler_expert_config out_cfg = config_helpers::make_default_scheduler_expert_config();
-
-  const du_high_unit_base_cell_config& cell = config.cells_cfg.front().cell;
-
-  // UE parameters.
-  const du_high_unit_pdsch_config&     pdsch                = cell.pdsch_cfg;
-  const du_high_unit_pdcch_config&     pdcch                = cell.pdcch_cfg;
-  const du_high_unit_pusch_config&     pusch                = cell.pusch_cfg;
-  const du_high_unit_scheduler_config& app_sched_expert_cfg = cell.scheduler_cfg;
-  out_cfg.ue.dl_mcs                                         = {pdsch.min_ue_mcs, pdsch.max_ue_mcs};
-  out_cfg.ue.pdsch_rv_sequence.assign(pdsch.rv_sequence.begin(), pdsch.rv_sequence.end());
-  out_cfg.ue.pdsch_cqi_rep_threshold           = pdsch.cqi_rep_threshold;
-  out_cfg.ue.pusch_sinr_rep_threshold          = pusch.sinr_rep_threshold;
-  out_cfg.ue.pusch_force_rep                   = pusch.force_rep;
-  out_cfg.ue.dl_harq_la_cqi_drop_threshold     = pdsch.harq_la_cqi_drop_threshold;
-  out_cfg.ue.dl_harq_la_ri_drop_threshold      = pdsch.harq_la_ri_drop_threshold;
-  out_cfg.ue.max_nof_dl_harq_retxs             = pdsch.max_nof_harq_retxs;
-  out_cfg.ue.max_nof_ul_harq_retxs             = pusch.max_nof_harq_retxs;
-  out_cfg.ue.dl_harq_retx_timeout              = std::chrono::milliseconds{pdsch.harq_retx_timeout};
-  out_cfg.ue.ul_harq_retx_timeout              = std::chrono::milliseconds{pusch.harq_retx_timeout};
-  out_cfg.ue.max_pdschs_per_slot               = pdsch.max_pdschs_per_slot;
-  out_cfg.ue.max_pdcch_alloc_attempts_per_slot = pdsch.max_pdcch_alloc_attempts_per_slot;
-  out_cfg.ue.pdcch_al_cqi_offset               = pdcch.dedicated.al_cqi_offset;
-  out_cfg.ue.pdsch_nof_rbs                     = {pdsch.min_rb_size, pdsch.max_rb_size};
-  out_cfg.ue.pusch_nof_rbs                     = {pusch.min_rb_size, pusch.max_rb_size};
-  out_cfg.ue.olla_dl_target_bler               = pdsch.olla_target_bler;
-  out_cfg.ue.olla_cqi_inc                      = pdsch.olla_cqi_inc;
-  out_cfg.ue.olla_max_cqi_offset               = pdsch.olla_max_cqi_offset;
-  out_cfg.ue.ul_mcs                            = {pusch.min_ue_mcs, pusch.max_ue_mcs};
-  out_cfg.ue.pusch_rv_sequence.assign(pusch.rv_sequence.begin(), pusch.rv_sequence.end());
-  out_cfg.ue.enable_csi_rs_pdsch_multiplexing = pdsch.enable_csi_rs_pdsch_multiplexing;
-  out_cfg.ue.initial_ul_dc_offset             = pusch.dc_offset;
-  out_cfg.ue.max_puschs_per_slot              = pusch.max_puschs_per_slot;
-  out_cfg.ue.olla_ul_target_bler              = pusch.olla_target_bler;
-  out_cfg.ue.olla_ul_snr_inc                  = pusch.olla_snr_inc;
-  out_cfg.ue.olla_max_ul_snr_offset           = pusch.olla_max_snr_offset;
-  out_cfg.ue.olla_ul_min_pusch_snr            = pusch.olla_min_pusch_snr;
-  out_cfg.ue.pdsch_crb_limits                 = {pdsch.start_rb, pdsch.end_rb};
-  out_cfg.ue.pdsch_interleaving_bundle_size   = pdsch.interleaving_bundle_size;
-  out_cfg.ue.pusch_crb_limits                 = {pusch.start_rb, pusch.end_rb};
-  if (app_sched_expert_cfg.policy_cfg.has_value()) {
-    out_cfg.ue.policy_cfg = *app_sched_expert_cfg.policy_cfg;
-  }
-  out_cfg.ue.ul_power_ctrl.enable_pusch_cl_pw_control        = pusch.enable_closed_loop_pw_control;
-  out_cfg.ue.ul_power_ctrl.enable_phr_bw_adaptation          = pusch.enable_phr_bw_adaptation;
-  out_cfg.ue.ul_power_ctrl.target_pusch_sinr                 = pusch.target_pusch_sinr;
-  out_cfg.ue.ul_power_ctrl.path_loss_for_target_pusch_sinr   = pusch.path_loss_for_target_pusch_sinr;
-  out_cfg.ue.ul_power_ctrl.ema_alpha_cl_pw_control_sinr      = pusch.ema_alpha_cl_pw_control_sinr;
-  out_cfg.ue.ta_control.ta_cmd_offset_threshold              = cell.ta_cfg.ta_cmd_offset_threshold;
-  out_cfg.ue.ta_control.target                               = cell.ta_cfg.ta_target;
-  out_cfg.ue.ta_control.measurement_period                   = cell.ta_cfg.ta_measurement_slot_period;
-  out_cfg.ue.ta_control.measurement_prohibit_period          = cell.ta_cfg.ta_measurement_slot_prohibit_period;
-  out_cfg.ue.ta_control.update_measurement_ul_sinr_threshold = cell.ta_cfg.ta_update_measurement_ul_sinr_threshold;
-  out_cfg.ue.ta_control.outlier_detection_zscore_threshold   = cell.ta_cfg.ta_outlier_detection_zscore_threshold;
-  out_cfg.ue.pre_policy_rr_ue_group_size                     = app_sched_expert_cfg.nof_preselected_newtx_ues;
-  const srs_periodicity srs_prohibit_time                    = static_cast<srs_periodicity>(static_cast<unsigned>(
-      static_cast<float>(get_nof_slots_per_subframe(cell.common_scs)) * cell.srs_cfg.srs_period_prohibit_time_ms));
-  // This is only set with aperiodic SRS.
-  out_cfg.ue.srs_prohibit_time =
-      cell.srs_cfg.srs_type_enabled == "aperiodic" ? std::optional<srs_periodicity>(srs_prohibit_time) : std::nullopt;
-
-  // PUCCH and scheduler expert parameters.
-  out_cfg.ue.max_ul_grants_per_slot                           = cell.ul_common_cfg.max_ul_grants_per_slot;
-  out_cfg.ue.max_pucchs_per_slot                              = cell.ul_common_cfg.max_pucchs_per_slot;
-  out_cfg.ue.min_pucch_pusch_prb_distance                     = cell.ul_common_cfg.min_pucch_pusch_prb_distance;
-  const du_high_unit_pucch_config& pucch                      = cell.pucch_cfg;
-  out_cfg.ue.pucch_sinr_threshold_dB                          = pucch.sinr_threshold_dB;
-  out_cfg.ue.cg_pusch_sinr_threshold_dB                       = cell.cg_cfg.sinr_threshold_dB;
-  out_cfg.ue.ul_power_ctrl.enable_pucch_cl_pw_control         = pucch.enable_closed_loop_pw_control;
-  out_cfg.ue.ul_power_ctrl.pucch_f0_sinr_target_dB            = pucch.pucch_f0_sinr_target_dB;
-  out_cfg.ue.ul_power_ctrl.pucch_f2_sinr_target_dB            = pucch.pucch_f2_sinr_target_dB;
-  out_cfg.ue.ul_power_ctrl.pucch_f3_sinr_target_dB            = pucch.pucch_f3_sinr_target_dB;
-  out_cfg.ue.ul_power_ctrl.ema_alpha_cl_pw_control_pucch_sinr = pucch.ema_alpha_cl_pw_control_sinr;
-
-  // RA parameters.
-  const du_high_unit_rach_config& prach = cell.prach_cfg;
-
-  out_cfg.ra.rar_mcs_index                      = pdsch.fixed_rar_mcs;
-  out_cfg.ra.max_nof_msg3_harq_retxs            = prach.max_msg3_harq_retx;
-  out_cfg.ra.msg3_mcs_index                     = prach.fixed_msg3_mcs;
-  out_cfg.ra.nof_prach_guardbands_rbs           = prach.nof_prach_guardbands_rbs;
-  out_cfg.ra.msg3_dtx_sinr_threshold_dB         = prach.msg3_dtx_sinr_threshold;
-  out_cfg.ra.backoff_indicator_snr_threshold_dB = prach.backoff_indicator_snr_threshold;
-  out_cfg.ra.backoff_indicator_max_preambles    = prach.backoff_indicator_max_preambles;
-  out_cfg.ra.backoff_indicator_duration         = std::chrono::milliseconds{prach.backoff_indicator_duration_ms};
-  out_cfg.ra.multiplex_uci_on_cf_rar_ul_grant   = prach.multiplex_uci_on_cf_rar_ul_grant;
-
-  // SI parameters.
-  out_cfg.si.sib1_mcs_index    = pdsch.fixed_sib1_mcs;
-  out_cfg.si.sib1_dci_aggr_lev = aggregation_level::n4;
-
-  // Paging parameters.
-  out_cfg.pg.paging_mcs_index   = sch_mcs_index{static_cast<uint8_t>(app_sched_expert_cfg.paging_mcs_index)};
-  out_cfg.pg.max_paging_retries = app_sched_expert_cfg.max_paging_retries;
-  switch (app_sched_expert_cfg.paging_dci_aggr_lev) {
-    case 1:
-      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n1;
-      break;
-    case 2:
-      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n2;
-      break;
-    case 4:
-      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n4;
-      break;
-    case 8:
-      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n8;
-      break;
-    case 16:
-      out_cfg.pg.paging_dci_aggr_lev = aggregation_level::n16;
-      break;
-    default:
-      report_error("Invalid paging_dci_aggr_lev={}\n", app_sched_expert_cfg.paging_dci_aggr_lev);
-  }
-
-  // Logging and tracing.
-  out_cfg.log_broadcast_messages       = config.loggers.broadcast_enabled;
-  out_cfg.log_high_latency_diagnostics = config.loggers.high_latency_diagnostics_enabled;
-
-  const error_type<std::string> error = is_scheduler_expert_config_valid(out_cfg);
-  if (!error) {
-    report_error("Invalid scheduler expert configuration detected.\n");
-  }
-
-  return out_cfg;
-}
-
 static odu::du_test_mode_config generate_test_mode_config(const du_high_unit_config& du_high_unit_cfg)
 {
   odu::du_test_mode_config test_cfg;

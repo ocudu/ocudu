@@ -5,11 +5,15 @@
 
 #include "ocudu/du/du_cell_config_helpers.h"
 #include "ocudu/du/du_cell_config_validation.h"
+#include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
 
 namespace {
+
+/// Scheduler expert configuration of the DU, with its default values.
+const scheduler_expert_config default_sched_cfg = config_helpers::make_default_scheduler_expert_config();
 
 /// Error reported for a dedicated PUCCH resource that overlaps the common PUCCH PRBs.
 constexpr const char* common_ded_overlap_error = "overlaps the common PUCCH resources";
@@ -31,7 +35,7 @@ protected:
   void assert_no_overlap_error() const
   {
     // Other parts of the configuration may not fit the modified PUCCH, so only the overlap is asserted on.
-    const auto result = is_du_cell_config_valid(cell_cfg);
+    const auto result = is_du_cell_config_valid(cell_cfg, default_sched_cfg);
     if (not result.has_value()) {
       ASSERT_EQ(result.error().find(common_ded_overlap_error), std::string::npos) << result.error();
     }
@@ -67,7 +71,7 @@ TEST_F(du_cell_config_pucch_validation_test, when_dedicated_pucch_resources_reac
   f2_params.max_nof_rbs              = 16;
   pucch_params.f2_or_f3_or_f4_params = f2_params;
 
-  const auto result = is_du_cell_config_valid(cell_cfg);
+  const auto result = is_du_cell_config_valid(cell_cfg, default_sched_cfg);
   ASSERT_FALSE(result.has_value());
   ASSERT_NE(result.error().find(common_ded_overlap_error), std::string::npos) << result.error();
 }
@@ -79,6 +83,6 @@ TEST_F(du_cell_config_pucch_validation_test,
   cell_cfg.ran.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common = 11;
   cell_cfg.ran.init_bwp.pucch.resources.nof_edge_prbs                            = 1;
 
-  const auto result = is_du_cell_config_valid(cell_cfg);
+  const auto result = is_du_cell_config_valid(cell_cfg, default_sched_cfg);
   ASSERT_TRUE(result.has_value()) << result.error();
 }

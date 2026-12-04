@@ -24,6 +24,7 @@
 #include "ocudu/scheduler/config/pucch_resource_generator.h"
 #include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/sched_cell_config_helpers.h"
+#include "ocudu/scheduler/config/scheduler_expert_config.h"
 #include "ocudu/scheduler/config/serving_cell_config.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
 #include "ocudu/scheduler/config/serving_cell_config_validator.h"
@@ -746,7 +747,7 @@ static check_outcome check_tdd_ul_dl_config(const du_cell_config& cell_cfg)
   return {};
 }
 
-static check_outcome check_prach_config(const du_cell_config& cell_cfg)
+static check_outcome check_prach_config(const du_cell_config& cell_cfg, const scheduler_ra_expert_config& sched_ra_cfg)
 {
   CHECK_TRUE(cell_cfg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common.has_value(),
              "Rach config common not present in UL BWP");
@@ -785,15 +786,18 @@ static check_outcome check_prach_config(const du_cell_config& cell_cfg)
       cell_cfg.ran.init_bwp.pucch.resources, bwp_size, dedicated_pucch_rb_start);
 
   // This is to preserve a guardband between the PUCCH and PRACH.
-  CHECK_TRUE(prach_prb_stop <= prb_interval_no_pucch.stop(),
-             "With the given prach_frequency_start={}, the PRACH opportunities in prbs=[{}, {}) overlap with the PUCCH "
-             "resources in PRBs=[{}, {})",
-             rach_cfg.rach_cfg_generic.msg1_frequency_start,
-             rach_cfg.rach_cfg_generic.msg1_frequency_start,
+  const unsigned nof_prach_guardbands_rbs = sched_ra_cfg.nof_prach_guardbands_rbs;
+  const unsigned prach_prb_start          = rach_cfg.rach_cfg_generic.msg1_frequency_start;
+  CHECK_TRUE(prach_prb_start >= prb_interval_no_pucch.start() + nof_prach_guardbands_rbs and
+                 prach_prb_stop + nof_prach_guardbands_rbs <= prb_interval_no_pucch.stop(),
+             "With the given prach_frequency_start={}, the PRACH opportunities in prbs=[{}, {}) and their guardband of "
+             "{} PRBs overlap with the PUCCH resources outside PRBs=[{}, {})",
+             prach_prb_start,
+             prach_prb_start,
              prach_prb_stop,
-             prb_interval_no_pucch.stop(),
-             cell_cfg.ran.ul_cfg_common.init_ul_bwp.generic_params.crbs.length());
-
+             nof_prach_guardbands_rbs,
+             prb_interval_no_pucch.start(),
+             prb_interval_no_pucch.stop());
   return {};
 }
 
@@ -1191,7 +1195,7 @@ static check_outcome check_redcap_config(const du_cell_config& cell_cfg)
   return {};
 }
 
-check_outcome odu::is_du_cell_config_valid(const du_cell_config& cell_cfg)
+check_outcome odu::is_du_cell_config_valid(const du_cell_config& cell_cfg, const scheduler_expert_config& sched_cfg)
 {
   CHECK_EQ_OR_BELOW(cell_cfg.ran.pci, MAX_PCI, "cell PCI");
   CHECK_EQ_OR_BELOW(fmt::underlying(cell_cfg.ran.dl_cfg_common.init_dl_bwp.generic_params.scs),
@@ -1211,7 +1215,7 @@ check_outcome odu::is_du_cell_config_valid(const du_cell_config& cell_cfg)
           cell_cfg.ran.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common,
           ul_bwp_size)));
   HANDLE_ERROR(check_pucch_common_ded_overlap(cell_cfg));
-  HANDLE_ERROR(check_prach_config(cell_cfg));
+  HANDLE_ERROR(check_prach_config(cell_cfg, sched_cfg.ra));
   HANDLE_ERROR(check_srs_config(cell_cfg));
   const serving_cell_config ue_serv_cell_cfg = config_helpers::make_default_ue_cell_config(cell_cfg.ran).serv_cell_cfg;
   HANDLE_ERROR(config_validators::validate_csi_meas_cfg(

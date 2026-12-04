@@ -6,12 +6,16 @@
 #include "ocudu/du/du_cell_config_helpers.h"
 #include "ocudu/du/du_cell_config_validation.h"
 #include "ocudu/ran/pdcch/search_space.h"
+#include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include <gtest/gtest.h>
 #include <numeric>
 
 using namespace ocudu;
 
 namespace {
+
+/// Scheduler expert configuration of the DU, with its default values.
+const scheduler_expert_config default_sched_cfg = config_helpers::make_default_scheduler_expert_config();
 
 /// L_max of an FR2 cell, whose SSB pattern is case D.
 constexpr unsigned FR2_L_MAX = 64;
@@ -58,7 +62,7 @@ TEST_F(du_cell_config_ssb_validation_test, ssb_candidates_within_the_searchspace
   transmit_ssb_candidates(cell_cfg, ssb_indexes);
 
   // The rest of the FR2 cell configuration is not valid yet, so only the SSB candidates are asserted on.
-  const auto result = is_du_cell_config_valid(cell_cfg);
+  const auto result = is_du_cell_config_valid(cell_cfg, default_sched_cfg);
   if (!result.has_value()) {
     ASSERT_EQ(result.error().find(ssb_out_of_ss0_range_error), std::string::npos) << result.error();
   }
@@ -73,7 +77,7 @@ TEST_F(du_cell_config_ssb_validation_test,
   const std::array<unsigned, 2> ssb_indexes = {0U, MAX_NOF_SS0_SSB_CANDIDATES};
   transmit_ssb_candidates(cell_cfg, ssb_indexes);
 
-  const auto result = is_du_cell_config_valid(cell_cfg);
+  const auto result = is_du_cell_config_valid(cell_cfg, default_sched_cfg);
   ASSERT_FALSE(result.has_value());
   ASSERT_NE(result.error().find(ssb_out_of_ss0_range_error), std::string::npos) << result.error();
 }

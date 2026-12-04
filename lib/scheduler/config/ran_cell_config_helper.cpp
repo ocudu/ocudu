@@ -319,7 +319,9 @@ make_default_bwp_builder_params(const config_helpers::cell_config_builder_params
   bwp.pusch.min_k2         = params.min_k2;
   bwp.pucch.min_k1         = params.min_k1;
   bwp.pucch.sr_period      = static_cast<sr_periodicity>(get_nof_slots_per_subframe(params.scs_common) * 40U);
-  if (params.dl_carrier.nof_ant == 4) {
+  if (params.pucch_resources.has_value()) {
+    bwp.pucch.resources = params.pucch_resources.value();
+  } else if (params.dl_carrier.nof_ant == 4) {
     std::get<pucch_f2_params>(bwp.pucch.resources.f2_or_f3_or_f4_params).max_code_rate = max_pucch_code_rate::dot_35;
   }
   if (params.csi_rs_enabled) {
@@ -379,7 +381,7 @@ static unsigned compute_default_msg1_frequency_start(const ran_cell_config& cfg)
   const crb_bitmap pucch_prbs     = compute_pucch_crbs(crb_interval{0, bwp_size}, pucch_res_common, ded_res.resources);
   const int        last_pucch_prb = pucch_prbs.find_highest(0, bwp_size / 2, true);
 
-  // Guardband between the PUCCH and the short PRACH formats.
+  // Guardband that the scheduler reserves around the PRACH with its default configuration.
   const unsigned guardband = scheduler_ra_expert_config{}.nof_prach_guardbands_rbs;
   return static_cast<unsigned>(last_pucch_prb + 1) + guardband;
 }

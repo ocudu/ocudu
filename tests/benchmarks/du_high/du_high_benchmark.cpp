@@ -592,11 +592,24 @@ public:
     cfg.ran.gnb_du_id   = (gnb_du_id_t)1;
     cfg.ran.gnb_du_name = fmt::format("ocudu{}", fmt::underlying(cfg.ran.gnb_du_id));
 
+    // Increase nof. PUCCH resources to accommodate more UEs. The PRACH is placed after these PUCCH resources.
+    auto& pucch_resources                    = params.pucch_resources.emplace();
+    pucch_resources.nof_cell_sr_resources    = 80;
+    pucch_resources.nof_cell_csi_resources   = 80;
+    pucch_resources.res_set_size             = 8;
+    pucch_resources.nof_cell_res_set_configs = 2;
+    auto& f1_params                          = pucch_resources.f0_or_f1_params.emplace<pucch_f1_params>();
+    f1_params.nof_cyc_shifts                 = pucch_nof_cyclic_shifts::twelve;
+    f1_params.occ_supported                  = true;
+
     cfg.ran.cells                                  = {config_helpers::make_default_du_cell_config(params)};
     cfg.ran.sched_cfg                              = config_helpers::make_default_scheduler_expert_config();
     cfg.ran.sched_cfg.log_high_latency_diagnostics = sched_tracing_enabled;
     cfg.ran.sched_cfg.ue.policy_cfg                = strategy_cfg;
     cfg.ran.sched_cfg.ue.pdsch_nof_rbs             = {1, max_nof_rbs_per_dl_grant};
+    cfg.ran.sched_cfg.ue.max_pucchs_per_slot       = 120;
+    cfg.ran.sched_cfg.ue.max_puschs_per_slot       = 120;
+    cfg.ran.sched_cfg.ue.max_ul_grants_per_slot    = 128;
     cfg.ran.mac_cfg                                = mac_expert_config{.configs = {{10000, 10000, 10000}}};
     cfg.ran.qos = config_helpers::make_default_du_qos_config_list(/* warn_on_drop */ true, 1000);
 
@@ -613,19 +626,6 @@ public:
     for (auto& ctrl : phy_cell_op_ctrls) {
       dependencies.phy_cell_op_controllers.push_back(&ctrl);
     }
-
-    // Increase nof. PUCCH resources to accommodate more UEs.
-    auto& pucch_resources                       = cfg.ran.cells[0].ran.init_bwp.pucch.resources;
-    pucch_resources.nof_cell_sr_resources       = 80;
-    pucch_resources.nof_cell_csi_resources      = 80;
-    pucch_resources.res_set_size                = 8;
-    pucch_resources.nof_cell_res_set_configs    = 2;
-    auto& f1_params                             = pucch_resources.f0_or_f1_params.emplace<pucch_f1_params>();
-    f1_params.nof_cyc_shifts                    = pucch_nof_cyclic_shifts::twelve;
-    f1_params.occ_supported                     = true;
-    cfg.ran.sched_cfg.ue.max_pucchs_per_slot    = 120;
-    cfg.ran.sched_cfg.ue.max_puschs_per_slot    = 120;
-    cfg.ran.sched_cfg.ue.max_ul_grants_per_slot = 128;
 
     du_hi = std::make_unique<du_high_impl>(cfg, dependencies);
 

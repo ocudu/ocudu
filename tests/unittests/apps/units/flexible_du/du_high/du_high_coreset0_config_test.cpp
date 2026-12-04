@@ -7,6 +7,7 @@
 #include "apps/units/flexible_o_du/o_du_high/du_high/du_high_config_translators.h"
 #include "apps/units/flexible_o_du/o_du_high/du_high/du_high_config_validator.h"
 #include "ocudu/du/du_cell_config_validation.h"
+#include "ocudu/du/du_high/du_high_configuration.h"
 #include "ocudu/support/config_parsers.h"
 #include <gtest/gtest.h>
 #include <sstream>
@@ -141,7 +142,7 @@ TEST(du_high_coreset0_config_test, three_symbol_coreset1_selects_pos3_and_starts
   for (const auto& pdsch_td : cell.ran.dl_cfg_common.init_dl_bwp.pdsch_common.pdsch_td_alloc_list) {
     EXPECT_EQ(pdsch_td.symbols.start(), 3);
   }
-  const validator_result du_check = is_du_cell_config_valid(cell);
+  const validator_result du_check = is_du_cell_config_valid(cell, generate_du_high_config(cfg).ran.sched_cfg);
   EXPECT_TRUE(du_check.has_value()) << (du_check.has_value() ? std::string{} : du_check.error());
 }
 
@@ -163,7 +164,7 @@ TEST(du_high_coreset0_config_test, three_symbol_coreset1_with_three_symbol_cores
   ASSERT_FALSE(cell.ran.init_bwp.pdcch_cfg->coresets.empty());
   EXPECT_EQ(cell.ran.init_bwp.pdcch_cfg->coresets.front().duration(), 3);
   EXPECT_EQ(cell.ran.dmrs_typeA_pos, dmrs_typeA_position::pos3);
-  const validator_result du_check = is_du_cell_config_valid(cell);
+  const validator_result du_check = is_du_cell_config_valid(cell, generate_du_high_config(cfg).ran.sched_cfg);
   EXPECT_TRUE(du_check.has_value()) << (du_check.has_value() ? std::string{} : du_check.error());
 }
 

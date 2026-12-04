@@ -68,6 +68,7 @@ unsigned config_helpers::compute_prach_frequency_start(const pucch_resource_buil
                                                        unsigned                             dedicated_pucch_rb_start,
                                                        unsigned                             nof_prach_guardband_rbs)
 {
+  // Leave room for the guardband the scheduler reserves below the PRACH, so that it does not overlap the PUCCH.
   return find_largest_prb_interval_without_pucch(user_params, bwp_size, dedicated_pucch_rb_start).start() +
          nof_prach_guardband_rbs;
 }

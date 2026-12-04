@@ -50,6 +50,9 @@ du_high_configuration odu::create_du_high_configuration(const du_high_env_sim_pa
   cfg.ran.cells.reserve(params.nof_cells);
   auto builder_params =
       params.builder_params.has_value() ? params.builder_params.value() : cell_config_builder_params{};
+  if (params.pucch_cfg.has_value()) {
+    builder_params.pucch_resources = params.pucch_cfg;
+  }
   for (unsigned i = 0; i < params.nof_cells; ++i) {
     builder_params.pci = (pci_t)i;
     auto du_cell_cfg   = config_helpers::make_default_du_cell_config(builder_params);
@@ -60,9 +63,6 @@ du_high_configuration odu::create_du_high_configuration(const du_high_env_sim_pa
     du_cell_cfg.ran.init_bwp.pdsch.mcs_table = pdsch_mcs_table::qam256;
     cfg.ran.cells.push_back(du_cell_cfg);
     cfg.ran.cells.back().nr_cgi.nci = nr_cell_identity::create(i).value();
-    if (params.pucch_cfg.has_value()) {
-      cfg.ran.cells.back().ran.init_bwp.pucch.resources = params.pucch_cfg.value();
-    }
     cfg.ran.mac_cfg.configs.push_back({10000, 10000, 10000});
     if (params.srs_period.has_value()) {
       auto& cell_ran_cfg                                   = cfg.ran.cells.back().ran;

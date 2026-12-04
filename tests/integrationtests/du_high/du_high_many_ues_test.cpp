@@ -24,7 +24,6 @@ static du_high_env_sim_params create_few_ues_config()
   params.pucch_cfg.emplace();
   params.pucch_cfg->res_set_size          = 8;
   params.pucch_cfg->nof_cell_sr_resources = 1;
-  params.prach_frequency_start.emplace(3U);
   return params;
 }
 
@@ -42,11 +41,6 @@ static du_high_env_sim_params create_many_ues_config()
   auto& f1_params                                 = params.pucch_cfg->f0_or_f1_params.emplace<pucch_f1_params>();
   f1_params.nof_cyc_shifts                        = pucch_nof_cyclic_shifts::twelve;
   f1_params.occ_supported                         = true;
-  // Set the PRACH frequency start to avoid PRACH collisions with the PUCCH on the upper RBs of the BWP (this would
-  // trigger an error and abort the test).
-  // NOTE: this results in the PRACH overlapping with the PUCCH resources on the lower RBs of the BWP, but it doesn't
-  // trigger any error, as it the parameter was user-defined (which skips the validator for prach_frequency_start).
-  params.prach_frequency_start.emplace(3U);
   return params;
 }
 
