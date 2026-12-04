@@ -787,9 +787,18 @@ bool sctp_network_server_impl::subscribe_association_to_broker(unique_fd assoc_f
       std::move(assoc_fd),
       io_rx_executor,
       [&assoc_ctxt]() { assoc_ctxt.receive(); },
-      [this](io_broker::error_code code) {
-        logger.info("Connection loss due to IO error code={}.", (int)code);
-        defer_socket_shutdown(nullptr);
+      [this, assoc_id = assoc_ctxt.assoc_id](io_broker::error_code code) {
+        // An IO error on an association, e.g. after the peer aborted it, only ends that association. The listener
+        // and the other associations stay.
+        logger.info("{} assoc={}: Connection loss due to IO error code={}", node_cfg.if_name, assoc_id, (int)code);
+        while (not app_exec.defer([this, keepalive = keepalive_token, assoc_id]() {
+          // The association may already be gone, e.g. after an SCTP_COMM_LOST notification.
+          if (*keepalive and associations.count(assoc_id) != 0) {
+            handle_sctp_comm_lost(assoc_id);
+          }
+        })) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
       });
   return assoc_ctxt.io_sub.registered();
 }

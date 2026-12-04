@@ -61,6 +61,18 @@ public:
     }
     sub_map[fd].handle_receive();
   }
+  /// Signals an IO error on the given file descriptor. As the epoll broker, it deregisters the file descriptor before
+  /// it calls the error callback of the subscriber.
+  void handle_error(int fd, error_code code)
+  {
+    auto it = sub_map.find(fd);
+    if (it == sub_map.end()) {
+      return;
+    }
+    error_callback_t err_handler = std::move(it->second.handle_error);
+    sub_map.erase(it);
+    err_handler(code);
+  }
   bool accept_next_fd = true;
 
 private:
