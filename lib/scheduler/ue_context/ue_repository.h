@@ -74,8 +74,11 @@ public:
   /// \brief Called when C-RNTI CE is received.
   bool crnti_ce_received(du_ue_index_t ue_index);
 
-  /// \brief Called when CFRA Msg3 is successfully ACKed.
-  bool cfra_msg3_acked(du_ue_index_t ue_index);
+  /// Applies the CRC outcome of the CFRA Msg3.
+  bool handle_cfra_msg3_outcome(du_ue_index_t ue_index, bool success);
+
+  /// Completes a pending CFRA on an SR after a lost Msg3.
+  bool cfra_sr_detected(du_ue_index_t ue_index);
 
   /// Switches a UE awaiting its access to the PCell to a RACH-less handover.
   /// \return true if the UE now awaits its first PUSCH.
@@ -85,7 +88,7 @@ public:
   /// \return true if this completed the access of the UE to its PCell.
   bool rach_less_ho_first_pusch_received(du_ue_index_t ue_index);
 
-  /// \brief Called when C-RNTI CE is received.
+  /// Applies the outcome of the ConRes CE, ACKed or timed out.
   bool handle_conres_ce_outcome(du_ue_index_t ue_index, bool success);
 
   /// \brief Initiate removal of existing UE from the repository.

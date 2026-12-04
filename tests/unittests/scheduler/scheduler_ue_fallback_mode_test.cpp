@@ -1021,9 +1021,115 @@ public:
     sched->handle_crc_indication(crc_ind);
   }
 
+  bool has_cfra_ue_pusch() const { return find_ue_pusch(cfra_tc_rnti, *last_sched_result()) != nullptr; }
+
+  /// Reports an SR if the last slot result carries an SR PUCCH of the CFRA UE.
+  bool send_sr_if_sr_occasion()
+  {
+    const pucch_info* pucch = find_ue_pucch(cfra_tc_rnti, *last_sched_result());
+    if (pucch == nullptr or pucch->uci_bits.sr_bits == sr_nof_bits::no_sr) {
+      return false;
+    }
+    uci_indication::uci_pdu pdu{};
+    pdu.crnti    = cfra_tc_rnti;
+    pdu.ue_index = cfra_ue_index;
+    if (pucch->format() == pucch_format::FORMAT_0 or pucch->format() == pucch_format::FORMAT_1) {
+      uci_indication::uci_pdu::uci_pucch_f0_or_f1_pdu f0f1{};
+      f0f1.sr_detected = true;
+      f0f1.ul_sinr_dB  = 15;
+      pdu.pdu          = f0f1;
+    } else {
+      uci_indication::uci_pdu::uci_pucch_f2_or_f3_or_f4_pdu f2{};
+      f2.sr_info.resize(to_underlying(pucch->uci_bits.sr_bits));
+      f2.sr_info.fill(0, to_underlying(pucch->uci_bits.sr_bits), true);
+      f2.ul_sinr_dB = 15;
+      pdu.pdu       = f2;
+    }
+    uci_indication uci;
+    uci.cell_index = to_du_cell_index(0);
+    uci.slot_rx    = last_result_slot();
+    uci.ucis.push_back(pdu);
+    sched->handle_uci_indication(uci);
+    return true;
+  }
+
   const du_ue_index_t cfra_ue_index = to_du_ue_index(0);
   const rnti_t        cfra_tc_rnti  = to_rnti(0x4601);
 };
+
+/// The UE completes the CFRA when it receives the RAR (TS 38.321, Section 5.1.4). If the PUSCH of the RAR UL grant is
+/// lost, the UE asks for UL resources with SRs, which must be served.
+TEST_F(cfra_scheduler_test, sr_is_served_after_the_rar_ul_grant_pusch_is_lost)
+{
+  sched->handle_rach_indication(create_cfra_rach_indication());
+
+  // NACK every transmission of the RAR UL grant until the RA scheduler gives up its HARQ process.
+  const unsigned nof_msg3_txs = sched_cfg.ra.max_nof_msg3_harq_retxs + 1;
+  for (unsigned i = 0; i != nof_msg3_txs; ++i) {
+    ASSERT_TRUE(run_slot_until([this]() { return has_cfra_ue_pusch(); })) << "Msg3 transmission " << i << " missing";
+    send_cfra_crc(false);
+  }
+
+  // The SRs of the UE must be served.
+  ASSERT_TRUE(run_slot_until([this]() {
+    send_sr_if_sr_occasion();
+    return has_cfra_ue_pusch();
+  })) << "No UL grant for the SRs of the UE";
+}
+
+/// An SR received while the RA scheduler retransmits the RAR UL grant is not served, as the HARQ process is in use. The
+/// next SR is.
+TEST_F(cfra_scheduler_test, sr_during_the_rar_ul_grant_retxs_is_not_served)
+{
+  // Time the PRACH so that an SR occasion falls between the first and the last transmission of the RAR UL grant.
+  auto has_sr_occasion = [this]() {
+    const pucch_info* pucch = find_ue_pucch(cfra_tc_rnti, *last_sched_result());
+    return pucch != nullptr and pucch->uci_bits.sr_bits != sr_nof_bits::no_sr;
+  };
+  ASSERT_TRUE(run_slot_until(has_sr_occasion)) << "No SR occasion for the UE";
+  const slot_point first_sr_slot = last_result_slot();
+  run_slot();
+  ASSERT_TRUE(run_slot_until(has_sr_occasion)) << "No SR occasion for the UE";
+  const unsigned sr_period           = last_result_slot() - first_sr_slot;
+  const unsigned sr_slot_after_prach = 20;
+  ASSERT_GT(sr_period, sr_slot_after_prach);
+  for (unsigned i = 0; i != sr_period - sr_slot_after_prach; ++i) {
+    run_slot();
+  }
+  sched->handle_rach_indication(create_cfra_rach_indication());
+
+  bool           sr_sent      = false;
+  const unsigned nof_msg3_txs = sched_cfg.ra.max_nof_msg3_harq_retxs + 1;
+  for (unsigned i = 0; i != nof_msg3_txs; ++i) {
+    ASSERT_TRUE(run_slot_until([&]() {
+      sr_sent = send_sr_if_sr_occasion() or sr_sent;
+      return has_cfra_ue_pusch();
+    })) << "Msg3 transmission "
+        << i << " missing";
+    ASSERT_TRUE(i != 0 or not sr_sent) << "The SR was sent before the first transmission";
+    send_cfra_crc(false);
+  }
+  ASSERT_TRUE(sr_sent) << "No SR was sent during the transmissions of the RAR UL grant";
+
+  ASSERT_TRUE(run_slot_until([this]() {
+    EXPECT_FALSE(has_cfra_ue_pusch()) << "UL grant for an SR received during the RAR UL grant retxs";
+    return send_sr_if_sr_occasion();
+  })) << "No SR occasion for the UE";
+  ASSERT_TRUE(run_slot_until([this]() { return has_cfra_ue_pusch(); })) << "No UL grant for the SR of the UE";
+}
+
+/// An SR detected before the UE attempted the CFRA is not a proof that the UE is in the cell (e.g. a CHO target that
+/// is prepared ahead of the UE arrival), so it does not complete the contention resolution.
+TEST_F(cfra_scheduler_test, sr_before_the_cfra_attempt_is_not_served)
+{
+  bool sr_sent = false;
+  for (unsigned i = 0; i != 100; ++i) {
+    run_slot();
+    ASSERT_FALSE(has_cfra_ue_pusch()) << "UL grant for a UE that did not complete the CFRA";
+    sr_sent |= send_sr_if_sr_occasion();
+  }
+  ASSERT_TRUE(sr_sent) << "No SR occasion for the UE";
+}
 
 /// Verify that no PUCCH is scheduled for the CFRA UE in the same slot as its Msg3 PUSCH.
 ///

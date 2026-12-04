@@ -305,9 +305,15 @@ bool ue_repository::crnti_ce_received(du_ue_index_t ue_index)
   return update_ue_fsm(ue_index, ue_fsm_config_event::crnti_ce_received);
 }
 
-bool ue_repository::cfra_msg3_acked(du_ue_index_t ue_index)
+bool ue_repository::handle_cfra_msg3_outcome(du_ue_index_t ue_index, bool success)
 {
-  return update_ue_fsm(ue_index, ue_fsm_config_event::cfra_msg3_acked);
+  return update_ue_fsm(ue_index,
+                       success ? ue_fsm_config_event::cfra_msg3_acked : ue_fsm_config_event::cfra_msg3_nacked);
+}
+
+bool ue_repository::cfra_sr_detected(du_ue_index_t ue_index)
+{
+  return update_ue_fsm(ue_index, ue_fsm_config_event::cfra_sr_detected);
 }
 
 bool ue_repository::rach_less_ho_started(du_ue_index_t ue_index)
@@ -543,6 +549,23 @@ bool ue_repository::update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev
       }
       con_st = ue_conres_state::conres_completed;
       logger.debug("ue={} rnti={}: CFRA Msg3 ACKed, UCI/SRS scheduling activated", ue_index, ue_cc.rnti());
+      break;
+    case events::cfra_msg3_nacked:
+      if (con_st != ue_conres_state::pending_cfra) {
+        return false;
+      }
+      fsm.cfra_msg3_crc_ko = true;
+      return true;
+    case events::cfra_sr_detected:
+      if (con_st != ue_conres_state::pending_cfra or not fsm.cfra_msg3_crc_ko) {
+        return false;
+      }
+      // A CRC KO of the RAR UL grant PUSCH and an SR both suggest that the UE received the RAR, after which it
+      // considers the CFRA completed (TS 38.321, Sections 5.1.4 and 5.2).
+      con_st = ue_conres_state::conres_completed;
+      logger.info("ue={} rnti={}: SR received after the CFRA Msg3 was lost, contention resolution completed",
+                  ue_index,
+                  ue_cc.rnti());
       break;
     case events::rach_less_ho_started:
       // Only a UE that has not accessed its PCell yet can skip the random access of the handover.

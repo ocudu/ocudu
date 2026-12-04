@@ -61,6 +61,8 @@ struct ue_pcell_state {
   slot_point msg3_rx_slot;
   /// Slot at which the PRACH preamble was received, set for RACH-created UEs tracked by the RA scheduler.
   slot_point prach_slot_rx;
+  /// Set when the PUSCH of a CFRA RAR UL grant got a CRC KO while in pending_cfra.
+  bool cfra_msg3_crc_ko = false;
 
   /// \brief Reference slot for the start of the ra-ContentionResolutionTimer window, on the gNB DL clock.
   ///

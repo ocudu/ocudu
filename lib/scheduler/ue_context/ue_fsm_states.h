@@ -98,6 +98,10 @@ enum class ue_fsm_config_event : uint8_t {
   crnti_ce_received,
   /// ACK received for the RAR UL grant in a CFRA procedure.
   cfra_msg3_acked,
+  /// NACK received for the RAR UL grant in a CFRA procedure.
+  cfra_msg3_nacked,
+  /// SR received while a CFRA procedure is pending and the RA scheduler no longer uses the RAR UL grant HARQ process.
+  cfra_sr_detected,
   /// The UE is being handed over into its PCell without random access.
   rach_less_ho_started,
   /// The first PUSCH of a UE handed over without random access has been decoded.
@@ -121,6 +125,10 @@ inline const char* to_string(ue_fsm_config_event ev)
       return "crnti_ce_received";
     case ue_fsm_config_event::cfra_msg3_acked:
       return "cfra_msg3_acked";
+    case ue_fsm_config_event::cfra_msg3_nacked:
+      return "cfra_msg3_nacked";
+    case ue_fsm_config_event::cfra_sr_detected:
+      return "cfra_sr_detected";
     case ue_fsm_config_event::rach_less_ho_started:
       return "rach_less_ho_started";
     case ue_fsm_config_event::rach_less_ho_first_pusch_received:

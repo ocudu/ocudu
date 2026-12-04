@@ -318,6 +318,19 @@ void cell_group_event_handler_impl::handle_sr_detected(du_ue_index_t ue_index, s
     return;
   }
 
+  // Only a UE whose CFRA is pending after a lost RAR UL grant PUSCH can complete the CFRA on an SR.
+  if (ue_cc->is_pcell() and ue_cc->get_pcell_state().conres_st == ue_conres_state::pending_cfra and
+      ue_cc->get_pcell_state().cfra_msg3_crc_ko) {
+    // The RA scheduler holds the HARQ process of the RAR UL grant while it retransmits the grant.
+    auto       ra_it         = ra_ue_repo.find(u.crnti);
+    const bool msg3_inflight = ra_it != ra_ue_repo.end() and not ra_it->harq_ent.empty() and
+                               ra_it->harq_ent.ul_harq(to_harq_id(0)).has_value();
+    if (not msg3_inflight and ue_db.cfra_sr_detected(ue_index)) {
+      // The UCI and SRS scheduling of a CFRA UE started with its creation.
+      handle_ue_access_completed(u, true);
+    }
+  }
+
   u.handle_sr_indication(uci_slot);
 }
 
@@ -333,21 +346,21 @@ void cell_group_event_handler_impl::handle_ul_n_ta_update(du_ue_index_t         
   ue_db[ue_index].handle_ul_n_ta_update_indication(tag_id, n_ta_diff, ul_sinr);
 }
 
-void cell_group_event_handler_impl::handle_cfra_msg3_acked(du_ue_index_t ue_index)
+void cell_group_event_handler_impl::handle_cfra_msg3_crc(du_ue_index_t ue_index, bool tb_crc_success)
 {
   if (not ue_db.contains(ue_index)) {
-    log_invalid_ue_index(ue_index, "CFRA Msg3 ACKed");
+    log_invalid_ue_index(ue_index, "CFRA Msg3 CRC");
     return;
   }
   const ue_cell* ue_cc = ue_db[ue_index].find_cell(cfg.cell_index);
   if (ue_cc == nullptr) {
-    log_invalid_cc(ue_index, "CFRA Msg3 ACKed");
+    log_invalid_cc(ue_index, "CFRA Msg3 CRC");
     return;
   }
 
-  if (ue_db.cfra_msg3_acked(ue_index) and not ue_cc->is_in_fallback_mode()) {
-    // CFRA Msg3 ACKed. UE is directly added to slice scheduling. It doesn't need to be in fallback mode.
-    slice_sched.config_applied(ue_index);
+  if (ue_db.handle_cfra_msg3_outcome(ue_index, tb_crc_success) and tb_crc_success) {
+    // The UCI and SRS scheduling of a CFRA UE started with its creation.
+    handle_ue_access_completed(ue_db[ue_index], true);
   }
 }
 
