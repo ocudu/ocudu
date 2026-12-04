@@ -103,6 +103,18 @@ bool packs(const asn1::nrppa::trp_info_list_trp_resp_item_s_& asn1_item)
 
 } // namespace
 
+TEST(nrppa_asn1_converters_test, when_trp_meas_request_item_has_invalid_cell_id_then_it_is_rejected)
+{
+  asn1::nrppa::trp_meas_request_item_s asn1_item;
+  asn1_item.trp_id                  = 1;
+  asn1_item.ie_exts_present         = true;
+  asn1_item.ie_exts.cell_id_present = true;
+  asn1_item.ie_exts.cell_id.plmn_id.from_number(0xffffff);
+  asn1_item.ie_exts.cell_id.nr_cell_id.from_number(1);
+
+  ASSERT_FALSE(asn1_to_trp_meas_request_item(asn1_item).has_value());
+}
+
 TEST(nrppa_asn1_converters_test, when_bandwidth_srs_choice_is_unsupported_then_request_is_dropped)
 {
   asn1::nrppa::requested_srs_tx_characteristics_s asn1_req;

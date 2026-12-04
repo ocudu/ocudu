@@ -637,3 +637,23 @@ TEST_F(nrppa_impl_test, when_no_measurement_is_running_then_du_report_is_dropped
 
   ASSERT_FALSE(cu_cp_notifier.ul_pdu_sent);
 }
+
+TEST_F(nrppa_impl_test, when_measurement_request_has_invalid_cell_id_then_failure_is_sent)
+{
+  // A TRP item of the Measurement Request carries an NR CGI whose PLMN is not valid BCD.
+  asn1::nrppa::nr_ppa_pdu_c pdu      = unpack_nrppa_pdu(generate_valid_nrppa_measurement_request(lmf_meas_id_t::min));
+  auto&                     trp_item = pdu.init_msg().value.meas_request()->trp_meas_request_list[0];
+  trp_item.ie_exts_present           = true;
+  trp_item.ie_exts.cell_id_present   = true;
+  trp_item.ie_exts.cell_id.plmn_id.from_number(0xffffff);
+  trp_item.ie_exts.cell_id.nr_cell_id.from_number(1);
+  byte_buffer   request;
+  asn1::bit_ref bref(request);
+  ASSERT_EQ(asn1::pack(bref, pdu), asn1::OCUDUASN_SUCCESS);
+
+  nrppa.get_nrppa_message_handler().handle_new_nrppa_pdu(
+      request, std::variant<cu_cp_ue_index_t, cu_cp_amf_index_t>{cu_cp_amf_index_t::min});
+
+  ASSERT_TRUE(cu_cp_notifier.ul_pdu_sent);
+  ASSERT_TRUE(test_helpers::is_valid_nrppa_measurement_failure(unpack_nrppa_pdu(cu_cp_notifier.last_ul_nrppa_pdu)));
+}

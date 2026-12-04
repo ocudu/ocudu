@@ -441,14 +441,21 @@ inline void fill_positioning_activation_request(positioning_activation_request_t
 /// \brief Fills the common type \c measurement_request_t struct.
 /// \param[out] request The common type \c measurement_request_t struct to fill.
 /// \param[in] asn1_request The ASN.1 type MeasurementRequest.
-inline void fill_measurement_request(measurement_request_t& request, const asn1::nrppa::meas_request_s& asn1_request)
+/// \return False if a TRP measurement request item is invalid, e.g. its NR CGI.
+[[nodiscard]] inline bool fill_measurement_request(measurement_request_t&             request,
+                                                   const asn1::nrppa::meas_request_s& asn1_request)
 {
   // Fill LMF meas ID.
   request.lmf_meas_id = uint_to_lmf_meas_id(asn1_request->lmf_meas_id);
 
   // Fill TRP meas request list.
   for (const auto& asn1_trp_meas_request_item : asn1_request->trp_meas_request_list) {
-    request.trp_meas_request_list.push_back(asn1_to_trp_meas_request_item(asn1_trp_meas_request_item));
+    std::optional<trp_meas_request_item_t> trp_meas_request_item =
+        asn1_to_trp_meas_request_item(asn1_trp_meas_request_item);
+    if (not trp_meas_request_item.has_value()) {
+      return false;
+    }
+    request.trp_meas_request_list.push_back(*trp_meas_request_item);
   }
 
   // Fill report characteristics.
@@ -525,6 +532,8 @@ inline void fill_measurement_request(measurement_request_t& request, const asn1:
   if (asn1_request->meas_amount_present) {
     request.meas_amount = asn1_request->meas_amount.to_number();
   }
+
+  return true;
 }
 
 } // namespace ocudu::ocucp

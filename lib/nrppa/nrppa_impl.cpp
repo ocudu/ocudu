@@ -579,7 +579,17 @@ void nrppa_impl::handle_measurement_request(const asn1::nrppa::meas_request_s& m
   logger.debug("Handling Measurement Request");
 
   measurement_request_t request;
-  fill_measurement_request(request, msg);
+  if (not fill_measurement_request(request, msg)) {
+    logger.warning("Sending MeasurementFailure. Cause: Invalid TRP measurement request item");
+    asn1::nrppa::nr_ppa_pdu_c asn1_fail;
+    asn1_fail.set_unsuccessful_outcome().load_info_obj(ASN1_NRPPA_ID_MEAS);
+    asn1_fail.unsuccessful_outcome().nrppatransaction_id = transaction_id;
+    asn1::nrppa::meas_fail_s& meas_fail                  = asn1_fail.unsuccessful_outcome().value.meas_fail();
+    meas_fail->lmf_meas_id                               = msg->lmf_meas_id;
+    meas_fail->cause                                     = cause_to_asn1(nrppa_cause_protocol_t::semantic_error);
+    send_ul_nrppa_pdu(logger, cu_cp_notifier, asn1_fail, "MeasResponse", "MeasFailure", amf_index);
+    return;
+  }
 
   common_task_sched.schedule(launch_async<measurement_procedure>(
       amf_index, request, transaction_id, trp_registry, meas_ctxt_list, du_ctxt_list, cu_cp_notifier, logger));

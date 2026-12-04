@@ -1472,7 +1472,9 @@ inline expected<nr_cell_global_id_t> cgi_from_asn1(const asn1::nrppa::cgi_nr_s& 
   return nr_cell_global_id_t{plmn.value(), nci.value()};
 }
 
-inline trp_meas_request_item_t
+/// \brief Converts an ASN.1 TRP Measurement Request Item.
+/// \return The TRP measurement request item, or std::nullopt if its NR CGI is invalid.
+inline std::optional<trp_meas_request_item_t>
 asn1_to_trp_meas_request_item(const asn1::nrppa::trp_meas_request_item_s& asn1_trp_meas_request_item)
 {
   trp_meas_request_item_t trp_meas_request_item;
@@ -1492,8 +1494,9 @@ asn1_to_trp_meas_request_item(const asn1::nrppa::trp_meas_request_item_s& asn1_t
     // Fill CGI NR.
     if (asn1_trp_meas_request_item.ie_exts.cell_id_present) {
       expected<nr_cell_global_id_t> cgi = cgi_from_asn1(asn1_trp_meas_request_item.ie_exts.cell_id);
-      ocudu_assert(cgi.has_value(), "Received invalid CGI NR");
-
+      if (not cgi.has_value()) {
+        return std::nullopt;
+      }
       trp_meas_request_item.cgi_nr = cgi.value();
     }
 
