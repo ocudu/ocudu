@@ -827,6 +827,29 @@ TEST_F(cu_cp_inter_cu_ng_handover_test, when_handover_request_received_then_hand
   ASSERT_TRUE(test_helpers::is_valid_ul_nas_transport_message(ngap_pdu));
 }
 
+TEST_F(cu_cp_inter_cu_ng_handover_test,
+       when_cu_up_reports_inactivity_of_target_ue_whose_bearer_setup_failed_then_notification_is_ignored)
+{
+  // Inject Handover Request and await Bearer Context Setup Request.
+  ASSERT_TRUE(send_handover_request_and_await_bearer_context_setup_request());
+
+  // The CU-UP reports the target UE, which has no RRC context yet, as inactive and fails the bearer context setup.
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_inactivity_notification_with_ue_level(cu_cp_e1ap_id, cu_up_e1ap_id));
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_setup_failure(cu_cp_e1ap_id, cu_up_e1ap_id));
+
+  // The handover fails.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_EQ(ngap_pdu.pdu.type(), asn1::ngap::ngap_pdu_c::types_opts::unsuccessful_outcome);
+  ASSERT_EQ(ngap_pdu.pdu.unsuccessful_outcome().value.type(),
+            asn1::ngap::ngap_elem_procs_o::unsuccessful_outcome_c::types_opts::ho_fail);
+
+  // A later inactivity notification for the same UE is ignored as well.
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_inactivity_notification_with_ue_level(cu_cp_e1ap_id, cu_up_e1ap_id));
+  ASSERT_FALSE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{100}));
+}
+
 TEST_F(cu_cp_inter_cu_ng_handover_test, when_as_config_contains_master_cell_group_then_target_du_receives_it)
 {
   // Inject Handover Request with a masterCellGroup in the AS-Config and await Bearer Context Setup Request.

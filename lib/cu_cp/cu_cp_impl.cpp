@@ -394,7 +394,18 @@ void cu_cp_impl::handle_bearer_context_inactivity_notification(const e1ap_inacti
 {
   if (msg.ue_inactive) {
     cu_cp_ue* ue = ue_mng.find_du_ue(msg.ue_index);
-    ocudu_assert(ue != nullptr, "ue={}: Could not find DU UE", msg.ue_index);
+    if (ue == nullptr) {
+      logger.warning("ue={}: Dropping Bearer Context Inactivity Notification. Cause: UE not found", msg.ue_index);
+      return;
+    }
+
+    // E.g. the target UE of an inbound handover whose bearer context setup failed has a bearer context, but no RRC
+    // UE.
+    if (ue->get_rrc_ue() == nullptr) {
+      logger.debug("ue={}: Ignoring Bearer Context Inactivity Notification. Cause: UE has no RRC context",
+                   msg.ue_index);
+      return;
+    }
 
     if (ue->get_handover_ue_release_timer().is_running()) {
       logger.debug("ue={}: Ignoring Bearer Context Inactivity Notification. Cause: Ongoing handover for this UE",
