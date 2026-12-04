@@ -6,6 +6,7 @@
 #pragma once
 
 #include "ocudu/support/error_handling.h"
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -22,6 +23,10 @@ inline scheduling_request_id uint_to_sched_req_id(unsigned sr_id)
 
 /// Maximum SR period in slots.
 constexpr unsigned MAX_SR_PERIOD = 640;
+
+/// Maximum number of scheduling request resources that can be configured for a UE.
+/// \remark See TS 38.331, "maxNrofSR-Resources".
+constexpr size_t MAX_NOF_SR_RESOURCES = 8;
 
 /// Encodes the periodicity (only) of \c periodicityAndOffset for \c SchedulingRequestResourceConfig, TS 38.331. Note
 /// that the offset is encoded separately.

@@ -99,6 +99,17 @@ public:
   srb_id_t get_srb_id() const { return srb_id; }
   drb_id_t get_drb_id() const { return drb_id; }
 
+  /// Checks whether two radio bearer identities are equal.
+  bool operator==(const rb_id_t& other) const
+  {
+    if (rb_type != other.rb_type) {
+      return false;
+    }
+    return is_srb() ? srb_id == other.srb_id : drb_id == other.drb_id;
+  }
+  /// Checks whether two radio bearer identities differ.
+  bool operator!=(const rb_id_t& other) const { return not(*this == other); }
+
 private:
   rb_type_t rb_type;
   union {

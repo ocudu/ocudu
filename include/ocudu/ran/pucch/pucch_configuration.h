@@ -26,6 +26,18 @@ constexpr size_t MAX_NOF_UE_PUCCH_RESOURCES = 128;
 /// TS 38.213, Section 9.2.1.
 constexpr size_t MAX_NOF_PUCCH_RESOURCES_PER_PUCCH_RESOURCE_SET = 32;
 
+/// Maximum number of PUCCH resource sets that can be configured for a UE.
+/// \remark See TS 38.331, "maxNrofPUCCH-ResourceSets".
+constexpr size_t MAX_NOF_PUCCH_RESOURCE_SETS = 4;
+
+/// Maximum number of PDSCH to HARQ-ACK feedback timings that can be configured for a UE.
+/// \remark See TS 38.331, "dl-DataToUL-ACK" in \c PUCCH-Config.
+constexpr size_t MAX_NOF_DL_DATA_TO_UL_ACK_K1 = 8;
+
+/// Maximum PDSCH to HARQ-ACK feedback timing, in slots.
+/// \remark See TS 38.331, "dl-DataToUL-ACK" in \c PUCCH-Config.
+constexpr unsigned MAX_DL_DATA_TO_UL_ACK_K1 = 15;
+
 /// Options for \c occ-Length in \c PUCCH-format4, in \c PUCCH-Config, TS 38.331.
 enum class pucch_f4_occ_len : uint8_t { n2 = 2, n4 = 4 };
 

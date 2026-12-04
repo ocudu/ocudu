@@ -34,7 +34,7 @@ struct cell_pucch_rrm_config {
   /// Maximum code rate of the Format 2, 3 and 4 resources.
   max_pucch_code_rate max_code_rate_234 = max_pucch_code_rate::not_set;
   /// Slot offsets between a PDSCH and its HARQ-ACK.
-  static_vector<uint8_t, 8> dl_data_to_ul_ack;
+  static_vector<uint8_t, MAX_NOF_DL_DATA_TO_UL_ACK_K1> dl_data_to_ul_ack;
 };
 
 /// Size of the static PRB bundle of the PDSCH. See TS 38.214, Section 5.1.2.3.
