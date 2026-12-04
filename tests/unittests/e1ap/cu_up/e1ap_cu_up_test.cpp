@@ -215,6 +215,65 @@ TEST_F(e1ap_cu_up_test,
             e1ap_gw.last_tx_e1ap_pdu.pdu.unsuccessful_outcome().value.type());
 }
 
+/// Returns the PDCP configuration of the first DRB of a Bearer Context Setup Request.
+static asn1::e1ap::pdcp_cfg_s& first_drb_pdcp_cfg(e1ap_message& bearer_context_setup)
+{
+  return bearer_context_setup.pdu.init_msg()
+      .value.bearer_context_setup_request()
+      ->sys_bearer_context_setup_request.ng_ran_bearer_context_setup_request()
+      .pdu_session_res_to_setup_list[0]
+      .drb_to_setup_list_ng_ran[0]
+      .pdcp_cfg;
+}
+
+TEST_F(e1ap_cu_up_test, when_bearer_context_setup_with_rlc_tm_received_then_bearer_context_setup_failure_is_sent)
+{
+  run_e1_setup_procedure();
+
+  // RLC TM is a valid ASN.1 value, but not supported for a DRB.
+  e1ap_message bearer_context_setup                 = generate_bearer_context_setup_request(9);
+  first_drb_pdcp_cfg(bearer_context_setup).rlc_mode = asn1::e1ap::rlc_mode_opts::rlc_tm;
+  e1ap->handle_message(bearer_context_setup);
+
+  ASSERT_EQ(asn1::e1ap::e1ap_pdu_c::types_opts::options::unsuccessful_outcome, e1ap_gw.last_tx_e1ap_pdu.pdu.type());
+  ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::options::bearer_context_setup_fail,
+            e1ap_gw.last_tx_e1ap_pdu.pdu.unsuccessful_outcome().value.type());
+}
+
+TEST_F(e1ap_cu_up_test,
+       when_bearer_context_setup_with_unsupported_pdcp_sn_size_received_then_bearer_context_setup_failure_is_sent)
+{
+  run_e1_setup_procedure();
+
+  // A PDCP SN size of the ASN.1 extension, which the CU-UP does not support.
+  e1ap_message bearer_context_setup                        = generate_bearer_context_setup_request(9);
+  first_drb_pdcp_cfg(bearer_context_setup).pdcp_sn_size_ul = asn1::e1ap::pdcp_sn_size_opts::s_neg7;
+  e1ap->handle_message(bearer_context_setup);
+
+  ASSERT_EQ(asn1::e1ap::e1ap_pdu_c::types_opts::options::unsuccessful_outcome, e1ap_gw.last_tx_e1ap_pdu.pdu.type());
+  ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::options::bearer_context_setup_fail,
+            e1ap_gw.last_tx_e1ap_pdu.pdu.unsuccessful_outcome().value.type());
+}
+
+TEST_F(e1ap_cu_up_test, when_bearer_context_modification_without_integrity_algorithm_received_then_response_is_sent)
+{
+  run_e1_setup_procedure();
+  this->setup_bearer(9);
+
+  // The integrity protection algorithm of the security information is optional.
+  e1ap_message bearer_context_modification = generate_bearer_context_modification_request(9, 0);
+  auto&        mod_request           = bearer_context_modification.pdu.init_msg().value.bearer_context_mod_request();
+  mod_request->security_info_present = true;
+  mod_request->security_info.security_algorithm.ciphering_algorithm = asn1::e1ap::ciphering_algorithm_e::nea0;
+  mod_request->security_info.security_algorithm.integrity_protection_algorithm_present = false;
+  mod_request->security_info.up_securitykey.encryption_key.from_string("a6ae39efbe0d424cd85f4a9c3aee0414");
+  e1ap->handle_message(bearer_context_modification);
+
+  ASSERT_EQ(asn1::e1ap::e1ap_pdu_c::types_opts::options::successful_outcome, e1ap_gw.last_tx_e1ap_pdu.pdu.type());
+  ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::successful_outcome_c::types_opts::options::bearer_context_mod_resp,
+            e1ap_gw.last_tx_e1ap_pdu.pdu.successful_outcome().value.type());
+}
+
 TEST_F(e1ap_cu_up_test,
        when_valid_bearer_context_modification_received_then_bearer_context_modification_response_is_sent)
 {

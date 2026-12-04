@@ -74,8 +74,8 @@ template <unsigned N>
 
 /// \brief Converts an E1AP ASN.1 SDAP-Header-UL option to \c sdap_hdr_ul_cfg.
 ///
-/// An option other than absent or present is a fatal error.
-[[nodiscard]] inline sdap_hdr_ul_cfg
+/// \return The SDAP-Header-UL option, or std::nullopt for an option other than absent or present.
+[[nodiscard]] inline std::optional<sdap_hdr_ul_cfg>
 e1ap_asn1_to_sdap_hdr_ul_cfg(asn1::e1ap::sdap_hdr_ul_opts::options asn1_hdr_ul_opts)
 {
   switch (asn1_hdr_ul_opts) {
@@ -84,14 +84,14 @@ e1ap_asn1_to_sdap_hdr_ul_cfg(asn1::e1ap::sdap_hdr_ul_opts::options asn1_hdr_ul_o
     case asn1::e1ap::sdap_hdr_ul_opts::present:
       return sdap_hdr_ul_cfg::present;
     default:
-      report_fatal_error("Invalid SDAP-Header-UL option ({})", fmt::underlying(asn1_hdr_ul_opts));
+      return std::nullopt;
   }
 }
 
 /// \brief Converts an E1AP ASN.1 SDAP-Header-DL option to \c sdap_hdr_dl_cfg.
 ///
-/// An option other than absent or present is a fatal error.
-[[nodiscard]] inline sdap_hdr_dl_cfg
+/// \return The SDAP-Header-DL option, or std::nullopt for an option other than absent or present.
+[[nodiscard]] inline std::optional<sdap_hdr_dl_cfg>
 e1ap_asn1_to_sdap_hdr_dl_cfg(asn1::e1ap::sdap_hdr_dl_opts::options asn1_hdr_dl_opts)
 {
   switch (asn1_hdr_dl_opts) {
@@ -100,7 +100,7 @@ e1ap_asn1_to_sdap_hdr_dl_cfg(asn1::e1ap::sdap_hdr_dl_opts::options asn1_hdr_dl_o
     case asn1::e1ap::sdap_hdr_dl_opts::present:
       return sdap_hdr_dl_cfg::present;
     default:
-      report_fatal_error("Invalid SDAP-Header-DL option ({})", fmt::underlying(asn1_hdr_dl_opts));
+      return std::nullopt;
   }
 }
 
@@ -124,11 +124,11 @@ e1ap_asn1_to_sdap_hdr_dl_cfg(asn1::e1ap::sdap_hdr_dl_opts::options asn1_hdr_dl_o
 
 /// \brief Converts E1AP ASN.1 type to an \c rlc_mode type.
 ///
-/// All the RLC UM variants are converted to \c pdcp_rlc_mode::um. Any other value is a fatal error.
+/// All the RLC UM variants are converted to \c pdcp_rlc_mode::um.
 ///
 /// \param[in] asn1_rlc_mode E1AP ASN.1 type.
-/// \return The RLC mode.
-[[nodiscard]] inline pdcp_rlc_mode asn1_to_rlc_mode(asn1::e1ap::rlc_mode_e asn1_rlc_mode)
+/// \return The RLC mode, or std::nullopt for a mode other than UM or AM, e.g. TM.
+[[nodiscard]] inline std::optional<pdcp_rlc_mode> asn1_to_rlc_mode(asn1::e1ap::rlc_mode_e asn1_rlc_mode)
 {
   switch (asn1_rlc_mode) {
     case asn1::e1ap::rlc_mode_opts::rlc_um_bidirectional:
@@ -138,7 +138,7 @@ e1ap_asn1_to_sdap_hdr_dl_cfg(asn1::e1ap::sdap_hdr_dl_opts::options asn1_hdr_dl_o
     case asn1::e1ap::rlc_mode_opts::rlc_am:
       return pdcp_rlc_mode::am;
     default:
-      report_fatal_error("Invalid RLC mode: {}", asn1_rlc_mode.to_string());
+      return std::nullopt;
   }
 }
 
@@ -162,11 +162,9 @@ e1ap_asn1_to_sdap_hdr_dl_cfg(asn1::e1ap::sdap_hdr_dl_opts::options asn1_hdr_dl_o
 
 /// \brief Converts E1AP ASN.1 to PDCP SN size.
 ///
-/// An unsupported E1AP ASN.1 PDCP SN size is a fatal error.
-///
 /// \param[in] asn1_sn_size E1AP ASN.1 PDCP SN size.
-/// \return The PDCP SN size.
-[[nodiscard]] inline pdcp_sn_size asn1_to_pdcp_sn_size(asn1::e1ap::pdcp_sn_size_e asn1_sn_size)
+/// \return The PDCP SN size, or std::nullopt for a size other than 12 or 18 bits.
+[[nodiscard]] inline std::optional<pdcp_sn_size> asn1_to_pdcp_sn_size(asn1::e1ap::pdcp_sn_size_e asn1_sn_size)
 {
   switch (asn1_sn_size) {
     case asn1::e1ap::pdcp_sn_size_e::s_neg12:
@@ -174,7 +172,7 @@ e1ap_asn1_to_sdap_hdr_dl_cfg(asn1::e1ap::sdap_hdr_dl_opts::options asn1_hdr_dl_o
     case asn1::e1ap::pdcp_sn_size_e::s_neg18:
       return pdcp_sn_size::size18bits;
     default:
-      report_fatal_error("Unsupported PDCP SN size. PDCP SN size={}", fmt::underlying(asn1_sn_size.value));
+      return std::nullopt;
   }
 }
 
@@ -201,16 +199,16 @@ constexpr auto pdcp_discard_timer_mappings =
 
 /// \brief Converts E1AP ASN.1 discard timer type to \c pdcp_discard_timer type.
 ///
-/// A value without a counterpart in the mapping table is a fatal error.
-[[nodiscard]] inline pdcp_discard_timer asn1_to_pdcp_discard_timer(asn1::e1ap::discard_timer_e asn1_discard_timer)
+/// \return The discard timer, or std::nullopt for a value without a counterpart in the mapping table.
+[[nodiscard]] inline std::optional<pdcp_discard_timer>
+asn1_to_pdcp_discard_timer(asn1::e1ap::discard_timer_e asn1_discard_timer)
 {
   for (const auto& [common_value, asn1_value] : pdcp_discard_timer_mappings) {
     if (asn1_value == asn1_discard_timer.value) {
       return common_value;
     }
   }
-  report_fatal_error("Unsupported PDCP discard timer. PDCP discard timer={}",
-                     fmt::underlying(asn1_discard_timer.value));
+  return std::nullopt;
 }
 
 /// \brief Converts \c pdcp_discard_timer type to E1AP ASN.1 discard timer type.
@@ -271,16 +269,17 @@ constexpr auto pdcp_t_reordering_mappings =
 
 /// \brief Converts E1AP ASN.1 t-Reordering type to \c pdcp_t_reordering type.
 ///
-/// A value without a counterpart in the mapping table, including the ASN.1 \c nulltype, is a fatal error.
-[[nodiscard]] inline pdcp_t_reordering asn1_to_pdcp_t_reordering(asn1::e1ap::t_reordering_e asn1_t_reordering)
+/// \return The t-Reordering timer, or std::nullopt for a value without a counterpart in the mapping table, including
+/// the ASN.1 \c nulltype.
+[[nodiscard]] inline std::optional<pdcp_t_reordering>
+asn1_to_pdcp_t_reordering(asn1::e1ap::t_reordering_e asn1_t_reordering)
 {
   for (const auto& [common_value, asn1_value] : pdcp_t_reordering_mappings) {
     if (asn1_value == asn1_t_reordering.value) {
       return common_value;
     }
   }
-  report_fatal_error("Unsupported PDCP t-reordering timer. PDCP t-reordering timer={}",
-                     fmt::underlying(asn1_t_reordering.value));
+  return std::nullopt;
 }
 
 /// \brief Converts a \c pdcp_t_reordering type to the E1AP ASN.1 t-Reordering type.
@@ -453,8 +452,9 @@ dupl_activation_to_asn1(std::optional<e1ap_dupl_activation> dupl_activation)
 
 /// \brief Converts the E1AP ASN.1 ROHC parameters to a \c e1ap_rohc_config.
 ///
-/// An ASN.1 ROHC type other than \c rohc and \c ul_only_rohc is a fatal error.
-[[nodiscard]] inline e1ap_rohc_config e1ap_asn1_to_rohc_config(const asn1::e1ap::rohc_params_c& asn1_rohc_params)
+/// \return The ROHC configuration, or std::nullopt for an ASN.1 ROHC type other than \c rohc and \c ul_only_rohc.
+[[nodiscard]] inline std::optional<e1ap_rohc_config>
+e1ap_asn1_to_rohc_config(const asn1::e1ap::rohc_params_c& asn1_rohc_params)
 {
   switch (asn1_rohc_params.type().value) {
     case asn1::e1ap::rohc_params_c::types_opts::rohc: {
@@ -480,8 +480,7 @@ dupl_activation_to_asn1(std::optional<e1ap_dupl_activation> dupl_activation)
                                   })}};
     }
     default:
-      report_fatal_error("Cannot convert E1AP ASN.1 ROHC type {} to common type",
-                         fmt::underlying(asn1_rohc_params.type().value));
+      return std::nullopt;
   }
 }
 

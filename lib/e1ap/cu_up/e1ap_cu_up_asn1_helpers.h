@@ -127,16 +127,30 @@ check_e1ap_bearer_context_setup_request_valid(const asn1::e1ap::bearer_context_s
   return true;
 }
 
-inline void fill_e1ap_drb_to_setup_item(e1ap_drb_to_setup_item_ng_ran&                drb_to_setup_item,
-                                        const asn1::e1ap::drb_to_setup_item_ng_ran_s& asn1_drb_to_setup_item)
+/// \brief Fills a DRB to setup from its ASN.1 item.
+/// \return False if the SDAP or PDCP configuration of the DRB contains an unsupported value.
+[[nodiscard]] inline bool
+fill_e1ap_drb_to_setup_item(e1ap_drb_to_setup_item_ng_ran&                drb_to_setup_item,
+                            const asn1::e1ap::drb_to_setup_item_ng_ran_s& asn1_drb_to_setup_item,
+                            ocudulog::basic_logger&                       logger)
 {
   drb_to_setup_item.drb_id = uint_to_drb_id(asn1_drb_to_setup_item.drb_id);
 
   // Fill SDAP config.
-  drb_to_setup_item.sdap_cfg = e1ap_asn1_to_sdap_config(asn1_drb_to_setup_item.sdap_cfg);
+  std::optional<sdap_config_t> sdap_cfg = e1ap_asn1_to_sdap_config(asn1_drb_to_setup_item.sdap_cfg);
+  if (not sdap_cfg.has_value()) {
+    logger.warning("{}: Unsupported SDAP configuration", drb_to_setup_item.drb_id);
+    return false;
+  }
+  drb_to_setup_item.sdap_cfg = *sdap_cfg;
 
   // Fill PDCP config.
-  drb_to_setup_item.pdcp_cfg = e1ap_asn1_to_pdcp_config(asn1_drb_to_setup_item.pdcp_cfg);
+  std::optional<e1ap_pdcp_config> pdcp_cfg = e1ap_asn1_to_pdcp_config(asn1_drb_to_setup_item.pdcp_cfg);
+  if (not pdcp_cfg.has_value()) {
+    logger.warning("{}: Unsupported PDCP configuration", drb_to_setup_item.drb_id);
+    return false;
+  }
+  drb_to_setup_item.pdcp_cfg = *pdcp_cfg;
 
   // Fill cell group info.
   drb_to_setup_item.cell_group_info = e1ap_asn1_to_cell_group_info(asn1_drb_to_setup_item.cell_group_info);
@@ -161,6 +175,34 @@ inline void fill_e1ap_drb_to_setup_item(e1ap_drb_to_setup_item_ng_ran&          
     drb_to_setup_item.pdcp_sn_status_info =
         e1ap_asn1_to_pdcp_sn_status_info(asn1_drb_to_setup_item.pdcp_sn_status_info);
   }
+  return true;
+}
+
+/// \brief Converts the E1AP ASN.1 security algorithm of a Bearer Context Setup or Modification Request.
+/// \return The security algorithm, or std::nullopt if an algorithm is not supported.
+[[nodiscard]] inline std::optional<e1ap_security_algorithm>
+e1ap_asn1_to_security_algorithm(const asn1::e1ap::security_algorithm_s& asn1_security_algorithm,
+                                ocudulog::basic_logger&                 logger)
+{
+  e1ap_security_algorithm security_algorithm;
+
+  std::optional<security::ciphering_algorithm> ciphering_algo =
+      e1ap_asn1_to_ciphering_algorithm(asn1_security_algorithm.ciphering_algorithm);
+  if (not ciphering_algo.has_value()) {
+    logger.warning("Unsupported ciphering algorithm");
+    return std::nullopt;
+  }
+  security_algorithm.ciphering_algo = *ciphering_algo;
+
+  if (asn1_security_algorithm.integrity_protection_algorithm_present) {
+    security_algorithm.integrity_protection_algorithm =
+        e1ap_asn1_to_integrity_algorithm(asn1_security_algorithm.integrity_protection_algorithm);
+    if (not security_algorithm.integrity_protection_algorithm.has_value()) {
+      logger.warning("Unsupported integrity protection algorithm");
+      return std::nullopt;
+    }
+  }
+  return security_algorithm;
 }
 
 [[nodiscard]] inline std::optional<e1ap_bearer_context_setup_request>
@@ -173,13 +215,12 @@ make_e1ap_bearer_context_setup_request(const asn1::e1ap::bearer_context_setup_re
   request.e1_index = e1_index;
 
   // Fill security info.
-  request.security_info.security_algorithm.ciphering_algo =
-      e1ap_asn1_to_ciphering_algorithm(asn1_request->security_info.security_algorithm.ciphering_algorithm);
-
-  if (asn1_request->security_info.security_algorithm.integrity_protection_algorithm_present) {
-    request.security_info.security_algorithm.integrity_protection_algorithm =
-        e1ap_asn1_to_integrity_algorithm(asn1_request->security_info.security_algorithm.integrity_protection_algorithm);
+  std::optional<e1ap_security_algorithm> security_algorithm =
+      e1ap_asn1_to_security_algorithm(asn1_request->security_info.security_algorithm, logger);
+  if (not security_algorithm.has_value()) {
+    return std::nullopt;
   }
+  request.security_info.security_algorithm = *security_algorithm;
 
   request.security_info.up_security_key.encryption_key =
       asn1_request->security_info.up_securitykey.encryption_key.copy();
@@ -237,7 +278,9 @@ make_e1ap_bearer_context_setup_request(const asn1::e1ap::bearer_context_setup_re
     // Fill DRB to set up list NG-RAN.
     for (const auto& asn1_drb_to_setup_item : asn1_pdu_session_res_item.drb_to_setup_list_ng_ran) {
       e1ap_drb_to_setup_item_ng_ran drb_to_setup_item;
-      fill_e1ap_drb_to_setup_item(drb_to_setup_item, asn1_drb_to_setup_item);
+      if (not fill_e1ap_drb_to_setup_item(drb_to_setup_item, asn1_drb_to_setup_item, logger)) {
+        return std::nullopt;
+      }
       pdu_session_res_item.drb_to_setup_list_ng_ran.emplace(uint_to_drb_id(asn1_drb_to_setup_item.drb_id),
                                                             drb_to_setup_item);
     }
@@ -360,11 +403,13 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
 
   // Fill security info.
   if (asn1_request->security_info_present) {
-    e1ap_security_info security_info;
-    security_info.security_algorithm.ciphering_algo =
-        e1ap_asn1_to_ciphering_algorithm(asn1_request->security_info.security_algorithm.ciphering_algorithm);
-    security_info.security_algorithm.integrity_protection_algorithm =
-        e1ap_asn1_to_integrity_algorithm(asn1_request->security_info.security_algorithm.integrity_protection_algorithm);
+    e1ap_security_info                     security_info;
+    std::optional<e1ap_security_algorithm> security_algorithm =
+        e1ap_asn1_to_security_algorithm(asn1_request->security_info.security_algorithm, logger);
+    if (not security_algorithm.has_value()) {
+      return std::nullopt;
+    }
+    security_info.security_algorithm             = *security_algorithm;
     security_info.up_security_key.encryption_key = asn1_request->security_info.up_securitykey.encryption_key.copy();
     security_info.up_security_key.integrity_protection_key =
         asn1_request->security_info.up_securitykey.integrity_protection_key.copy();
@@ -467,10 +512,21 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
           drb_to_setup_mod_item_ng_ran.drb_id = uint_to_drb_id(asn1_drb_to_setup_mod_item_ng_ran.drb_id);
 
           // Fill SDAP config.
-          drb_to_setup_mod_item_ng_ran.sdap_cfg = e1ap_asn1_to_sdap_config(asn1_drb_to_setup_mod_item_ng_ran.sdap_cfg);
+          std::optional<sdap_config_t> sdap_cfg = e1ap_asn1_to_sdap_config(asn1_drb_to_setup_mod_item_ng_ran.sdap_cfg);
+          if (not sdap_cfg.has_value()) {
+            logger.warning("{}: Unsupported SDAP configuration", drb_to_setup_mod_item_ng_ran.drb_id);
+            return std::nullopt;
+          }
+          drb_to_setup_mod_item_ng_ran.sdap_cfg = *sdap_cfg;
 
           // Fill PDCP config.
-          drb_to_setup_mod_item_ng_ran.pdcp_cfg = e1ap_asn1_to_pdcp_config(asn1_drb_to_setup_mod_item_ng_ran.pdcp_cfg);
+          std::optional<e1ap_pdcp_config> pdcp_cfg =
+              e1ap_asn1_to_pdcp_config(asn1_drb_to_setup_mod_item_ng_ran.pdcp_cfg);
+          if (not pdcp_cfg.has_value()) {
+            logger.warning("{}: Unsupported PDCP configuration", drb_to_setup_mod_item_ng_ran.drb_id);
+            return std::nullopt;
+          }
+          drb_to_setup_mod_item_ng_ran.pdcp_cfg = *pdcp_cfg;
 
           // Fill cell group info.
           drb_to_setup_mod_item_ng_ran.cell_group_info =
@@ -528,7 +584,9 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
         // Fill DRB to set up list.
         for (const auto& asn1_drb_to_setup_item : asn1_res_to_mod_item.drb_to_setup_list_ng_ran) {
           e1ap_drb_to_setup_item_ng_ran drb_to_setup_item;
-          fill_e1ap_drb_to_setup_item(drb_to_setup_item, asn1_drb_to_setup_item);
+          if (not fill_e1ap_drb_to_setup_item(drb_to_setup_item, asn1_drb_to_setup_item, logger)) {
+            return std::nullopt;
+          }
           pdu_session_res_to_mod_item.drb_to_setup_list_ng_ran.emplace(uint_to_drb_id(asn1_drb_to_setup_item.drb_id),
                                                                        drb_to_setup_item);
         }
@@ -541,10 +599,18 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
           // Fill SDAP config.
           if (asn1_drb_to_mod_item.sdap_cfg_present) {
             drb_to_mod_item.sdap_cfg = e1ap_asn1_to_sdap_config(asn1_drb_to_mod_item.sdap_cfg);
+            if (not drb_to_mod_item.sdap_cfg.has_value()) {
+              logger.warning("{}: Unsupported SDAP configuration", drb_to_mod_item.drb_id);
+              return std::nullopt;
+            }
           }
           // Fill PDCP config.
           if (asn1_drb_to_mod_item.pdcp_cfg_present) {
             drb_to_mod_item.pdcp_cfg = e1ap_asn1_to_pdcp_config(asn1_drb_to_mod_item.pdcp_cfg);
+            if (not drb_to_mod_item.pdcp_cfg.has_value()) {
+              logger.warning("{}: Unsupported PDCP configuration", drb_to_mod_item.drb_id);
+              return std::nullopt;
+            }
           }
           // Fill DRB data forwarding info.
           if (asn1_drb_to_mod_item.drb_data_forwarding_info_present) {

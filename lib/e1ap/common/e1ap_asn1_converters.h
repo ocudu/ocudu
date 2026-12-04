@@ -58,10 +58,9 @@ ciphering_algorithm_to_e1ap_asn1(security::ciphering_algorithm ciph_algo)
 
 /// \brief Converts an E1AP ASN.1 ciphering algorithm to a \c ciphering_algorithm type.
 ///
-/// \warning The application is terminated if the ASN.1 ciphering algorithm is not recognized.
 /// \param[in] asn1_ciph_algo ASN.1 ciphering algorithm object.
-/// \return The \c ciphering_algorithm object where the result of the conversion is stored.
-[[nodiscard]] inline security::ciphering_algorithm
+/// \return The ciphering algorithm, or std::nullopt if the ASN.1 ciphering algorithm is not recognized.
+[[nodiscard]] inline std::optional<security::ciphering_algorithm>
 e1ap_asn1_to_ciphering_algorithm(asn1::e1ap::ciphering_algorithm_e asn1_ciph_algo)
 {
   switch (asn1_ciph_algo) {
@@ -74,7 +73,7 @@ e1ap_asn1_to_ciphering_algorithm(asn1::e1ap::ciphering_algorithm_e asn1_ciph_alg
     case asn1::e1ap::ciphering_algorithm_opts::c_neg128_nea3:
       return security::ciphering_algorithm::nea3;
     default:
-      report_fatal_error("Invalid ciphering algorithm ({})", fmt::underlying(asn1_ciph_algo.value));
+      return std::nullopt;
   }
 }
 
@@ -102,10 +101,9 @@ integrity_algorithm_to_e1ap_asn1(security::integrity_algorithm int_algo)
 
 /// \brief Converts an E1AP ASN.1 integrity protection algorithm to an \c integrity_algorithm type.
 ///
-/// \warning The application is terminated if the ASN.1 integrity protection algorithm is not recognized.
 /// \param[in] asn1_int_algo ASN.1 Integrity Protection Algorithm object.
-/// \return The \c integrity_algorithm object where the result of the conversion is stored.
-[[nodiscard]] inline security::integrity_algorithm
+/// \return The integrity algorithm, or std::nullopt if the ASN.1 integrity protection algorithm is not recognized.
+[[nodiscard]] inline std::optional<security::integrity_algorithm>
 e1ap_asn1_to_integrity_algorithm(asn1::e1ap::integrity_protection_algorithm_e asn1_int_algo)
 {
   switch (asn1_int_algo) {
@@ -118,7 +116,7 @@ e1ap_asn1_to_integrity_algorithm(asn1::e1ap::integrity_protection_algorithm_e as
     case asn1::e1ap::integrity_protection_algorithm_opts::i_neg128_nia3:
       return security::integrity_algorithm::nia3;
     default:
-      report_fatal_error("Invalid integrity protection algorithm ({})", fmt::underlying(asn1_int_algo.value));
+      return std::nullopt;
   }
 }
 
@@ -182,12 +180,17 @@ e1ap_asn1_to_integrity_algorithm(asn1::e1ap::integrity_protection_algorithm_e as
 
 /// \brief Converts an E1AP ASN.1 SDAP configuration to a \c sdap_config_t type.
 /// \param[in] asn1_sdap_cfg E1AP ASN.1 config object.
-/// \return The \c sdap_config_t object where the result of the conversion is stored.
-[[nodiscard]] inline sdap_config_t e1ap_asn1_to_sdap_config(const asn1::e1ap::sdap_cfg_s& asn1_sdap_cfg)
+/// \return The SDAP configuration, or std::nullopt if it contains an unsupported value.
+[[nodiscard]] inline std::optional<sdap_config_t> e1ap_asn1_to_sdap_config(const asn1::e1ap::sdap_cfg_s& asn1_sdap_cfg)
 {
+  std::optional<sdap_hdr_dl_cfg> sdap_hdr_dl = details::e1ap_asn1_to_sdap_hdr_dl_cfg(asn1_sdap_cfg.sdap_hdr_dl);
+  std::optional<sdap_hdr_ul_cfg> sdap_hdr_ul = details::e1ap_asn1_to_sdap_hdr_ul_cfg(asn1_sdap_cfg.sdap_hdr_ul);
+  if (not sdap_hdr_dl.has_value() or not sdap_hdr_ul.has_value()) {
+    return std::nullopt;
+  }
   return sdap_config_t{.pdu_session = pdu_session_id_t::invalid,
-                       .sdap_hdr_dl = details::e1ap_asn1_to_sdap_hdr_dl_cfg(asn1_sdap_cfg.sdap_hdr_dl),
-                       .sdap_hdr_ul = details::e1ap_asn1_to_sdap_hdr_ul_cfg(asn1_sdap_cfg.sdap_hdr_ul),
+                       .sdap_hdr_dl = *sdap_hdr_dl,
+                       .sdap_hdr_ul = *sdap_hdr_ul,
                        .default_drb = asn1_sdap_cfg.default_drb == asn1::e1ap::default_drb_opts::options::true_value,
                        .mapped_qos_flows_to_add     = std::vector<qos_flow_id_t>{},
                        .mapped_qos_flows_to_release = std::vector<qos_flow_id_t>{}};
@@ -232,24 +235,45 @@ e1ap_asn1_to_integrity_algorithm(asn1::e1ap::integrity_protection_algorithm_e as
 
 /// \brief Converts E1AP ASN.1 type to an \c e1ap_pdcp_config type.
 /// \param[in] asn1_pdcp_cfg E1AP ASN.1 object.
-/// \return The PDCP configuration object where the result of the conversion is stored.
-[[nodiscard]] inline e1ap_pdcp_config e1ap_asn1_to_pdcp_config(const asn1::e1ap::pdcp_cfg_s& asn1_pdcp_cfg)
+/// \return The PDCP configuration, or std::nullopt if it contains an unsupported value.
+[[nodiscard]] inline std::optional<e1ap_pdcp_config>
+e1ap_asn1_to_pdcp_config(const asn1::e1ap::pdcp_cfg_s& asn1_pdcp_cfg)
 {
+  std::optional<pdcp_sn_size>  sn_size_ul = details::asn1_to_pdcp_sn_size(asn1_pdcp_cfg.pdcp_sn_size_ul);
+  std::optional<pdcp_sn_size>  sn_size_dl = details::asn1_to_pdcp_sn_size(asn1_pdcp_cfg.pdcp_sn_size_dl);
+  std::optional<pdcp_rlc_mode> rlc_mode   = details::asn1_to_rlc_mode(asn1_pdcp_cfg.rlc_mode);
+  if (not sn_size_ul.has_value() or not sn_size_dl.has_value() or not rlc_mode.has_value()) {
+    return std::nullopt;
+  }
+  std::optional<e1ap_rohc_config> rohc_config;
+  if (asn1_pdcp_cfg.rohc_params_present) {
+    rohc_config = details::e1ap_asn1_to_rohc_config(asn1_pdcp_cfg.rohc_params);
+    if (not rohc_config.has_value()) {
+      return std::nullopt;
+    }
+  }
+  std::optional<pdcp_t_reordering> t_reordering_timer;
+  if (asn1_pdcp_cfg.t_reordering_timer_present) {
+    t_reordering_timer = details::asn1_to_pdcp_t_reordering(asn1_pdcp_cfg.t_reordering_timer.t_reordering);
+    if (not t_reordering_timer.has_value()) {
+      return std::nullopt;
+    }
+  }
+  std::optional<pdcp_discard_timer> discard_timer;
+  if (asn1_pdcp_cfg.discard_timer_present) {
+    discard_timer = details::asn1_to_pdcp_discard_timer(asn1_pdcp_cfg.discard_timer);
+    if (not discard_timer.has_value()) {
+      return std::nullopt;
+    }
+  }
+
   return e1ap_pdcp_config{
-      .pdcp_sn_size_ul = details::asn1_to_pdcp_sn_size(asn1_pdcp_cfg.pdcp_sn_size_ul),
-      .pdcp_sn_size_dl = details::asn1_to_pdcp_sn_size(asn1_pdcp_cfg.pdcp_sn_size_dl),
-      .rlc_mod         = details::asn1_to_rlc_mode(asn1_pdcp_cfg.rlc_mode),
-      .rohc_config     = details::convert_if_present(
-          asn1_pdcp_cfg.rohc_params_present,
-          [&asn1_pdcp_cfg] { return details::e1ap_asn1_to_rohc_config(asn1_pdcp_cfg.rohc_params); }),
-      .t_reordering_timer = details::convert_if_present(asn1_pdcp_cfg.t_reordering_timer_present,
-                                                        [&asn1_pdcp_cfg] {
-                                                          return details::asn1_to_pdcp_t_reordering(
-                                                              asn1_pdcp_cfg.t_reordering_timer.t_reordering);
-                                                        }),
-      .discard_timer      = details::convert_if_present(
-          asn1_pdcp_cfg.discard_timer_present,
-          [&asn1_pdcp_cfg] { return details::asn1_to_pdcp_discard_timer(asn1_pdcp_cfg.discard_timer); }),
+      .pdcp_sn_size_ul    = *sn_size_ul,
+      .pdcp_sn_size_dl    = *sn_size_dl,
+      .rlc_mod            = *rlc_mode,
+      .rohc_config        = rohc_config,
+      .t_reordering_timer = t_reordering_timer,
+      .discard_timer      = discard_timer,
       .ul_data_split_thres =
           details::convert_if_present(asn1_pdcp_cfg.ul_data_split_thres_present,
                                       [&asn1_pdcp_cfg] { return asn1_pdcp_cfg.ul_data_split_thres.to_number(); }),
