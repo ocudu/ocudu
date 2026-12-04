@@ -72,6 +72,30 @@ struct pdcp_tx_state {
   }
 };
 
+enum class target_forwarding_st : uint8_t {
+  none          = 0,
+  pdcp_state_rx = 1u << 0,
+  end_marker_rx = 1u << 1,
+  desired_bs_rx = 1u << 2,
+};
+
+constexpr target_forwarding_st operator|(target_forwarding_st lhs, target_forwarding_st rhs)
+{
+  return static_cast<target_forwarding_st>(static_cast<unsigned>(lhs) | static_cast<unsigned>(rhs));
+}
+
+constexpr target_forwarding_st& operator|=(target_forwarding_st& lhs, target_forwarding_st rhs)
+{
+  lhs = lhs | rhs;
+  return lhs;
+}
+
+constexpr bool has_all(target_forwarding_st flags, target_forwarding_st required)
+{
+  const auto mask = static_cast<unsigned>(required);
+  return (static_cast<unsigned>(flags) & mask) == mask;
+}
+
 /// Helper struct to pass buffer to security functions.
 struct pdcp_tx_buffer_info {
   bool              is_retx;
@@ -324,12 +348,8 @@ private:
   bool suspended        = false;
   bool resume_requested = false;
 
-  enum class target_forwarding_st {
-    not_forwarding,
-    buffering,
-    forwarding,
-    end_marker_without_st,
-  } target_fwd_st = target_forwarding_st::not_forwarding;
+  bool                 target_forwarding = false;
+  target_forwarding_st target_fwd_st     = target_forwarding_st::none;
 
   ring_buffer<byte_buffer> sdu_buffer{2048};
 

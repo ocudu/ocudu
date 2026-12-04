@@ -204,9 +204,10 @@ void pdcp_entity_tx::start_dl_forwarding(pdcp_tx_forward_notifier* tx_forward_)
     // Forward each stored SDU.
     if (tx_window.has_sn(count) && !tx_window[count].sdu_info.sdu.empty()) {
       forward_dn->on_new_pdu(std::move(tx_window[count].sdu_info.sdu), SN(tx_window[count].sdu_info.count));
+      logger.log_info("TX forwarded SDU. node=src count={}", count);
     }
   }
-  logger.log_info("DL forwarding started. st={}", st);
+  logger.log_info("DL forwarding started. node=src st={}", st);
 }
 
 manual_event_flag& pdcp_entity_tx::crypto_awaitable()
@@ -240,8 +241,7 @@ void pdcp_entity_tx::handle_sdu_impl(byte_buffer buf)
     upper_cn.on_resume_required();
   }
 
-  if (target_fwd_st == target_forwarding_st::buffering || target_fwd_st == target_forwarding_st::forwarding ||
-      target_fwd_st == target_forwarding_st::end_marker_without_st) {
+  if (target_forwarding) {
     buffer_regular_sdu_while_forwarding(std::move(buf));
     return;
   }
@@ -258,9 +258,9 @@ void pdcp_entity_tx::handle_forwarded_sdu(byte_buffer buf, std::optional<uint32_
 void pdcp_entity_tx::handle_forwarded_sdu_impl(byte_buffer buf, std::optional<uint32_t> forward_sn)
 {
   if (not forward_sn) {
-    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={}", buf.length());
+    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. node=tgt sdu_len={}", buf.length());
   } else {
-    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. sdu_len={} sn={}", buf.length(), *forward_sn);
+    logger.log_debug(buf.begin(), buf.end(), "TX forwarded SDU. node=tgt sdu_len={} sn={}", buf.length(), *forward_sn);
   }
 
   // Drop SDU if too large.
@@ -273,14 +273,15 @@ void pdcp_entity_tx::handle_forwarded_sdu_impl(byte_buffer buf, std::optional<ui
     return;
   }
 
-  // Target forwarding buffering in place.
-  if (target_fwd_st == target_forwarding_st::buffering) {
-    buffer_forwarded_sdu(std::move(buf), forward_sn);
+  // Forwarding finished, drop any incoming PDUs.
+  if (!target_forwarding) {
     return;
   }
 
-  // Forwarding finished, drop any incoming PDUs.
-  if (target_fwd_st == target_forwarding_st::not_forwarding) {
+  // Target forwarding either PDCP state or desired buffer size have not arrived.
+  // Buffer forwarded SDU.
+  if (not has_all(target_fwd_st, target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx)) {
+    buffer_forwarded_sdu(std::move(buf), forward_sn);
     return;
   }
 
@@ -379,7 +380,7 @@ void pdcp_entity_tx::handle_sdu_common(byte_buffer buf, std::optional<uint32_t> 
   // Forwarding is enabled. Forward the SDU target gNB and return.
   if (forward_dn) {
     forward_dn->on_new_pdu(std::move(buf), std::nullopt);
-    logger.log_info("Forward SDU without SN");
+    logger.log_info("TX forwarded SDU. node=src");
     return;
   }
 
@@ -1292,7 +1293,36 @@ void pdcp_entity_tx::handle_desired_buffer_size_notification(uint32_t desired_bs
     logger.log_debug("Dropping desired buffer size notification. Entity is stopped");
     return;
   }
+  logger.log_debug("Got desired buffer size notification. bs={}", desired_bs);
   desired_buffer_size = desired_bs;
+
+  if (!target_forwarding) {
+    return;
+  }
+  target_fwd_st |= target_forwarding_st::desired_bs_rx;
+  if (has_all(target_fwd_st, target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx)) {
+    /// Now that we have the state set correctly, we can flush the forward buffer.
+    while (not forward_buffer.empty()) {
+      forward_sdu_info fwd = std::move(forward_buffer.top());
+      forward_buffer.pop();
+      handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
+    }
+  }
+
+  if (!has_all(target_fwd_st,
+               target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx |
+                   target_forwarding_st::end_marker_rx)) {
+    return;
+  }
+
+  target_forwarding = false;
+  target_fwd_st     = target_forwarding_st::none;
+  /// Finished forwarding. Flush buffer for NG-U PDUs.
+  while (not sdu_while_forwarding_buffer.empty()) {
+    byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
+    sdu_while_forwarding_buffer.pop();
+    handle_sdu_impl(std::move(buf));
+  }
 }
 
 uint32_t pdcp_entity_tx::notification_count_estimation(uint32_t notification_sn) const
@@ -1752,6 +1782,12 @@ pdcp_count_info pdcp_entity_tx::get_count() const
 void pdcp_entity_tx::set_count(pdcp_count_info count_info)
 {
   uint32_t count = COUNT(count_info.hfn, count_info.sn);
+
+  if (!target_forwarding) {
+    logger.log_warning("Status transfer applied to bearer that is not yet forwarding. st={} count={}", st, count);
+    return;
+  }
+
   if (st.tx_next != 0 || st.tx_trans_crypto != 0 || st.tx_reord_crypto != 0 || st.tx_trans != 0 ||
       st.tx_next_ack != 0) {
     logger.log_warning("Status transfer applied to bearer with non-zero state. st={} count={}", st, count);
@@ -1759,23 +1795,29 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
   st = {count, count, count, count, count};
   logger.log_info("Setted PDCP TX state. {}", st);
 
-  if (target_fwd_st == target_forwarding_st::buffering) {
-    target_fwd_st = target_forwarding_st::forwarding;
-  }
+  target_fwd_st |= target_forwarding_st::pdcp_state_rx;
 
-  /// Now that we have the state set correctly, we can flush the forward buffer.
-  while (not forward_buffer.empty()) {
-    forward_sdu_info fwd = std::move(forward_buffer.top());
-    forward_buffer.pop();
-    handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
+  /// Received the desired buffer state and the the PDCP state.
+  /// We can start forwarding SDUs to the lower layers.
+  if (has_all(target_fwd_st, target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx)) {
+    /// Now that we have the state set correctly, we can flush the forward buffer.
+    while (not forward_buffer.empty()) {
+      forward_sdu_info fwd = std::move(forward_buffer.top());
+      forward_buffer.pop();
+      handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
+    }
   }
 
   /// If end-marker already received, we can flush new SDUs too.
-  if (target_fwd_st != target_forwarding_st::end_marker_without_st) {
+  if (!has_all(target_fwd_st,
+               target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx |
+                   target_forwarding_st::end_marker_rx)) {
+    // No end-marker yet, we are done.
     return;
   }
 
-  target_fwd_st = target_forwarding_st::not_forwarding;
+  target_forwarding = false;
+  target_fwd_st     = target_forwarding_st::none;
   /// Finished forwarding. Flush buffer for NG-U PDUs.
   while (not sdu_while_forwarding_buffer.empty()) {
     byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
@@ -1795,24 +1837,30 @@ void pdcp_entity_tx::handle_end_marker()
 
 void pdcp_entity_tx::start_target_dl_forwarding()
 {
-  target_fwd_st = target_forwarding_st::buffering;
+  target_forwarding = true;
 }
 
 void pdcp_entity_tx::stop_target_dl_forwarding()
 {
-  if (target_fwd_st == target_forwarding_st::not_forwarding) {
+  if (!target_forwarding) {
     return;
   }
 
-  if (target_fwd_st == target_forwarding_st::buffering) {
-    // We received the end-marker, but we are still waiting for the PDCP state.
-    // Do not forward SDUs until state is received.
-    target_fwd_st = target_forwarding_st::end_marker_without_st;
+  target_fwd_st |= target_forwarding_st::end_marker_rx;
+
+  if (!has_all(target_fwd_st,
+               target_forwarding_st::desired_bs_rx | target_forwarding_st::pdcp_state_rx |
+                   target_forwarding_st::end_marker_rx)) {
+    // We have not received all messages needed to stop forwarding.
     return;
   }
 
-  target_fwd_st = target_forwarding_st::not_forwarding;
-  /// Finished forwarding. Flush buffer for NG-U PDUs.
+  /// We recevied desired buffer state, the PDCP state and the end-marker.
+  /// We can stop forwarding and flush the buffer.
+  target_forwarding = false;
+  target_fwd_st     = target_forwarding_st::none;
+
+  /// Flush buffer for NG-U PDUs.
   while (not sdu_while_forwarding_buffer.empty()) {
     byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
     sdu_while_forwarding_buffer.pop();
