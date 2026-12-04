@@ -98,11 +98,16 @@ metrics:
   autostart_stdout_metrics: true
   enable_json: true
 remote_control:
-  bind_addr: 0.0.0.0
+  bind_addr: 172.19.1.3 # the address Telegraf connects to
   enabled: true
 ```
 
 `gnb` and `du` services already have those options configured in their respective docker-compose.yml files.
+
+The remote control server has no authentication or TLS, and it can stop the gNB and change its configuration. Bind it to
+the one address Telegraf connects to, not `0.0.0.0`. The `gnb` and `du` services bind it to their address on the
+`metrics` network, `172.19.1.3`, which only the monitoring containers share, and the port is not published. A gNB that
+runs on the host binds it to the address in `WS_URL`, for example the Docker bridge gateway `172.17.0.1`.
 
 ### Base image: `OS` and `OS_VERSION`
 
@@ -447,7 +452,7 @@ docker compose -f docker/docker-compose.ui.yml up -d
 | --------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------- |
 | Grafana shows "No data"                 | `WS_URL` points to wrong address              | Verify with `docker exec telegraf printenv WS_URL` and check connectivity        |
 | `host.docker.internal` does not resolve | Missing `extra_hosts` or old Docker version   | Ensure `docker-compose.ui.yml` has `extra_hosts` entry; upgrade Docker to 20.10+ |
-| Connection refused on port 8001         | gNB metrics not enabled or wrong bind address | Add `remote_control: { enabled: true, bind_addr: 0.0.0.0 }` to gNB config        |
+| Connection refused on port 8001         | gNB metrics not enabled or wrong bind address | Enable `remote_control` with `bind_addr` set to the address in `WS_URL`          |
 | Telegraf logs show WebSocket errors     | Network/firewall blocking the connection      | Check `docker logs telegraf`; ensure port 8001 is open between hosts             |
 | Metrics stop after gNB restart          | Telegraf doesn't auto-reconnect immediately   | Restart Telegraf: `docker compose restart telegraf`                              |
 
