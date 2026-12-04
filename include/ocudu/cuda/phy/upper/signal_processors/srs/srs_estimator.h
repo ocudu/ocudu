@@ -197,8 +197,5 @@ private:
   std::unique_ptr<impl> pimpl;
 };
 
-/// Returns true if the build and the device can run the accelerated estimator.
-bool is_srs_estimator_backend_available();
-
 } // namespace cuda
 } // namespace ocudu

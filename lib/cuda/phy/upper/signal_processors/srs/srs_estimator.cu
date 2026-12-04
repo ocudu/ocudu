@@ -1302,11 +1302,5 @@ cuda_expected<srs_estimator_outcome> srs_estimator_backend::estimate(srs_estimat
   return srs_estimator_outcome::estimated;
 }
 
-bool is_srs_estimator_backend_available()
-{
-  int nof_devices = 0;
-  return (::cudaGetDeviceCount(&nof_devices) == cudaSuccess) && (nof_devices > 0);
-}
-
 } // namespace cuda
 } // namespace ocudu
