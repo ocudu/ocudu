@@ -143,6 +143,8 @@ public:
     });
   }
 
+  bool on_cho_source_radio_link_failure(const cu_cp_ue_context_release_request& request) override { return false; }
+
   async_task<void> on_ue_release_required(const cu_cp_ue_context_release_request& request) override
   {
     logger.info("ue={}: Received UE release required", request.ue_index);
@@ -238,6 +240,8 @@ public:
   {
     logger.info("ue={}: Initializing RNA update timer", ue_index);
   }
+
+  bool handle_cho_source_radio_link_failure(const cu_cp_ue_context_release_request& request) override { return false; }
 
   void initialize_cho_execution_timer(cu_cp_ue_index_t source_ue_index, std::chrono::milliseconds timeout) override
   {

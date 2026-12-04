@@ -447,6 +447,11 @@ public:
   /// \param[in] ue_index The index of the UE.
   virtual void initialize_rna_update_timer(cu_cp_ue_index_t ue_index) = 0;
 
+  /// \brief Handle a radio link failure on a UE that may be executing a CHO, by deferring its release.
+  /// \param[in] request The release request to run once the UE has had its time to reach a candidate.
+  /// \return True if the release was deferred, false if the UE is not a CHO source in execution.
+  virtual bool handle_cho_source_radio_link_failure(const cu_cp_ue_context_release_request& request) = 0;
+
   /// \brief Start CHO execution cancellation timer. Fires conditional_handover_cancellation_routine on expiry.
   /// \param[in] source_ue_index Index of the source UE.
   /// \param[in] timeout Duration; 0ms disables the timer (no-op).

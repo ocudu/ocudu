@@ -2330,6 +2330,35 @@ void cu_cp_impl::initialize_handover_ue_release_timer(
   ue->get_handover_ue_release_timer().run();
 }
 
+bool cu_cp_impl::handle_cho_source_radio_link_failure(const cu_cp_ue_context_release_request& request)
+{
+  cu_cp_ue* ue = ue_mng.find_du_ue(request.ue_index);
+  if (ue == nullptr or ue->get_rrc_ue() == nullptr or not ue->get_cho_context().has_value()) {
+    return false;
+  }
+  auto& cho_ctx = *ue->get_cho_context();
+  if (cho_ctx.role != cu_cp_ue_cho_context::role_t::source or
+      cho_ctx.state != cu_cp_ue_cho_context::state_t::execution or cho_ctx.candidates.empty()) {
+    return false;
+  }
+
+  // Preparing an intra-CU candidate stores its T304 here. Longest T304 (TS 38.331 section 6.3.2) when unknown.
+  static constexpr std::chrono::milliseconds max_t304{10000};
+  const rrc_timers_t&                        ue_timers = ue->get_rrc_ue()->get_cell_context().timers;
+  const std::chrono::milliseconds            t304      = ue_timers.t304.value_or(max_t304);
+
+  // A UE that executed the CHO goes silent and may still reach a candidate within T304, retry one within T311 under a
+  // fresh T304, or reestablish within T311 + T301 (TS 38.331 section 5.3.5.8.3). The DU already waited t310 + t311.
+  const std::chrono::milliseconds hold = 2 * t304 + ue_timers.t301 + std::chrono::milliseconds{1000};
+  logger.info(
+      "ue={}: Radio link failure during CHO execution. Holding the release for {}ms", request.ue_index, hold.count());
+
+  // The release timer now guards the CHO; the execution timer would cancel the candidates early.
+  cho_ctx.cho_execution_timer.stop();
+  initialize_handover_ue_release_timer(request.ue_index, hold, request);
+  return true;
+}
+
 void cu_cp_impl::initialize_rna_update_timer(cu_cp_ue_index_t ue_index)
 {
   if (ue_mng.find_du_ue(ue_index) == nullptr) {

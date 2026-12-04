@@ -1146,6 +1146,155 @@ TEST_F(cu_cp_reestablishment_with_cho_test, when_reestablishment_succeeds_then_c
           int_to_gnb_cu_ue_f1ap_id(setup_req->gnb_cu_ue_f1ap_id), int_to_gnb_du_ue_f1ap_id(0)));
 }
 
+/// Fixture where the UE has a CHO in execution towards a cell of a second DU.
+class cu_cp_reestablishment_with_cho_execution_test : public cu_cp_reestablishment_with_cho_test
+{
+public:
+  cu_cp_reestablishment_with_cho_execution_test()
+  {
+    // A second DU serves the neighbour cell of the UE, so the CU-CP prepares a CHO once the UE has a DRB.
+    std::optional<unsigned> ret = connect_new_du();
+    report_fatal_error_if_not(ret.has_value(), "Failed to connect the candidate DU");
+    target_du_idx          = ret.value();
+    const bool f1_setup_ok = this->run_f1_setup(
+        target_du_idx,
+        int_to_gnb_du_id(0x12),
+        {test_helpers::served_cell_item_info{.nci = nr_cell_identity::create(gnb_id_t{411, 22}, 1).value(), .pci = 2}});
+    report_fatal_error_if_not(f1_setup_ok, "F1 Setup of the candidate DU failed");
+
+    // Attach UE 0x4601 with CHO support.
+    report_fatal_error_if_not(connect_new_ue(du_idx, old_du_ue_id, old_crnti), "Failed to connect UE");
+    report_fatal_error_if_not(authenticate_ue(du_idx, old_du_ue_id, amf_ue_id), "Failed to authenticate UE");
+    report_fatal_error_if_not(setup_ue_security_and_ue_capabilities(
+                                  du_idx, old_du_ue_id, std::nullopt, true, std::nullopt, make_cho_nr_capability()),
+                              "Failed to setup UE security");
+    report_fatal_error_if_not(finish_ue_registration(du_idx, cu_up_idx, old_du_ue_id), "Failed to register UE");
+    report_fatal_error_if_not(request_pdu_session_resource_setup(du_idx, cu_up_idx, old_du_ue_id),
+                              "Failed to request PDU session");
+    report_fatal_error_if_not(setup_pdu_session(du_idx,
+                                                cu_up_idx,
+                                                old_du_ue_id,
+                                                old_crnti,
+                                                cu_up_e1ap_id,
+                                                pdu_session_id_t::min,
+                                                drb_id_t::drb1,
+                                                qos_flow_id_t::min,
+                                                make_byte_buffer("00070e00cc6fcda5").value(),
+                                                true),
+                              "Failed to setup PDU session");
+    cu_ue_id = *this->find_ue_context(du_idx, old_du_ue_id)->cu_ue_id;
+
+    // The CU-CP fetches the cell group configuration of the UE at the source DU.
+    f1ap_message f1ap_pdu;
+    report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu) and
+                                  test_helpers::is_valid_ue_context_modification_request(f1ap_pdu),
+                              "CHO not prepared");
+    get_du(du_idx).push_ul_pdu(
+        test_helpers::generate_ue_context_modification_response(old_du_ue_id, cu_ue_id, old_crnti));
+
+    // The candidate DU accepts the UE.
+    report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(target_du_idx, f1ap_pdu) and
+                                  test_helpers::is_valid_ue_context_setup_request(f1ap_pdu, true),
+                              "CHO not prepared at the candidate DU");
+    get_du(target_du_idx)
+        .push_ul_pdu(test_helpers::generate_ue_context_setup_response(
+            int_to_gnb_cu_ue_f1ap_id(f1ap_pdu.pdu.init_msg().value.ue_context_setup_request()->gnb_cu_ue_f1ap_id),
+            int_to_gnb_du_ue_f1ap_id(0),
+            to_rnti(0x4602),
+            make_byte_buffer(
+                "5c04c00604b0701f00811a0f020001273b8c02692f30004d25e24040008c8040a26418d6d8d76006e08040000101000083446a"
+                "48d802692f1200000464e35b63224f80b0664abff0124e9106e28dc61b8e372c6fbf56c70eb00442c0680182c4602c02052100"
+                "4930b2a0003fe00000000060dc210800078059402830000002068c080a28500071c48000133557c841c001040c2050c1c9c48a"
+                "163068e1e408800044280004045a8000860428000c605a80010064280014065a800185e428001c5e5a80020084280024588240"
+                "a1620a02c5882c0c1620c034588340e1620e03c0e8201003a090440e829024b92a4a1814388e8acf1379343e9041e2efc0c10e"
+                "000000131ffacc46a9aae502c0000432ec0000000000000000002108ad5450047001004082000e21009c400e0208108001c420"
+                "138401c081041000388402708038182042000710804e18070404104000e21009c300080000008218081018201c1a0001c71000"
+                "000080100020180020240088029800008c40089c72018000")
+                .value()));
+
+    // The CU-CP asks the source DU for a measurement gap, then sends the conditional reconfiguration through it.
+    report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu) and
+                                  test_helpers::is_valid_ue_context_modification_request(f1ap_pdu),
+                              "No measurement gap request");
+    get_du(du_idx).push_ul_pdu(
+        test_helpers::generate_ue_context_modification_response(old_du_ue_id, cu_ue_id, old_crnti));
+    report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu) and
+                                  test_helpers::is_valid_ue_context_modification_request(f1ap_pdu),
+                              "No conditional reconfiguration");
+    asn1::rrc_nr::dl_dcch_msg_s cond_recfg;
+    byte_buffer                 dl_dcch = test_helpers::extract_dl_dcch_msg(test_helpers::get_rrc_container(f1ap_pdu));
+    asn1::cbit_ref              bref(dl_dcch);
+    report_fatal_error_if_not(asn1::unpack(cond_recfg, bref) == asn1::OCUDUASN_SUCCESS, "Invalid RRCReconfiguration");
+    get_du(du_idx).push_ul_pdu(
+        test_helpers::generate_ue_context_modification_response(old_du_ue_id, cu_ue_id, old_crnti));
+
+    // The UE acknowledges the conditional reconfiguration, so the CHO is in execution.
+    get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+        old_du_ue_id,
+        cu_ue_id,
+        srb_id_t::srb1,
+        generate_rrc_reconfiguration_complete_pdu(cond_recfg.msg.c1().rrc_recfg().rrc_transaction_id, 8)));
+    this->tick_until(std::chrono::milliseconds{10}, []() { return false; });
+  }
+
+  unsigned            target_du_idx = 0;
+  gnb_cu_ue_f1ap_id_t cu_ue_id      = gnb_cu_ue_f1ap_id_t::invalid;
+};
+
+/// A UE that executes a CHO leaves its source cell without a word, so the source DU sees a radio link failure. The
+/// UE may still be reaching a candidate, or reestablishing, after the DU gave up on it.
+TEST_F(cu_cp_reestablishment_with_cho_execution_test,
+       when_radio_link_failure_during_cho_execution_then_release_waits_for_the_ue)
+{
+  // The UE executes the CHO, and the source DU reports a radio link failure.
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_release_request(cu_ue_id, old_du_ue_id));
+
+  // TEST: The release is held for at least T301 + 1s, without touching the candidate.
+  ngap_message ngap_pdu;
+  ASSERT_FALSE(this->wait_for_ngap_tx_pdu(ngap_pdu, rrc_test_timer_values.t301 + std::chrono::milliseconds{1000}))
+      << "UE released while it may still reach a CHO candidate";
+  f1ap_message f1ap_pdu;
+  ASSERT_FALSE(this->get_du(target_du_idx).try_pop_dl_pdu(f1ap_pdu)) << "CHO candidate cancelled during the hold";
+
+  // TEST: The UE never shows up, so the CU-CP releases it once the hold ends.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{12000})) << "UE never released";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(ngap_pdu));
+}
+
+TEST_F(cu_cp_reestablishment_with_cho_execution_test, when_ue_reestablishes_during_the_hold_then_it_is_not_released)
+{
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_release_request(cu_ue_id, old_du_ue_id));
+  this->tick_until(std::chrono::milliseconds{10}, []() { return false; });
+
+  // The UE failed to reach the candidate and reestablishes in its source cell.
+  const gnb_du_ue_f1ap_id_t new_du_ue_id = int_to_gnb_du_ue_f1ap_id(1);
+  ASSERT_TRUE(reestablish_ue(du_idx, cu_up_idx, new_du_ue_id, to_rnti(0x4603), old_crnti, old_pci))
+      << "Reestablishment failed";
+
+  // The reestablishment cancelled the CHO, which releases the candidate.
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(target_du_idx, f1ap_pdu)) << "CHO candidate not released";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+  get_du(target_du_idx).push_ul_pdu(test_helpers::generate_ue_context_release_complete(f1ap_pdu));
+
+  // The CU-CP prepares the CHO again for the reestablished UE; the candidate DU rejects it this time.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "CHO not prepared after the reestablishment";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_modification_request(f1ap_pdu));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_modification_response(
+      new_du_ue_id, *this->find_ue_context(du_idx, new_du_ue_id)->cu_ue_id, to_rnti(0x4603)));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(target_du_idx, f1ap_pdu)) << "CHO not prepared at the candidate DU";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_setup_request(f1ap_pdu, /*cell_group_config_present=*/true));
+  const auto& setup_req = f1ap_pdu.pdu.init_msg().value.ue_context_setup_request();
+  get_du(target_du_idx)
+      .push_ul_pdu(test_helpers::generate_ue_context_setup_failure(
+          int_to_gnb_cu_ue_f1ap_id(setup_req->gnb_cu_ue_f1ap_id), int_to_gnb_du_ue_f1ap_id(1)));
+
+  // TEST: The reestablishment ended the hold, so the UE is not released when the hold would have expired.
+  ngap_message ngap_pdu;
+  ASSERT_FALSE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{7000}))
+      << "Reestablished UE released by the CHO hold";
+}
+
 TEST(reestablishment_context_modification_routine_test,
      when_new_cell_config_only_removes_measurements_then_rrc_reconfiguration_carries_the_removals)
 {

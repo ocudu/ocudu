@@ -117,6 +117,7 @@ public:
                                             std::chrono::milliseconds               handover_ue_release_timeout,
                                             const cu_cp_ue_context_release_request& ue_context_release_request) override;
   void initialize_rna_update_timer(cu_cp_ue_index_t ue_index) override;
+  bool handle_cho_source_radio_link_failure(const cu_cp_ue_context_release_request& request) override;
   void initialize_cho_execution_timer(cu_cp_ue_index_t source_ue_index, std::chrono::milliseconds timeout) override;
 
   // cu_cp_location_manager_handler.

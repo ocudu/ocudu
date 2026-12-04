@@ -90,6 +90,12 @@ public:
     return ue_context_handler->handle_ue_context_release(request);
   }
 
+  bool on_cho_source_radio_link_failure(const cu_cp_ue_context_release_request& request) override
+  {
+    ocudu_assert(ue_context_handler != nullptr, "UE context handler must not be nullptr");
+    return ue_context_handler->handle_cho_source_radio_link_failure(request);
+  }
+
   async_task<void> on_access_success(const cu_cp_access_success_indication& msg) override
   {
     ocudu_assert(ue_context_handler != nullptr, "UE context handler must not be nullptr");

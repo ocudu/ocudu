@@ -711,6 +711,16 @@ void du_processor_impl::handle_du_initiated_ue_context_release_request(const f1a
   }
   rrc_ue->cancel_all_transactions(protocol_transaction_failure::abnormal);
 
+  // A UE executing a CHO looks like a radio link failure to the source DU.
+  const auto* rn_cause = std::get_if<f1ap_cause_radio_network_t>(&request.cause);
+  if (rn_cause != nullptr and
+      (*rn_cause == f1ap_cause_radio_network_t::rl_fail_rlc or
+       *rn_cause == f1ap_cause_radio_network_t::rl_fail_others) and
+      cu_cp_notifier.on_cho_source_radio_link_failure(
+          {request.ue_index, ue->get_up_resource_manager().get_pdu_sessions(), f1ap_to_ngap_cause(request.cause)})) {
+    return;
+  }
+
   // Schedule on UE task scheduler.
   ue->get_task_sched().schedule_async_task(
       launch_async([this, request, ue](coro_context<async_task<void>>& ctx) mutable {

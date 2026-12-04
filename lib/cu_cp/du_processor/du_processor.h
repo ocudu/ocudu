@@ -144,6 +144,11 @@ public:
   /// \param[in] request The release request.
   virtual async_task<void> on_ue_release_required(const cu_cp_ue_context_release_request& request) = 0;
 
+  /// \brief Notify the CU-CP about a radio link failure on a UE that may be executing a CHO.
+  /// \param[in] request The release request.
+  /// \return True if the CU-CP deferred the release, false if the UE must be released now.
+  virtual bool on_cho_source_radio_link_failure(const cu_cp_ue_context_release_request& request) = 0;
+
   /// \brief Notify the CU-CP that a UE has successfully accessed a CHO target cell.
   /// \param[in] msg The access success indication.
   virtual async_task<void> on_access_success(const cu_cp_access_success_indication& msg) = 0;
