@@ -428,7 +428,9 @@ parse_sat_switch_with_resync(const nlohmann::json& json)
     return make_unexpected("'sat_switch_with_resync' must be an object");
   }
   auto unknown = reject_unknown_fields(
-      sat_json, "sat_switch_with_resync", {"satellite_idx", "t_service_start", "ssb_time_offset_sf", "ntn_cfg"});
+      sat_json,
+      "sat_switch_with_resync",
+      {"satellite_idx", "t_service_start", "ssb_time_offset_sf", "promote_to_serving", "promote_neighbors", "ntn_cfg"});
   if (!unknown) {
     return make_unexpected(unknown.error());
   }
@@ -462,6 +464,22 @@ parse_sat_switch_with_resync(const nlohmann::json& json)
       return make_unexpected("'sat_switch_with_resync.ssb_time_offset_sf' must be in range [0, 159]");
     }
     sat.ssb_time_offset_sf = sat_switch_with_resync_t::ssb_time_offset_t{static_cast<uint8_t>(val)};
+  }
+
+  if (sat_json.contains("promote_to_serving")) {
+    auto result = validate_json<bool>(sat_json, "promote_to_serving");
+    if (!result) {
+      return make_unexpected(fmt::format("'sat_switch_with_resync.promote_to_serving': {}", result.error()));
+    }
+    sat.promote_to_serving = result->get<bool>();
+  }
+
+  if (sat_json.contains("promote_neighbors")) {
+    auto result = validate_json<bool>(sat_json, "promote_neighbors");
+    if (!result) {
+      return make_unexpected(fmt::format("'sat_switch_with_resync.promote_neighbors': {}", result.error()));
+    }
+    sat.promote_neighbors = result->get<bool>();
   }
 
   if (!sat_json.contains("ntn_cfg")) {

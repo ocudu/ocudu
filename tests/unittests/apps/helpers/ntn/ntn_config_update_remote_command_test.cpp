@@ -565,6 +565,38 @@ TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_sat_switch
   EXPECT_EQ(sat_sw.ntn_cfg.k_mac->count(), 32);
   EXPECT_EQ(sat_sw.ntn_cfg.ntn_ul_sync_validity_dur, 10U);
   EXPECT_EQ(sat_sw.ntn_cfg.ta_report, true);
+  EXPECT_FALSE(sat_sw.promote_to_serving.has_value());
+  EXPECT_FALSE(sat_sw.promote_neighbors.has_value());
+}
+
+TEST_F(ntn_config_update_remote_command_test, single_cell_update_with_sat_switch_promotion)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                  = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"]      = 2U;
+  cell["sat_switch_with_resync"]["promote_to_serving"] = true;
+  cell["sat_switch_with_resync"]["promote_neighbors"]  = true;
+  cell["sat_switch_with_resync"]["ntn_cfg"]            = nlohmann::json::object();
+  ASSERT_NO_FATAL_FAILURE(expect_success(make_request(cell)));
+
+  ASSERT_TRUE(ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync.has_value());
+  const ntn_sat_switch_update_info& sat_sw = *ntn_cfg_manager.last_request.cells[0].sat_switch_with_resync;
+  ASSERT_TRUE(sat_sw.promote_to_serving.has_value());
+  EXPECT_TRUE(*sat_sw.promote_to_serving);
+  ASSERT_TRUE(sat_sw.promote_neighbors.has_value());
+  EXPECT_TRUE(*sat_sw.promote_neighbors);
+}
+
+TEST_F(ntn_config_update_remote_command_test, when_sat_switch_promotion_is_not_a_bool_then_error_is_returned)
+{
+  OCUDU_TEST_REQUIREMENTS("DU-NTN-OAM-1");
+
+  nlohmann::json cell                                  = make_cell();
+  cell["sat_switch_with_resync"]["satellite_idx"]      = 2U;
+  cell["sat_switch_with_resync"]["promote_to_serving"] = 1U;
+  cell["sat_switch_with_resync"]["ntn_cfg"]            = nlohmann::json::object();
+  expect_error(make_request(cell), "promote_to_serving");
 }
 
 // An epoch may lie in the past, as the gNB propagates the orbit from it.

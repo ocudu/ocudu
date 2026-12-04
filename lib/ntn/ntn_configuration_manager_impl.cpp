@@ -107,7 +107,7 @@ static std::optional<std::chrono::microseconds> compute_ref_location_ul_ta(const
 /// ntn_cell_config_update_info uses optional fields as a patch: only the fields present in the update are applied;
 /// absent fields leave the existing values in cfg unchanged. This allows O&M to send partial updates, e.g. only a
 /// new feeder_link_info without repeating unchanged parameters. A sat-switch to the target the cell already switches to
-/// keeps the promotion settings of that switch, which updates cannot carry. The sat-switch itself goes away only on
+/// keeps the settings of that switch an update does not carry. The sat-switch itself goes away only on
 /// an explicit remove_sat_switch, so that an update about something else does not cancel a switch in preparation.
 static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config_update_info& update)
 {
@@ -193,6 +193,14 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
       new_sw.use_state_vector   = cfg.sat_switch->use_state_vector;
       new_sw.promote_to_serving = cfg.sat_switch->promote_to_serving;
       new_sw.promote_neighbors  = cfg.sat_switch->promote_neighbors;
+    }
+    // What the update carries wins over the switch the cell already has, so that a switch to a new target arms the
+    // promotion too, which it could otherwise only inherit.
+    if (sat_sw.promote_to_serving) {
+      new_sw.promote_to_serving = *sat_sw.promote_to_serving;
+    }
+    if (sat_sw.promote_neighbors) {
+      new_sw.promote_neighbors = *sat_sw.promote_neighbors;
     }
     cfg.sat_switch = new_sw;
   }

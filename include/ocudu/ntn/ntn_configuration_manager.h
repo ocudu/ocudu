@@ -64,6 +64,11 @@ struct ntn_sat_switch_update_info {
   std::optional<sat_switch_with_resync_t::ssb_time_offset_t> ssb_time_offset_sf;
   /// NTN parameters of the target. The ephemeris and TA info are not read.
   ntn_config ntn_cfg;
+  /// Whether the target becomes the serving satellite of the cell at its t_service. Absent: kept from the switch the
+  /// cell already has, and off where it has none.
+  std::optional<bool> promote_to_serving;
+  /// Whether the promotion keeps the neighbours of the cell instead of clearing them. Absent: as promote_to_serving.
+  std::optional<bool> promote_neighbors;
 };
 
 /// NTN config update for a single cell. Absent fields leave the cell config unchanged.

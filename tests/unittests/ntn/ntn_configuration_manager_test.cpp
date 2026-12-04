@@ -649,6 +649,59 @@ TEST_F(ntn_configuration_manager_test, startup_sat_switch_promotion_survives_a_c
   EXPECT_EQ(last_distance_threshold(), 5U);
 }
 
+// A sat-switch of an update carries its own promotion, which a cell without a sat-switch of its own cannot inherit.
+TEST_F(ntn_configuration_manager_test, sat_switch_of_an_update_arms_the_promotion)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  ntn_satellite_config&            sat = cfg.satellites.emplace_back();
+  sat.satellite_index                  = 1;
+  sat.epoch_timestamp                  = t0;
+  sat.ephemeris_info                   = sat_b_ecef();
+  create_manager(cfg);
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().t_service = t0 + std::chrono::milliseconds(100);
+  ntn_sat_switch_update_info sat_switch;
+  sat_switch.satellite_idx                = 1;
+  sat_switch.promote_to_serving           = true;
+  req.cells.back().sat_switch_with_resync = sat_switch;
+  ASSERT_TRUE(manager->handle_ntn_config_update(req).error.empty());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(50));
+  ASSERT_FALSE(sib19_handler->reqs.empty());
+  EXPECT_TRUE(sib19_handler->reqs.back().sib19.sat_switch_with_resync.has_value());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(150));
+  EXPECT_FALSE(sib19_handler->reqs.back().sib19.t_service.has_value()) << "the switch must have been promoted";
+  ASSERT_TRUE(last_serving_position_x().has_value());
+  EXPECT_GT(*last_serving_position_x(), 0.0);
+}
+
+// Without a promotion of its own, a sat-switch of an update is advertised but never promoted.
+TEST_F(ntn_configuration_manager_test, sat_switch_of_an_update_without_promotion_is_not_promoted)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  ntn_satellite_config&            sat = cfg.satellites.emplace_back();
+  sat.satellite_index                  = 1;
+  sat.epoch_timestamp                  = t0;
+  sat.ephemeris_info                   = sat_b_ecef();
+  create_manager(cfg);
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().t_service = t0 + std::chrono::milliseconds(100);
+  ntn_sat_switch_update_info sat_switch;
+  sat_switch.satellite_idx                = 1;
+  req.cells.back().sat_switch_with_resync = sat_switch;
+  ASSERT_TRUE(manager->handle_ntn_config_update(req).error.empty());
+
+  tick_sib19_at(t0 + std::chrono::milliseconds(150));
+  ASSERT_FALSE(sib19_handler->reqs.empty());
+  ASSERT_TRUE(last_serving_position_x().has_value());
+  EXPECT_LT(*last_serving_position_x(), 0.0) << "the cell must still be served by its own satellite";
+}
+
 // An update applied at once lands on top of the updates already due, even if no periodic update has applied them yet.
 TEST_F(ntn_configuration_manager_test, immediate_update_overrides_a_due_pending_update_not_yet_applied)
 {
