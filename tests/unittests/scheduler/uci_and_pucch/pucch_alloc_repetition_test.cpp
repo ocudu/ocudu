@@ -600,3 +600,34 @@ TEST_F(pucch_alloc_repetition_reserve_test, burst_anchored_within_fallback_k1s_c
   const unsigned anchor = t_bench.k0 + k1_in_list();
   expect_burst(t_bench, t_bench.get_main_ue(), {anchor, anchor + 1, anchor + 2, anchor + 3}, 1U);
 }
+
+TEST_F(pucch_alloc_repetition_reserve_test, burst_promoted_to_a_single_slot_grant_is_kept_when_the_reserve_is_taken)
+{
+  const ue&      ue     = t_bench.get_main_ue();
+  const unsigned anchor = t_bench.k0 + k1_out_of_list();
+
+  ASSERT_TRUE(alloc_ded_harq_ack_with_repetition(k1_out_of_list()).has_value());
+  ASSERT_TRUE(alloc_ded_harq_ack_with_repetition(k1_out_of_list()).has_value());
+  expect_burst(t_bench, ue, {anchor, anchor + 1, anchor + 2, anchor + 3}, 2U);
+
+  // Fill the anchor slot up to the UL grant limit after the burst is allocated, as common HARQ-ACKs can do with the
+  // reserve.
+  auto& anchor_grid = t_bench.res_grid[anchor];
+  while (anchor_grid.result_reader().ul().puschs().size() + anchor_grid.result_reader().ul().pucchs().size() <
+         max_ul_grants) {
+    ASSERT_NE(anchor_grid.result_builder().ul().puschs().emplace_back(), nullptr);
+  }
+
+  // The UE does not support repetition on Format 0/2, so the 3rd HARQ-ACK bit replaces the burst with a single-slot
+  // Resource Set 1 grant. That grant takes the place of the burst grant in the anchor slot, so the reserve must not
+  // reject it.
+  ASSERT_TRUE(alloc_ded_harq_ack_with_repetition(k1_out_of_list()).has_value());
+
+  const auto anchor_pucchs =
+      test_helpers::find_ue_pucchs(anchor_grid.result_reader().ul().pucchs().unsorted(), ue.crnti);
+  ASSERT_EQ(anchor_pucchs.size(), 1);
+  EXPECT_EQ(anchor_pucchs[0]->uci_bits.harq_ack_nof_bits, 3U);
+  EXPECT_FALSE(anchor_pucchs[0]->repetition.has_value());
+  EXPECT_EQ(anchor_grid.result_reader().ul().puschs().size() + anchor_grid.result_reader().ul().pucchs().size(),
+            max_ul_grants);
+}

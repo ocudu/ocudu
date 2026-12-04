@@ -29,8 +29,9 @@ struct pucch_allocator_impl::alloc_context {
   alloc_type type;
   rnti_t     rnti;
   slot_point slot;
-  /// Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits for this allocation.
-  bool reserve_for_fallback = false;
+  /// PDSCH slot of a dedicated HARQ-ACK. It is invalid for the other allocation types, and for a dedicated HARQ-ACK
+  /// grant that is exempt from the reserve for fallback UEs.
+  slot_point ded_pdsch_slot;
 
   const char* type_str() const
   {
@@ -256,15 +257,8 @@ std::optional<unsigned> pucch_allocator_impl::alloc_ded_harq_ack(cell_resource_a
   cell_slot_resource_allocator& pucch_slot_alloc = res_alloc[anchor_delay];
   auto&                         slot_ctx         = slots_ctx[pucch_slot_alloc.slot.count()];
 
-  // Fallback UEs are scheduled before the other UEs in a PDSCH slot. So, if fallback can use this k1 from this PDSCH
-  // slot, it had its chance at this PUCCH slot already, and the dedicated HARQ-ACK may use any grant left. Otherwise,
-  // fallback could not have reached the PUCCH slot yet, and the dedicated HARQ-ACK must leave the reserve free.
-  const span<const uint8_t> fallback_k1s =
-      cell_cfg.init_bwp.ul.td_mapper().common_k1_candidates(res_alloc[k0].slot.count());
-  const bool reserve_for_fallback = std::find(fallback_k1s.begin(), fallback_k1s.end(), k1) == fallback_k1s.end();
-
   alloc_context alloc_ctx{
-      alloc_context::alloc_type::ded_harq_ack, ue_cell_cfg.crnti, pucch_slot_alloc.slot, reserve_for_fallback};
+      alloc_context::alloc_type::ded_harq_ack, ue_cell_cfg.crnti, pucch_slot_alloc.slot, res_alloc[k0].slot};
 
   ue_grants* existing_grants = slot_ctx.find_ue_grants(ue_cell_cfg.crnti);
   if (not can_allocate_pucch(pucch_slot_alloc, existing_grants, alloc_ctx)) {
@@ -358,6 +352,10 @@ std::optional<unsigned> pucch_allocator_impl::alloc_ded_harq_ack(cell_resource_a
     // The UE has no PUCCH grants left in this slot, so the regular path below allocates a brand new one.
     existing_grants = nullptr;
     old_grants      = ue_grants{};
+    // The single-slot grant replaces the burst grant just released from this slot, so it does not take any grant
+    // that the burst left free. Checking it against the reserve for fallback UEs would drop the HARQ-ACK bits already
+    // allocated to the burst whenever the reserve has been taken since the burst was allocated.
+    alloc_ctx.ded_pdsch_slot = slot_point{};
   }
 
   if (res_set_unchanged) {
@@ -643,7 +641,7 @@ pucch_allocator_impl::find_harq_ack_burst_candidate(cell_resource_allocator&    
                                                     pucch_repetition_factor      max_rep_factor,
                                                     unsigned                     anchor_delay,
                                                     span<const slot_point>       released_slots,
-                                                    bool                         reserve_for_fallback)
+                                                    slot_point                   ded_pdsch_slot)
 {
   // Repetition factors are static, per-PRI, cell-configured values. n1 is not searched here: a single-slot
   // transmission is not a repetition burst, and is allocated through the regular path instead, which also takes care
@@ -682,7 +680,7 @@ pucch_allocator_impl::find_harq_ack_burst_candidate(cell_resource_allocator&    
                                                               anchor_delay,
                                                               released_slots,
                                                               ue_cell_cfg.crnti,
-                                                              reserve_for_fallback);
+                                                              ded_pdsch_slot);
       if (slots.has_value()) {
         return harq_ack_burst_candidate{.pri = pri, .slots = *slots};
       }
@@ -698,7 +696,7 @@ pucch_allocator_impl::find_burst_slots(cell_resource_allocator& res_alloc,
                                        unsigned                 anchor_delay,
                                        span<const slot_point>   released_slots,
                                        rnti_t                   rnti,
-                                       bool                     reserve_for_fallback)
+                                       slot_point               ded_pdsch_slot)
 {
   burst_slot_list slots;
   for (unsigned delay = anchor_delay; slots.size() != nof_slots and delay <= res_alloc.max_ul_slot_alloc_delay;
@@ -737,7 +735,8 @@ pucch_allocator_impl::find_burst_slots(cell_resource_allocator& res_alloc,
           std::any_of(sl.result_reader().ul().puschs().begin(),
                       sl.result_reader().ul().puschs().end(),
                       [rnti](const ul_sched_info& pusch) { return pusch.pusch_cfg.rnti == rnti; });
-      if (ue_has_pusch or not is_there_space_for_new_pucch_grants(sl.result_reader(), 1, reserve_for_fallback)) {
+      if (ue_has_pusch or not is_there_space_for_new_pucch_grants(
+                              sl.result_reader(), 1, must_reserve_for_fallback(ded_pdsch_slot, sl.slot))) {
         return std::nullopt;
       }
     }
@@ -814,7 +813,7 @@ std::optional<unsigned> pucch_allocator_impl::try_alloc_harq_ack_burst(cell_reso
                                                                        const alloc_context&         alloc_ctx)
 {
   const std::optional<harq_ack_burst_candidate> candidate = find_harq_ack_burst_candidate(
-      res_alloc, ue_cell_cfg, bits, max_rep_factor, anchor_delay, released_slots, alloc_ctx.reserve_for_fallback);
+      res_alloc, ue_cell_cfg, bits, max_rep_factor, anchor_delay, released_slots, alloc_ctx.ded_pdsch_slot);
   if (not candidate.has_value()) {
     return std::nullopt;
   }
@@ -919,8 +918,9 @@ pucch_allocator_impl::multiplex_and_allocate_pucch(cell_slot_resource_allocator&
   const unsigned nof_extra_grants = new_grants.nof_grants() >= old_grants.nof_grants(false)
                                         ? new_grants.nof_grants() - old_grants.nof_grants(false)
                                         : 0U;
-  if (not is_there_space_for_new_pucch_grants(
-          pucch_slot_alloc.result_reader(), nof_extra_grants, alloc_ctx.reserve_for_fallback)) {
+  if (not is_there_space_for_new_pucch_grants(pucch_slot_alloc.result_reader(),
+                                              nof_extra_grants,
+                                              must_reserve_for_fallback(alloc_ctx.ded_pdsch_slot, alloc_ctx.slot))) {
     alloc_ctx.log_skipped_alloc(logger.info, "max number of UL/PUCCH grants reached");
     return std::nullopt;
   }
@@ -1293,11 +1293,29 @@ bool pucch_allocator_impl::can_allocate_fallback_pucch(const cell_slot_resource_
   return true;
 }
 
+bool pucch_allocator_impl::must_reserve_for_fallback(slot_point ded_pdsch_slot, slot_point pucch_slot) const
+{
+  if (not ded_pdsch_slot.valid()) {
+    return false;
+  }
+  // Fallback UEs are scheduled first in a PDSCH slot. If they can reach this PUCCH slot from it, they had their chance.
+  // Their k1 is not the k1 of the dedicated HARQ-ACK, because they use only the cell-specific K-offset.
+  const int fallback_k1 = (pucch_slot - ded_pdsch_slot) - static_cast<int>(cell_cfg.ntn_k_mac_slots) -
+                          static_cast<int>(cell_cfg.ntn_cs_koffset);
+  if (fallback_k1 < 0 or fallback_k1 > static_cast<int>(fallback_max_k1)) {
+    return true;
+  }
+  const span<const uint8_t> fallback_k1s =
+      cell_cfg.init_bwp.ul.td_mapper().common_k1_candidates(ded_pdsch_slot.count());
+  return std::find(fallback_k1s.begin(), fallback_k1s.end(), fallback_k1) == fallback_k1s.end();
+}
+
 bool pucch_allocator_impl::is_there_space_for_new_pucch_grants(sched_slot_result_reader slot_result,
                                                                unsigned                 nof_grants_to_allocate,
                                                                bool                     reserve_for_fallback) const
 {
-  if (nof_grants_to_allocate == 0) {
+  // A multiplexing that adds no grant is not rejected because of the reserve.
+  if (reserve_for_fallback and nof_grants_to_allocate == 0) {
     return true;
   }
 

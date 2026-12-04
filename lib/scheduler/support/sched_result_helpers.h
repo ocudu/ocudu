@@ -16,13 +16,21 @@
 
 namespace ocudu {
 
-/// Number of PUCCH and UL grants per slot that only common PUCCH HARQ-ACK grants can use.
+/// Highest k1 that the fallback scheduler uses. Some UEs do not handle k1=8 in the context of RRC Reestablishment.
+static constexpr unsigned fallback_max_k1 = 7U;
+
+/// Gets the number of PUCCH and UL grants per slot that only common PUCCH HARQ-ACK grants can use.
 inline unsigned get_nof_ul_grants_reserved_for_common_pucch(unsigned max_pucchs_per_slot,
                                                             unsigned max_ul_grants_per_slot)
 {
-  // Fallback UEs reach a UL slot later than UEs in connected mode, as they are restricted to the k1 values of DCI
-  // format 1_0, so a few grants are kept for their HARQ-ACK. The reserve shrinks with the PUCCH and UL grant limits, so
-  // that small limits are not dominated by it.
+  // Fallback UEs reach a UL slot after the UEs in connected mode, as DCI format 1_0 restricts their k1 values. A few
+  // grants are kept free for their HARQ-ACK. [Implementation-defined] The values 4 and 8 are heuristics:
+  // - The reserve is 1/8 of each limit, so that it takes a small share of the grants of UEs in connected mode. Limits
+  //   below 8 get no reserve.
+  // - The cap of 4 stops the reserve from growing with large limits.
+  // - The PUSCHs of UEs in connected mode also leave the reserve free, so it is bounded by the UL grant limit too.
+  //   The application requires max_ul_grants_per_slot > max_pucchs_per_slot, but the scheduler does not. Without
+  //   this bound, a UL grant limit of 4 or less with a large PUCCH limit would leave no grant for the PUSCHs.
   static constexpr unsigned max_reserved_grants = 4;
   return std::min({max_reserved_grants, max_pucchs_per_slot / 8U, max_ul_grants_per_slot / 8U});
 }

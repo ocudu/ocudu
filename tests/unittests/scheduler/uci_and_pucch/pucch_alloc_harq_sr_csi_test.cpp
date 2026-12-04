@@ -290,6 +290,16 @@ TEST_F(pucch_alloc_common_grant_reserve_test, ded_harq_ack_within_fallback_k1s_c
   ASSERT_EQ(slot_grid.result_reader().ul().pucchs().size(), max_pucchs);
 }
 
+TEST_F(pucch_alloc_common_grant_reserve_test, ded_harq_ack_with_k1_above_the_fallback_maximum_leaves_grants_for_common)
+{
+  // The common k1 candidates include the k1 that fallback does not use, so the reserve must not depend on that list
+  // only.
+  const unsigned k1 = fallback_max_k1 + 1U;
+  ASSERT_NE(std::find(fallback_k1s.begin(), fallback_k1s.end(), k1), fallback_k1s.end());
+
+  ASSERT_EQ(fill_with_ded_harq_acks(k1), max_pucchs - nof_reserved_grants);
+}
+
 TEST_F(pucch_alloc_common_grant_reserve_test, ded_harq_ack_multiplexed_on_existing_grant_ignores_reserve)
 {
   auto& slot_grid = t_bench.res_grid[t_bench.k0 + k1_out_of_list];

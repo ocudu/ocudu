@@ -243,14 +243,14 @@ private:
   /// \param[in] anchor_delay Slot delay of the PUCCH occasion the burst must start at.
   /// \param[in] released_slots Slots whose PUCCH grants for this UE are released if the candidate gets committed, and
   /// which are therefore treated as free for this UE.
-  /// \param[in] reserve_for_fallback Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits.
+  /// \param[in] ded_pdsch_slot PDSCH slot of the HARQ-ACK. See \ref must_reserve_for_fallback.
   std::optional<harq_ack_burst_candidate> find_harq_ack_burst_candidate(cell_resource_allocator&     res_alloc,
                                                                         const ue_cell_configuration& ue_cell_cfg,
                                                                         const pucch_uci_bits&        bits,
                                                                         pucch_repetition_factor      max_rep_factor,
                                                                         unsigned                     anchor_delay,
                                                                         span<const slot_point>       released_slots,
-                                                                        bool reserve_for_fallback);
+                                                                        slot_point                   ded_pdsch_slot);
 
   /// \brief Determines the slots that a PUCCH transmission with \c nof_slots repetitions of a given resource, starting
   /// at the PUCCH occasion at \c anchor_delay, would be transmitted in.
@@ -259,7 +259,8 @@ private:
   /// host the resource; the UE skips over the slots that cannot and transmits the repetition later instead. The
   /// anchor slot, on the other hand, is dictated by the HARQ-ACK feedback timing and cannot be moved.
   ///
-  /// \param[in] reserve_for_fallback Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits.
+  /// \param[in] ded_pdsch_slot PDSCH slot of the HARQ-ACK. See \ref must_reserve_for_fallback. It is checked for each
+  /// slot of the burst.
   ///
   /// \return The slots of the burst; \c std::nullopt if the resource cannot be used for all of them.
   std::optional<burst_slot_list> find_burst_slots(cell_resource_allocator& res_alloc,
@@ -268,7 +269,7 @@ private:
                                                   unsigned                 anchor_delay,
                                                   span<const slot_point>   released_slots,
                                                   rnti_t                   rnti,
-                                                  bool                     reserve_for_fallback);
+                                                  slot_point               ded_pdsch_slot);
 
   /// Allocates a HARQ-ACK-only PUCCH PDU carrying \c bits in every slot of a candidate burst.
   void commit_harq_ack_burst(cell_resource_allocator&        res_alloc,
@@ -312,7 +313,15 @@ private:
                                    const ue_grants*                    existing_ue_grants,
                                    const alloc_context&                alloc_ctx) const;
 
+  /// \brief Returns whether a dedicated HARQ-ACK must leave the grants reserved for the common HARQ-ACK free.
+  /// \param[in] ded_pdsch_slot PDSCH slot of the dedicated HARQ-ACK. An invalid slot means that it is not a dedicated
+  /// HARQ-ACK.
+  /// \param[in] pucch_slot Slot of the PUCCH grant.
+  bool must_reserve_for_fallback(slot_point ded_pdsch_slot, slot_point pucch_slot) const;
+
   /// \brief Returns whether there is space for new PUCCH grants in the given scheduler result.
+  /// \param[in] slot_result Scheduler result of the slot of the PUCCH grants.
+  /// \param[in] nof_grants_to_allocate Number of new PUCCH grants.
   /// \param[in] reserve_for_fallback Whether the grants reserved for the HARQ-ACK of fallback UEs are off limits.
   bool is_there_space_for_new_pucch_grants(sched_slot_result_reader slot_result,
                                            unsigned                 nof_grants_to_allocate,

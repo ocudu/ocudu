@@ -14,6 +14,7 @@
 #include "../support/mcs_calculator.h"
 #include "../support/pdsch/pdsch_resource_allocation.h"
 #include "../support/prbs_calculator.h"
+#include "../support/sched_result_helpers.h"
 #include "../uci_scheduling/uci_allocator.h"
 #include "ocudu/adt/stable_id_map.h"
 #include "ocudu/ocudulog/ocudulog.h"
@@ -71,7 +72,7 @@ ue_fallback_scheduler::ue_fallback_scheduler(const scheduler_ue_expert_config& e
   // NOTE 2: Although the TS 38.213, Section 9.2.3 specifies that the k1 possible values are {1, ..., 8}, some UE
   // implementations that we work with do not handle well the value k1=8. Instead, in the particular context of RRC
   // Reestablishment, they PRACH instead of sending the PUCCH.
-  static constexpr unsigned max_k1 = 7U;
+  static constexpr unsigned max_k1 = fallback_max_k1;
   const unsigned            min_k1 = cell_cfg.params.init_bwp.pucch.min_k1;
   ocudu_sanity_check(min_k1 <= max_k1, "Invalid min_k1 value");
   for (unsigned k1_value = min_k1; k1_value <= max_k1; ++k1_value) {
