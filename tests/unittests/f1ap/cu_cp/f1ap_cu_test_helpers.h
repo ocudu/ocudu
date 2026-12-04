@@ -129,6 +129,7 @@ public:
 
   du_config_update_result on_new_du_config_update(const du_config_update_request& msg) override
   {
+    last_du_config_update_msg = msg;
     du_config_update_result res;
     res.result.emplace<du_config_update_result::accepted>();
     return res;
@@ -247,8 +248,9 @@ public:
 
   void set_ue_id(uint16_t ue_id_) { ue_id = ue_id_; }
 
-  ocucp::du_setup_request last_f1_setup_request_msg;
-  ocucp::du_setup_result  next_du_setup_resp;
+  ocucp::du_setup_request                        last_f1_setup_request_msg;
+  std::optional<ocucp::du_config_update_request> last_du_config_update_msg;
+  ocucp::du_setup_result                         next_du_setup_resp;
 
   std::optional<ocucp::f1ap_access_success>            last_access_success_msg;
   std::optional<f1ap_time_ref_info>                    last_ref_time_info_report;

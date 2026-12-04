@@ -189,6 +189,56 @@ TEST_F(f1ap_cu_test, when_f1_setup_request_invalid_then_reject_du)
             f1ap_pdu_notifier.last_f1ap_msg.pdu.unsuccessful_outcome().value.type());
 }
 
+/// Test that a cell with an NR mode other than FDD or TDD, e.g. an NR-U cell, makes the F1 Setup fail.
+TEST_F(f1ap_cu_test, when_f1_setup_request_has_unsupported_nr_mode_then_reject_du)
+{
+  f1ap_message f1setup_msg = test_helpers::generate_f1_setup_request();
+  f1setup_msg.pdu.init_msg()
+      .value.f1_setup_request()
+      ->gnb_du_served_cells_list[0]
+      ->gnb_du_served_cells_item()
+      .served_cell_info.nr_mode_info.set_choice_ext();
+
+  f1ap->handle_message(f1setup_msg);
+
+  // The request does not reach the DU processor, and the DU is rejected.
+  ASSERT_TRUE(du_processor_notifier.last_f1_setup_request_msg.gnb_du_served_cells_list.empty());
+  ASSERT_EQ(asn1::f1ap::f1ap_pdu_c::types_opts::options::unsuccessful_outcome,
+            f1ap_pdu_notifier.last_f1ap_msg.pdu.type());
+  ASSERT_EQ(asn1::f1ap::f1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::f1_setup_fail,
+            f1ap_pdu_notifier.last_f1ap_msg.pdu.unsuccessful_outcome().value.type());
+}
+
+/// Test that a cell with an NR mode other than FDD or TDD is left out of a gNB-DU Configuration Update.
+TEST_F(f1ap_cu_test, when_du_config_update_adds_cell_with_unsupported_nr_mode_then_cell_is_left_out)
+{
+  f1ap_message f1setup_msg                 = test_helpers::generate_f1_setup_request();
+  du_processor_notifier.next_du_setup_resp = create_du_setup_result_accept(f1setup_msg);
+  f1ap->handle_message(f1setup_msg);
+
+  test_helpers::served_cell_item_info supported_cell;
+  supported_cell.nci = nr_cell_identity::create(gnb_id_t{411, 22}, 1U).value();
+  supported_cell.pci = 1;
+  test_helpers::served_cell_item_info unsupported_cell;
+  unsupported_cell.nci = nr_cell_identity::create(gnb_id_t{411, 22}, 2U).value();
+  unsupported_cell.pci = 2;
+  f1ap_message cfg_upd_msg =
+      test_helpers::generate_gnb_du_configuration_update(int_to_gnb_du_id(0x11), {supported_cell, unsupported_cell});
+  cfg_upd_msg.pdu.init_msg()
+      .value.gnb_du_cfg_upd()
+      ->served_cells_to_add_list[1]
+      ->served_cells_to_add_item()
+      .served_cell_info.nr_mode_info.set_choice_ext();
+
+  f1ap->handle_message(cfg_upd_msg);
+
+  // Only the supported cell reaches the DU processor.
+  ASSERT_TRUE(du_processor_notifier.last_du_config_update_msg.has_value());
+  ASSERT_EQ(du_processor_notifier.last_du_config_update_msg->served_cells_to_add.size(), 1);
+  ASSERT_EQ(du_processor_notifier.last_du_config_update_msg->served_cells_to_add[0].served_cell_info.nr_cgi.nci,
+            supported_cell.nci);
+}
+
 //////////////////////////////////////////////////////////////////////////////////////
 /* Initial UL RRC Message handling                                                  */
 //////////////////////////////////////////////////////////////////////////////////////

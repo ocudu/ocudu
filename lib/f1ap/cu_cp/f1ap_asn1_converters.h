@@ -198,8 +198,8 @@ inline cu_cp_nr_freq_info f1ap_asn1_to_nr_freq_info(const asn1::f1ap::nr_freq_in
 
 /// \brief Convert F1AP ASN.1 to \c cu_cp_nr_mode_info.
 /// \param[in] asn1_nr_mode_info The ASN.1 type NR mode info.
-/// \return The common type NR mode info.
-inline cu_cp_nr_mode_info f1ap_asn1_to_nr_mode_info(const asn1::f1ap::nr_mode_info_c& asn1_nr_mode_info)
+/// \return The common type NR mode info, or std::nullopt if the mode is neither FDD nor TDD.
+inline std::optional<cu_cp_nr_mode_info> f1ap_asn1_to_nr_mode_info(const asn1::f1ap::nr_mode_info_c& asn1_nr_mode_info)
 {
   cu_cp_nr_mode_info nr_mode_info;
 
@@ -235,7 +235,8 @@ inline cu_cp_nr_mode_info f1ap_asn1_to_nr_mode_info(const asn1::f1ap::nr_mode_in
 
     nr_mode_info = tdd_info;
   } else {
-    report_fatal_error("Invalid NR mode.");
+    // E.g. an NR-U cell, which the CU-CP does not support.
+    return std::nullopt;
   }
 
   return nr_mode_info;
@@ -325,8 +326,13 @@ f1ap_asn1_to_du_served_cell(const asn1::f1ap::served_cell_info_s& asn1_cell_info
   if (asn1_cell_info.five_gs_tac_present) {
     served_cell.served_cell_info.five_gs_tac = asn1_cell_info.five_gs_tac.to_number();
   }
+  std::optional<cu_cp_nr_mode_info> nr_mode_info = f1ap_asn1_to_nr_mode_info(asn1_cell_info.nr_mode_info);
+  if (not nr_mode_info.has_value()) {
+    return std::nullopt;
+  }
+
   served_cell.served_cell_info.served_plmns    = f1ap_asn1_to_served_plmns(asn1_cell_info);
-  served_cell.served_cell_info.nr_mode_info    = f1ap_asn1_to_nr_mode_info(asn1_cell_info.nr_mode_info);
+  served_cell.served_cell_info.nr_mode_info    = nr_mode_info.value();
   served_cell.served_cell_info.meas_timing_cfg = asn1_cell_info.meas_timing_cfg.copy();
   if (asn1_cell_info.ie_exts_present and asn1_cell_info.ie_exts.ranac_present) {
     served_cell.served_cell_info.ranac = asn1_cell_info.ie_exts.ranac;
