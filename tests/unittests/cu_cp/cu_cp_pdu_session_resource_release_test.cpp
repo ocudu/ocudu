@@ -404,6 +404,44 @@ TEST_F(cu_cp_pdu_session_resource_release_test, when_cu_up_is_removed_before_du_
 }
 
 TEST_F(cu_cp_pdu_session_resource_release_test,
+       when_cu_up_of_ue_without_bearers_is_removed_then_pdu_session_setup_fails_without_cu_up)
+{
+  // Releasing the only PDU session removes the bearer context, but the UE stays assigned to the CU-UP.
+  ASSERT_TRUE(send_pdu_session_release_command_and_await_bearer_context_release_command());
+  ASSERT_TRUE(send_bearer_context_release_complete_and_await_ue_context_modification_request());
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_rrc_reconfiguration());
+  ASSERT_TRUE(send_rrc_reconfiguration_complete_and_await_pdu_session_release_response(0, 8));
+
+  // The CU-UP goes away. The UE stays connected.
+  ASSERT_TRUE(drop_cu_up_connection(cu_up_idx));
+
+  // A new PDU session finds no CU-UP to serve it, and fails.
+  get_amf().push_tx_pdu(generate_valid_pdu_session_resource_setup_request_message(
+      ue_ctx->amf_ue_id.value(), ue_ctx->ran_ue_id.value(), {{psi, {pdu_session_type_t::ipv4, {{qfi, 9}}}}}));
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi}));
+}
+
+TEST_F(cu_cp_pdu_session_resource_release_test,
+       when_cu_up_of_ue_without_bearers_is_removed_then_ue_context_release_command_releases_ue_at_du)
+{
+  // Releasing the only PDU session removes the bearer context, but the UE stays assigned to the CU-UP.
+  ASSERT_TRUE(send_pdu_session_release_command_and_await_bearer_context_release_command());
+  ASSERT_TRUE(send_bearer_context_release_complete_and_await_ue_context_modification_request());
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_rrc_reconfiguration());
+  ASSERT_TRUE(send_rrc_reconfiguration_complete_and_await_pdu_session_release_response(0, 8));
+
+  // The CU-UP goes away. The UE stays connected.
+  ASSERT_TRUE(drop_cu_up_connection(cu_up_idx));
+
+  // The AMF releases the UE, which has no bearer context left to release.
+  get_amf().push_tx_pdu(generate_valid_ue_context_release_command_with_amf_ue_ngap_id(ue_ctx->amf_ue_id.value()));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "Failed to receive F1AP UE Context Release Command";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+}
+
+TEST_F(cu_cp_pdu_session_resource_release_test,
        when_release_command_contains_duplicate_pdu_session_id_then_single_pdu_session_is_released)
 {
   // Inject NGAP PDU Session Resource Release Command listing the same PDU Session ID twice and await Bearer Context

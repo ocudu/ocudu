@@ -61,6 +61,11 @@ public:
   /// \return Vector of pointers to the found UEs.
   std::vector<cu_cp_ue*> find_ues(cu_cp_amf_index_t amf_index);
 
+  /// \brief Find the UEs that the given CU-UP serves.
+  /// \param[in] cu_up_index Index of the CU-UP that serves the UEs.
+  /// \return Vector of pointers to the found UEs.
+  std::vector<cu_cp_ue*> find_ues(cu_cp_cu_up_index_t cu_up_index);
+
   /// \brief Find the UEs whose primary cell is the given cell (identified by serving DU and PCI).
   /// \param[in] du_index Index of the DU serving the cell.
   /// \param[in] pci PCI of the cell.

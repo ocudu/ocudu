@@ -85,10 +85,15 @@ void inter_cu_handover_source_routine::operator()(coro_context<async_task<bool>>
                                                       command.data_forwarding_info_from_target,
                                                       logger);
 
-  CORO_AWAIT_VALUE(bearer_mod_resp,
-                   cu_up_db.find_cu_up_processor(ue_mng.find_du_ue(ue_index)->get_cu_up_index())
-                       ->get_e1ap_bearer_context_manager()
-                       .handle_bearer_context_modification_request(bearer_mod_req));
+  // Without CU-UP, e.g. after the CU-UP was removed, the modification fails.
+  if (cu_up_db.find_cu_up_processor(ue_mng.find_du_ue(ue_index)->get_cu_up_index()) != nullptr) {
+    CORO_AWAIT_VALUE(bearer_mod_resp,
+                     cu_up_db.find_cu_up_processor(ue_mng.find_du_ue(ue_index)->get_cu_up_index())
+                         ->get_e1ap_bearer_context_manager()
+                         .handle_bearer_context_modification_request(bearer_mod_req));
+  } else {
+    logger.warning("ue={}: Could not find the CU-UP of the UE", ue_index);
+  }
 
   if (not bearer_mod_resp.success) {
     CORO_EARLY_RETURN(false);

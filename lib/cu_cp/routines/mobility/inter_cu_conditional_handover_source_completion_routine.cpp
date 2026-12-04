@@ -81,10 +81,15 @@ void inter_cu_conditional_handover_source_completion_routine::operator()(coro_co
   bearer_mod_req = fill_source_bearer_context_modification_request(
       source_ue_index, ue_mng.find_du_ue(source_ue_index)->get_up_resource_manager(), winner_forwarding_info, logger);
 
-  CORO_AWAIT_VALUE(bearer_mod_resp,
-                   cu_up_db.find_cu_up_processor(ue_mng.find_du_ue(source_ue_index)->get_cu_up_index())
-                       ->get_e1ap_bearer_context_manager()
-                       .handle_bearer_context_modification_request(bearer_mod_req));
+  // Without CU-UP, e.g. after the CU-UP was removed, the query fails.
+  if (cu_up_db.find_cu_up_processor(ue_mng.find_du_ue(source_ue_index)->get_cu_up_index()) != nullptr) {
+    CORO_AWAIT_VALUE(bearer_mod_resp,
+                     cu_up_db.find_cu_up_processor(ue_mng.find_du_ue(source_ue_index)->get_cu_up_index())
+                         ->get_e1ap_bearer_context_manager()
+                         .handle_bearer_context_modification_request(bearer_mod_req));
+  } else {
+    logger.warning("ue={}: Could not find the CU-UP of the UE", source_ue_index);
+  }
   if (!bearer_mod_resp.success) {
     logger.warning("ue={}: \"{}\" failed: CU-UP PDCP SN query failed", source_ue_index, name());
     CORO_EARLY_RETURN();

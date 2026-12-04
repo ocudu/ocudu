@@ -232,6 +232,18 @@ std::vector<cu_cp_ue*> ue_manager::find_ues(cu_cp_amf_index_t amf_index)
   return found_ues;
 }
 
+std::vector<cu_cp_ue*> ue_manager::find_ues(cu_cp_cu_up_index_t cu_up_index)
+{
+  std::vector<cu_cp_ue*> found_ues;
+  for (auto& ue : ues) {
+    if (ue.second.get_cu_up_index() == cu_up_index) {
+      found_ues.push_back(&ue.second);
+    }
+  }
+
+  return found_ues;
+}
+
 std::vector<cu_cp_ue*> ue_manager::find_ues(cu_cp_du_index_t du_index, pci_t pci)
 {
   std::vector<cu_cp_ue*> found_ues;

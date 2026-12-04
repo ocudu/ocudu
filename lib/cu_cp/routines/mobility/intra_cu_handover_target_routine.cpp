@@ -116,11 +116,16 @@ void intra_cu_handover_target_routine::operator()(coro_context<async_task<void>>
     // Prepare Bearer Context Modification Request and call E1AP notifier.
     bearer_context_modification_request.ue_index = request.target_ue_index;
 
-    // Call E1AP procedure and wait for BearerContextModificationResponse.
-    CORO_AWAIT_VALUE(bearer_context_modification_response,
-                     cu_up_db.find_cu_up_processor(target_ue->get_cu_up_index())
-                         ->get_e1ap_bearer_context_manager()
-                         .handle_bearer_context_modification_request(bearer_context_modification_request));
+    // Call E1AP procedure and wait for BearerContextModificationResponse. Without CU-UP, e.g. after the CU-UP was
+    // removed, the modification fails.
+    if (cu_up_db.find_cu_up_processor(target_ue->get_cu_up_index()) != nullptr) {
+      CORO_AWAIT_VALUE(bearer_context_modification_response,
+                       cu_up_db.find_cu_up_processor(target_ue->get_cu_up_index())
+                           ->get_e1ap_bearer_context_manager()
+                           .handle_bearer_context_modification_request(bearer_context_modification_request));
+    } else {
+      logger.warning("ue={}: Could not find the CU-UP of the UE", request.target_ue_index);
+    }
 
     // Handle Bearer Context Modification Response.
     if (!bearer_context_modification_response.success) {

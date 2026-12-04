@@ -16,6 +16,8 @@ class async_task_scheduler;
 
 namespace ocucp {
 
+class ue_manager;
+
 /// CU-UP repository configuration.
 struct cu_up_repository_config {
   e1ap_configuration e1ap;
@@ -29,6 +31,7 @@ struct cu_up_repository_dependencies {
   timer_manager&          timers;
   e1ap_cu_cp_notifier&    e1ap_ev_notifier;
   async_task_scheduler&   common_task_sched;
+  ue_manager&             ue_mng;
   ocudulog::basic_logger& logger;
 };
 
@@ -42,6 +45,8 @@ public:
   cu_cp_cu_up_index_t add_cu_up(std::unique_ptr<e1ap_message_notifier> e1ap_tx_pdu_notifier);
 
   /// \brief Removes the specified CU-UP processor object from the CU-CP.
+  ///
+  /// The UEs that the CU-UP served are left without CU-UP.
   /// \param[in] cu_up_index The index of the CU-UP processor to delete.
   async_task<void> remove_cu_up(cu_cp_cu_up_index_t cu_up_index);
 
@@ -53,7 +58,7 @@ public:
 
   /// \brief Find a CU-UP object.
   /// \param[in] cu_up_index The index of the CU-UP processor object.
-  /// \return The CU-UP processor object if it exists, nullptr otherwise.
+  /// \return The CU-UP processor object if it exists, nullptr otherwise, e.g. for an invalid index.
   cu_up_processor* find_cu_up_processor(cu_cp_cu_up_index_t cu_up_index);
 
   /// \brief Select a CU-UP.
@@ -82,6 +87,7 @@ private:
   timer_manager&          timers;
   e1ap_cu_cp_notifier&    e1ap_ev_notifier;
   async_task_scheduler&   common_task_sched;
+  ue_manager&             ue_mng;
   ocudulog::basic_logger& logger;
 
   std::map<cu_cp_cu_up_index_t, cu_up_context> cu_up_db;

@@ -94,7 +94,7 @@ void conditional_handover_target_routine::operator()(coro_context<async_task<voi
 
   // Activate target user plane with updated UP security keys. The context push gave the target UE a CU-UP only if it
   // transferred an E1AP UE context, which a UE without PDU sessions doesn't have.
-  if (target_ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid) {
+  if (cu_up_db.find_cu_up_processor(target_ue->get_cu_up_index()) != nullptr) {
     bearer_ctx_mod_request = request.bearer_context_mod_request;
     if (!fill_bearer_context_security_info(bearer_ctx_mod_request,
                                            target_ue->get_security_manager().get_up_as_config())) {

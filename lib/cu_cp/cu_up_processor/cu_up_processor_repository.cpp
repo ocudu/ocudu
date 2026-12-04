@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "cu_up_processor_repository.h"
+#include "../ue_manager/ue_manager_impl.h"
 #include "cu_up_processor_factory.h"
 
 using namespace ocudu;
@@ -16,6 +17,7 @@ cu_up_processor_repository::cu_up_processor_repository(const cu_up_repository_co
   timers(dependencies.timers),
   e1ap_ev_notifier(dependencies.e1ap_ev_notifier),
   common_task_sched(dependencies.common_task_sched),
+  ue_mng(dependencies.ue_mng),
   logger(dependencies.logger)
 {
 }
@@ -88,6 +90,12 @@ async_task<void> cu_up_processor_repository::remove_cu_up(cu_cp_cu_up_index_t cu
     cu_up_db.erase(cu_up_index);
     logger.info("Removed CU-UP {}", cu_up_index);
 
+    // The stop above released the UEs that had a bearer context at the CU-UP. The other UEs, e.g. those whose PDU
+    // sessions were all released, are left without CU-UP, so that their next PDU session setup selects a CU-UP.
+    for (cu_cp_ue* ue : ue_mng.find_ues(cu_up_index)) {
+      ue->set_cu_up_index(cu_cp_cu_up_index_t::invalid);
+    }
+
     CORO_RETURN();
   });
 }
@@ -101,8 +109,7 @@ cu_up_processor_e1ap_interface& cu_up_processor_repository::get_cu_up(cu_cp_cu_u
 
 cu_up_processor* cu_up_processor_repository::find_cu_up_processor(cu_cp_cu_up_index_t cu_up_index)
 {
-  ocudu_assert(cu_up_index != cu_cp_cu_up_index_t::invalid, "Invalid cu_up_index={}", cu_up_index);
-  if (cu_up_db.find(cu_up_index) == cu_up_db.end()) {
+  if (cu_up_index == cu_cp_cu_up_index_t::invalid or cu_up_db.find(cu_up_index) == cu_up_db.end()) {
     return nullptr;
   }
   return cu_up_db.at(cu_up_index).processor.get();

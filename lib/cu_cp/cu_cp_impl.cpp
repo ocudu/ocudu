@@ -181,6 +181,7 @@ cu_cp_impl::cu_cp_impl(const cu_cp_configuration& config_, const cu_cp_dependenc
                                          .timers            = dependencies.timers,
                                          .e1ap_ev_notifier  = e1ap_ev_notifier,
                                          .common_task_sched = common_task_sched,
+                                         .ue_mng            = ue_mng,
                                          .logger            = logger}),
   paging_handler(paging_message_handler_dependencies{.dus = du_db, .logger = logger}),
   ngap_db(ngap_repository_config{.gnb_id                      = cfg.node.gnb_id,
@@ -438,8 +439,10 @@ void cu_cp_impl::handle_bearer_context_inactivity_notification(const e1ap_inacti
     // 2. RRC Inactive must be supported by the UE.
     // 3. The Core Network Assist Info for Inactive from the AMF must be present.
     // Otherwise the RAN Paging procedure cannot be performed.
+    // The suspend also suspends the bearer context at the CU-UP of the UE.
+    cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
     if (cfg.ue.enable_rrc_inactive && ue->get_rrc_ue()->is_rrc_inactive_supported() &&
-        cn_assist_info_for_inactive.has_value()) {
+        cn_assist_info_for_inactive.has_value() && cu_up != nullptr) {
       // Set UE as inactive.
       std::optional<i_rntis_t> i_rntis = ue_mng.set_inactive(ue->get_ue_index());
       if (i_rntis.has_value()) {
@@ -466,7 +469,7 @@ void cu_cp_impl::handle_bearer_context_inactivity_notification(const e1ap_inacti
         ue->get_task_sched().schedule_async_task(launch_async<ue_suspend_routine>(
             ue->get_ue_index(),
             std::move(release_context),
-            cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
+            cu_up->get_e1ap_bearer_context_manager(),
             du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
             du_db.get_du_processor(ue->get_du_index()).get_rrc_du_handler().get_rrc_du_connection_event_handler(),
             ngap->get_ngap_control_message_handler(),
@@ -745,7 +748,8 @@ cu_cp_impl::handle_rrc_reestablishment_context_modification_required(cu_cp_ue_in
     if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
       ue->set_cu_up_index(cu_up_db.select_cu_up());
     }
-    if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
+    cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+    if (cu_up == nullptr) {
       logger.warning("ue={}: Could not find a CU-UP to serve the UE", ue_index);
       return launch_no_op_task(rrc_procedure_outcome::failure);
     }
@@ -756,24 +760,26 @@ cu_cp_impl::handle_rrc_reestablishment_context_modification_required(cu_cp_ue_in
       return launch_no_op_task(rrc_procedure_outcome::failure);
     }
 
-    return launch_async<retrieved_context_setup_routine>(
-        *ue,
-        cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
-        du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
-        *ngap,
-        xnap_db.find_xnap(ue->get_xnc_peer_index()),
-        ue_mng.get_ue_config(),
-        cfg.security.default_security_indication,
-        logger);
+    return launch_async<retrieved_context_setup_routine>(*ue,
+                                                         cu_up->get_e1ap_bearer_context_manager(),
+                                                         du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
+                                                         *ngap,
+                                                         xnap_db.find_xnap(ue->get_xnc_peer_index()),
+                                                         ue_mng.get_ue_config(),
+                                                         cfg.security.default_security_indication,
+                                                         logger);
   }
 
-  ocudu_assert(
-      ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid, "ue={}: could not find CU-UP of the UE", ue_index);
+  cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+  if (cu_up == nullptr) {
+    logger.warning("ue={}: Could not find the CU-UP of the UE", ue_index);
+    return launch_no_op_task(rrc_procedure_outcome::failure);
+  }
 
   async_task<rrc_procedure_outcome> reest_task = launch_async<reestablishment_context_modification_routine>(
       ue_index,
       ue->get_security_manager().get_up_as_config(),
-      cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
+      cu_up->get_e1ap_bearer_context_manager(),
       du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
       ue->get_rrc_ue(),
       get_cu_cp_rrc_ue_interface(),
@@ -901,8 +907,10 @@ async_task<bool> cu_cp_impl::handle_ue_context_transfer(cu_cp_ue_index_t ue_inde
       return false;
     }
 
-    // Transfer E1AP UE Context to new UE and remove old context.
-    cu_up_db.find_cu_up_processor(source_ue->get_cu_up_index())->update_ue_index(ue_index, old_ue_index);
+    // Transfer E1AP UE Context to new UE and remove old context. A UE without CU-UP has no E1AP UE context.
+    if (cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(source_ue->get_cu_up_index()); cu_up != nullptr) {
+      cu_up->update_ue_index(ue_index, old_ue_index);
+    }
 
     // Transfer NRPPA UE Context (if any) to new UE and remove old context.
     nrppa_entity->get_nrppa_ue_context_removal_handler().update_ue_index(
@@ -1019,9 +1027,10 @@ async_task<bool> cu_cp_impl::handle_handover_ue_context_push(cu_cp_ue_index_t so
     }
     // Transfer the CU-UP and the E1AP UE context of the source UE, and remove the old context. A UE without PDU
     // sessions has no E1AP UE context. Its target UE gets no CU-UP, so that its next PDU session setup selects one.
-    if (source_ue->get_up_resource_manager().get_nof_pdu_sessions() != 0) {
+    cu_up_processor* source_cu_up = cu_up_db.find_cu_up_processor(source_ue->get_cu_up_index());
+    if (source_ue->get_up_resource_manager().get_nof_pdu_sessions() != 0 and source_cu_up != nullptr) {
       ue->set_cu_up_index(source_ue->get_cu_up_index());
-      cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->update_ue_index(target_ue_index, source_ue_index);
+      source_cu_up->update_ue_index(target_ue_index, source_ue_index);
     } else {
       ue->set_cu_up_index(cu_cp_cu_up_index_t::invalid);
     }
@@ -1142,29 +1151,32 @@ async_task<rrc_resume_request_response> cu_cp_impl::handle_rrc_resume_request(co
     if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
       ue->set_cu_up_index(cu_up_db.select_cu_up());
     }
-    if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
+    cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+    if (cu_up == nullptr) {
       logger.warning("ue={}: Could not find a CU-UP to serve the UE", request.ue_index);
       return launch_no_op_task(rrc_resume_request_response{});
     }
 
-    return launch_async<retrieved_context_resume_routine>(
-        request,
-        *ue,
-        cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
-        du_db.get_du_processor(ue->get_du_index()),
-        cfg.ue,
-        cfg.security.default_security_indication,
-        logger);
+    return launch_async<retrieved_context_resume_routine>(request,
+                                                          *ue,
+                                                          cu_up->get_e1ap_bearer_context_manager(),
+                                                          du_db.get_du_processor(ue->get_du_index()),
+                                                          cfg.ue,
+                                                          cfg.security.default_security_indication,
+                                                          logger);
   }
 
-  ocudu_assert(
-      ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid, "ue={}: could not find CU-UP of the UE", request.ue_index);
+  cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+  if (cu_up == nullptr) {
+    logger.warning("ue={}: Could not find the CU-UP of the UE", request.ue_index);
+    return launch_no_op_task(rrc_resume_request_response{});
+  }
 
   return launch_async<ue_resume_routine>(request,
                                          cfg.ue,
                                          du_db.get_du_processor(ue->get_du_index()),
                                          get_cu_cp_ue_context_handler(),
-                                         cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_handler(),
+                                         cu_up->get_e1ap_handler(),
                                          ue_mng,
                                          get_cu_cp_location_manager_handler(),
                                          logger);
@@ -1187,13 +1199,16 @@ async_task<bool> cu_cp_impl::handle_retrieved_context_path_switch_required(cu_cp
     return launch_no_op_task(false);
   }
 
-  ocudu_assert(
-      ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid, "ue={}: could not find CU-UP of the UE", ue_index);
+  cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+  if (cu_up == nullptr) {
+    logger.warning("ue={}: Could not find the CU-UP of the UE", ue_index);
+    return launch_no_op_task(false);
+  }
 
   return launch_async<retrieved_context_path_switch_routine>(
       *ue,
       ue->get_context_retrieval_context()->path_switch_request.value(),
-      cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
+      cu_up->get_e1ap_bearer_context_manager(),
       *ngap,
       xnap_db.find_xnap(ue->get_xnc_peer_index()),
       logger);
@@ -1334,9 +1349,19 @@ cu_cp_impl::handle_new_pdu_session_resource_setup_request(ngap_pdu_session_resou
   if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
     ue->set_cu_up_index(cu_up_db.select_cu_up());
   }
-  ocudu_assert(ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid,
-               "ue={}: could not find a CU-UP to serve the UE",
-               request.ue_index);
+  cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+  if (cu_up == nullptr) {
+    logger.warning("ue={}: Failing PDUSessionResourceSetupRequest. Cause: Could not find a CU-UP to serve the UE",
+                   request.ue_index);
+    ngap_pdu_session_resource_setup_response response;
+    for (const auto& item : request.pdu_session_res_setup_items) {
+      ngap_pdu_session_res_setup_failed_item failed_item;
+      failed_item.pdu_session_id              = item.pdu_session_id;
+      failed_item.unsuccessful_transfer.cause = ngap_cause_radio_network_t::radio_res_not_available;
+      response.pdu_session_res_failed_to_setup_items.emplace(failed_item.pdu_session_id, failed_item);
+    }
+    return launch_no_op_task(std::move(response));
+  }
   const size_t drbs_before = ue->get_up_resource_manager().get_nof_drbs();
 
   // Reject the IMS voice QoS flows if the CU-CP moves the UE to E-UTRA (TS 23.502 section 4.13.6.1).
@@ -1349,7 +1374,7 @@ cu_cp_impl::handle_new_pdu_session_resource_setup_request(ngap_pdu_session_resou
     rejections = remove_new_ims_voice_qos_flows(request, ue->get_up_resource_manager());
   }
 
-  auto& bearer_ctxt_mng = cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager();
+  auto& bearer_ctxt_mng = cu_up->get_e1ap_bearer_context_manager();
   auto& du_f1ap_handler = du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler();
 
   std::optional<async_task<ngap_pdu_session_resource_setup_response>> pdu_setup_task;
@@ -1408,9 +1433,10 @@ cu_cp_impl::handle_new_pdu_session_resource_modify_request(ngap_pdu_session_reso
   ocudu_assert(ue != nullptr, "ue={}: Could not find DU UE", request.ue_index);
 
   // The UE is assigned a CU-UP with its first PDU session. Without one, the AMF requested to modify PDU sessions that
-  // don't exist.
-  if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
-    logger.warning("ue={}: Failing PDUSessionResourceModifyRequest. Cause: UE has no PDU session", request.ue_index);
+  // don't exist. A UE whose CU-UP was removed has no bearers to modify either.
+  cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+  if (cu_up == nullptr) {
+    logger.warning("ue={}: Failing PDUSessionResourceModifyRequest. Cause: UE has no CU-UP", request.ue_index);
     ngap_pdu_session_resource_modify_response response;
     response.ue_index = request.ue_index;
     for (const auto& item : request.pdu_session_res_modify_items) {
@@ -1422,18 +1448,19 @@ cu_cp_impl::handle_new_pdu_session_resource_modify_request(ngap_pdu_session_reso
     return launch_no_op_task(std::move(response));
   }
 
-  auto launch_modification_routine = [this, ue](const ngap_pdu_session_resource_modify_request& routine_request) {
-    return launch_async<pdu_session_resource_modification_routine>(
-        routine_request,
-        cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
-        du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
-        ue->get_rrc_ue(),
-        get_cu_cp_rrc_ue_interface(),
-        get_cu_cp_mobility_manager_handler(),
-        ue->get_task_sched(),
-        ue->get_up_resource_manager(),
-        logger);
-  };
+  auto launch_modification_routine =
+      [this, ue, cu_up](const ngap_pdu_session_resource_modify_request& routine_request) {
+        return launch_async<pdu_session_resource_modification_routine>(
+            routine_request,
+            cu_up->get_e1ap_bearer_context_manager(),
+            du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
+            ue->get_rrc_ue(),
+            get_cu_cp_rrc_ue_interface(),
+            get_cu_cp_mobility_manager_handler(),
+            ue->get_task_sched(),
+            ue->get_up_resource_manager(),
+            logger);
+      };
 
   // Reject the new IMS voice QoS flows if the CU-CP moves the UE to E-UTRA (TS 23.502 section 4.13.6.1).
   std::optional<cu_cp_release_redirect_info> eps_fallback_redirect;
@@ -1481,14 +1508,15 @@ cu_cp_impl::handle_new_pdu_session_resource_release_command(const ngap_pdu_sessi
     logger.error("ue={}: Dropping PDUSessionResourceReleaseCommand. Could not find DU UE", command.ue_index);
     return launch_no_op_task(ngap_pdu_session_resource_release_response{});
   }
-  if (ue->get_cu_up_index() == cu_cp_cu_up_index_t::invalid) {
+  cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+  if (cu_up == nullptr) {
     logger.error("ue={}: Dropping PDUSessionResourceReleaseCommand. Could not find CU-UP of the UE", command.ue_index);
     return launch_no_op_task(ngap_pdu_session_resource_release_response{});
   }
 
   return launch_async<pdu_session_resource_release_routine>(
       command,
-      cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
+      cu_up->get_e1ap_bearer_context_manager(),
       du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
       ue->get_rrc_ue(),
       get_cu_cp_rrc_ue_interface(),
@@ -1514,9 +1542,10 @@ cu_cp_impl::handle_ue_context_release_command(const cu_cp_ue_context_release_com
     mobility_mng.get_metrics_handler().aggregate_successful_inter_gnb_handover_execution();
   }
 
+  // A UE without CU-UP, or whose CU-UP was removed, has no bearer context to release.
   e1ap_bearer_context_manager* e1ap_bearer_ctxt_mng = nullptr;
-  if (ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid) {
-    e1ap_bearer_ctxt_mng = &cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager();
+  if (cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index()); cu_up != nullptr) {
+    e1ap_bearer_ctxt_mng = &cu_up->get_e1ap_bearer_context_manager();
   }
 
   return launch_async<ue_context_release_routine>(command,
@@ -2719,25 +2748,27 @@ cu_cp_impl::handle_inter_cu_handover_request(const cu_cp_inter_cu_handover_reque
 
   // Select a CU-UP to serve the UE.
   ue->set_cu_up_index(cu_up_db.select_cu_up());
-  ocudu_assert(ue->get_cu_up_index() != cu_cp_cu_up_index_t::invalid,
-               "ue={}: could not find a CU-UP to serve the UE",
-               request.ue_index);
+  cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
+  if (cu_up == nullptr) {
+    logger.warning("ue={}: Could not find a CU-UP to serve the UE", request.ue_index);
+    return launch_no_op_task(cu_cp_handover_resource_allocation_response{cu_cp_handover_request_failure{
+        .ue_index = request.ue_index, .cause = ngap_cause_radio_network_t::no_radio_res_available_in_target_cell}});
+  }
 
   auto* ngap = ngap_db.find_ngap(ue->get_ue_context().amf_index);
   ocudu_assert(
       ngap != nullptr, "ue={}: NGAP not found for amf_index={}", request.ue_index, ue->get_ue_context().amf_index);
 
   async_task<cu_cp_handover_resource_allocation_response> target_routine =
-      launch_async<inter_cu_handover_target_routine>(
-          request,
-          cu_up_db.find_cu_up_processor(ue->get_cu_up_index())->get_e1ap_bearer_context_manager(),
-          du_db.get_du_processor(ue->get_du_index()),
-          get_cu_cp_ue_removal_handler(),
-          ue_mng,
-          cell_meas_mng,
-          ngap->get_ngap_location_reporting_handler(),
-          cfg.security.default_security_indication,
-          logger);
+      launch_async<inter_cu_handover_target_routine>(request,
+                                                     cu_up->get_e1ap_bearer_context_manager(),
+                                                     du_db.get_du_processor(ue->get_du_index()),
+                                                     get_cu_cp_ue_removal_handler(),
+                                                     ue_mng,
+                                                     cell_meas_mng,
+                                                     ngap->get_ngap_location_reporting_handler(),
+                                                     cfg.security.default_security_indication,
+                                                     logger);
   if (request.is_conditional_handover) {
     return target_routine;
   }
