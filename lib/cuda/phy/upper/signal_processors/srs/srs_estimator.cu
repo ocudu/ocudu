@@ -350,6 +350,13 @@ bool srs_estimator_backend::impl::ensure_capacity(srs_estimator_backend::impl* c
     destroy_vkfft_plan(ctx);
   }
 
+  // The twiddles are held in the block below, and reserve() carries over the elements the size
+  // reports. A configuration that resizes the block therefore leaves content the configuration
+  // after it cannot correlate against, so the twiddles are marked for generation again.
+  if (nof_twiddles != ctx->d_twiddles.size()) {
+    ctx->twiddles_valid = false;
+  }
+
   return ctx->d_sequences.resize(nof_seq).has_value() && ctx->d_lse.resize(nof_lse).has_value() &&
          ctx->d_idft.resize(nof_idft).has_value() && ctx->d_twiddles.resize(nof_twiddles).has_value() &&
          ctx->d_noise_help.resize(nof_noise).has_value() && ctx->d_coeff.resize(nof_coeff).has_value() &&

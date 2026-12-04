@@ -406,6 +406,49 @@ TEST_F(srs_estimator_kernel_test, estimating_without_a_grid_is_reported)
   EXPECT_FALSE(outcome.has_value());
 }
 
+TEST_F(srs_estimator_kernel_test, a_windowed_geometry_is_correlated_after_the_twiddles_are_resized)
+{
+  srs_resource_configuration resource = make_resource(1);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 1, 1, sequences);
+
+  // The windowed correlation reads the twiddles the configuration generates. The window holds the
+  // lags the time alignment scans and the stencil it fits the peak over.
+  cuda::srs_estimator_geometry windowed = make_geometry(resource, 1, 1);
+  windowed.correlation_window_size      = 128;
+  cuda::srs_estimator_geometry full     = windowed;
+  full.correlation_window_size          = 0;
+
+  ASSERT_TRUE(gpu.configure(windowed, span<const cf_t>(sequences), stream).has_value());
+
+  // The full transform geometry carries no twiddles, so it resizes the block that holds them. The
+  // windowed geometry that follows reads the block again.
+  ASSERT_TRUE(gpu.configure(full, span<const cf_t>(sequences), stream).has_value());
+  ASSERT_TRUE(gpu.configure(windowed, span<const cf_t>(sequences), stream).has_value());
+
+  cuda::cuda_expected<cuda::device_vector<cbf16_t>> d_grid = cuda::device_vector<cbf16_t>::create(grid.size());
+  ASSERT_TRUE(d_grid.has_value());
+  ASSERT_TRUE(cuda::copy_to_device(d_grid.value(), span<const cbf16_t>(grid)).has_value());
+
+  cuda::srs_estimator_result                       result;
+  cuda::cuda_expected<cuda::srs_estimator_outcome> outcome =
+      gpu.estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream);
+  if (!outcome.has_value() || (outcome.value() != cuda::srs_estimator_outcome::estimated)) {
+    cuda::cuda_result drained = stream.synchronize();
+    EXPECT_TRUE(drained.has_value()) << drained.error();
+  }
+  ASSERT_TRUE(outcome.has_value()) << outcome.error();
+  ASSERT_EQ(outcome.value(), cuda::srs_estimator_outcome::estimated);
+
+  // The channel the grid carries is recovered through the phase, as the full transform path
+  // recovers it, and the sounding arrives without delay.
+  ASSERT_EQ(result.measurements.coefficients.size(), 1U);
+  cf_t actual = result.measurements.coefficients[0];
+  ASSERT_GT(std::abs(actual), 0.0F);
+  EXPECT_NEAR(std::arg(actual), std::arg(make_channel_coefficient(0, 0)), 0.05F);
+  EXPECT_NEAR(result.time_alignment.time_alignment_s, 0.0F, result.time_alignment.resolution_s);
+}
+
 TEST_F(srs_estimator_kernel_test, an_estimator_holds_a_shape_only_while_a_configure_has_succeeded)
 {
   srs_resource_configuration resource = make_resource(2);
