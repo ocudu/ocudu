@@ -259,9 +259,14 @@ bool validate_config(const srs_estimator_config_t& cfg)
   if (cfg.scs_khz <= 0) {
     return false;
   }
-  // The extraction indexes the grid with int, so the grid has to fit one. The widened product
-  // covers the symbol stride the kernel builds from the same 2 dimensions.
-  if (static_cast<std::int64_t>(cfg.grid_nof_ports) * cfg.grid_nof_symbols * cfg.grid_nof_subcarriers > INT_MAX) {
+  // The extraction indexes the grid with int, so the grid has to fit one. The bound is divided by
+  // a dimension rather than multiplied up by it, so a dimension past the bound is rejected before
+  // anything multiplies it. The 1st comparison also covers the symbol stride the kernel builds
+  // from the same 2 dimensions.
+  if (cfg.grid_nof_subcarriers > INT_MAX / cfg.grid_nof_symbols) {
+    return false;
+  }
+  if (cfg.grid_nof_ports > INT_MAX / (cfg.grid_nof_symbols * cfg.grid_nof_subcarriers)) {
     return false;
   }
   if (cfg.start_symbol < 0 || static_cast<std::int64_t>(cfg.start_symbol) + cfg.nof_symbols > cfg.grid_nof_symbols) {

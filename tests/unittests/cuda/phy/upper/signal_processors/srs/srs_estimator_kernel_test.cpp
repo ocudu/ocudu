@@ -314,6 +314,15 @@ TEST_F(srs_estimator_kernel_test, a_geometry_the_kernels_cannot_index_is_rejecte
   cuda::srs_estimator_geometry comb_over_index = valid;
   comb_over_index.comb_size                    = 100000000;
   EXPECT_FALSE(gpu.configure(comb_over_index, span<const cf_t>(sequences), stream).has_value());
+
+  // A grid whose dimensions carry their product past what the widest signed type holds. Each
+  // dimension is within what the shape takes, and the sounding sits inside the grid, so the
+  // refusal rests on the product and on nothing else.
+  cuda::srs_estimator_geometry grid_over_product = valid;
+  grid_over_product.grid_nof_ports               = 1073741824;
+  grid_over_product.grid_nof_symbols             = 1073741824;
+  grid_over_product.grid_nof_subcarriers         = 1073741824;
+  EXPECT_FALSE(gpu.configure(grid_over_product, span<const cf_t>(sequences), stream).has_value());
 }
 
 TEST_F(srs_estimator_kernel_test, interleaved_pilots_without_a_second_transmit_port_are_rejected)
