@@ -9,6 +9,7 @@
 #include "ocudu/ocudulog/logger.h"
 #include "ocudu/ran/cu_cp_types.h"
 #include "ocudu/support/executors/task_executor.h"
+#include "ocudu/support/timers.h"
 #include <condition_variable>
 #include <map>
 
@@ -23,12 +24,15 @@ class cu_up_processor_repository;
 /// CU-UP connection manager configuration.
 struct cu_up_connection_manager_config {
   unsigned max_nof_cu_ups;
+  /// Time after which a CU-UP connection that has not completed the E1 Setup is closed.
+  std::chrono::milliseconds e1_setup_timeout;
 };
 
 /// CU-UP connection manager dependencies.
 struct cu_up_connection_manager_dependencies {
   cu_up_processor_repository& cu_ups;
   task_executor&              cu_cp_exec;
+  timer_manager&              timers;
   async_task_scheduler&       common_task_sched;
   ocudulog::basic_logger&     logger;
 };
@@ -61,11 +65,13 @@ private:
   // Called by the E1 GW when it disconnects its PDU notifier endpoint.
   void handle_e1_gw_connection_closed(cu_cp_cu_up_index_t cu_up_idx);
 
-  const unsigned              max_nof_cu_ups;
-  cu_up_processor_repository& cu_ups;
-  task_executor&              cu_cp_exec;
-  async_task_scheduler&       common_task_sched;
-  ocudulog::basic_logger&     logger;
+  const unsigned                  max_nof_cu_ups;
+  const std::chrono::milliseconds e1_setup_timeout;
+  cu_up_processor_repository&     cu_ups;
+  task_executor&                  cu_cp_exec;
+  timer_manager&                  timers;
+  async_task_scheduler&           common_task_sched;
+  ocudulog::basic_logger&         logger;
 
   std::map<cu_cp_cu_up_index_t, std::shared_ptr<shared_cu_up_connection_context>> cu_up_connections;
   std::atomic<unsigned>                                                           cu_up_count{0};

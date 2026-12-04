@@ -16,8 +16,10 @@ namespace ocudu::ocucp {
 
 /// CU-CP controller configuration.
 struct cu_cp_controller_config {
-  unsigned max_nof_dus;
-  unsigned max_nof_cu_ups;
+  unsigned                  max_nof_dus;
+  unsigned                  max_nof_cu_ups;
+  std::chrono::milliseconds f1_setup_timeout;
+  std::chrono::milliseconds e1_setup_timeout;
 };
 
 /// CU-CP controller dependencies.

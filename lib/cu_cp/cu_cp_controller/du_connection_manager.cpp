@@ -26,6 +26,19 @@ public:
   {
     du_idx      = du_idx_;
     msg_handler = &parent.dus.get_du_processor(du_idx).get_f1ap_handler();
+
+    // A connection that does not complete the F1 Setup in time is closed, so that it does not hold a DU connection
+    // slot.
+    f1_setup_timer = parent.timers.create_unique_timer(parent.cu_cp_exec);
+    f1_setup_timer.set(parent.f1_setup_timeout, [this]() {
+      if (connected() and parent.dus.get_du_processor(du_idx).get_context() == nullptr) {
+        parent.logger.warning("Closing TNL connection to DU {}. Cause: No F1 Setup completed within {}ms",
+                              du_idx,
+                              parent.f1_setup_timeout.count());
+        disconnect();
+      }
+    });
+    f1_setup_timer.run();
   }
 
   /// Determines whether a DU repository has been created for this connection.
@@ -34,6 +47,10 @@ public:
   /// Deletes the associated DU repository, if it exists.
   void disconnect()
   {
+    // Release the F1 Setup timer while the CU-CP and its timers are still running: the context itself may only be
+    // destroyed later, from the F1-C GW. A timer may release itself from its own callback.
+    f1_setup_timer.reset();
+
     if (!connected()) {
       // DU was never allocated or was already removed.
       return;
@@ -62,6 +79,7 @@ private:
   du_connection_manager& parent;
   cu_cp_du_index_t       du_idx      = cu_cp_du_index_t::invalid;
   f1ap_message_handler*  msg_handler = nullptr;
+  unique_timer           f1_setup_timer;
 };
 
 /// Notifier used to forward Rx F1AP messages from the F1-C GW to CU-CP in a thread safe manner.
@@ -108,8 +126,10 @@ private:
 du_connection_manager::du_connection_manager(const du_connection_manager_config&       cfg,
                                              const du_connection_manager_dependencies& dependencies) :
   max_nof_dus(cfg.max_nof_dus),
+  f1_setup_timeout(cfg.f1_setup_timeout),
   dus(dependencies.dus),
   cu_cp_exec(dependencies.cu_cp_exec),
+  timers(dependencies.timers),
   common_task_sched(dependencies.common_task_sched),
   logger(dependencies.logger)
 {

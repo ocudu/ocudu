@@ -18,6 +18,8 @@ struct cu_up_processor_context {
   std::string cu_up_name = "none";
   /// gNB-CU-CP-Name.
   std::string cu_cp_name = "none";
+  /// Whether the CU-UP completed the E1 Setup.
+  bool e1_setup_completed = false;
 };
 
 } // namespace ocudu::ocucp

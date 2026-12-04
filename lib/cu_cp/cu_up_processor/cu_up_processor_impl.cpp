@@ -70,6 +70,7 @@ void cu_up_processor_impl::handle_cu_up_e1_setup_request(const cu_up_e1_setup_re
   // TODO: handle response
 
   // send setup response
+  context.e1_setup_completed = true;
   send_cu_up_e1_setup_response();
 }
 

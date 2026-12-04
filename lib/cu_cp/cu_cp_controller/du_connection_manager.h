@@ -10,6 +10,7 @@
 #include "ocudu/ran/cu_cp_types.h"
 #include "ocudu/support/async/async_task_scheduler.h"
 #include "ocudu/support/executors/task_executor.h"
+#include "ocudu/support/timers.h"
 #include <condition_variable>
 #include <map>
 
@@ -20,12 +21,15 @@ class du_processor_repository;
 /// DU connection manager configuration.
 struct du_connection_manager_config {
   unsigned max_nof_dus;
+  /// Time after which a DU connection that has not completed the F1 Setup is closed.
+  std::chrono::milliseconds f1_setup_timeout;
 };
 
 /// DU connection manager dependencies.
 struct du_connection_manager_dependencies {
   du_processor_repository& dus;
   task_executor&           cu_cp_exec;
+  timer_manager&           timers;
   async_task_scheduler&    common_task_sched;
   ocudulog::basic_logger&  logger;
 };
@@ -55,11 +59,13 @@ private:
   // Called by the F1-C GW when it disconnects its PDU notifier endpoint.
   void handle_f1c_gw_connection_closed(cu_cp_du_index_t du_idx);
 
-  const unsigned           max_nof_dus;
-  du_processor_repository& dus;
-  task_executor&           cu_cp_exec;
-  async_task_scheduler&    common_task_sched;
-  ocudulog::basic_logger&  logger;
+  const unsigned                  max_nof_dus;
+  const std::chrono::milliseconds f1_setup_timeout;
+  du_processor_repository&        dus;
+  task_executor&                  cu_cp_exec;
+  timer_manager&                  timers;
+  async_task_scheduler&           common_task_sched;
+  ocudulog::basic_logger&         logger;
 
   std::map<cu_cp_du_index_t, std::shared_ptr<shared_du_connection_context>> du_connections;
   std::atomic<unsigned>                                                     du_count{0};

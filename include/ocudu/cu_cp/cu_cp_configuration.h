@@ -82,6 +82,12 @@ struct cu_cp_configuration {
     unsigned max_nof_dus = 6;
     /// Maximum number of CU-UP connections that the CU-CP may accept.
     unsigned max_nof_cu_ups = 6;
+    /// Time after which the CU-CP closes a DU connection that has not completed the F1 Setup, so that it does not
+    /// hold a DU connection slot.
+    std::chrono::milliseconds f1_setup_timeout{10000};
+    /// Time after which the CU-CP closes a CU-UP connection that has not completed the E1 Setup, so that it does not
+    /// hold a CU-UP connection slot.
+    std::chrono::milliseconds e1_setup_timeout{10000};
     /// Maximum number of UEs that the CU-CP may accept.
     uint32_t max_nof_ues = 8192;
     /// Maximum number of DRBs per UE that the CU-CP will configure.

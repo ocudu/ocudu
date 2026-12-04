@@ -28,6 +28,19 @@ public:
   {
     cu_up_idx   = cu_up_idx_;
     msg_handler = &parent.cu_ups.get_cu_up(cu_up_idx).get_e1ap_message_handler();
+
+    // A connection that does not complete the E1 Setup in time is closed, so that it does not hold a CU-UP connection
+    // slot.
+    e1_setup_timer = parent.timers.create_unique_timer(parent.cu_cp_exec);
+    e1_setup_timer.set(parent.e1_setup_timeout, [this]() {
+      if (connected() and not parent.cu_ups.get_cu_up(cu_up_idx).get_context().e1_setup_completed) {
+        parent.logger.warning("Closing TNL connection to CU-UP {}. Cause: No E1 Setup completed within {}ms",
+                              cu_up_idx,
+                              parent.e1_setup_timeout.count());
+        disconnect();
+      }
+    });
+    e1_setup_timer.run();
   }
 
   /// Determines whether a CU-UP repository has been created for this connection.
@@ -36,6 +49,10 @@ public:
   /// Deletes the associated CU-UP repository, if it exists.
   void disconnect()
   {
+    // Release the E1 Setup timer while the CU-CP and its timers are still running: the context itself may only be
+    // destroyed later, from the E1 GW. A timer may release itself from its own callback.
+    e1_setup_timer.reset();
+
     if (!connected()) {
       // CU-UP was never allocated or was already removed.
       return;
@@ -64,6 +81,7 @@ private:
   cu_up_connection_manager& parent;
   cu_cp_cu_up_index_t       cu_up_idx   = cu_cp_cu_up_index_t::invalid;
   e1ap_message_handler*     msg_handler = nullptr;
+  unique_timer              e1_setup_timer;
 };
 
 /// Notifier used to forward Rx E1AP messages from the E1 GW to CU-CP in a thread safe manner.
@@ -111,8 +129,10 @@ private:
 cu_up_connection_manager::cu_up_connection_manager(const cu_up_connection_manager_config&       cfg,
                                                    const cu_up_connection_manager_dependencies& dependencies) :
   max_nof_cu_ups(cfg.max_nof_cu_ups),
+  e1_setup_timeout(cfg.e1_setup_timeout),
   cu_ups(dependencies.cu_ups),
   cu_cp_exec(dependencies.cu_cp_exec),
+  timers(dependencies.timers),
   common_task_sched(dependencies.common_task_sched),
   logger(dependencies.logger)
 {
