@@ -33,13 +33,15 @@ struct du_start_request {
 /// soon as the DU is started. The cells are only activated once the CU-CP accepted the F1 Setup.
 void configure_du_cells(const du_proc_context_view& ctxt);
 
-/// Procedure to transition the DU state to operation mode.
+/// \brief Procedure to transition the DU state to operation mode.
+///
+/// Returns true if the F1 Setup completed, false if a stop request cancelled it first.
 class du_setup_procedure
 {
 public:
   du_setup_procedure(const du_proc_context_view& ctxt, const du_start_request& request = {});
 
-  void operator()(coro_context<async_task<void>>& ctx);
+  void operator()(coro_context<async_task<bool>>& ctx);
 
 private:
   /// Establishes the F1-C TNL association with the CU-CP, unless a stop is requested first.

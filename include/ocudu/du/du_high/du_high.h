@@ -32,12 +32,15 @@ public:
   virtual ~du_high() = default;
 
   /// \brief Starts this DU, setting it in operational mode. If the DU was already in operational mode, it does nothing.
+  ///
+  /// It must not be called before the previous start or stop task completes.
   /// \param continuation_exec Executor on which the returned task completes. It must not be the DU control executor.
   virtual async_task<void> start(task_executor& continuation_exec) = 0;
 
   /// \brief Stops this DU operation.
   ///
-  /// The DU must not be destroyed while it is running, nor before the returned task completes.
+  /// It must not be called before the previous start or stop task completes. The DU must not be destroyed while it is
+  /// running, nor before the returned task completes.
   /// \param continuation_exec Executor on which the returned task completes. It must not be the DU control executor.
   virtual async_task<void> stop(task_executor& continuation_exec) = 0;
 

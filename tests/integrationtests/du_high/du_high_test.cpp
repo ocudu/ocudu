@@ -413,6 +413,18 @@ TEST_F(du_high_tester, when_du_high_is_stopped_then_ues_are_removed)
   ASSERT_TRUE(stop_launcher.ready()) << "stop() task is hanging";
 }
 
+TEST_F(du_high_tester, when_du_high_is_already_stopped_then_stop_completes_in_the_continuation_executor)
+{
+  stop_du();
+
+  async_task<void>         stop_task = this->du_hi->stop(workers.test_worker);
+  lazy_task_launcher<void> stop_launcher(stop_task);
+  ASSERT_FALSE(stop_launcher.ready());
+
+  workers.test_worker.run_pending_tasks();
+  ASSERT_TRUE(stop_launcher.ready());
+}
+
 TEST_F(du_high_tester, when_ue_context_setup_received_for_inexistent_ue_then_ue_is_created)
 {
   cu_notifier.f1ap_ul_msgs.clear();

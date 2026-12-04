@@ -13,6 +13,7 @@
 #include "ocudu/mac/mac_factory.h"
 #include "ocudu/mac/mac_metrics_notifier.h"
 #include "ocudu/ocudulog/ocudulog.h"
+#include "ocudu/support/async/execute_on_blocking.h"
 #include "ocudu/support/timers.h"
 
 using namespace ocudu;
@@ -134,6 +135,7 @@ du_high_impl::du_high_impl(const du_high_configuration& config_, const du_high_d
 du_high_impl::~du_high_impl()
 {
   ocudu_assert(not is_running, "DU-high destroyed while running. Stop it first.");
+  ocudu_assert(not lifecycle_task_pending, "DU-high destroyed before its start/stop completed.");
 }
 
 async_task<void> du_high_impl::start(task_executor& continuation_exec)
@@ -141,8 +143,13 @@ async_task<void> du_high_impl::start(task_executor& continuation_exec)
   return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
     CORO_BEGIN(ctx);
 
+    ocudu_assert(not lifecycle_task_pending, "DU-High start requested before the previous start/stop completed.");
+    lifecycle_task_pending = true;
+
     if (std::exchange(is_running, true)) {
       logger.warning("Discarding DU start request. Cause: DU already started.");
+      CORO_AWAIT(defer_on_blocking(continuation_exec, timers));
+      lifecycle_task_pending = false;
       CORO_EARLY_RETURN();
     }
 
@@ -150,6 +157,7 @@ async_task<void> du_high_impl::start(task_executor& continuation_exec)
     CORO_AWAIT(du_mng->get_controller().start(continuation_exec));
     logger.info("DU-High started successfully");
 
+    lifecycle_task_pending = false;
     CORO_RETURN();
   });
 }
@@ -159,7 +167,12 @@ async_task<void> du_high_impl::stop(task_executor& continuation_exec)
   return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
     CORO_BEGIN(ctx);
 
+    ocudu_assert(not lifecycle_task_pending, "DU-High stop requested before the previous start/stop completed.");
+    lifecycle_task_pending = true;
+
     if (not std::exchange(is_running, false)) {
+      CORO_AWAIT(defer_on_blocking(continuation_exec, timers));
+      lifecycle_task_pending = false;
       CORO_EARLY_RETURN();
     }
 
@@ -167,6 +180,7 @@ async_task<void> du_high_impl::stop(task_executor& continuation_exec)
     CORO_AWAIT(du_mng->get_controller().stop(continuation_exec));
     logger.info("DU-High stopped successfully");
 
+    lifecycle_task_pending = false;
     CORO_RETURN();
   });
 }

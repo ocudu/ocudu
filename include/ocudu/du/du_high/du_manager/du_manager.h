@@ -126,14 +126,14 @@ public:
   /// \brief Initiates the DU manager.
   ///
   /// The returned task completes once the DU cells are configured and, unless the F1-C connection is retried
-  /// indefinitely, once the F1 Setup completes.
+  /// indefinitely, once the F1 Setup completes. It must not be called before the previous start or stop task completes.
   /// \param continuation_exec Executor on which the returned task completes. It must not be the DU manager executor.
   virtual async_task<void> start(task_executor& continuation_exec) = 0;
 
   /// \brief Stops the DU manager.
   ///
-  /// The returned task completes once all tasks in the DU manager have completed. The DU manager must not be destroyed
-  /// before it completes.
+  /// The returned task completes once all tasks in the DU manager have completed. It must not be called before the
+  /// previous start or stop task completes. The DU manager must not be destroyed before it completes.
   /// \param continuation_exec Executor on which the returned task completes. It must not be the DU manager executor.
   virtual async_task<void> stop(task_executor& continuation_exec) = 0;
 };

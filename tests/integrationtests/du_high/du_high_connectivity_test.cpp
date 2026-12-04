@@ -9,6 +9,7 @@
 #include "tests/test_doubles/mac/mac_test_messages.h"
 #include "ocudu/asn1/f1ap/common.h"
 #include "ocudu/f1ap/f1ap_message.h"
+#include "ocudu/support/async/async_test_utils.h"
 #include <gtest/gtest.h>
 #include <thread>
 
@@ -153,6 +154,30 @@ TEST_F(du_high_f1c_retry_test, when_cu_cp_keeps_rejecting_the_f1_setup_then_du_c
 
   // The stop cancels the backoff of the pending retry.
   stop_du();
+}
+
+TEST_F(du_high_f1c_retry_test, when_f1_setup_completes_after_stop_is_requested_then_stop_tears_down_the_f1_interface)
+{
+  cu_notifier.hold_f1_setup_answer = true;
+  start_du();
+  ASSERT_TRUE(poll_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); }));
+  cu_notifier.f1ap_ul_msgs.clear();
+
+  // The stop is requested while the F1 Setup Request awaits its answer.
+  async_task<void>         stop_task = du_hi->stop(workers.test_worker);
+  lazy_task_launcher<void> stop_launcher(stop_task);
+  workers.flush_pending_control_tasks();
+  ASSERT_FALSE(stop_launcher.ready());
+
+  // The CU-CP accepts the F1 Setup, which activates the cells.
+  ASSERT_TRUE(cu_notifier.release_f1_setup_answer());
+
+  // The stop tears down the F1 interface that the setup established.
+  ASSERT_TRUE(poll_until([&stop_launcher]() { return stop_launcher.ready(); }));
+  ASSERT_EQ(cu_notifier.f1ap_ul_msgs.size(), 1);
+  const f1ap_message& msg = cu_notifier.f1ap_ul_msgs.begin()->second;
+  ASSERT_EQ(msg.pdu.type().value, f1ap_pdu_c::types_opts::init_msg);
+  ASSERT_EQ(msg.pdu.init_msg().proc_code, ASN1_F1AP_ID_F1_REMOVAL);
 }
 
 TEST_F(du_high_f1c_retry_test, when_cu_cp_is_not_reachable_then_du_reports_f1_as_disconnected)

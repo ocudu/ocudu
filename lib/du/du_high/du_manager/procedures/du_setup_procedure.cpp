@@ -124,7 +124,7 @@ du_setup_procedure::du_setup_procedure(const du_proc_context_view& ctxt_, const 
 {
 }
 
-void du_setup_procedure::operator()(coro_context<async_task<void>>& ctx)
+void du_setup_procedure::operator()(coro_context<async_task<bool>>& ctx)
 {
   CORO_BEGIN(ctx);
 
@@ -135,7 +135,7 @@ void du_setup_procedure::operator()(coro_context<async_task<void>>& ctx)
     CORO_AWAIT(connect_to_cu_cp());
     if (ctxt.ctxt.stop_command_received) {
       // DU is being shutdown.
-      CORO_EARLY_RETURN();
+      CORO_EARLY_RETURN(false);
     }
 
     // Initiate F1 Setup.
@@ -160,7 +160,7 @@ void du_setup_procedure::operator()(coro_context<async_task<void>>& ctx)
 
   proc_logger.log_proc_completed();
 
-  CORO_RETURN();
+  CORO_RETURN(true);
 }
 
 async_task<void> du_setup_procedure::connect_to_cu_cp()

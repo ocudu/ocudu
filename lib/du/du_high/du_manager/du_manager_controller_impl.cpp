@@ -36,6 +36,7 @@ async_task<void> du_manager_controller_impl::start(task_executor& continuation_e
 
     if (running_guard_flag) {
       proc_ctxt.logger.warning("Discarding DU start request. Cause: DU Manager already started.");
+      CORO_AWAIT(defer_on_blocking(continuation_exec, proc_ctxt.params.services.timers));
       CORO_EARLY_RETURN();
     }
     running_guard_flag = true;
@@ -82,6 +83,7 @@ async_task<void> du_manager_controller_impl::stop(task_executor& continuation_ex
 
     if (not running_guard_flag) {
       // Stop was already requested. Do nothing.
+      CORO_AWAIT(defer_on_blocking(continuation_exec, proc_ctxt.params.services.timers));
       CORO_EARLY_RETURN();
     }
     running_guard_flag = false;
@@ -131,15 +133,14 @@ async_task<void> du_manager_controller_impl::launch_du_setup(unsigned max_setup_
     // Connect to CU-CP and send F1 Setup Request and await for F1 setup response.
     // Note: If the retries are enabled, the setup is repeated indefinitely, so that the DU does not require the CU-CP
     // to be reachable on startup. Otherwise, a single attempt is made and the application is closed if it fails.
-    CORO_AWAIT(launch_async<du_setup_procedure>(proc_ctxt, du_start_request{max_setup_attempts}));
+    CORO_AWAIT_VALUE(const bool setup_completed,
+                     launch_async<du_setup_procedure>(proc_ctxt, du_start_request{max_setup_attempts}));
 
-    if (proc_ctxt.ctxt.stop_command_received) {
-      // The setup was cancelled by a stop request. Leave the DU in its stopped state.
-      CORO_EARLY_RETURN();
+    // Note: A setup that completes after a stop request has already activated the cells and set up the F1 interface,
+    // so the DU is marked as running for the stop to tear them down.
+    if (setup_completed) {
+      proc_ctxt.ctxt.running = true;
     }
-
-    // Update DU state to "running".
-    proc_ctxt.ctxt.running = true;
 
     CORO_RETURN();
   });
@@ -151,9 +152,8 @@ async_task<void> du_manager_controller_impl::launch_du_stop()
     CORO_BEGIN(ctx);
 
     if (proc_ctxt.ctxt.running) {
-      // Tear down activity in remaining layers. There is nothing to tear down if the DU never got to run, e.g. when
-      // the setup was cancelled while it was still waiting for the CU-CP: no cell was activated, no UE exists and no
-      // F1 interface was set up.
+      // Tear down activity in remaining layers. There is nothing to tear down if the setup was cancelled while it
+      // was still connecting to the CU-CP: no cell was activated, no UE exists and no F1 interface was set up.
       CORO_AWAIT(launch_async<du_stop_procedure>(proc_ctxt.ue_mng, proc_ctxt.cell_mng, proc_ctxt.params.f1ap.conn_mng));
     }
 
