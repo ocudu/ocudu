@@ -8,6 +8,7 @@
 #include "ocudu/scheduler/scheduler_factory.h"
 #include "ocudu/support/async/async_timer.h"
 #include "ocudu/support/executors/execute_until_success.h"
+#include <algorithm>
 
 using namespace ocudu;
 
@@ -407,8 +408,17 @@ void ocudu_scheduler_adapter::handle_paging_information(const paging_information
   pg_info.paging_identity       = msg.paging_identity;
   pg_info.paging_type_indicator = msg.paging_type_indicator;
   pg_info.ue_identity           = msg.ue_identity;
-  pg_info.paging_cells.resize(msg.paging_cells.size());
-  pg_info.paging_cells.assign(msg.paging_cells.begin(), msg.paging_cells.end());
+  // Each cell is paged once, and the list holds at most the cells of the DU.
+  for (du_cell_index_t cell_index : msg.paging_cells) {
+    if (std::find(pg_info.paging_cells.begin(), pg_info.paging_cells.end(), cell_index) != pg_info.paging_cells.end()) {
+      continue;
+    }
+    if (pg_info.paging_cells.full()) {
+      logger.warning("ue_id={}: Ignoring paging cells beyond the maximum of {}", msg.ue_identity, MAX_NOF_DU_CELLS);
+      break;
+    }
+    pg_info.paging_cells.push_back(cell_index);
+  }
 
   sched_impl->handle_paging_information(pg_info);
 }

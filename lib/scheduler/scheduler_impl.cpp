@@ -272,6 +272,10 @@ void scheduler_impl::handle_error_indication(slot_point sl_tx, du_cell_index_t c
 void scheduler_impl::handle_paging_information(const sched_paging_information& pi)
 {
   for (const auto cell_id : pi.paging_cells) {
+    if (not cells.contains(cell_id)) {
+      logger.warning("ue_id={}: Ignoring paging for cell={}. Cause: Cell does not exist", pi.ue_identity, cell_id);
+      continue;
+    }
     cells[cell_id]->handle_paging_information(pi);
   }
 }

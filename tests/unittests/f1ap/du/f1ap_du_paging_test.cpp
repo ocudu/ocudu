@@ -4,11 +4,14 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "f1ap_du_test_helpers.h"
+#include "lib/f1ap/asn1_helpers.h"
 #include "test_doubles/f1ap/f1ap_test_messages.h"
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/utils/test_rng.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/asn1/f1ap/common.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents.h"
+#include "ocudu/du/du_cell_config_helpers.h"
 #include "ocudu/ran/pcch/paging_helper.h"
 #include <gtest/gtest.h>
 #include <optional>
@@ -65,6 +68,25 @@ TEST_F(f1ap_du_paging_test, when_f1ap_paging_message_received_then_it_is_propaga
   auto& paging_info = this->paging_handler.last_paging_info.value();
   ASSERT_EQ(paging_info.ue_identity, tmsi % 1024U);
   ASSERT_EQ(paging_info.paging_type_indicator, paging_identity_type::cn_ue_paging_identity);
+}
+
+TEST_F(f1ap_du_paging_test, when_f1ap_paging_message_repeats_a_cell_then_the_cell_is_paged_once)
+{
+  const auto   tmsi = test_rng::uniform_int<uint64_t>(0U, (static_cast<uint64_t>(1U) << 48U) - 1U);
+  f1ap_message msg  = test_helpers::generate_f1ap_paging_message(tmsi);
+
+  // The Paging Cell List names the served cell of the DU more times than the DU has cells.
+  asn1::protocol_ie_single_container_s<asn1::f1ap::paging_cell_item_ies_o> item;
+  item.load_info_obj(ASN1_F1AP_ID_PAGING_CELL_ITEM);
+  item->paging_cell_item().nr_cgi = cgi_to_asn1(config_helpers::make_default_du_cell_config().nr_cgi);
+  auto& cell_list                 = msg.pdu.init_msg().value.paging()->paging_cell_list;
+  while (cell_list.size() != 2 * MAX_NOF_DU_CELLS) {
+    cell_list.push_back(item);
+  }
+  this->f1ap->handle_message(msg);
+
+  ASSERT_TRUE(this->paging_handler.last_paging_info.has_value());
+  ASSERT_EQ(this->paging_handler.last_paging_info->paging_cells.size(), 1);
 }
 
 TEST_F(f1ap_du_paging_test, when_f1ap_paging_message_received_with_edrx_then_the_ue_hashed_id_is_computed)

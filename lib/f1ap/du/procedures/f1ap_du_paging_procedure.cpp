@@ -12,6 +12,7 @@
 #include "ocudu/f1ap/du/f1ap_du.h"
 #include "ocudu/ran/paging_information.h"
 #include "ocudu/ran/pcch/paging_helper.h"
+#include <algorithm>
 
 using namespace ocudu;
 using namespace odu;
@@ -81,6 +82,15 @@ bool odu::handle_paging_request(const paging_s&          msg,
     if (cell_same_cgi == nullptr) {
       // Cell not served by this DU.
       logger.error("Cell with PLMN={} and NCI={} not handled by DU", paging_cell_cgi.plmn_id, paging_cell_cgi.nci);
+      continue;
+    }
+    // Each served cell is listed at most once, so that the list holds at most the cells of the DU.
+    if (std::find(info.paging_cells.begin(), info.paging_cells.end(), cell_same_cgi->cell_index) !=
+        info.paging_cells.end()) {
+      logger.warning("ue_id={}: Ignoring repeated cell with PLMN={} and NCI={} in paging cell list",
+                     info.ue_identity,
+                     paging_cell_cgi.plmn_id,
+                     paging_cell_cgi.nci);
       continue;
     }
     info.paging_cells.push_back(cell_same_cgi->cell_index);
