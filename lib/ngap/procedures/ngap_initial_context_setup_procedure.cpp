@@ -74,12 +74,17 @@ void ngap_initial_context_setup_procedure::send_initial_context_setup_response(
 
   // Notify metrics handler about successful PDU sessions.
   for (const auto& pdu_session : msg.pdu_session_res_setup_response_items) {
-    metrics_handler.aggregate_successful_pdu_session_setup(pdu_session_id_to_snssai.at(pdu_session.pdu_session_id));
+    auto snssai_it = pdu_session_id_to_snssai.find(pdu_session.pdu_session_id);
+    if (snssai_it != pdu_session_id_to_snssai.end()) {
+      metrics_handler.aggregate_successful_pdu_session_setup(snssai_it->second);
+    }
   }
   // Notify metrics handler about failed PDU sessions.
   for (const auto& pdu_session : msg.pdu_session_res_failed_to_setup_items) {
-    metrics_handler.aggregate_failed_pdu_session_setup(pdu_session_id_to_snssai.at(pdu_session.pdu_session_id),
-                                                       pdu_session.unsuccessful_transfer.cause);
+    auto snssai_it = pdu_session_id_to_snssai.find(pdu_session.pdu_session_id);
+    if (snssai_it != pdu_session_id_to_snssai.end()) {
+      metrics_handler.aggregate_failed_pdu_session_setup(snssai_it->second, pdu_session.unsuccessful_transfer.cause);
+    }
   }
 
   // Forward message to AMF.
@@ -107,8 +112,10 @@ void ngap_initial_context_setup_procedure::send_initial_context_setup_failure(
 
   // Notify metrics handler about failed PDU sessions.
   for (const auto& pdu_session : msg.pdu_session_res_failed_to_setup_items) {
-    metrics_handler.aggregate_failed_pdu_session_setup(pdu_session_id_to_snssai.at(pdu_session.pdu_session_id),
-                                                       pdu_session.unsuccessful_transfer.cause);
+    auto snssai_it = pdu_session_id_to_snssai.find(pdu_session.pdu_session_id);
+    if (snssai_it != pdu_session_id_to_snssai.end()) {
+      metrics_handler.aggregate_failed_pdu_session_setup(snssai_it->second, pdu_session.unsuccessful_transfer.cause);
+    }
   }
 
   // Forward message to AMF.

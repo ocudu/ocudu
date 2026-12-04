@@ -327,6 +327,52 @@ TEST_F(cu_cp_pdu_session_resource_setup_test,
   ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi}));
 }
 
+TEST_F(cu_cp_pdu_session_resource_setup_test,
+       when_bearer_context_setup_response_fails_unrequested_session_then_setup_fails_early)
+{
+  // Request setup for PSI=1 and await Bearer Context Setup Request.
+  ASSERT_TRUE(send_pdu_session_resource_setup_request_and_await_bearer_context_setup_request(
+      generate_valid_pdu_session_resource_setup_request_message(
+          ue_ctx->amf_ue_id.value(), ue_ctx->ran_ue_id.value(), {{psi, {pdu_session_type_t::ipv4, {{qfi, 9}}}}})));
+
+  // The CU-UP sets up PSI=1, and lists PSI=255, which the AMF never requested, as failed.
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_setup_response(ue_ctx->cu_cp_e1ap_id.value(),
+                                             cu_up_e1ap_id,
+                                             {{psi, {drb_test_params{drb_id_t::drb1, qfi}}}},
+                                             {uint_to_pdu_session_id(255)}));
+
+  // Expect immediate failed setup response, which only lists the requested session.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi}));
+}
+
+TEST_F(cu_cp_pdu_session_resource_setup_test,
+       when_bearer_context_modification_response_fails_to_modify_unrequested_session_then_setup_fails)
+{
+  // Setup first PDU session.
+  ASSERT_TRUE(setup_pdu_session(psi, drb_id_t::drb1, qfi));
+
+  // Request setup for PSI=2 and await Bearer Context Modification Request.
+  ASSERT_TRUE(send_pdu_session_resource_setup_request_and_await_bearer_context_modification_request(
+      generate_valid_pdu_session_resource_setup_request_message(
+          ue_ctx->amf_ue_id.value(), ue_ctx->ran_ue_id.value(), {{psi2, {pdu_session_type_t::ipv4, {{qfi2, 9}}}}})));
+
+  // The CU-UP sets up PSI=2, and lists PSI=255, which the AMF never requested, as failed to modify.
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_modification_response(ue_ctx->cu_cp_e1ap_id.value(),
+                                                    ue_ctx->cu_up_e1ap_id.value(),
+                                                    {{psi2, drb_test_params{drb_id_t::drb2, qfi2}}},
+                                                    {},
+                                                    {uint_to_pdu_session_id(255)}));
+
+  // Expect a failed setup response, which only lists the requested session.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi2}));
+}
+
 TEST_F(cu_cp_pdu_session_resource_setup_test, when_ue_context_modification_failure_received_then_setup_fails)
 {
   ngap_message pdu_session_resource_setup_request = generate_valid_pdu_session_resource_setup_request_message(

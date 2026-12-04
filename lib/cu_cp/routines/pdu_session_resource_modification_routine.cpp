@@ -484,7 +484,14 @@ bool handle_bearer_context_modification_response(
     return false;
   }
 
-  // Traverse failed list.
+  // Traverse failed list. Every PDU session that the CU-UP lists as failed must have been requested by the AMF.
+  for (const auto& e1ap_item : bearer_context_modification_response.pdu_session_resource_failed_list) {
+    if (!modify_request.pdu_session_res_modify_items.contains(e1ap_item.pdu_session_id)) {
+      logger.warning("PduSessionResourceModifyRequest doesn't include modification for failed {}",
+                     e1ap_item.pdu_session_id);
+      return false;
+    }
+  }
   update_failed_list_with_bearer_ctxt_mod_response(
       response_msg, next_config, bearer_context_modification_response.pdu_session_resource_failed_list);
 
