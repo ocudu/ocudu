@@ -117,6 +117,10 @@ public:
   /// Update the configuration of an existing DU managed by the CU-CP.
   virtual void handle_gnb_cu_configuration_update(const f1ap_gnb_cu_configuration_update& req) = 0;
 
+  /// \brief Remove the DU configuration added by \ref handle_new_du_config, e.g. when the DU setup is rejected after
+  /// it. A DU without configuration may share it again.
+  virtual void remove_du_config() = 0;
+
 protected:
   const du_configuration_context* ctxt = nullptr;
 };

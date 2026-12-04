@@ -76,8 +76,11 @@ public:
   {
     logger.info("Received a cell config update request for nci={}", nci);
 
-    return true;
+    return accept_cell_config_update;
   }
+
+  /// Whether the cell measurement manager accepts the configuration of a cell.
+  bool accept_cell_config_update = true;
 
   std::vector<nr_cell_identity> on_du_cells_reported(cu_cp_du_index_t             du_index,
                                                      span<const du_reported_cell> cells) override

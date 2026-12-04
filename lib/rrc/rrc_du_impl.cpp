@@ -370,12 +370,19 @@ rrc_ue_interface* rrc_du_impl::add_ue(const rrc_ue_creation_message& msg)
   }
 
   // Create UE object.
-  cu_cp_ue_index_t ue_index             = msg.ue_index;
-  rrc_ue_cfg_t     ue_cfg               = {};
+  cu_cp_ue_index_t ue_index = msg.ue_index;
+  auto             cell_it  = cell_info_db.find(msg.cell.cgi);
+  if (cell_it == cell_info_db.end()) {
+    logger.error("ue={}: No cell info for nci={} - aborting UE creation", ue_index, msg.cell.cgi.nci);
+    return nullptr;
+  }
+  const rrc_cell_info& cell_info = cell_it->second;
+
+  rrc_ue_cfg_t ue_cfg                   = {};
   ue_cfg.force_reestablishment_fallback = cfg.force_reestablishment_fallback;
   ue_cfg.force_resume_fallback          = cfg.force_resume_fallback;
   ue_cfg.rrc_procedure_guard_time_ms    = cfg.rrc_procedure_guard_time_ms;
-  ue_cfg.meas_timings                   = cell_info_db.at(msg.cell.cgi).meas_timings;
+  ue_cfg.meas_timings                   = cell_info.meas_timings;
   ue_cfg.rrc_reject_wait_time           = cfg.rrc_reject_wait_time;
 
   // Copy RRC cell and add SSB ARFCN.
@@ -386,8 +393,8 @@ rrc_ue_interface* rrc_du_impl::add_ue(const rrc_ue_creation_message& msg)
   }
   rrc_cell_context rrc_cell   = msg.cell;
   rrc_cell.ssb_arfcn          = ue_cfg.meas_timings.front().freq_and_timing.value().carrier_freq;
-  rrc_cell.timers             = cell_info_db.at(msg.cell.cgi).timers;
-  rrc_cell.plmn_identity_list = cell_info_db.at(msg.cell.cgi).plmn_identity_list;
+  rrc_cell.timers             = cell_info.timers;
+  rrc_cell.plmn_identity_list = cell_info.plmn_identity_list;
 
   // Add RRC UE to RRC DU adapter.
   rrc_ue_rrc_du_adapters.emplace(ue_index, rrc_ue_rrc_du_adapter{get_rrc_du_connection_event_handler()});

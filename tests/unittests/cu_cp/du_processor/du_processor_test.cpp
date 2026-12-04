@@ -83,6 +83,23 @@ TEST_F(du_processor_test, when_max_nof_du_cells_exeeded_then_f1setup_rejected)
             f1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::f1_setup_fail);
 }
 
+/// Test that an F1 Setup rejected after the DU configuration was added leaves no DU configuration behind.
+TEST_F(du_processor_test, when_f1setup_rejected_by_cell_meas_config_then_du_can_setup_again)
+{
+  cu_cp_notifier.accept_cell_config_update = false;
+  du_processor_obj->get_f1ap_handler().get_f1ap_message_handler().handle_message(
+      test_helpers::generate_f1_setup_request());
+  ASSERT_EQ(f1ap_pdu_notifier.last_f1ap_msg.pdu.unsuccessful_outcome().value.type(),
+            f1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::f1_setup_fail);
+
+  cu_cp_notifier.accept_cell_config_update = true;
+  du_processor_obj->get_f1ap_handler().get_f1ap_message_handler().handle_message(
+      test_helpers::generate_f1_setup_request());
+  ASSERT_EQ(f1ap_pdu_notifier.last_f1ap_msg.pdu.type(), f1ap_pdu_c::types_opts::options::successful_outcome);
+  ASSERT_EQ(f1ap_pdu_notifier.last_f1ap_msg.pdu.successful_outcome().value.type(),
+            f1ap_elem_procs_o::successful_outcome_c::types_opts::options::f1_setup_resp);
+}
+
 //////////////////////////////////////////////////////////////////////////////////////
 /* UE creation                                                                      */
 //////////////////////////////////////////////////////////////////////////////////////
@@ -136,6 +153,34 @@ TEST_F(du_processor_ue_creation_test, when_init_ul_rrc_message_is_invalid_then_u
   rrc_du_metrics metrics = collect_rrc_metrics(*du_processor_obj);
   ASSERT_EQ(metrics.attempted_rrc_connection_establishments.get_count(establishment_cause_t::mo_sig), 1);
   ASSERT_EQ(metrics.failed_rrc_connection_establishments.get_count(establishment_fail_cause_t::network_reject), 1);
+}
+
+/// Test that a UE of a DU whose F1 Setup was rejected after the DU configuration was added is not created.
+TEST_F(du_processor_test, when_f1setup_rejected_by_cell_meas_config_then_ue_is_not_added)
+{
+  cu_cp_notifier.accept_cell_config_update = false;
+  du_processor_obj->get_f1ap_handler().get_f1ap_message_handler().handle_message(
+      test_helpers::generate_f1_setup_request());
+
+  du_processor_obj->get_f1ap_handler().get_f1ap_message_handler().handle_message(
+      test_helpers::generate_init_ul_rrc_message_transfer(gnb_du_ue_f1ap_id_t{0}, rnti_t::MIN_CRNTI));
+
+  // The UE is released.
+  du_processor_obj->get_f1ap_handler().get_f1ap_message_handler().handle_message(
+      test_helpers::generate_ue_context_release_complete(gnb_cu_ue_f1ap_id_t{0}, gnb_du_ue_f1ap_id_t{0}));
+  ASSERT_EQ(ue_mng.get_nof_ues(), 0);
+}
+
+/// Test that a UE of a DU that did not send an F1 Setup is not created.
+TEST_F(du_processor_test, when_init_ul_rrc_message_is_received_before_f1setup_then_ue_is_not_added)
+{
+  du_processor_obj->get_f1ap_handler().get_f1ap_message_handler().handle_message(
+      test_helpers::generate_init_ul_rrc_message_transfer(gnb_du_ue_f1ap_id_t{0}, rnti_t::MIN_CRNTI));
+
+  // The UE is released.
+  du_processor_obj->get_f1ap_handler().get_f1ap_message_handler().handle_message(
+      test_helpers::generate_ue_context_release_complete(gnb_cu_ue_f1ap_id_t{0}, gnb_du_ue_f1ap_id_t{0}));
+  ASSERT_EQ(ue_mng.get_nof_ues(), 0);
 }
 
 TEST_F(du_processor_ue_creation_test, redcap_identity_is_retained_in_cu_context)

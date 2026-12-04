@@ -203,6 +203,8 @@ du_setup_result du_processor_impl::handle_du_setup_request(const du_setup_reques
     }
 
     if (!cu_cp_notifier.on_cell_config_update_request(cgi.nci, meas_cfg)) {
+      // Leave no DU configuration behind, since the RRC DU has no cell info of the DU.
+      du_cfg_hdlr->remove_du_config();
       res.result =
           du_setup_result::rejected{f1ap_cause_transport_t::unspecified, "Could not update cell measurement config"};
       return res;
@@ -557,6 +559,14 @@ du_processor_impl::handle_ue_rrc_context_creation_request(const ue_rrc_context_c
           CORO_RETURN();
         }));
   };
+
+  // A DU that did not complete the F1 Setup has no cells to serve the UE.
+  if (!du_cfg_hdlr->has_context()) {
+    logger.warning(
+        "ue={} c-rnti={}: Rejecting UE. Cause: The DU did not complete the F1 Setup", req.ue_index, req.c_rnti);
+    release_ue(req.ue_index);
+    return make_unexpected(default_error_t{});
+  }
 
   bool is_resume_request = false;
 

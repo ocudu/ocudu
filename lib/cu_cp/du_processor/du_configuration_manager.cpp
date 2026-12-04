@@ -29,10 +29,13 @@ class du_configuration_manager::du_configuration_handler_impl : public du_config
 {
 public:
   du_configuration_handler_impl(du_configuration_manager& parent_) : parent(parent_) {}
-  ~du_configuration_handler_impl() override
+  ~du_configuration_handler_impl() override { remove_du_config(); }
+
+  void remove_du_config() override
   {
     if (ctxt) {
       parent.rem_du(this->ctxt->id);
+      ctxt = nullptr;
     }
   }
 
