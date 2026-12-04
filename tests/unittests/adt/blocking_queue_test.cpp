@@ -94,3 +94,44 @@ TEST(blocking_queue_test, blocking_push_and_pop_in_batches_in_separate_threads)
   queue.stop();
   t.join();
 }
+
+TEST(unbounded_blocking_queue_test, push_never_fails_while_queue_is_active)
+{
+  unbounded_blocking_queue<int> queue;
+
+  unsigned nof_objs = test_rng::uniform_int<unsigned>(1, 100000);
+  for (unsigned i = 0; i != nof_objs; ++i) {
+    ASSERT_TRUE(queue.try_push(i));
+  }
+  ASSERT_EQ(queue.size(), nof_objs);
+  ASSERT_FALSE(queue.full());
+
+  for (unsigned i = 0; i != nof_objs; ++i) {
+    int val = -1;
+    ASSERT_TRUE(queue.try_pop(val));
+    ASSERT_EQ(val, (int)i);
+  }
+  ASSERT_TRUE(queue.empty());
+
+  queue.stop();
+  ASSERT_FALSE(queue.try_push(0));
+}
+
+TEST(unbounded_blocking_queue_test, blocking_pop_receives_elements_pushed_from_another_thread)
+{
+  unbounded_blocking_queue<int> queue;
+
+  unsigned    nof_objs = test_rng::uniform_int<unsigned>(1, 100000);
+  std::thread t([&queue, nof_objs]() {
+    for (unsigned i = 0; i != nof_objs; ++i) {
+      queue.push_blocking(i);
+    }
+  });
+
+  for (unsigned i = 0; i != nof_objs; ++i) {
+    ASSERT_EQ(queue.pop_blocking(), (int)i);
+  }
+
+  t.join();
+  ASSERT_TRUE(queue.empty());
+}

@@ -6,6 +6,8 @@
 
 #include "ocudu/adt/ring_buffer.h"
 #include <condition_variable>
+#include <deque>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -13,6 +15,78 @@
 namespace ocudu {
 
 namespace detail {
+
+/// FIFO storage with the interface of a ring buffer, whose capacity grows on demand.
+template <typename T>
+class unbounded_fifo_storage
+{
+public:
+  using value_type = T;
+
+  size_t max_size() const noexcept { return std::numeric_limits<size_t>::max(); }
+
+  bool full() const noexcept { return false; }
+
+  bool empty() const noexcept { return elems.empty(); }
+
+  size_t size() const noexcept { return elems.size(); }
+
+  template <typename U>
+  void push(U&& u)
+  {
+    elems.emplace_back(std::forward<U>(u));
+  }
+
+  template <typename U>
+  bool try_push(U&& u)
+  {
+    push(std::forward<U>(u));
+    return true;
+  }
+
+  template <typename It>
+  unsigned try_push(It b, It e)
+  {
+    unsigned count = 0;
+    for (auto it = b; it != e; ++it, ++count) {
+      push(*it);
+    }
+    return count;
+  }
+
+  T& top() { return elems.front(); }
+
+  const T& top() const { return elems.front(); }
+
+  void pop() { elems.pop_front(); }
+
+  template <typename It>
+  unsigned pop_into(It b, It e)
+  {
+    unsigned count = 0;
+    for (auto it = b; it != e and not elems.empty(); ++it, ++count) {
+      *it = std::move(elems.front());
+      elems.pop_front();
+    }
+    return count;
+  }
+
+  template <typename F>
+  bool apply_first(const F& func)
+  {
+    for (auto& elem : elems) {
+      if (func(elem)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void clear() { elems.clear(); }
+
+private:
+  std::deque<T> elems;
+};
 
 /// \brief Base common class for definition of blocking queue data structures with the following features:
 /// - it stores pushed/popped samples in an internal ring buffer
@@ -468,6 +542,27 @@ class static_blocking_queue
 public:
   explicit static_blocking_queue(PushingCallback push_callback = {}, PoppingCallback pop_callback = {}) :
     base_t(push_callback, pop_callback)
+  {
+  }
+};
+
+/// Blocking queue whose capacity grows on demand. Features:
+/// - Pushing never blocks and only fails if the queue is inactive.
+/// - Blocking pop API via pop_blocking(...) and non-blocking pop API via try_pop(...).
+/// - Allocates as elements are pushed.
+/// - thread-safe
+/// \tparam T value type stored by buffer
+/// \tparam PushingCallback function void(const T&) called while pushing an element to the queue
+/// \tparam PoppingCallback function void(const T&) called while popping an element from the queue
+template <typename T, typename PushingCallback = noop_operation, typename PoppingCallback = noop_operation>
+class unbounded_blocking_queue
+  : public detail::base_blocking_queue<detail::unbounded_fifo_storage<T>, PushingCallback, PoppingCallback>
+{
+  using super_type = detail::base_blocking_queue<detail::unbounded_fifo_storage<T>, PushingCallback, PoppingCallback>;
+
+public:
+  explicit unbounded_blocking_queue(PushingCallback push_callback = {}, PoppingCallback pop_callback = {}) :
+    super_type(push_callback, pop_callback)
   {
   }
 };

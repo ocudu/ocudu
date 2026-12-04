@@ -10,14 +10,18 @@
 
 namespace ocudu {
 
+namespace detail {
+
 /// \brief Task worker that implements the executor interface and requires manual calls to run pending deferred tasks.
-/// Useful for unit testing.
-class manual_task_worker : public task_executor
+/// \tparam Queue Blocking queue of the pending tasks.
+template <typename Queue>
+class base_manual_task_worker : public task_executor
 {
 public:
-  manual_task_worker(size_t q_size, bool blocking_mode_ = true, bool explicit_mode_ = false) :
+  template <typename... QueueArgs>
+  base_manual_task_worker(bool blocking_mode_, bool explicit_mode_, QueueArgs&&... queue_args) :
     t_id(std::this_thread::get_id()),
-    pending_tasks(q_size),
+    pending_tasks(std::forward<QueueArgs>(queue_args)...),
     blocking_mode(blocking_mode_),
     explicit_mode(explicit_mode_)
   {
@@ -128,12 +132,33 @@ private:
     ocudu_assert(t_id == std::this_thread::get_id(), "run() caller thread should not change.");
   }
 
-  std::thread::id             t_id;
-  blocking_queue<unique_task> pending_tasks;
-  bool                        blocking_mode;
-  bool                        explicit_mode;
+  std::thread::id t_id;
+  Queue           pending_tasks;
+  bool            blocking_mode;
+  bool            explicit_mode;
   /// Set when a stop was requested but its task could not be queued.
   std::atomic<bool> stop_requested{false};
+};
+
+} // namespace detail
+
+/// \brief Task worker that implements the executor interface and requires manual calls to run pending deferred tasks.
+/// Useful for unit testing.
+class manual_task_worker : public detail::base_manual_task_worker<blocking_queue<unique_task>>
+{
+public:
+  manual_task_worker(size_t q_size, bool blocking_mode_ = true, bool explicit_mode_ = false) :
+    base_manual_task_worker(blocking_mode_, explicit_mode_, q_size)
+  {
+  }
+};
+
+/// \brief Manual task worker whose queue of pending tasks grows on demand, so dispatching a task never fails while the
+/// worker is not stopped.
+class unbounded_manual_task_worker : public detail::base_manual_task_worker<unbounded_blocking_queue<unique_task>>
+{
+public:
+  explicit unbounded_manual_task_worker(bool explicit_mode_ = false) : base_manual_task_worker(true, explicit_mode_) {}
 };
 
 } // namespace ocudu

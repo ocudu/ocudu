@@ -20,6 +20,7 @@
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/asn1/rrc_nr/cell_group_config.h"
 #include "ocudu/support/async/async_test_utils.h"
+#include "ocudu/support/async/sync_wait.h"
 #include <algorithm>
 #include <limits>
 
@@ -402,15 +403,8 @@ TEST_F(du_high_tester, when_du_high_is_stopped_then_ues_are_removed)
   // Create UE.
   ASSERT_TRUE(add_ue(to_rnti(0x4601)));
 
-  // The stop completes in the test thread, which keeps running slot indications meanwhile.
-  async_task<void>         stop_task = this->du_hi->stop(workers.test_worker);
-  lazy_task_launcher<void> stop_launcher(stop_task);
-
-  // Keep running slot indications until DU-high is stopped.
-  for (unsigned count = 0; count < 1000 and not stop_launcher.ready(); ++count) {
-    this->run_slot();
-  }
-  ASSERT_TRUE(stop_launcher.ready()) << "stop() task is hanging";
+  // Slot indications keep running while the stop is pending.
+  sync_wait([this](task_executor& exec) { return du_hi->stop(exec); }, [this]() { run_slot(); });
 }
 
 TEST_F(du_high_tester, when_du_high_is_already_stopped_then_stop_completes_in_the_continuation_executor)
