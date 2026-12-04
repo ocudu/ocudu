@@ -209,10 +209,6 @@ bool inter_cu_conditional_handover_target_execution_routine::fill_e1ap_bearer_co
     drb_item.pdcp_sn_status_info->pdcp_status_transfer_dl.hfn     = ngap_drb.drb_status_dl.dl_count.hfn;
     drb_item.pdcp_sn_status_info->pdcp_status_transfer_dl.pdcp_sn = ngap_drb.drb_status_dl.dl_count.sn;
 
-    drb_item.pdcp_cfg.emplace();
-    fill_e1ap_drb_pdcp_config(*drb_item.pdcp_cfg, drb_ctx.pdcp_cfg);
-    drb_item.pdcp_cfg->pdcp_reest = true;
-
     ps_item.drb_to_modify_list_ng_ran.emplace(drb_item.drb_id, drb_item);
   }
   return true;
