@@ -86,9 +86,6 @@ private:
                                        asn1::e2sm::meas_record_item_c::types::options value_type);
 
   // Measurement getter functions.
-  metric_meas_getter_func_t get_cqi;
-  metric_meas_getter_func_t get_rsrp;
-  metric_meas_getter_func_t get_rsrq;
   metric_meas_getter_func_t get_prb_avail_dl;
   metric_meas_getter_func_t get_prb_avail_ul;
   metric_meas_getter_func_t get_prb_used_dl;
