@@ -10,6 +10,7 @@
 #include "ocudu/phy/upper/channel_coding/ldpc/ldpc.h"
 #include "ocudu/phy/upper/channel_coding/ldpc/ldpc_encoder_buffer.h"
 #include "ocudu/ran/sch/sch_constants.h"
+#include <algorithm>
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <random>
@@ -545,6 +546,65 @@ TEST_F(ldpc_rate_matching_kernel_test, filler_bits_are_reported_as_known_zeros)
   }
 }
 
+TEST_F(ldpc_rate_matching_kernel_test, filler_bits_are_reported_for_every_code_block_of_a_batch)
+{
+  // The kernel that marks the filler bits takes its code block from blockIdx.y, so a batch needs
+  // a grid row per code block. Launched on 1 row, it leaves every code block after the 1st
+  // carrying no ratio where the bit is known.
+  const matcher_case& c              = cases[4];
+  constexpr unsigned  nof_codeblocks = 3;
+
+  unsigned Z = static_cast<unsigned>(c.lifting_size);
+  unsigned K = 22 * Z;
+  unsigned F = c.nof_filler_bits;
+  ASSERT_GT(F, 0U);
+
+  dynamic_bit_buffer message = make_bits(K, 0x5eed);
+
+  ocudu::ldpc_encoder::configuration enc_cfg;
+  enc_cfg.base_graph                 = c.base_graph;
+  enc_cfg.lifting_size               = c.lifting_size;
+  const ldpc_encoder_buffer& encoded = encoder->encode(message, enc_cfg);
+
+  std::vector<uint8_t> full = full_codeword(message, encoded, Z);
+  codeblock_metadata   cfg  = make_metadata(c, static_cast<unsigned>(full.size()));
+  unsigned             E    = cfg.cb_specific.rm_length;
+
+  // Each code block carries a ratio of its own, so a kernel that read the 1st code block for all
+  // of them would be caught by the value and not only by the position.
+  std::vector<float> received(static_cast<size_t>(E) * nof_codeblocks);
+  for (unsigned cb = 0; cb != nof_codeblocks; ++cb) {
+    for (unsigned i = 0; i != E; ++i) {
+      received[static_cast<size_t>(cb) * E + i] = 1.0F + static_cast<float>(cb);
+    }
+  }
+
+  ASSERT_TRUE(gpu_dematcher.configure(cfg).has_value());
+  unsigned nof_output = gpu_dematcher.get_output_bits();
+
+  cuda::cuda_expected<cuda::device_vector<float>> d_in = cuda::device_vector<float>::create(received.size());
+  cuda::cuda_expected<cuda::device_vector<float>> d_out =
+      cuda::device_vector<float>::create(static_cast<size_t>(nof_output) * nof_codeblocks);
+  ASSERT_TRUE(d_in.has_value());
+  ASSERT_TRUE(d_out.has_value());
+  ASSERT_TRUE(cuda::copy_to_device(d_in.value(), span<const float>(received.data(), received.size())).has_value());
+  ASSERT_TRUE(
+      gpu_dematcher.rate_dematch(d_out.value().data(), d_in.value().data(), nof_codeblocks, stream).has_value());
+  ASSERT_EQ(::cudaDeviceSynchronize(), cudaSuccess);
+
+  std::vector<float> dematched(static_cast<size_t>(nof_output) * nof_codeblocks);
+  ASSERT_TRUE(cuda::copy_to_host(span<float>(dematched.data(), dematched.size()), d_out.value()).has_value());
+
+  // The filler bits sit at the end of the systematic region of every code block.
+  unsigned filler_start = K - F;
+  for (unsigned cb = 0; cb != nof_codeblocks; ++cb) {
+    size_t base = static_cast<size_t>(cb) * nof_output;
+    for (unsigned i = filler_start; i != K; ++i) {
+      EXPECT_GT(dematched[base + i], 100.0F) << "code block " << cb << ", filler bit " << i;
+    }
+  }
+}
+
 TEST_F(ldpc_rate_matching_kernel_test, deinterleaving_undoes_interleaving)
 {
   // The specification makes the rate matched length a multiple of the modulation order, and 3840
@@ -593,6 +653,83 @@ TEST_F(ldpc_rate_matching_kernel_test, deinterleaving_undoes_interleaving)
     for (unsigned i = 0; i != E; ++i) {
       uint8_t decided = static_cast<uint8_t>(deinterleaved[i] <= 0.0F);
       ASSERT_EQ(decided, bits[i]) << bits_per_symbol << " bits per symbol, bit " << i;
+    }
+  }
+}
+
+TEST_F(ldpc_rate_matching_kernel_test, half_precision_dematching_adds_the_ratios_a_wrap_repeats)
+{
+  // A selection longer than the circular buffer wraps, and 2 received ratios then land on 1
+  // output. The single precision path adds them whatever the geometry. The half precision path
+  // chooses between adding and storing, and it has to choose the same way.
+  constexpr unsigned nof_codeblocks = 3;
+
+  // Both cases limit the buffer to 12000 bits and select 16896, so the selection wraps. Neither
+  // carries filler bits, which the half precision path does not mark, so the 2 paths are
+  // comparable everywhere.
+  for (const matcher_case& c : {cases[9], cases[10]}) {
+    unsigned Z = static_cast<unsigned>(c.lifting_size);
+    unsigned K = 22 * Z;
+    ASSERT_EQ(c.nof_filler_bits, 0U) << c.reaches;
+
+    dynamic_bit_buffer message = make_bits(K, 0x5eed);
+
+    ocudu::ldpc_encoder::configuration enc_cfg;
+    enc_cfg.base_graph                 = c.base_graph;
+    enc_cfg.lifting_size               = c.lifting_size;
+    const ldpc_encoder_buffer& encoded = encoder->encode(message, enc_cfg);
+
+    std::vector<uint8_t> full = full_codeword(message, encoded, Z);
+    codeblock_metadata   cfg  = make_metadata(c, static_cast<unsigned>(full.size()));
+    unsigned             E    = cfg.cb_specific.rm_length;
+
+    // The case only reaches the repetition where the selection outruns the buffer it wraps.
+    unsigned N_cb = (c.Nref != 0) ? std::min(66U * Z, c.Nref) : (66U * Z);
+    ASSERT_GT(E, N_cb) << c.reaches;
+
+    // Ratios a half holds exactly, and sums of them a half holds exactly, so the 2 paths are
+    // compared without a tolerance for the arithmetic standing in for the defect.
+    std::vector<float>  received(static_cast<size_t>(E) * nof_codeblocks);
+    std::vector<__half> received_half(received.size());
+    for (unsigned cb = 0; cb != nof_codeblocks; ++cb) {
+      for (unsigned i = 0; i != E; ++i) {
+        float value = (1.0F + 0.5F * static_cast<float>(cb)) * (((i % 5) < 2) ? 1.0F : -1.0F);
+        received[static_cast<size_t>(cb) * E + i]      = value;
+        received_half[static_cast<size_t>(cb) * E + i] = __float2half(value);
+      }
+    }
+
+    ASSERT_TRUE(gpu_dematcher.configure(cfg).has_value()) << c.reaches;
+    unsigned nof_output = gpu_dematcher.get_output_bits();
+    size_t   out_size   = static_cast<size_t>(nof_output) * nof_codeblocks;
+
+    cuda::cuda_expected<cuda::device_vector<float>>  d_in    = cuda::device_vector<float>::create(received.size());
+    cuda::cuda_expected<cuda::device_vector<float>>  d_out   = cuda::device_vector<float>::create(out_size);
+    cuda::cuda_expected<cuda::device_vector<__half>> d_in_h  = cuda::device_vector<__half>::create(received.size());
+    cuda::cuda_expected<cuda::device_vector<__half>> d_out_h = cuda::device_vector<__half>::create(out_size);
+    ASSERT_TRUE(d_in.has_value());
+    ASSERT_TRUE(d_out.has_value());
+    ASSERT_TRUE(d_in_h.has_value());
+    ASSERT_TRUE(d_out_h.has_value());
+    ASSERT_TRUE(cuda::copy_to_device(d_in.value(), span<const float>(received.data(), received.size())).has_value());
+    ASSERT_TRUE(cuda::copy_to_device(d_in_h.value(), span<const __half>(received_half.data(), received_half.size()))
+                    .has_value());
+
+    ASSERT_TRUE(
+        gpu_dematcher.rate_dematch(d_out.value().data(), d_in.value().data(), nof_codeblocks, stream).has_value())
+        << c.reaches;
+    ASSERT_TRUE(
+        gpu_dematcher.rate_dematch(d_out_h.value().data(), d_in_h.value().data(), nof_codeblocks, stream).has_value())
+        << c.reaches;
+    ASSERT_EQ(::cudaDeviceSynchronize(), cudaSuccess) << c.reaches;
+
+    std::vector<float>  single(out_size);
+    std::vector<__half> reduced(out_size);
+    ASSERT_TRUE(cuda::copy_to_host(span<float>(single.data(), single.size()), d_out.value()).has_value());
+    ASSERT_TRUE(cuda::copy_to_host(span<__half>(reduced.data(), reduced.size()), d_out_h.value()).has_value());
+
+    for (size_t i = 0; i != out_size; ++i) {
+      ASSERT_NEAR(__half2float(reduced[i]), single[i], 0.01F) << c.reaches << ", ratio " << i;
     }
   }
 }

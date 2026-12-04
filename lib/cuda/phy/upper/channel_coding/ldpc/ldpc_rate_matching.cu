@@ -853,12 +853,14 @@ cuda_result ldpc_rate_dematcher::rate_dematch(float*             d_output,
       g.F,
       static_cast<int>(nof_codeblocks));
 
-  // The punctured columns were never transmitted, so the decoder is told nothing about them.
-  set_punctured_llrs_kernel<<<blocks_for(g.puncture_offset), block_size, 0, native_stream>>>(
+  // The punctured columns were never transmitted, so the decoder is told nothing about them. Both
+  // kernels take the code block from blockIdx.y, as the dematching one does, so the grid carries a
+  // row per code block and not just the 1st.
+  set_punctured_llrs_kernel<<<dim3(blocks_for(g.puncture_offset), nof_codeblocks), block_size, 0, native_stream>>>(
       d_output, g.puncture_offset, g.N_full, static_cast<int>(nof_codeblocks));
 
   if (g.F > 0) {
-    set_filler_llrs_kernel<<<blocks_for(g.F), block_size, 0, native_stream>>>(
+    set_filler_llrs_kernel<<<dim3(blocks_for(g.F), nof_codeblocks), block_size, 0, native_stream>>>(
         d_output, Kd_in_buffer, g.F, g.Z, g.N_cols, g.puncture_offset, FILLER_LLR, static_cast<int>(nof_codeblocks));
   }
 
@@ -890,6 +892,11 @@ cuda_result ldpc_rate_dematcher::rate_dematch(__half*            d_output,
     return status;
   }
 
+  // A selection longer than the bits the circular buffer holds wraps, and 2 received ratios then
+  // land on 1 output. The kernel adds them where that happens and stores them where it does not,
+  // as the fused path works it out below.
+  bool no_repetition = g.E <= (g.N - g.F);
+
   rate_match_rx_half_kernel<<<dim3(blocks_for(g.E), nof_codeblocks), block_size, 0, native_stream>>>(
       d_received,
       d_output,
@@ -903,7 +910,7 @@ cuda_result ldpc_rate_dematcher::rate_dematch(__half*            d_output,
       Kd_in_buffer,
       g.F,
       static_cast<int>(nof_codeblocks),
-      true);
+      no_repetition);
 
   return check_last_cuda_error("rate dematching in half precision");
 }
