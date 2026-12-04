@@ -484,9 +484,20 @@ TEST_F(srs_estimator_kernel_test, an_estimator_holds_a_shape_only_while_a_config
   EXPECT_FALSE(
       created.value().estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream).has_value());
 
-  // A configure that succeeds makes the estimator usable again.
+  // A configure that succeeds makes the estimator usable again, so the estimate that follows it
+  // reports a result and not only a call that returned.
   ASSERT_TRUE(created.value().configure(valid, span<const cf_t>(sequences), stream).has_value());
   EXPECT_TRUE(created.value().is_valid());
-  EXPECT_TRUE(
-      created.value().estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream).has_value());
+  cuda::cuda_expected<cuda::srs_estimator_outcome> outcome =
+      created.value().estimate(result, d_grid.value().data(), std::chrono::milliseconds(100), stream);
+
+  // An estimate that reports anything but a result leaves its kernels on the stream, and the grid
+  // they read is released where this case returns.
+  if (!outcome.has_value() || (outcome.value() != cuda::srs_estimator_outcome::estimated)) {
+    cuda::cuda_result drained = stream.synchronize();
+    EXPECT_TRUE(drained.has_value()) << drained.error();
+  }
+
+  ASSERT_TRUE(outcome.has_value()) << outcome.error();
+  EXPECT_EQ(outcome.value(), cuda::srs_estimator_outcome::estimated);
 }
