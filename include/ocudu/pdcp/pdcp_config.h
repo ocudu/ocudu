@@ -74,6 +74,10 @@ enum class pdcp_security_direction { uplink, downlink };
 /// Reordering timeout for serialization of TX PDUs after parallelized crypto operations.
 constexpr uint32_t pdcp_tx_crypto_reordering_timeout_ms = 40;
 
+/// Timeout for t-DataForwarding: maximum time to wait for stop_target_dl_forwarding() after the first NG-U SDU arrives
+/// while the entity is in forwarding mode. Triggers an automatic flush if the external stop signal never arrives.
+constexpr uint32_t pdcp_tx_data_forwarding_timeout_ms = 1000;
+
 /// The PDCP cannot re-use COUNTs, see TS 38.331, section 5.3.1.2.
 /// To avoid this, we define two thresholds, one where we accept messages but notify the RRC and another where we no
 /// longer accept messages. Here, we define some default values for this, both for TX and RX.

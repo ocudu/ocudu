@@ -314,6 +314,7 @@ private:
   timer_factory                   ue_ctrl_timer_factory;
   unique_timer                    discard_timer;
   unique_timer                    crypto_reordering_timer;
+  unique_timer                    data_forwarding_timer;
   unique_timer                    metrics_timer;
 
   task_executor& ue_dl_executor;
@@ -423,6 +424,10 @@ private:
   /// state variable to the next not missing PDU. If an in-flight PDU arrives after advancing the window, it will be
   /// discarded.
   void crypto_reordering_timeout();
+
+  /// \brief Callback ran upon t-DataForwarding timer expiration. Triggers stop_target_dl_forwarding() if the external
+  /// stop signal never arrived after the first NG-U SDU was buffered during forwarding mode.
+  void data_forwarding_timeout();
 
   /// \brief handle_transmit_notification_impl Common implementation for transmit and retransmit notifications
   ///

@@ -304,6 +304,170 @@ TEST_P(pdcp_tx_forward_test, when_desired_buffer_state_arrives_after_pdcp_state_
   EXPECT_EQ(test_spy.get_warning_counter(), n_invalid_fwd_pdus);
   EXPECT_EQ(test_spy.get_error_counter(), 0);
 }
+
+/// t-DataForwarding expires and flushes the NG-U SDU buffer automatically.
+/// desired_bs_rx and pdcp_state_rx are both set so forwarding SDUs are also flushed.
+TEST_P(pdcp_tx_forward_test, t_data_forwarding_expires_and_flushes_buffer)
+{
+  init(GetParam(), pdcp_rb_type::drb);
+
+  pdcp_tx_state st = {0, 0, 0, 0, 0};
+  pdcp_tx->set_state(st);
+  pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
+
+  pdcp_tx->start_target_dl_forwarding();
+
+  pdcp_count_info fwd_count_info{.sn = 0, .hfn = 0};
+  pdcp_tx->set_count(fwd_count_info);
+  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+
+  uint32_t n_ngu_pdus = 5;
+  for (uint32_t i = 0; i < n_ngu_pdus; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_sdu(std::move(sdu));
+  }
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
+
+  // One tick before expiry: buffer must still be held.
+  tick_all(pdcp_tx_data_forwarding_timeout_ms - 1);
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
+
+  // Final tick: timer fires, flushes NG-U SDU buffer.
+  tick_all(1);
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
+
+/// External stop_target_dl_forwarding() cancels t-DataForwarding; no double-flush after timeout.
+TEST_P(pdcp_tx_forward_test, external_stop_cancels_t_data_forwarding_timer)
+{
+  init(GetParam(), pdcp_rb_type::drb);
+
+  pdcp_tx_state st = {0, 0, 0, 0, 0};
+  pdcp_tx->set_state(st);
+  pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
+
+  pdcp_tx->start_target_dl_forwarding();
+
+  pdcp_count_info fwd_count_info{.sn = 0, .hfn = 0};
+  pdcp_tx->set_count(fwd_count_info);
+  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+
+  uint32_t n_ngu_pdus = 5;
+  for (uint32_t i = 0; i < n_ngu_pdus; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_sdu(std::move(sdu));
+  }
+
+  // External stop before the timer fires.
+  pdcp_tx->stop_target_dl_forwarding();
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
+
+  // Advance past where the timer would have fired — no additional PDUs must appear.
+  tick_all(pdcp_tx_data_forwarding_timeout_ms);
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
+
+/// t-DataForwarding is not started when no NG-U SDU arrives during forwarding mode.
+TEST_P(pdcp_tx_forward_test, t_data_forwarding_not_started_when_no_sdu_arrives)
+{
+  init(GetParam(), pdcp_rb_type::drb);
+
+  pdcp_tx_state st = {0, 0, 0, 0, 0};
+  pdcp_tx->set_state(st);
+  pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
+
+  pdcp_tx->start_target_dl_forwarding();
+
+  pdcp_count_info fwd_count_info{.sn = 0, .hfn = 0};
+  pdcp_tx->set_count(fwd_count_info);
+  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+
+  // No NG-U SDUs — timer must not fire.
+  tick_all(pdcp_tx_data_forwarding_timeout_ms + 1);
+
+  // Push an NG-U SDU now. If the timer had incorrectly started at forwarding start and
+  // already expired, the entity would no longer be in target_forwarding mode and would
+  // process this SDU immediately (producing 1 PDU). An entity still forwarding must buffer it.
+  {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_sdu(std::move(sdu));
+  }
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0); // SDU buffered, entity still forwarding
+
+  pdcp_tx->stop_target_dl_forwarding();
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 1); // flushed by external stop
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
+
+/// Watchdog fires before desired_bs_rx arrives: NG-U SDUs are still flushed immediately,
+/// forwarding SDUs are dropped.
+TEST_P(pdcp_tx_forward_test, t_data_forwarding_timeout_no_desired_bs_flushes_ngu_sdus)
+{
+  init(GetParam(), pdcp_rb_type::drb);
+
+  pdcp_tx_state st = {0, 0, 0, 0, 0};
+  pdcp_tx->set_state(st);
+  pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
+
+  pdcp_tx->start_target_dl_forwarding();
+
+  // desired_bs_rx is never set in this test.
+  uint32_t n_ngu_pdus = 5;
+  for (uint32_t i = 0; i < n_ngu_pdus; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_sdu(std::move(sdu));
+  }
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
+
+  // One tick before expiry: NG-U SDUs still buffered.
+  tick_all(pdcp_tx_data_forwarding_timeout_ms - 1);
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
+
+  // Final tick: timer fires. No desired_bs_rx → forwarding SDUs dropped (none here),
+  // but NG-U SDUs are flushed immediately regardless.
+  tick_all(1);
+
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
+
+  // Subsequent stop and set_count are no-ops: forwarding already ended.
+  pdcp_tx->stop_target_dl_forwarding();
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
+
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
 ///////////////////////////////////////////////////////////////////
 // Finally, instantiate all testcases for each supported SN size //
 ///////////////////////////////////////////////////////////////////

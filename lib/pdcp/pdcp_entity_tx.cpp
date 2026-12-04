@@ -94,6 +94,10 @@ pdcp_entity_tx::pdcp_entity_tx(uint32_t                        ue_index,
   crypto_reordering_timer.set(std::chrono::milliseconds{pdcp_tx_crypto_reordering_timeout_ms},
                               [this]() { crypto_reordering_timeout(); });
 
+  data_forwarding_timer = ue_ctrl_timer_factory.create_timer();
+  data_forwarding_timer.set(std::chrono::milliseconds{pdcp_tx_data_forwarding_timeout_ms},
+                            [this]() { data_forwarding_timeout(); });
+
   // Populate null security engines
   sec_engine_pool.reserve(max_nof_crypto_workers);
   for (uint32_t i = 0; i < max_nof_crypto_workers; i++) {
@@ -119,6 +123,7 @@ void pdcp_entity_tx::stop()
       discard_timer.stop();
     }
     crypto_reordering_timer.stop();
+    data_forwarding_timer.stop();
     metrics_timer.stop();
     token_mngr.stop();
     logger.log_debug("Stopped PDCP entity");
@@ -1657,6 +1662,46 @@ void pdcp_entity_tx::crypto_reordering_timeout()
   }
 }
 
+void pdcp_entity_tx::data_forwarding_timeout()
+{
+  if (stopped) {
+    logger.log_error("t-DataForwarding timer expired after bearer was stopped. timeout={}",
+                     pdcp_tx_data_forwarding_timeout_ms);
+    return;
+  }
+  if (!target_forwarding) {
+    return;
+  }
+  logger.log_info("t-DataForwarding timer expired. timeout={}", pdcp_tx_data_forwarding_timeout_ms);
+
+  if (has_all(target_fwd_st, target_forwarding_st::desired_bs_rx | target_forwarding_st::pdcp_state_rx)) {
+    // Both PDCP state and desired buffer size received: flush forwarded SDUs normally.
+    while (not forward_buffer.empty()) {
+      forward_sdu_info fwd = std::move(forward_buffer.top());
+      forward_buffer.pop();
+      handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
+    }
+  } else {
+    // PDCP state or desired buffer size not yet received: forwarded SDUs cannot be transmitted.
+    logger.log_warning("t-DataForwarding: dropping {} buffered forwarding SDUs. timeout={}",
+                       forward_buffer.size(),
+                       pdcp_tx_data_forwarding_timeout_ms);
+    while (not forward_buffer.empty()) {
+      forward_buffer.pop();
+      metrics.add_lost_sdus(1);
+    }
+  }
+
+  // In any case: stop target forwarding and flush NG-U SDU buffer immediately.
+  target_forwarding = false;
+  target_fwd_st     = target_forwarding_st::none;
+  while (not sdu_while_forwarding_buffer.empty()) {
+    byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
+    sdu_while_forwarding_buffer.pop();
+    handle_sdu_impl(std::move(buf));
+  }
+}
+
 void pdcp_entity_tx::remove_submitted_srb_sdus()
 {
   // Only AM DRBs retransmit stored PDCP SDUs (TS 38.323 section 5.1.2 and 5.5). An SRB has no use for an SDU after its
@@ -1717,6 +1762,7 @@ void pdcp_entity_tx::buffer_regular_sdu(byte_buffer buf)
 
 void pdcp_entity_tx::buffer_regular_sdu_while_forwarding(byte_buffer buf)
 {
+  bool was_empty = sdu_while_forwarding_buffer.empty();
   if (not sdu_while_forwarding_buffer.try_push(std::move(buf))) {
     if (cfg.custom.warn_on_drop) {
       logger.log_warning("Dropping SDU. SDU buffer is full");
@@ -1725,6 +1771,10 @@ void pdcp_entity_tx::buffer_regular_sdu_while_forwarding(byte_buffer buf)
     }
     metrics.add_lost_sdus(1);
     return;
+  }
+  if (was_empty && not data_forwarding_timer.is_running()) {
+    data_forwarding_timer.run();
+    logger.log_info("Started t-DataForwarding. timeout_ms={}", pdcp_tx_data_forwarding_timeout_ms);
   }
 }
 
@@ -1845,6 +1895,8 @@ void pdcp_entity_tx::stop_target_dl_forwarding()
   if (!target_forwarding) {
     return;
   }
+
+  data_forwarding_timer.stop();
 
   target_fwd_st |= target_forwarding_st::end_marker_rx;
 
