@@ -100,6 +100,8 @@ enum class ue_fsm_config_event : uint8_t {
   cfra_msg3_acked,
   /// NACK received for the RAR UL grant in a CFRA procedure.
   cfra_msg3_nacked,
+  /// DTX, or a NACK without an SINR measurement, for the RAR UL grant in a CFRA procedure.
+  cfra_msg3_dtx,
   /// SR received while a CFRA procedure is pending and the RA scheduler no longer uses the RAR UL grant HARQ process.
   cfra_sr_detected,
   /// The UE is being handed over into its PCell without random access.
@@ -127,6 +129,8 @@ inline const char* to_string(ue_fsm_config_event ev)
       return "cfra_msg3_acked";
     case ue_fsm_config_event::cfra_msg3_nacked:
       return "cfra_msg3_nacked";
+    case ue_fsm_config_event::cfra_msg3_dtx:
+      return "cfra_msg3_dtx";
     case ue_fsm_config_event::cfra_sr_detected:
       return "cfra_sr_detected";
     case ue_fsm_config_event::rach_less_ho_started:

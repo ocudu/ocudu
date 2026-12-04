@@ -320,12 +320,13 @@ void cell_group_event_handler_impl::handle_sr_detected(du_ue_index_t ue_index, s
 
   // Only a UE whose CFRA is pending after a lost RAR UL grant PUSCH can complete the CFRA on an SR.
   if (ue_cc->is_pcell() and ue_cc->get_pcell_state().conres_st == ue_conres_state::pending_cfra and
-      ue_cc->get_pcell_state().cfra_msg3_crc_ko) {
+      ue_cc->get_pcell_state().cfra_msg3_crc_ko_prach_slot.valid()) {
     // The RA scheduler holds the HARQ process of the RAR UL grant while it retransmits the grant.
     auto       ra_it         = ra_ue_repo.find(u.crnti);
     const bool msg3_inflight = ra_it != ra_ue_repo.end() and not ra_it->harq_ent.empty() and
                                ra_it->harq_ent.ul_harq(to_harq_id(0)).has_value();
-    if (not msg3_inflight and ue_db.cfra_sr_detected(ue_index)) {
+    const slot_point prach_slot_rx = ra_it != ra_ue_repo.end() ? ra_it->prach_slot_rx : slot_point{};
+    if (not msg3_inflight and ue_db.cfra_sr_detected(ue_index, prach_slot_rx)) {
       // The UCI and SRS scheduling of a CFRA UE started with its creation.
       handle_ue_access_completed(u, true);
     }
@@ -346,7 +347,7 @@ void cell_group_event_handler_impl::handle_ul_n_ta_update(du_ue_index_t         
   ue_db[ue_index].handle_ul_n_ta_update_indication(tag_id, n_ta_diff, ul_sinr);
 }
 
-void cell_group_event_handler_impl::handle_cfra_msg3_crc(du_ue_index_t ue_index, bool tb_crc_success)
+void cell_group_event_handler_impl::handle_cfra_msg3_crc(du_ue_index_t ue_index, bool tb_crc_success, bool dtx)
 {
   if (not ue_db.contains(ue_index)) {
     log_invalid_ue_index(ue_index, "CFRA Msg3 CRC");
@@ -358,7 +359,10 @@ void cell_group_event_handler_impl::handle_cfra_msg3_crc(du_ue_index_t ue_index,
     return;
   }
 
-  if (ue_db.handle_cfra_msg3_outcome(ue_index, tb_crc_success) and tb_crc_success) {
+  // The RA entry outlives the Msg3 HARQ, so it still identifies the RA attempt of this CRC.
+  auto             ra_it         = ra_ue_repo.find(ue_db[ue_index].crnti);
+  const slot_point prach_slot_rx = ra_it != ra_ue_repo.end() ? ra_it->prach_slot_rx : slot_point{};
+  if (ue_db.handle_cfra_msg3_outcome(ue_index, tb_crc_success, dtx, prach_slot_rx) and tb_crc_success) {
     // The UCI and SRS scheduling of a CFRA UE started with its creation.
     handle_ue_access_completed(ue_db[ue_index], true);
   }

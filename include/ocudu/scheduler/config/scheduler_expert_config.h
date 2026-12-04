@@ -265,7 +265,8 @@ struct scheduler_ra_expert_config {
   /// \brief Requested Backoff Indicator duration signalled in the RAR when congestion control is triggered. Mapped
   /// by the RA scheduler to the closest value in TS 38.321, Table 7.2-1.
   std::chrono::milliseconds backoff_indicator_duration{40};
-  /// \brief SINR threshold, in dB, below which a CBRA Msg3 CRC KO is considered DTX, dropping its retransmissions.
+  /// SINR threshold, in dB, below which a Msg3 CRC KO counts as DTX. A CBRA Msg3 DTX drops its retransmissions,
+  /// and a CFRA one is no evidence of the RAR reception.
   float msg3_dtx_sinr_threshold_dB = -15.0F;
   /// \brief Whether pending UCI may be multiplexed into Contention-free (CF) RAR UL grants, rather than restricting
   /// the CF RAR UL grants to slots where the UE has no pending PUCCH.

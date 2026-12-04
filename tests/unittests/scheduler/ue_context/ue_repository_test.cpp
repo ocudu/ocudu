@@ -369,6 +369,8 @@ protected:
   const cell_configuration&                cell_cfg;
   ue_cell_repository                       cell_ues{cell_cfg, nullptr};
   ue_repository                            ue_db;
+  /// PRACH slot of the RA attempt of the CFRA UE.
+  const slot_point prach_slot{cell_cfg.scs_common(), 10};
 };
 
 TEST_F(cfra_ue_repository_test, reestablishment_returns_the_ue_to_the_cell_specific_koffset)
@@ -407,7 +409,7 @@ TEST_F(cfra_ue_repository_test, cfra_ue_starts_in_pending_cfra_state)
 TEST_F(cfra_ue_repository_test, cfra_msg3_acked_transitions_to_conres_completed)
 {
   du_ue_index_t ue_idx = add_ue(true, true);
-  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, true));
+  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, true, false, prach_slot));
   const ue_pcell_state& pcell_st = ue_db[ue_idx].get_pcell().get_pcell_state();
   ASSERT_EQ(pcell_st.conres_st, ue_conres_state::conres_completed);
   ASSERT_FALSE(is_in_fallback(pcell_st.config_st, pcell_st.conres_st));
@@ -426,34 +428,64 @@ TEST_F(cfra_ue_repository_test, cfra_msg3_acked_is_noop_when_not_in_pending_cfra
 {
   du_ue_index_t ue_idx = add_ue(false, false);
   ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::conres_completed);
-  ASSERT_FALSE(ue_db.handle_cfra_msg3_outcome(ue_idx, true));
+  ASSERT_FALSE(ue_db.handle_cfra_msg3_outcome(ue_idx, true, false, prach_slot));
   ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::conres_completed);
 }
 
 TEST_F(cfra_ue_repository_test, sr_without_a_nacked_cfra_msg3_does_not_complete_the_cfra)
 {
   du_ue_index_t ue_idx = add_ue(true, true);
-  ASSERT_FALSE(ue_db.cfra_sr_detected(ue_idx));
+  ASSERT_FALSE(ue_db.cfra_sr_detected(ue_idx, prach_slot));
   ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::pending_cfra);
 }
 
 TEST_F(cfra_ue_repository_test, sr_after_a_nacked_cfra_msg3_completes_the_cfra)
 {
   du_ue_index_t ue_idx = add_ue(true, true);
-  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, false));
+  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, false, false, prach_slot));
   ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::pending_cfra);
 
-  ASSERT_TRUE(ue_db.cfra_sr_detected(ue_idx));
+  ASSERT_TRUE(ue_db.cfra_sr_detected(ue_idx, prach_slot));
   const ue_pcell_state& pcell_st = ue_db[ue_idx].get_pcell().get_pcell_state();
   ASSERT_EQ(pcell_st.conres_st, ue_conres_state::conres_completed);
   ASSERT_FALSE(is_in_fallback(pcell_st.config_st, pcell_st.conres_st));
 }
 
+TEST_F(cfra_ue_repository_test, dtx_cfra_msg3_discards_an_earlier_nacked_cfra_msg3)
+{
+  du_ue_index_t ue_idx = add_ue(true, true);
+  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, false, false, prach_slot));
+  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, false, true, prach_slot));
+
+  ASSERT_FALSE(ue_db.cfra_sr_detected(ue_idx, prach_slot));
+  ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::pending_cfra);
+}
+
+TEST_F(cfra_ue_repository_test, nacked_cfra_msg3_of_an_earlier_ra_attempt_does_not_complete_the_cfra)
+{
+  du_ue_index_t ue_idx = add_ue(true, true);
+  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, false, false, prach_slot));
+
+  // The UE resent its dedicated preamble, and the new RA attempt has not sent its RAR UL grant PUSCH yet.
+  ASSERT_FALSE(ue_db.cfra_sr_detected(ue_idx, prach_slot + 20));
+  ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::pending_cfra);
+}
+
+TEST_F(cfra_ue_repository_test, nacked_cfra_msg3_completes_the_cfra_after_the_ra_attempt_ended)
+{
+  du_ue_index_t ue_idx = add_ue(true, true);
+  ASSERT_TRUE(ue_db.handle_cfra_msg3_outcome(ue_idx, false, false, prach_slot));
+
+  ASSERT_TRUE(ue_db.cfra_sr_detected(ue_idx, slot_point{}));
+  ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::conres_completed);
+}
+
 TEST_F(cfra_ue_repository_test, cfra_events_are_noop_when_not_in_pending_cfra)
 {
   du_ue_index_t ue_idx = add_ue(false, false);
-  ASSERT_FALSE(ue_db.handle_cfra_msg3_outcome(ue_idx, false));
-  ASSERT_FALSE(ue_db.cfra_sr_detected(ue_idx));
+  ASSERT_FALSE(ue_db.handle_cfra_msg3_outcome(ue_idx, false, false, prach_slot));
+  ASSERT_FALSE(ue_db.handle_cfra_msg3_outcome(ue_idx, false, true, prach_slot));
+  ASSERT_FALSE(ue_db.cfra_sr_detected(ue_idx, prach_slot));
   ASSERT_EQ(ue_db[ue_idx].get_pcell().get_pcell_state().conres_st, ue_conres_state::conres_completed);
 }
 
@@ -466,7 +498,7 @@ static void check_rach_less_ho_access(ue_repository& ue_db, du_ue_index_t ue_idx
   ASSERT_TRUE(is_in_fallback(pcell_st.config_st, pcell_st.conres_st));
 
   // A CFRA Msg3 does not complete a RACH-less access.
-  ASSERT_FALSE(ue_db.handle_cfra_msg3_outcome(ue_idx, true));
+  ASSERT_FALSE(ue_db.handle_cfra_msg3_outcome(ue_idx, true, false, slot_point{}));
   ASSERT_EQ(pcell_st.conres_st, ue_conres_state::pending_rach_less);
 
   // The first PUSCH does.

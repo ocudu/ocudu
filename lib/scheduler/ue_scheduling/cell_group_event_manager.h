@@ -60,7 +60,7 @@ public:
   bool handle_crnti_ce_received(du_ue_index_t ue_index) override;
   bool handle_dl_buffer_state_indication(const dl_buffer_state_indication_message& dl_bo) override;
 
-  void handle_cfra_msg3_crc(du_ue_index_t ue_index, bool tb_crc_success) override;
+  void handle_cfra_msg3_crc(du_ue_index_t ue_index, bool tb_crc_success, bool dtx) override;
   void handle_rach_less_ho_first_pusch(du_ue_index_t ue_index) override;
   void handle_conres_ce_acked(du_ue_index_t ue_index) override;
   void handle_sr_detected(du_ue_index_t ue_index, slot_point uci_slot) override;

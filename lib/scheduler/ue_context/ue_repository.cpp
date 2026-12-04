@@ -305,15 +305,18 @@ bool ue_repository::crnti_ce_received(du_ue_index_t ue_index)
   return update_ue_fsm(ue_index, ue_fsm_config_event::crnti_ce_received);
 }
 
-bool ue_repository::handle_cfra_msg3_outcome(du_ue_index_t ue_index, bool success)
+bool ue_repository::handle_cfra_msg3_outcome(du_ue_index_t ue_index, bool success, bool dtx, slot_point prach_slot_rx)
 {
-  return update_ue_fsm(ue_index,
-                       success ? ue_fsm_config_event::cfra_msg3_acked : ue_fsm_config_event::cfra_msg3_nacked);
+  if (success) {
+    return update_ue_fsm(ue_index, ue_fsm_config_event::cfra_msg3_acked);
+  }
+  return update_ue_fsm(
+      ue_index, dtx ? ue_fsm_config_event::cfra_msg3_dtx : ue_fsm_config_event::cfra_msg3_nacked, prach_slot_rx);
 }
 
-bool ue_repository::cfra_sr_detected(du_ue_index_t ue_index)
+bool ue_repository::cfra_sr_detected(du_ue_index_t ue_index, slot_point prach_slot_rx)
 {
-  return update_ue_fsm(ue_index, ue_fsm_config_event::cfra_sr_detected);
+  return update_ue_fsm(ue_index, ue_fsm_config_event::cfra_sr_detected, prach_slot_rx);
 }
 
 bool ue_repository::rach_less_ho_started(du_ue_index_t ue_index)
@@ -478,7 +481,7 @@ void ue_repository::enter_fallback(ue& u)
   logger.debug("ue={} rnti={}: Entering fallback mode", u.ue_index, u.crnti);
 }
 
-bool ue_repository::update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev)
+bool ue_repository::update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev, slot_point cfra_prach_slot)
 {
   using events = ue_fsm_config_event;
   ocudu_assert(ues.contains(ue_index), "ue={} : UE not found in the repository", ue_index);
@@ -554,10 +557,21 @@ bool ue_repository::update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev
       if (con_st != ue_conres_state::pending_cfra) {
         return false;
       }
-      fsm.cfra_msg3_crc_ko = true;
+      fsm.cfra_msg3_crc_ko_prach_slot = cfra_prach_slot;
+      return true;
+    case events::cfra_msg3_dtx:
+      if (con_st != ue_conres_state::pending_cfra) {
+        return false;
+      }
+      // Only the latest RAR UL grant PUSCH counts, so a DTX discards a CRC KO of an earlier transmission or attempt.
+      fsm.cfra_msg3_crc_ko_prach_slot = {};
       return true;
     case events::cfra_sr_detected:
-      if (con_st != ue_conres_state::pending_cfra or not fsm.cfra_msg3_crc_ko) {
+      if (con_st != ue_conres_state::pending_cfra or not fsm.cfra_msg3_crc_ko_prach_slot.valid()) {
+        return false;
+      }
+      // The CRC KO of an earlier attempt is no evidence for the ongoing one, which has not sent its RAR UL grant PUSCH.
+      if (cfra_prach_slot.valid() and cfra_prach_slot != fsm.cfra_msg3_crc_ko_prach_slot) {
         return false;
       }
       // A CRC KO of the RAR UL grant PUSCH and an SR both suggest that the UE received the RAR, after which it

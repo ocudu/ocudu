@@ -74,11 +74,13 @@ public:
   /// \brief Called when C-RNTI CE is received.
   bool crnti_ce_received(du_ue_index_t ue_index);
 
-  /// Applies the CRC outcome of the CFRA Msg3.
-  bool handle_cfra_msg3_outcome(du_ue_index_t ue_index, bool success);
+  /// Applies the CRC outcome of the CFRA Msg3. \c dtx marks a CRC KO that is no evidence of the RAR reception, and
+  /// \c prach_slot_rx identifies the RA attempt of the Msg3.
+  bool handle_cfra_msg3_outcome(du_ue_index_t ue_index, bool success, bool dtx, slot_point prach_slot_rx);
 
-  /// Completes a pending CFRA on an SR after a lost Msg3.
-  bool cfra_sr_detected(du_ue_index_t ue_index);
+  /// Completes a pending CFRA on an SR after a lost Msg3. \c prach_slot_rx identifies the ongoing RA attempt, and is
+  /// invalid if there is none.
+  bool cfra_sr_detected(du_ue_index_t ue_index, slot_point prach_slot_rx);
 
   /// Switches a UE awaiting its access to the PCell to a RACH-less handover.
   /// \return true if the UE now awaits its first PUSCH.
@@ -140,8 +142,8 @@ private:
   /// Force the removal of the UE without waiting for the flushing of pending events.
   void rem_ue(const ue& u);
 
-  /// Update UE config FSM.
-  bool update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev);
+  /// Update UE config FSM. \c cfra_prach_slot identifies the RA attempt of a CFRA Msg3 or SR event.
+  bool update_ue_fsm(du_ue_index_t ue_index, ue_fsm_config_event ev, slot_point cfra_prach_slot = {});
 
   ocudulog::basic_logger& logger;
 
