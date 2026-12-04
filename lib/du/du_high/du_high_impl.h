@@ -24,9 +24,9 @@ public:
   explicit du_high_impl(const du_high_configuration& cfg_, const du_high_dependencies& dependencies);
   ~du_high_impl() override;
 
-  void start() override;
+  async_task<void> start(task_executor& continuation_exec) override;
 
-  void stop() override;
+  async_task<void> stop(task_executor& continuation_exec) override;
 
   f1ap_message_handler& get_f1ap_pdu_handler() override;
 

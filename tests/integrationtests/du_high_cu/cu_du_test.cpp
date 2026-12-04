@@ -19,6 +19,7 @@
 #include "ocudu/du/du_high/du_high_clock_controller.h"
 #include "ocudu/du/du_high/du_high_factory.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/io/io_broker_factory.h"
 #include <gtest/gtest.h>
 
@@ -104,11 +105,13 @@ protected:
     du_obj = make_du_high(du_cfg, du_dependencies);
 
     // start CU and DU
-    du_obj->start();
+    sync_wait([this](task_executor& exec) { return du_obj->start(exec); });
   }
 
   ~cu_du_test() override
   {
+    sync_wait([this](task_executor& exec) { return du_obj->stop(exec); });
+
     // flush logger after each test
     ocudulog::flush();
   }

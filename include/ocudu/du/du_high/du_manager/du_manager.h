@@ -11,6 +11,7 @@
 #include "ocudu/mac/mac_cell_manager.h"
 #include "ocudu/ran/du_types.h"
 #include "ocudu/support/async/async_task.h"
+#include "ocudu/support/executors/task_executor.h"
 
 namespace ocudu {
 
@@ -122,13 +123,19 @@ class du_manager_controller
 public:
   virtual ~du_manager_controller() = default;
 
-  /// \brief Initiate the DU manager.
-  /// \remark This call is blocking and only returns once the DU finishes its setup.
-  virtual void start() = 0;
+  /// \brief Initiates the DU manager.
+  ///
+  /// The returned task completes once the DU cells are configured and, unless the F1-C connection is retried
+  /// indefinitely, once the F1 Setup completes.
+  /// \param continuation_exec Executor on which the returned task completes. It must not be the DU manager executor.
+  virtual async_task<void> start(task_executor& continuation_exec) = 0;
 
-  /// \brief Stop the DU manager.
-  /// \remark This call is blocking and only returns once all tasks in the DU manager have completed.
-  virtual void stop() = 0;
+  /// \brief Stops the DU manager.
+  ///
+  /// The returned task completes once all tasks in the DU manager have completed. The DU manager must not be destroyed
+  /// before it completes.
+  /// \param continuation_exec Executor on which the returned task completes. It must not be the DU manager executor.
+  virtual async_task<void> stop(task_executor& continuation_exec) = 0;
 };
 
 /// Interface that provides a handle to the DU manager.

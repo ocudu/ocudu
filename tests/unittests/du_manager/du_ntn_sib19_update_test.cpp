@@ -16,11 +16,8 @@
 #include "ocudu/ran/ntn.h"
 #include "ocudu/ran/sib/system_info_config.h"
 #include "ocudu/support/async/manual_event.h"
-#include "ocudu/support/executors/task_worker.h"
-#include <atomic>
 #include <chrono>
 #include <gtest/gtest.h>
-#include <thread>
 
 using namespace ocudu;
 using namespace ocudu_ntn;
@@ -94,24 +91,11 @@ protected:
     dependencies.mac.mac_cell.wait_start.ready_ev.set();
     dependencies.mac.mac_cell.wait_stop.ready_ev.set();
 
-    du_mng->get_controller().start();
+    dependencies.start(*du_mng);
   }
 
-  ~du_ntn_sib19_update_test() override
-  {
-    std::atomic<bool> done{false};
-    worker.push_task_blocking([this, &done]() {
-      du_mng->get_controller().stop();
-      done = true;
-    });
-    while (not done) {
-      dependencies.worker.run_pending_tasks();
-      std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
-    worker.wait_pending_tasks();
-  }
+  ~du_ntn_sib19_update_test() override { dependencies.stop(*du_mng); }
 
-  task_worker                 worker{"worker", 16};
   std::vector<du_cell_config> cell_cfgs{config_helpers::make_default_du_cell_config()};
   du_manager_test_bench       dependencies{cell_cfgs};
   std::unique_ptr<du_manager> du_mng{create_du_manager(dependencies.params)};

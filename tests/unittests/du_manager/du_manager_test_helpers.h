@@ -487,10 +487,18 @@ f1ap_ue_context_update_request create_f1ap_ue_context_update_request(du_ue_index
                                                                      std::initializer_list<drb_id_t> drbs_to_add,
                                                                      std::initializer_list<drb_id_t> drbs_to_mod = {});
 
+class du_manager;
+
 class du_manager_test_bench
 {
 public:
   du_manager_test_bench(span<const du_cell_config> cells);
+
+  /// Starts a DU manager and runs the DU manager executor until the start completes.
+  void start(du_manager& du_mng);
+
+  /// Stops a DU manager and runs the DU manager executor until the stop completes.
+  void stop(du_manager& du_mng);
 
   std::vector<du_cell_config> du_cells;
   timer_manager               timers;

@@ -29,7 +29,7 @@ protected:
   void run_f1_setup()
   {
     // Start DU and try to connect to CU.
-    this->du_hi->start();
+    start_du();
 
     // Ensure the result is saved in the notifier.
     run_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); });
@@ -87,7 +87,7 @@ TEST_F(du_high_connectivity_test, when_du_does_not_start_then_no_f1_setup_is_sen
 TEST_F(du_high_connectivity_test, when_du_starts_it_then_initiates_f1_setup)
 {
   // Start DU and try to connect to CU.
-  this->du_hi->start();
+  start_du();
 
   // Ensure the F1 Setup Request is saved in the CU notifier.
   ASSERT_TRUE(run_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); }));
@@ -104,7 +104,7 @@ TEST_F(du_high_f1c_retry_test, when_cu_cp_is_not_reachable_on_start_then_du_retr
   cu_notifier.set_f1_channel_state(false);
 
   // The start does not wait for the F1 Setup to complete, as the CU-CP may never show up.
-  du_hi->start();
+  start_du();
 
   // No F1 Setup Request can be sent while the F1-C TNL association is down.
   EXPECT_FALSE(poll_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); }, std::chrono::milliseconds{100}));
@@ -122,10 +122,10 @@ TEST_F(du_high_f1c_retry_test, when_cu_cp_is_not_reachable_then_du_can_still_be_
 {
   // CU-CP is not reachable and never will be.
   cu_notifier.set_f1_channel_state(false);
-  du_hi->start();
+  start_du();
 
   // The stop cancels the pending setup instead of waiting for a CU-CP that is not coming.
-  du_hi->stop();
+  stop_du();
 
   ASSERT_TRUE(cu_notifier.f1ap_ul_msgs.empty());
 }
@@ -134,7 +134,7 @@ TEST_F(du_high_f1c_retry_test, when_cu_cp_rejects_the_f1_setup_then_du_retries_i
 {
   // The CU-CP rejects the first F1 Setup.
   cu_notifier.nof_f1_setups_to_reject = 1;
-  du_hi->start();
+  start_du();
 
   // The DU reconnects and sends a new F1 Setup Request.
   ASSERT_TRUE(poll_until([this]() { return cu_notifier.f1ap_ul_msgs.size() == 2; }));
@@ -148,18 +148,18 @@ TEST_F(du_high_f1c_retry_test, when_cu_cp_rejects_the_f1_setup_then_du_retries_i
 TEST_F(du_high_f1c_retry_test, when_cu_cp_keeps_rejecting_the_f1_setup_then_du_can_still_be_stopped)
 {
   cu_notifier.nof_f1_setups_to_reject = 100;
-  du_hi->start();
+  start_du();
   ASSERT_TRUE(poll_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); }));
 
   // The stop cancels the backoff of the pending retry.
-  du_hi->stop();
+  stop_du();
 }
 
 TEST_F(du_high_f1c_retry_test, when_cu_cp_is_not_reachable_then_du_reports_f1_as_disconnected)
 {
   // CU-CP is not reachable, so no cell gets activated and the MAC does not report metrics.
   cu_notifier.set_f1_channel_state(false);
-  du_hi->start();
+  start_du();
 
   // The DU metrics are reported nonetheless.
   ASSERT_TRUE(poll_until([this]() { return du_metrics.last_report.has_value(); }));

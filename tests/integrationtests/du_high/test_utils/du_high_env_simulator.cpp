@@ -19,6 +19,7 @@
 #include "ocudu/mac/mac_cell_timing_context.h"
 #include "ocudu/ran/prach/ra_helper.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/error_handling.h"
 #include "ocudu/support/io/io_broker_factory.h"
 
@@ -136,7 +137,7 @@ du_high_env_simulator::du_high_env_simulator(const du_high_configuration& du_hi_
 {
   if (auto_start) {
     // Start DU and try to connect to CU.
-    du_hi->start();
+    start_du();
 
     // Ensure the result is saved in the notifier.
     run_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); });
@@ -145,12 +146,22 @@ du_high_env_simulator::du_high_env_simulator(const du_high_configuration& du_hi_
 
 du_high_env_simulator::~du_high_env_simulator()
 {
-  du_hi->stop();
+  stop_du();
 
   timer_ctrl.reset();
 
   // Stop workers before starting to take down other components.
   workers.stop();
+}
+
+void du_high_env_simulator::start_du()
+{
+  sync_wait([this](task_executor& exec) { return du_hi->start(exec); });
+}
+
+void du_high_env_simulator::stop_du()
+{
+  sync_wait([this](task_executor& exec) { return du_hi->stop(exec); });
 }
 
 bool du_high_env_simulator::run_until(unique_function<bool()> condition, std::optional<unsigned> max_slot_count)

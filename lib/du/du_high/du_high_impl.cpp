@@ -133,30 +133,42 @@ du_high_impl::du_high_impl(const du_high_configuration& config_, const du_high_d
 
 du_high_impl::~du_high_impl()
 {
-  stop();
+  ocudu_assert(not is_running, "DU-high destroyed while running. Stop it first.");
 }
 
-void du_high_impl::start()
+async_task<void> du_high_impl::start(task_executor& continuation_exec)
 {
-  if (std::exchange(is_running, true)) {
-    logger.warning("Discarding DU start request. Cause: DU already started.");
-    return;
-  }
+  return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
+    CORO_BEGIN(ctx);
 
-  logger.info("Starting DU-High...");
-  du_mng->get_controller().start();
-  logger.info("DU-High started successfully");
+    if (std::exchange(is_running, true)) {
+      logger.warning("Discarding DU start request. Cause: DU already started.");
+      CORO_EARLY_RETURN();
+    }
+
+    logger.info("Starting DU-High...");
+    CORO_AWAIT(du_mng->get_controller().start(continuation_exec));
+    logger.info("DU-High started successfully");
+
+    CORO_RETURN();
+  });
 }
 
-void du_high_impl::stop()
+async_task<void> du_high_impl::stop(task_executor& continuation_exec)
 {
-  if (not std::exchange(is_running, false)) {
-    return;
-  }
+  return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
+    CORO_BEGIN(ctx);
 
-  logger.info("Stopping DU-High...");
-  du_mng->get_controller().stop();
-  logger.info("DU-High stopped successfully");
+    if (not std::exchange(is_running, false)) {
+      CORO_EARLY_RETURN();
+    }
+
+    logger.info("Stopping DU-High...");
+    CORO_AWAIT(du_mng->get_controller().stop(continuation_exec));
+    logger.info("DU-High stopped successfully");
+
+    CORO_RETURN();
+  });
 }
 
 f1ap_message_handler& du_high_impl::get_f1ap_pdu_handler()

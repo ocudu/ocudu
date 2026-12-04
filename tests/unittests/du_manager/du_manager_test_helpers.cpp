@@ -6,12 +6,15 @@
 #include "du_manager_test_helpers.h"
 #include "lib/du/du_high/du_manager/du_manager_mem_resources_factory.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/du/du_high/du_manager/du_manager.h"
 #include "ocudu/du/du_high/du_qos_config_helpers.h"
 #include "ocudu/mac/config/mac_cell_group_config_factory.h"
 #include "ocudu/mac/config/mac_config_helpers.h"
 #include "ocudu/rlc/rlc_srb_config_factory.h"
 #include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
+#include "ocudu/support/async/sync_wait.h"
+#include <thread>
 
 using namespace ocudu;
 using namespace odu;
@@ -162,4 +165,22 @@ du_manager_test_bench::du_manager_test_bench(span<const du_cell_config> cells) :
   for (const auto& cell : du_cells) {
     cell_mng.add_cell(cell, make_cell_rrm_config(cell.ran));
   }
+}
+
+void du_manager_test_bench::start(du_manager& du_mng)
+{
+  sync_wait([&du_mng](task_executor& exec) { return du_mng.get_controller().start(exec); },
+            [this]() {
+              worker.run_pending_tasks();
+              std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            });
+}
+
+void du_manager_test_bench::stop(du_manager& du_mng)
+{
+  sync_wait([&du_mng](task_executor& exec) { return du_mng.get_controller().stop(exec); },
+            [this]() {
+              worker.run_pending_tasks();
+              std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            });
 }

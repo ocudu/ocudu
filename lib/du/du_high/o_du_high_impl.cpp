@@ -8,6 +8,7 @@
 #include "ocudu/fapi_adaptor/mac/mac_fapi_sector_fastpath_adaptor.h"
 #include "ocudu/fapi_adaptor/mac/p7/mac_fapi_p7_sector_fastpath_adaptor.h"
 #include "ocudu/mac/mac_cell_result.h"
+#include "ocudu/support/async/sync_wait.h"
 
 using namespace ocudu;
 using namespace odu;
@@ -46,12 +47,20 @@ o_du_high_impl::o_du_high_impl(unsigned nof_cells_, o_du_high_impl_dependencies&
   ocudu_assert(fapi_fastpath_adaptor, "Invalid FAPI MAC adaptor");
 }
 
+o_du_high_impl::~o_du_high_impl()
+{
+  // The DU-high must not be destroyed while running.
+  if (du_hi) {
+    sync_wait([this](task_executor& exec) { return du_hi->stop(exec); });
+  }
+}
+
 void o_du_high_impl::start()
 {
   ocudu_assert(du_hi, "Invalid DU high");
 
   logger.info("Starting DU...");
-  du_hi->start();
+  sync_wait([this](task_executor& exec) { return du_hi->start(exec); });
 
   if (e2agent) {
     e2agent->start();
@@ -79,7 +88,7 @@ void o_du_high_impl::stop()
     e2agent->stop();
   }
 
-  du_hi->stop();
+  sync_wait([this](task_executor& exec) { return du_hi->stop(exec); });
   logger.info("DU stopped successfully");
 }
 

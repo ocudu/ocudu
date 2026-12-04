@@ -10,7 +10,6 @@
 #include "ocudu/asn1/rrc_nr/sys_info.h"
 #include "ocudu/du/du_cell_config_helpers.h"
 #include "ocudu/du/du_high/du_manager/du_manager_factory.h"
-#include "ocudu/support/executors/task_worker.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -33,23 +32,10 @@ public:
     dependencies.mac.mac_cell.wait_stop.ready_ev.set();
 
     // Start DU manager.
-    du_mng->get_controller().start();
+    dependencies.start(*du_mng);
   }
-  ~du_manager_procedure_tester()
-  {
-    std::atomic<bool> done{false};
-    worker.push_task_blocking([this, &done]() {
-      du_mng->get_controller().stop();
-      done = true;
-    });
-    while (not done) {
-      dependencies.worker.run_pending_tasks();
-      std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
-    worker.wait_pending_tasks();
-  }
+  ~du_manager_procedure_tester() { dependencies.stop(*du_mng); }
 
-  task_worker                 worker{"worker", 16};
   std::vector<du_cell_config> cell_cfgs;
   du_manager_test_bench       dependencies;
   std::unique_ptr<du_manager> du_mng;

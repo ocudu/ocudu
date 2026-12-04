@@ -12,6 +12,8 @@
 #include "ocudu/mac/mac_pdu_handler.h"
 #include "ocudu/mac/mac_subframe_time_mapper.h"
 #include "ocudu/ran/du_types.h"
+#include "ocudu/support/async/async_task.h"
+#include "ocudu/support/executors/task_executor.h"
 
 namespace ocudu {
 
@@ -29,11 +31,15 @@ class du_high
 public:
   virtual ~du_high() = default;
 
-  /// Starts this DU, setting it in operational mode. If the DU was already in operational mode, it does nothing.
-  virtual void start() = 0;
+  /// \brief Starts this DU, setting it in operational mode. If the DU was already in operational mode, it does nothing.
+  /// \param continuation_exec Executor on which the returned task completes. It must not be the DU control executor.
+  virtual async_task<void> start(task_executor& continuation_exec) = 0;
 
-  /// Stops this DU operation.
-  virtual void stop() = 0;
+  /// \brief Stops this DU operation.
+  ///
+  /// The DU must not be destroyed while it is running, nor before the returned task completes.
+  /// \param continuation_exec Executor on which the returned task completes. It must not be the DU control executor.
+  virtual async_task<void> stop(task_executor& continuation_exec) = 0;
 
   /// Get handler to received F1AP PDUs.
   virtual f1ap_message_handler& get_f1ap_pdu_handler() = 0;

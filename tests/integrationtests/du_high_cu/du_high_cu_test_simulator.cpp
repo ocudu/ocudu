@@ -15,6 +15,7 @@
 #include "ocudu/du/du_high/du_high_factory.h"
 #include "ocudu/mac/mac_cell_timing_context.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/io/io_broker_factory.h"
 #include <gtest/gtest.h>
 
@@ -109,7 +110,7 @@ du_high_cu_test_simulator::~du_high_cu_test_simulator()
   logger.info("Stopping test simulator.");
 
   for (auto& du : dus) {
-    du->du_high_inst->stop();
+    sync_wait([&du](task_executor& exec) { return du->du_high_inst->stop(exec); });
   }
 
   workers.stop();
@@ -168,7 +169,7 @@ void du_high_cu_test_simulator::start_dus()
 
     du_ctxt.du_high_inst = make_du_high(du_hi_cfg, du_dependencies);
 
-    du_ctxt.du_high_inst->start();
+    sync_wait([&du_ctxt](task_executor& exec) { return du_ctxt.du_high_inst->start(exec); });
   }
 }
 

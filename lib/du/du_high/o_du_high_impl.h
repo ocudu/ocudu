@@ -32,6 +32,7 @@ class o_du_high_impl : public o_du_high, public du_operation_controller
 {
 public:
   o_du_high_impl(unsigned nof_cells_, o_du_high_impl_dependencies&& du_dependencies);
+  ~o_du_high_impl() override;
 
   // See interface for documentation.
   du_operation_controller& get_operation_controller() override { return *this; }

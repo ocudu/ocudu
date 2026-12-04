@@ -57,6 +57,12 @@ public:
                                  bool                         active_cells_on_start = true);
   virtual ~du_high_env_simulator();
 
+  /// Starts the DU-high and blocks until the start completes.
+  void start_du();
+
+  /// Stops the DU-high and blocks until the stop completes.
+  void stop_du();
+
   bool add_ue(rnti_t rnti, du_cell_index_t cell_index = to_du_cell_index(0));
 
   /// Run the RRC setup procedure for the given RNTI from the moment the CU-CP sends an RRC Setup (via DL RRC Message

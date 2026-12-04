@@ -19,7 +19,7 @@
 #include "ocudu/asn1/f1ap/common.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/asn1/rrc_nr/cell_group_config.h"
-#include "ocudu/support/executors/task_worker.h"
+#include "ocudu/support/async/async_test_utils.h"
 #include <algorithm>
 #include <limits>
 
@@ -402,20 +402,15 @@ TEST_F(du_high_tester, when_du_high_is_stopped_then_ues_are_removed)
   // Create UE.
   ASSERT_TRUE(add_ue(to_rnti(0x4601)));
 
-  // Stop DU from another thread, because stop() call is blocking.
-  std::atomic<bool> running{true};
-  task_worker       worker("phy_worker", 2048);
-  bool              ret = worker.push_task([this, &running]() {
-    this->du_hi->stop();
-    running = false;
-  });
-  ASSERT_TRUE(ret);
+  // The stop completes in the test thread, which keeps running slot indications meanwhile.
+  async_task<void>         stop_task = this->du_hi->stop(workers.test_worker);
+  lazy_task_launcher<void> stop_launcher(stop_task);
 
   // Keep running slot indications until DU-high is stopped.
-  for (unsigned count = 0; count < 1000 and running; ++count) {
+  for (unsigned count = 0; count < 1000 and not stop_launcher.ready(); ++count) {
     this->run_slot();
   }
-  ASSERT_FALSE(running) << "stop() call is hanging";
+  ASSERT_TRUE(stop_launcher.ready()) << "stop() task is hanging";
 }
 
 TEST_F(du_high_tester, when_ue_context_setup_received_for_inexistent_ue_then_ue_is_created)

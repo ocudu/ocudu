@@ -47,6 +47,7 @@
 #include "ocudu/mac/mac_cell_timing_context.h"
 #include "ocudu/scheduler/config/scheduler_expert_config.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/benchmark_utils.h"
 #include "ocudu/support/format/fmt_to_c_str.h"
 #include "ocudu/support/io/io_broker_factory.h"
@@ -639,7 +640,7 @@ public:
                               "Unable to allocate PDU");
 
     // Start DU-high operation.
-    du_hi->start();
+    sync_wait([this](task_executor& exec) { return du_hi->start(exec); });
 
     // Connect PHY back to DU-High.
     sim_phy.ctrl_info_handler = &du_hi->get_control_info_handler(to_du_cell_index(0));
@@ -647,7 +648,7 @@ public:
 
   void stop()
   {
-    du_hi->stop();
+    sync_wait([this](task_executor& exec) { return du_hi->stop(exec); });
     timer_ctrl.reset();
     workers->stop();
   }

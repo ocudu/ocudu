@@ -7,7 +7,6 @@
 
 #include "procedures/du_proc_context_view.h"
 #include "ocudu/du/du_high/du_manager/du_manager.h"
-#include "ocudu/support/synchronization/sync_event.h"
 
 namespace ocudu {
 
@@ -25,19 +24,18 @@ public:
   du_manager_controller_impl(const du_proc_context_view&           proc_ctxt_,
                              fifo_async_task_scheduler&            main_task_sched_,
                              ocudu_ntn::ntn_configuration_manager* ntn_mng_);
-  ~du_manager_controller_impl() override
-  {
-    // Stop if not stopped yet.
-    stop();
-  }
+  ~du_manager_controller_impl() override;
 
-  void start() override;
+  async_task<void> start(task_executor& continuation_exec) override;
 
-  void stop() override;
+  async_task<void> stop(task_executor& continuation_exec) override;
 
 private:
-  /// Handle transition from operational to idle state.
-  void handle_du_stop_request(scoped_sync_token tk);
+  /// Connects to the CU-CP and sets up the F1 interface.
+  async_task<void> launch_du_setup(unsigned max_setup_attempts);
+
+  /// Tears down the activity of the DU, if it is running.
+  async_task<void> launch_du_stop();
 
   /// Main control loop of tasks in the DU-high.
   fifo_async_task_scheduler&  main_task_sched;

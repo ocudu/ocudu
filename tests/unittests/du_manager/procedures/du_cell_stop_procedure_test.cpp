@@ -9,7 +9,6 @@
 #include "ocudu/du/du_high/du_manager/du_manager_factory.h"
 #include "ocudu/support/async/eager_async_task.h"
 #include "ocudu/support/enum_utils.h"
-#include "ocudu/support/executors/task_worker.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -35,26 +34,14 @@ public:
     dependencies.mac.mac_cell.wait_start.ready_ev.set();
     dependencies.mac.mac_cell.wait_stop.ready_ev.set();
 
-    du_mng->get_controller().start();
+    dependencies.start(*du_mng);
 
     // Clear any reconfigure request captured during setup so the test observes only the
     // events triggered by the lock/unlock under test.
     dependencies.mac.mac_cell.last_cell_recfg_req.reset();
   }
 
-  ~du_cell_lock_tester()
-  {
-    std::atomic<bool> done{false};
-    worker.push_task_blocking([this, &done]() {
-      du_mng->get_controller().stop();
-      done = true;
-    });
-    while (not done) {
-      dependencies.worker.run_pending_tasks();
-      std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }
-    worker.wait_pending_tasks();
-  }
+  ~du_cell_lock_tester() { dependencies.stop(*du_mng); }
 
   /// Tick timers and run pending tasks for at least `nof_ticks` iterations or until `pred` returns true.
   template <typename Pred>
@@ -77,7 +64,6 @@ public:
     }
   }
 
-  task_worker                 worker{"worker", 16};
   std::vector<du_cell_config> cell_cfgs;
   du_manager_test_bench       dependencies;
   std::unique_ptr<du_manager> du_mng;
