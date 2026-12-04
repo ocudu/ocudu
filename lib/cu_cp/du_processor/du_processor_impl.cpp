@@ -795,24 +795,30 @@ void du_processor_impl::handle_access_success(const f1ap_access_success& msg)
       }));
 }
 
+// A DU that did not complete the F1 Setup has no DU configuration, and so serves no cell.
+
 bool du_processor_impl::has_cell(pci_t pci)
 {
-  return du_cfg_hdlr->get_context().find_cell(pci) != nullptr;
+  const du_configuration_context* du_ctxt = get_context();
+  return du_ctxt != nullptr and du_ctxt->find_cell(pci) != nullptr;
 }
 
 bool du_processor_impl::has_cell(nr_cell_global_id_t cgi)
 {
-  return du_cfg_hdlr->get_context().find_cell(cgi) != nullptr;
+  const du_configuration_context* du_ctxt = get_context();
+  return du_ctxt != nullptr and du_ctxt->find_cell(cgi) != nullptr;
 }
 
 bool du_processor_impl::has_cell_any_state(nr_cell_global_id_t cgi)
 {
-  return du_cfg_hdlr->get_context().find_cell_any_state(cgi) != nullptr;
+  const du_configuration_context* du_ctxt = get_context();
+  return du_ctxt != nullptr and du_ctxt->find_cell_any_state(cgi) != nullptr;
 }
 
 bool du_processor_impl::has_cell_any_state(pci_t pci)
 {
-  return du_cfg_hdlr->get_context().find_cell_any_state(pci) != nullptr;
+  const du_configuration_context* du_ctxt = get_context();
+  return du_ctxt != nullptr and du_ctxt->find_cell_any_state(pci) != nullptr;
 }
 
 async_task<f1ap_gnb_cu_configuration_update_response>
@@ -829,7 +835,11 @@ du_processor_impl::handle_configuration_update(const f1ap_gnb_cu_configuration_u
 
 std::optional<nr_cell_global_id_t> du_processor_impl::get_cgi(pci_t pci)
 {
-  if (const du_cell_configuration* cell = du_cfg_hdlr->get_context().find_cell(pci); cell) {
+  const du_configuration_context* du_ctxt = get_context();
+  if (du_ctxt == nullptr) {
+    return std::nullopt;
+  }
+  if (const du_cell_configuration* cell = du_ctxt->find_cell(pci); cell) {
     return cell->cgi;
   }
 
@@ -838,8 +848,11 @@ std::optional<nr_cell_global_id_t> du_processor_impl::get_cgi(pci_t pci)
 
 byte_buffer du_processor_impl::get_packed_sib1(nr_cell_global_id_t cgi)
 {
-  const auto& cells = du_cfg_hdlr->get_context().served_cells;
-  for (const auto& cell : cells) {
+  const du_configuration_context* du_ctxt = get_context();
+  if (du_ctxt == nullptr) {
+    return byte_buffer{};
+  }
+  for (const auto& cell : du_ctxt->served_cells) {
     if (cell.cgi == cgi) {
       return cell.sys_info.packed_sib1.copy();
     }

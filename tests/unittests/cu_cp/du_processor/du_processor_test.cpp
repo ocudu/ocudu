@@ -171,6 +171,19 @@ TEST_F(du_processor_test, when_f1setup_rejected_by_cell_meas_config_then_ue_is_n
   ASSERT_EQ(ue_mng.get_nof_ues(), 0);
 }
 
+/// Test that a DU that did not send an F1 Setup, e.g. an idle F1-C association, serves no cell.
+TEST_F(du_processor_test, when_no_f1setup_was_received_then_du_serves_no_cell)
+{
+  const nr_cell_global_id_t cgi{plmn_identity::test_value(), nr_cell_identity::create(gnb_id_t{411, 22}, 0).value()};
+
+  ASSERT_FALSE(du_processor_obj->has_cell(pci_t{0}));
+  ASSERT_FALSE(du_processor_obj->has_cell(cgi));
+  ASSERT_FALSE(du_processor_obj->has_cell_any_state(pci_t{0}));
+  ASSERT_FALSE(du_processor_obj->has_cell_any_state(cgi));
+  ASSERT_FALSE(du_processor_obj->get_mobility_handler().get_cgi(pci_t{0}).has_value());
+  ASSERT_TRUE(du_processor_obj->get_mobility_handler().get_packed_sib1(cgi).empty());
+}
+
 /// Test that a UE of a DU that did not send an F1 Setup is not created.
 TEST_F(du_processor_test, when_init_ul_rrc_message_is_received_before_f1setup_then_ue_is_not_added)
 {
