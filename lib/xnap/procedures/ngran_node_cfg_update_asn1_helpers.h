@@ -101,8 +101,8 @@ inline xnap_message generate_asn1_ngran_node_cfg_update_failure(xnap_cause_t cau
 inline bool update_peer_served_cells(std::vector<cu_cp_served_cell_info>&        peer_cells,
                                      const asn1::xnap::served_cells_to_upd_nr_s& asn1_cells_to_upd)
 {
-  // Validate every NR CGI before mutating the stored cells: TS 38.423 Section 8.4.2.3 requires an update that
-  // cannot be accepted to leave both nodes' existing configuration unchanged.
+  // Validate every NR CGI and served cell before mutating the stored cells: TS 38.423 Section 8.4.2.3 requires an
+  // update that cannot be accepted to leave both nodes' existing configuration unchanged.
   for (const auto& asn1_cgi : asn1_cells_to_upd.served_cells_to_delete_nr) {
     if (not asn1_to_cgi(asn1_cgi).has_value()) {
       return false;
@@ -110,12 +110,12 @@ inline bool update_peer_served_cells(std::vector<cu_cp_served_cell_info>&       
   }
   for (const auto& asn1_cell : asn1_cells_to_upd.served_cells_to_modify_nr) {
     if (not asn1_to_cgi(asn1_cell.old_nr_cgi).has_value() or
-        not asn1_to_cgi(asn1_cell.served_cell_info_nr.cell_id).has_value()) {
+        not asn1_to_served_cell_info(asn1_cell.served_cell_info_nr).has_value()) {
       return false;
     }
   }
   for (const auto& asn1_cell : asn1_cells_to_upd.served_cells_to_add_nr) {
-    if (not asn1_to_cgi(asn1_cell.served_cell_info_nr.cell_id).has_value()) {
+    if (not asn1_to_served_cell_info(asn1_cell.served_cell_info_nr).has_value()) {
       return false;
     }
   }

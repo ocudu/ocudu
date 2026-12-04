@@ -57,6 +57,9 @@ validate_xn_setup_request_response(const T& asn1_request_response)
     if (not asn1_to_cgi(asn1_served_cell.served_cell_info_nr.cell_id).has_value()) {
       return make_unexpected(std::make_pair(cause, "Invalid NR CGI in served cell info"));
     }
+    if (not asn1_to_nr_mode_info(asn1_served_cell.served_cell_info_nr.nr_mode_info).has_value()) {
+      return make_unexpected(std::make_pair(cause, "Unsupported NR mode in served cell info"));
+    }
     for (const auto& asn1_plmn : asn1_served_cell.served_cell_info_nr.broadcast_plmn) {
       if (not is_valid_plmn(asn1_plmn)) {
         return make_unexpected(std::make_pair(cause, "Invalid PLMN ID in served cell info"));

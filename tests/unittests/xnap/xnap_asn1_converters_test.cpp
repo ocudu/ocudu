@@ -50,10 +50,11 @@ TEST(xnap_asn1_converters_test, subcarrier_spacing_of_a_served_cell_is_decoded)
   asn1_tdd_info.nr_transmisson_bw.nr_scs   = asn1::xnap::nr_scs_opts::scs30;
   asn1_tdd_info.nr_transmisson_bw.nr_nrb   = asn1::xnap::nr_nrb_opts::nrb51;
 
-  const cu_cp_nr_mode_info decoded = asn1_to_nr_mode_info(asn1_nr_mode_info);
+  const std::optional<cu_cp_nr_mode_info> decoded = asn1_to_nr_mode_info(asn1_nr_mode_info);
 
-  ASSERT_TRUE(std::holds_alternative<cu_cp_tdd_info>(decoded));
-  EXPECT_EQ(std::get<cu_cp_tdd_info>(decoded).tx_bw.nr_scs, subcarrier_spacing::kHz30);
+  ASSERT_TRUE(decoded.has_value());
+  ASSERT_TRUE(std::holds_alternative<cu_cp_tdd_info>(*decoded));
+  EXPECT_EQ(std::get<cu_cp_tdd_info>(*decoded).tx_bw.nr_scs, subcarrier_spacing::kHz30);
 }
 
 /// The carrier a peer needs to derive keys for one of our cells must survive a round trip in TDD.
@@ -65,10 +66,11 @@ TEST(xnap_asn1_converters_test, tdd_nr_mode_info_round_trip_preserves_carrier)
   tdd_info.tx_bw.nr_scs = subcarrier_spacing::kHz30;
   tdd_info.tx_bw.nr_nrb = 273;
 
-  const cu_cp_nr_mode_info decoded = asn1_to_nr_mode_info(nr_mode_info_to_asn1(tdd_info));
+  const std::optional<cu_cp_nr_mode_info> decoded = asn1_to_nr_mode_info(nr_mode_info_to_asn1(tdd_info));
 
-  ASSERT_TRUE(std::holds_alternative<cu_cp_tdd_info>(decoded));
-  const auto& decoded_tdd = std::get<cu_cp_tdd_info>(decoded);
+  ASSERT_TRUE(decoded.has_value());
+  ASSERT_TRUE(std::holds_alternative<cu_cp_tdd_info>(*decoded));
+  const auto& decoded_tdd = std::get<cu_cp_tdd_info>(*decoded);
   EXPECT_EQ(decoded_tdd.nr_freq_info.nr_arfcn, tdd_info.nr_freq_info.nr_arfcn);
   ASSERT_EQ(decoded_tdd.nr_freq_info.freq_band_list_nr.size(), 1);
   EXPECT_EQ(decoded_tdd.nr_freq_info.freq_band_list_nr[0].freq_band_ind_nr, 78);
@@ -87,14 +89,24 @@ TEST(xnap_asn1_converters_test, fdd_nr_mode_info_round_trip_preserves_both_carri
   fdd_info.dl_tx_bw.nr_scs          = subcarrier_spacing::kHz15;
   fdd_info.dl_tx_bw.nr_nrb          = 106;
 
-  const cu_cp_nr_mode_info decoded = asn1_to_nr_mode_info(nr_mode_info_to_asn1(fdd_info));
+  const std::optional<cu_cp_nr_mode_info> decoded = asn1_to_nr_mode_info(nr_mode_info_to_asn1(fdd_info));
 
-  ASSERT_TRUE(std::holds_alternative<cu_cp_fdd_info>(decoded));
-  const auto& decoded_fdd = std::get<cu_cp_fdd_info>(decoded);
+  ASSERT_TRUE(decoded.has_value());
+  ASSERT_TRUE(std::holds_alternative<cu_cp_fdd_info>(*decoded));
+  const auto& decoded_fdd = std::get<cu_cp_fdd_info>(*decoded);
   EXPECT_EQ(decoded_fdd.ul_nr_freq_info.nr_arfcn, fdd_info.ul_nr_freq_info.nr_arfcn);
   EXPECT_EQ(decoded_fdd.dl_nr_freq_info.nr_arfcn, fdd_info.dl_nr_freq_info.nr_arfcn);
   EXPECT_EQ(decoded_fdd.ul_tx_bw.nr_nrb, fdd_info.ul_tx_bw.nr_nrb);
   EXPECT_EQ(decoded_fdd.dl_tx_bw.nr_nrb, fdd_info.dl_tx_bw.nr_nrb);
+}
+
+/// An NR mode other than FDD or TDD, e.g. of an NR-U cell, is reported as unsupported rather than aborting.
+TEST(xnap_asn1_converters_test, nr_mode_info_choice_extension_is_rejected)
+{
+  asn1::xnap::nr_mode_info_c asn1_nr_mode_info;
+  asn1_nr_mode_info.set_choice_ext();
+
+  EXPECT_FALSE(asn1_to_nr_mode_info(asn1_nr_mode_info).has_value());
 }
 
 /// A GUAMI whose PLMN bytes are not valid BCD is reported as an error rather than silently accepted.

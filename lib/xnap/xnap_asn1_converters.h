@@ -642,10 +642,10 @@ inline cu_cp_nr_freq_info asn1_to_nr_freq_info(const asn1::xnap::nr_freq_info_s&
   return nr_freq_info;
 }
 
-/// \brief Convert F1AP ASN.1 to \c cu_cp_nr_mode_info.
+/// \brief Convert XNAP ASN.1 to \c cu_cp_nr_mode_info.
 /// \param[in] asn1_nr_mode_info The ASN.1 type NR mode info.
-/// \return The common type NR mode info.
-inline cu_cp_nr_mode_info asn1_to_nr_mode_info(const asn1::xnap::nr_mode_info_c& asn1_nr_mode_info)
+/// \return The common type NR mode info, or std::nullopt if the mode is neither FDD nor TDD.
+inline std::optional<cu_cp_nr_mode_info> asn1_to_nr_mode_info(const asn1::xnap::nr_mode_info_c& asn1_nr_mode_info)
 {
   cu_cp_nr_mode_info nr_mode_info;
 
@@ -681,7 +681,8 @@ inline cu_cp_nr_mode_info asn1_to_nr_mode_info(const asn1::xnap::nr_mode_info_c&
 
     nr_mode_info = tdd_info;
   } else {
-    report_fatal_error("Invalid NR mode.");
+    // E.g. an NR-U cell, which the CU-CP does not support.
+    return std::nullopt;
   }
 
   return nr_mode_info;
@@ -807,7 +808,7 @@ inline asn1::xnap::served_cell_info_nr_s served_cell_info_nr_to_asn1(const cu_cp
 
 /// \brief Convert XNAP ASN.1 to \c cu_cp_served_cell_info.
 /// \param[in] asn1_served_cell The ASN.1 type served cell info.
-/// \return The common type served cell info, or an error if the CGI is invalid.
+/// \return The common type served cell info, or an error if the CGI is invalid or the NR mode is not supported.
 inline expected<cu_cp_served_cell_info>
 asn1_to_served_cell_info(const asn1::xnap::served_cell_info_nr_s& asn1_served_cell)
 {
@@ -838,7 +839,11 @@ asn1_to_served_cell_info(const asn1::xnap::served_cell_info_nr_s& asn1_served_ce
   }
 
   // Fill NR mode info.
-  served_cell.nr_mode_info = asn1_to_nr_mode_info(asn1_served_cell.nr_mode_info);
+  std::optional<cu_cp_nr_mode_info> nr_mode_info = asn1_to_nr_mode_info(asn1_served_cell.nr_mode_info);
+  if (not nr_mode_info.has_value()) {
+    return make_unexpected(default_error_t{});
+  }
+  served_cell.nr_mode_info = nr_mode_info.value();
 
   // Fill measurement timing configuration.
   served_cell.meas_timing_cfg = asn1_served_cell.meas_timing_cfg.copy();

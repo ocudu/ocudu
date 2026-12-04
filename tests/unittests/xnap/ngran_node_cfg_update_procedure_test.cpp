@@ -172,6 +172,29 @@ TEST_F(ngran_node_cfg_update_procedure_test, when_reported_update_has_invalid_cg
             asn1::xnap::xnap_elem_procs_o::unsuccessful_outcome_c::types_opts::ngran_node_cfg_upd_fail);
 }
 
+/// A served cell with an NR mode other than FDD or TDD, e.g. an NR-U cell, in the Served Cells To Update NR IE is
+/// rejected with a failure.
+TEST_F(ngran_node_cfg_update_procedure_test, when_reported_update_has_unsupported_nr_mode_then_it_is_rejected)
+{
+  ASSERT_TRUE(run_xn_setup(xnap_peer_cfg));
+
+  xnap_served_cells_update update;
+  update.cells_to_add.push_back(generate_served_cell_info(
+      5, nr_cell_global_id_t{local_plmn, nr_cell_identity::create(gnb_id_t{412, 22}, 1).value()}));
+  xnap_message msg = generate_asn1_ngran_node_cfg_update(update);
+  msg.pdu.init_msg()
+      .value.ngran_node_cfg_upd()
+      ->cfg_upd_init_node_choice.gnb()
+      .served_cells_to_upd_nr.served_cells_to_add_nr[0]
+      .served_cell_info_nr.nr_mode_info.set_choice_ext();
+  xnap->handle_message(msg);
+
+  const xnap_message fail = get_last_message();
+  ASSERT_EQ(fail.pdu.type(), asn1::xnap::xnap_pdu_c::types_opts::unsuccessful_outcome);
+  ASSERT_EQ(fail.pdu.unsuccessful_outcome().value.type(),
+            asn1::xnap::xnap_elem_procs_o::unsuccessful_outcome_c::types_opts::ngran_node_cfg_upd_fail);
+}
+
 /// The cells reported by a peer are added, replaced and removed in the cells stored for it.
 TEST(ngran_node_cfg_update_asn1_helpers_test, reported_cells_are_applied_to_the_cells_stored_for_the_peer)
 {

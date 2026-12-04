@@ -32,6 +32,24 @@ TEST_F(xn_setup_procedure_test, when_correct_setup_received_from_peer_setup_comp
             asn1::xnap::xnap_elem_procs_o::successful_outcome_c::types_opts::xn_setup_resp);
 }
 
+/// A served cell with an NR mode other than FDD or TDD, e.g. an NR-U cell, makes the XN setup fail.
+TEST_F(xn_setup_procedure_test, when_xn_setup_request_has_unsupported_nr_mode_then_setup_failure_is_sent)
+{
+  const nr_cell_global_id_t                 served_cgi{peer_plmn, nr_cell_identity::create(0x19b0).value()};
+  const std::vector<cu_cp_served_cell_info> served_cells = {generate_served_cell_info(42, served_cgi)};
+  xnap_message                              xn_setup_req = generate_asn1_xn_setup_request(xnap_peer_cfg, served_cells);
+  xn_setup_req.pdu.init_msg()
+      .value.xn_setup_request()
+      ->list_of_served_cells_nr[0]
+      .served_cell_info_nr.nr_mode_info.set_choice_ext();
+  xnap->handle_message(xn_setup_req);
+
+  xnap_message rep = get_last_message();
+  ASSERT_EQ(rep.pdu.type(), asn1::xnap::xnap_pdu_c::types_opts::unsuccessful_outcome);
+  ASSERT_EQ(rep.pdu.unsuccessful_outcome().value.type(),
+            asn1::xnap::xnap_elem_procs_o::unsuccessful_outcome_c::types_opts::xn_setup_fail);
+}
+
 /// Test the XN setup procedure timeout
 TEST_F(xnap_test, when_xn_setup_procedure_times_out_then_setup_failure_is_returned)
 {
