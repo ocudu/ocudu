@@ -10,6 +10,7 @@
 #include "ocudu/support/timers.h"
 #include <gtest/gtest.h>
 #include <thread>
+#include <vector>
 
 using namespace ocudu;
 
@@ -99,22 +100,39 @@ TEST_F(SyncWaitTest, ReturnsResultWithIdleHandler)
   ASSERT_EQ(worker_id, worker.get_id());
 }
 
-TEST(RunLoopTest, RejectsTaskDispatchedFromOwnerThreadWhenQueueIsFull)
+TEST(RunLoopTest, AcceptsEveryTaskDispatchedFromOwnerThread)
 {
-  static constexpr size_t queue_size = 2;
+  static constexpr unsigned nof_tasks = 1000;
 
-  run_loop loop{queue_size};
-  bool     done            = false;
-  unsigned nof_accepted    = 0;
-  bool     overflow_result = true;
+  run_loop loop;
+  unsigned nof_accepted = 0;
+  unsigned nof_run      = 0;
   ASSERT_TRUE(loop.defer([&]() {
-    for (unsigned i = 0; i != queue_size; ++i) {
-      nof_accepted += loop.defer([]() {}) ? 1 : 0;
+    for (unsigned i = 0; i != nof_tasks; ++i) {
+      nof_accepted += loop.defer([&nof_run]() { ++nof_run; }) ? 1 : 0;
     }
-    overflow_result = loop.defer([]() {});
-    done            = true;
   }));
-  loop.run_until([&done]() { return done; });
-  ASSERT_EQ(nof_accepted, queue_size);
-  ASSERT_FALSE(overflow_result);
+  loop.run_until([&nof_run]() { return nof_run == nof_tasks; });
+  ASSERT_EQ(nof_accepted, nof_tasks);
+}
+
+TEST(RunLoopTest, RunsTasksDispatchedFromOtherThreads)
+{
+  static constexpr unsigned nof_threads      = 4;
+  static constexpr unsigned nof_tasks_per_th = 1000;
+
+  run_loop                 loop;
+  unsigned                 nof_run = 0;
+  std::vector<std::thread> producers;
+  for (unsigned t = 0; t != nof_threads; ++t) {
+    producers.emplace_back([&loop, &nof_run]() {
+      for (unsigned i = 0; i != nof_tasks_per_th; ++i) {
+        ASSERT_TRUE(loop.defer([&nof_run]() { ++nof_run; }));
+      }
+    });
+  }
+  loop.run_until([&nof_run]() { return nof_run == nof_threads * nof_tasks_per_th; });
+  for (auto& producer : producers) {
+    producer.join();
+  }
 }
