@@ -250,6 +250,9 @@ TEST_F(ldpc_rate_matching_kernel_test, rate_matching_matches_the_software_matche
 
     cuda::cuda_expected<cuda::device_vector<uint32_t>> d_il = cuda::device_vector<uint32_t>::create((E + 31) / 32);
     ASSERT_TRUE(d_il.has_value());
+    // The interleaver sets the bits it carries and leaves the rest, so the block it writes starts
+    // at zero. A block the allocator hands back carries whatever the case that freed it left.
+    ASSERT_TRUE(cuda::device_zero_async(d_il.value(), stream).has_value()) << c.reaches;
 
     ASSERT_TRUE(gpu_matcher.configure(cfg).has_value()) << c.reaches;
     ASSERT_EQ(gpu_matcher.get_output_bits(), E) << c.reaches;
@@ -336,6 +339,9 @@ TEST_F(ldpc_rate_matching_kernel_test, rate_matching_reaches_every_code_block_of
     ASSERT_TRUE(d_out.has_value());
     ASSERT_TRUE(d_il.has_value());
     ASSERT_TRUE(cuda::copy_to_device(d_in.value(), span<const uint32_t>(words.data(), words.size())).has_value());
+    // The interleaver sets the bits it carries and leaves the rest, so the block it writes starts
+    // at zero. A block the allocator hands back carries whatever the case that freed it left.
+    ASSERT_TRUE(cuda::device_zero_async(d_il.value(), stream).has_value()) << c.reaches;
 
     ASSERT_TRUE(gpu_matcher.configure(cfg).has_value()) << c.reaches;
     ASSERT_TRUE(
@@ -624,6 +630,9 @@ TEST_F(ldpc_rate_matching_kernel_test, deinterleaving_undoes_interleaving)
     ASSERT_TRUE(d_in.has_value());
     ASSERT_TRUE(d_out.has_value());
     ASSERT_TRUE(cuda::copy_to_device(d_in.value(), span<const uint32_t>(words.data(), words.size())).has_value());
+    // The interleaver sets the bits it carries and leaves the rest, so the block it writes starts
+    // at zero. A block the allocator hands back carries whatever the case that freed it left.
+    ASSERT_TRUE(cuda::device_zero_async(d_out.value(), stream).has_value());
 
     ASSERT_TRUE(
         gpu_matcher.interleave(d_out.value().data(), d_in.value().data(), E, bits_per_symbol, stream).has_value());
