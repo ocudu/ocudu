@@ -22,6 +22,7 @@
 #include "apps/services/metrics/metrics_manager.h"
 #include "apps/services/remote_control/remote_server.h"
 #include "apps/services/worker_manager/worker_manager.h"
+#include "apps/services/worker_manager/worker_manager_appconfig_validator.h"
 #include "apps/services/worker_manager/worker_manager_config.h"
 #include "apps/units/o_cu_cp/o_cu_cp_application_unit.h"
 #include "apps/units/o_cu_cp/o_cu_cp_unit_config.h"
@@ -201,7 +202,10 @@ int main(int argc, char** argv)
     fmt::println("NOTE: No JSON metrics will be generated as the remote server is disabled");
   }
 
-  // TODO: validate appconfig
+  // Check the modified configuration.
+  if (!validate_expert_execution_appconfig(cu_cp_cfg.expert_execution_cfg)) {
+    report_error("Invalid configuration detected.\n");
+  }
 
   // Set up logging.
   initialize_log(cu_cp_cfg.log_cfg.filename);
