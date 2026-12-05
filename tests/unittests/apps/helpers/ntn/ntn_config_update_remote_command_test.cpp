@@ -8,6 +8,7 @@
 #include "tests/ocudu_test_requirements.h"
 #include "ocudu/ntn/ntn_configuration_manager.h"
 #include "ocudu/ocudulog/logger.h"
+#include "ocudu/support/async/async_no_op_task.h"
 #include "fmt/format.h"
 #include <ctime>
 #include <gtest/gtest.h>
@@ -27,9 +28,9 @@ public:
   }
 
   // The remote command does not drive the manager lifecycle, so these are no-ops.
-  void start() override {}
+  async_task<void> start(task_executor& /*continuation_exec*/) override { return launch_no_op_task(); }
 
-  void stop() override {}
+  async_task<void> stop(task_executor& /*continuation_exec*/) override { return launch_no_op_task(); }
 
   ntn_config_update_info   last_request;
   ntn_config_update_result result_to_return;

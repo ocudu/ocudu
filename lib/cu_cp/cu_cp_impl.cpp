@@ -59,6 +59,7 @@
 #include "ocudu/ran/time/radio_frame.h"
 #include "ocudu/support/async/async_no_op_task.h"
 #include "ocudu/support/async/coroutine.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/synchronization/sync_event.h"
 #include "ocudu/xnap/xnap.h"
 #include <chrono>
@@ -292,10 +293,9 @@ void cu_cp_impl::start()
   // Block waiting for CU-CP setup to complete.
   fut.get();
 
-  // Start the NTN periodic updates. Dispatched from this thread on purpose: the manager blocks waiting on the CU-CP
-  // executor, so calling it from within a task running on it would deadlock.
+  // Start the NTN periodic updates.
   if (ntn_config_manager != nullptr) {
-    ntn_config_manager->start();
+    sync_wait([this](task_executor& exec) { return ntn_config_manager->start(exec); });
   }
 
   // Setup succeeded, add XNAPs and try to connect to peers.
@@ -337,10 +337,9 @@ void cu_cp_impl::stop()
   }
   logger.info("Stopping CU-CP...");
 
-  // Stop the NTN periodic updates before anything else. Dispatched from this thread on purpose: the manager blocks
-  // waiting on the CU-CP executor, so calling it from within the task below would deadlock.
+  // Stop the NTN periodic updates before anything else.
   if (ntn_config_manager != nullptr) {
-    ntn_config_manager->stop();
+    sync_wait([this](task_executor& exec) { return ntn_config_manager->stop(exec); });
   }
 
   // Shut down components from within CU-CP executor.

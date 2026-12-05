@@ -11,6 +11,7 @@
 #include "ocudu/ntn/ntn_meas_info_update_handler.h"
 #include "ocudu/ntn/ntn_sib19_update_handler.h"
 #include "ocudu/ntn/ntn_time_provider.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/executors/manual_task_worker.h"
 #include "ocudu/support/timers.h"
 #include <atomic>
@@ -93,9 +94,8 @@ protected:
                                                 worker};
     manager = create_ntn_configuration_manager(cfg, std::move(deps));
 
-    // The periodic update timers are only armed by start(). Safe to call from here: manual_task_worker runs tasks
-    // inline when executed from the thread that created it.
-    manager->start();
+    // The periodic update timers are only armed by start().
+    sync_wait([this](task_executor& exec) { return manager->start(exec); }, [this]() { worker.run_pending_tasks(); });
   }
 
   /// Advances time by the given number of milliseconds, running expired timers.

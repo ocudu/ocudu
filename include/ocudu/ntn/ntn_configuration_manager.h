@@ -7,6 +7,7 @@
 
 #include "ocudu/ran/nr_cgi.h"
 #include "ocudu/ran/ntn.h"
+#include "ocudu/support/async/async_task.h"
 #include <chrono>
 #include <optional>
 #include <string>
@@ -14,6 +15,8 @@
 #include <vector>
 
 namespace ocudu {
+
+class task_executor;
 
 namespace ocudu_ntn {
 
@@ -142,23 +145,17 @@ public:
 
   /// \brief Starts the periodic NTN configuration updates.
   ///
-  /// Runs one update immediately and then arms the per-cell periodic timers, so that the SIB19 refresh and the feeder
-  /// link Doppler compensation do not wait a whole update period. Until this is called the manager is idle: it must
-  /// not run before the node accepts configuration updates, or the updates are simply discarded. Idempotent, and may
-  /// be called again after \c stop().
-  ///
-  /// \remark Must not be called from the execution context handed to the manager, as it blocks waiting on it.
-  virtual void start() = 0;
+  /// Runs one update immediately and then arms the per-cell periodic timers. Idempotent, and may be called again after
+  /// \c stop().
+  /// \param continuation_exec Execution context where the returned task completes.
+  virtual async_task<void> start(task_executor& continuation_exec) = 0;
 
   /// \brief Stops the periodic NTN configuration updates.
   ///
-  /// Cancels the per-cell update timers and only returns once no further update can be running or pending. This must
-  /// be called before tearing down the entities the manager holds references to - the SIB19 update handler, the time
-  /// provider and the Doppler compensation handler - none of which is guaranteed to outlive it. Idempotent, and a
-  /// no-op if the manager was never started.
-  ///
-  /// \remark Must not be called from the execution context handed to the manager, as it blocks waiting on it.
-  virtual void stop() = 0;
+  /// Once the returned task completes, no update is running or pending. Idempotent, and a no-op if the manager was
+  /// never started.
+  /// \param continuation_exec Execution context where the returned task completes.
+  virtual async_task<void> stop(task_executor& continuation_exec) = 0;
 };
 
 } // namespace ocudu_ntn

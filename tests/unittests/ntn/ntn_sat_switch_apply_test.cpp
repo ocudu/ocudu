@@ -7,6 +7,7 @@
 #include "lib/ntn/ntn_sat_switch_helpers.h"
 #include "ocudu/ntn/ntn_sib19_update_handler.h"
 #include "ocudu/ntn/ntn_time_provider.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/executors/manual_task_worker.h"
 #include "ocudu/support/timers.h"
 #include <gtest/gtest.h>
@@ -249,7 +250,8 @@ TEST(sat_switch_apply_integration_test, promotes_switch_target_at_t_service_not_
   ntn_configuration_manager_impl manager(cfg, std::move(deps));
 
   // The periodic update timers are only armed by start().
-  manager.start();
+  sync_wait([&manager](task_executor& exec) { return manager.start(exec); },
+            [&executor]() { executor.run_pending_tasks(); });
 
   // First firing (10 ticks == 10ms): inside the overlap window (past t_service_start at 5ms, before t_service at
   // 15ms) -- per TS 38.331 clause 5.7.19 the switch executes at t-Service, so the source satellite must still be
@@ -330,7 +332,8 @@ TEST(sat_switch_apply_integration_test, does_not_promote_when_promote_to_serving
   ntn_configuration_manager_impl manager(cfg, std::move(deps));
 
   // The periodic update timers are only armed by start().
-  manager.start();
+  sync_wait([&manager](task_executor& exec) { return manager.start(exec); },
+            [&executor]() { executor.run_pending_tasks(); });
 
   for (int i = 0; i != 10; ++i) {
     timers.tick();

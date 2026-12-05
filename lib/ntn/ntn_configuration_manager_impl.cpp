@@ -11,6 +11,7 @@
 #include "ocudu/ntn/ntn_meas_info_update_handler.h"
 #include "ocudu/ntn/ntn_sib19_update_handler.h"
 #include "ocudu/ran/sib/system_info_config.h"
+#include "ocudu/support/async/execute_on_blocking.h"
 #include "ocudu/support/ocudu_assert.h"
 #include "ocudu/support/synchronization/sync_event.h"
 #include "fmt/chrono.h"
@@ -483,53 +484,48 @@ ntn_configuration_manager_impl::find_satellite_context(unsigned satellite_index)
   return it != satellite_contexts.end() ? &it->second : nullptr;
 }
 
-void ntn_configuration_manager_impl::start()
+async_task<void> ntn_configuration_manager_impl::start(task_executor& continuation_exec)
 {
-  if (std::exchange(running, true)) {
-    return;
-  }
+  return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
+    CORO_BEGIN(ctx);
 
-  // Same contract as stop(): the timers are used from the manager execution context, so arm them from there and block
-  // until it is done.
-  sync_event ev;
-  while (not executor.execute([this, tk = ev.get_token()]() mutable {
-    for (auto& [cgi, ctx] : cells) {
-      // Run one update before arming the timer so the first SIB19 refresh and Doppler compensation do not wait a
-      // whole update period. It is a no-op until the node timeline produces its first slot mapping.
-      run_cell_update(cgi, ctx);
-      ctx.timer.run();
+    // The timers must only be used from the manager execution context.
+    CORO_AWAIT(defer_on_blocking(executor, timers));
+
+    if (not std::exchange(running, true)) {
+      for (auto& [cgi, cell_ctx] : cells) {
+        // Run one update before arming the timer so the first SIB19 refresh and Doppler compensation do not wait a
+        // whole update period. It is a no-op until the node timeline produces its first slot mapping.
+        run_cell_update(cgi, cell_ctx);
+        cell_ctx.timer.run();
+      }
+      logger.info("NTN configuration manager started");
     }
-  })) {
-    logger.warning("Unable to dispatch NTN configuration manager start. Retrying...");
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  ev.wait();
 
-  logger.info("NTN configuration manager started");
+    CORO_AWAIT(defer_on_blocking(continuation_exec, timers));
+    CORO_RETURN();
+  });
 }
 
-void ntn_configuration_manager_impl::stop()
+async_task<void> ntn_configuration_manager_impl::stop(task_executor& continuation_exec)
 {
-  if (not std::exchange(running, false)) {
-    // Never started, or already stopped: no timer can be armed.
-    return;
-  }
+  return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
+    CORO_BEGIN(ctx);
 
-  // The timers are used from the manager execution context and, per the timer_manager contract, must not be touched
-  // concurrently from another thread. Stop them from that context and block until it is done, so that once this
-  // returns no update task is running or pending and no reference held by this manager is dereferenced again.
-  sync_event ev;
-  while (not executor.execute([this, tk = ev.get_token()]() mutable {
-    for (auto& [cgi, ctx] : cells) {
-      ctx.timer.stop();
+    // Stopping the timers from their execution context also discards any expiry already dispatched to it, so no
+    // update runs once the timers are stopped.
+    CORO_AWAIT(defer_on_blocking(executor, timers));
+
+    if (std::exchange(running, false)) {
+      for (auto& [cgi, cell_ctx] : cells) {
+        cell_ctx.timer.stop();
+      }
+      logger.info("NTN configuration manager stopped");
     }
-  })) {
-    logger.warning("Unable to dispatch NTN configuration manager stop. Retrying...");
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  ev.wait();
 
-  logger.info("NTN configuration manager stopped");
+    CORO_AWAIT(defer_on_blocking(continuation_exec, timers));
+    CORO_RETURN();
+  });
 }
 
 ntn_config_update_result ntn_configuration_manager_impl::handle_ntn_config_update(const ntn_config_update_info& req)

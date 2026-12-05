@@ -44,9 +44,8 @@ private:
   /// declared before this controller, so it stays alive for as long as this controller can stop it.
   ocudu_ntn::ntn_configuration_manager* ntn_mng;
 
-  /// \brief State of the DU seen from the caller side (instead of the DU manager execution context).
-  /// This flag is useful to avoid redundant start/stop tasks.
-  bool running_guard_flag = false;
+  /// Whether a start was accepted and not yet followed by a stop. Only accessed from the DU manager execution context.
+  bool started = false;
 };
 
 } // namespace odu

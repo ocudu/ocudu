@@ -48,10 +48,10 @@ public:
   ntn_config_update_result handle_ntn_config_update(const ntn_config_update_info& req) override;
 
   // See interface for documentation.
-  void start() override;
+  async_task<void> start(task_executor& continuation_exec) override;
 
   // See interface for documentation.
-  void stop() override;
+  async_task<void> stop(task_executor& continuation_exec) override;
 
 private:
   /// Applies an NTN configuration update. Runs in the manager execution context.
@@ -157,8 +157,7 @@ private:
   task_executor&                                  executor;
   std::map<unsigned, per_satellite_context>       satellite_contexts;
   std::map<nr_cell_global_id_t, per_cell_context> cells;
-  /// Whether the periodic updates are currently armed. Makes \c start() and \c stop() idempotent and lets the manager
-  /// be restarted. Only touched from the thread driving the manager lifecycle.
+  /// Whether the periodic updates are armed. Only accessed from the manager execution context.
   bool running = false;
 };
 

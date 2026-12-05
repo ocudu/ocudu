@@ -55,13 +55,6 @@ private:
 
   timer_manager& timers;
 
-  /// \brief Whether the DU is in operational mode.
-  /// \remark This doesn't need to be atomic as start/stop should be always called from the same thread.
-  bool is_running = false;
-
-  /// Whether a start or stop task has begun and not yet completed.
-  bool lifecycle_task_pending = false;
-
   // Connection between DU-high layers.
   std::unique_ptr<layer_connector> adapters;
 

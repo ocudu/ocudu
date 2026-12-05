@@ -26,7 +26,7 @@ du_manager_controller_impl::du_manager_controller_impl(const du_proc_context_vie
 
 du_manager_controller_impl::~du_manager_controller_impl()
 {
-  ocudu_assert(not running_guard_flag, "DU manager destroyed while running. Stop it first.");
+  ocudu_assert(not started, "DU manager destroyed while running. Stop it first.");
 }
 
 async_task<void> du_manager_controller_impl::start(task_executor& continuation_exec)
@@ -34,14 +34,13 @@ async_task<void> du_manager_controller_impl::start(task_executor& continuation_e
   return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
     CORO_BEGIN(ctx);
 
-    if (running_guard_flag) {
+    CORO_AWAIT(defer_on_blocking(proc_ctxt.params.services.du_mng_exec, proc_ctxt.params.services.timers));
+
+    if (std::exchange(started, true)) {
       proc_ctxt.logger.warning("Discarding DU start request. Cause: DU Manager already started.");
       CORO_AWAIT(defer_on_blocking(continuation_exec, proc_ctxt.params.services.timers));
       CORO_EARLY_RETURN();
     }
-    running_guard_flag = true;
-
-    CORO_AWAIT(defer_on_blocking(proc_ctxt.params.services.du_mng_exec, proc_ctxt.params.services.timers));
 
     // Configure the cells before the F1 interface is set up, so that the layers below are ready to run by the time the
     // start completes. They are only activated once the CU-CP accepted the F1 Setup.
@@ -61,17 +60,6 @@ async_task<void> du_manager_controller_impl::start(task_executor& continuation_e
     }
 
     CORO_AWAIT(defer_on_blocking(continuation_exec, proc_ctxt.params.services.timers));
-
-    ocudu_sanity_check(running_guard_flag, "DU manager start()/stop() being used in an non-sequential manner");
-
-    // Start the NTN periodic updates from here, as the manager arms its timers in the DU manager execution context and
-    // blocks until it is done, which would deadlock if it was requested from that context.
-    // Note: If the setup was not awaited, the DU may not be running yet, in which case handle_ntn_param_update()
-    // discards the first refreshes. The periodic ones that follow take effect as soon as the DU runs.
-    if (ntn_mng != nullptr) {
-      ntn_mng->start();
-    }
-
     CORO_RETURN();
   });
 }
@@ -81,22 +69,12 @@ async_task<void> du_manager_controller_impl::stop(task_executor& continuation_ex
   return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
     CORO_BEGIN(ctx);
 
-    if (not running_guard_flag) {
-      // Stop was already requested. Do nothing.
+    CORO_AWAIT(defer_on_blocking(proc_ctxt.params.services.du_mng_exec, proc_ctxt.params.services.timers));
+
+    if (not std::exchange(started, false)) {
       CORO_AWAIT(defer_on_blocking(continuation_exec, proc_ctxt.params.services.timers));
       CORO_EARLY_RETURN();
     }
-    running_guard_flag = false;
-
-    // Stop the NTN periodic updates before tearing down the layers below: the manager holds references to this DU
-    // manager and to the MAC subframe time mapper, and the MAC is destroyed before the DU manager owning it.
-    // Note: The manager blocks until its timers are stopped in the DU manager execution context, so it is stopped
-    // before leaving the caller execution context.
-    if (ntn_mng != nullptr) {
-      ntn_mng->stop();
-    }
-
-    CORO_AWAIT(defer_on_blocking(proc_ctxt.params.services.du_mng_exec, proc_ctxt.params.services.timers));
 
     // Notify other procedures that the DU needs to stop.
     // Note: If the DU is in the process of being setup, this cancels the procedure.
@@ -118,9 +96,6 @@ async_task<void> du_manager_controller_impl::stop(task_executor& continuation_ex
     proc_ctxt.ctxt.stop_command_received = false;
 
     CORO_AWAIT(defer_on_blocking(continuation_exec, proc_ctxt.params.services.timers));
-
-    ocudu_sanity_check(not running_guard_flag, "DU manager start()/stop() being used in an non-sequential manner");
-
     CORO_RETURN();
   });
 }
@@ -133,13 +108,14 @@ async_task<void> du_manager_controller_impl::launch_du_setup(unsigned max_setup_
     // Connect to CU-CP and send F1 Setup Request and await for F1 setup response.
     // Note: If the retries are enabled, the setup is repeated indefinitely, so that the DU does not require the CU-CP
     // to be reachable on startup. Otherwise, a single attempt is made and the application is closed if it fails.
-    CORO_AWAIT_VALUE(const bool setup_completed,
-                     launch_async<du_setup_procedure>(proc_ctxt, du_start_request{max_setup_attempts}));
-
     // Note: A setup that completes after a stop request has already activated the cells and set up the F1 interface,
     // so the DU is marked as running for the stop to tear them down.
-    if (setup_completed) {
-      proc_ctxt.ctxt.running = true;
+    CORO_AWAIT_VALUE(proc_ctxt.ctxt.running,
+                     launch_async<du_setup_procedure>(proc_ctxt, du_start_request{max_setup_attempts}));
+
+    // The NTN updates are applied to the running DU.
+    if (proc_ctxt.ctxt.running and ntn_mng != nullptr) {
+      CORO_AWAIT(ntn_mng->start(proc_ctxt.params.services.du_mng_exec));
     }
 
     CORO_RETURN();
@@ -150,6 +126,11 @@ async_task<void> du_manager_controller_impl::launch_du_stop()
 {
   return launch_async([this](coro_context<async_task<void>>& ctx) {
     CORO_BEGIN(ctx);
+
+    // The NTN manager holds references to the layers that the stop tears down.
+    if (ntn_mng != nullptr) {
+      CORO_AWAIT(ntn_mng->stop(proc_ctxt.params.services.du_mng_exec));
+    }
 
     if (proc_ctxt.ctxt.running) {
       // Tear down activity in remaining layers. There is nothing to tear down if the setup was cancelled while it
