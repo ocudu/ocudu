@@ -105,15 +105,19 @@ void ue_task_scheduler_manager::rem_ue_task_loop(cu_cp_ue_index_t ue_idx)
     return;
   }
 
+  // Discard the pending UE tasks and stop the task loop now. The pending tasks refer to UE contexts that are removed
+  // together with the UE, so none of them may start after this point. Stopping the loop from the removal task loop
+  // instead is not enough, since that loop may still be waiting for the running task of a UE removed earlier.
+  eager_async_task<void> ue_task_loop = it->second->request_stop();
+
   // Given that it might be a UE coroutine that calls the removal of the UE object, we defer the destruction of the UE
-  // task scheduler to a separate task loop.
-  //  eager_async_task<void> ue_task_loop = it->second.request_stop();
+  // task scheduler until the task it is running has completed.
   bool ret =
-      ues_to_rem.schedule(launch_async([ue_sched = std::move(it->second)](coro_context<async_task<void>>& ctx) mutable {
+      ues_to_rem.schedule(launch_async([ue_sched = std::move(it->second), ue_task_loop = std::move(ue_task_loop)](
+                                           coro_context<async_task<void>>& ctx) mutable {
         CORO_BEGIN(ctx);
 
-        // Cancel pending UE tasks and stop the task loop.
-        CORO_AWAIT(ue_sched->request_stop());
+        CORO_AWAIT(ue_task_loop);
 
         CORO_RETURN();
       }));

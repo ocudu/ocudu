@@ -8,6 +8,7 @@
 #include "ue_manager_test_helpers.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/ran/plmn_identity.h"
+#include "ocudu/support/async/manual_event.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -198,6 +199,50 @@ TEST_F(ue_manager_test, when_ue_exists_then_removal_successful)
 
   // Check that the UE has been removed.
   ASSERT_EQ(ue_mng.get_nof_du_ues(du_index), 0U);
+}
+
+/// Test that the pending tasks of a removed UE do not run, while the removal of an earlier UE is still waiting for the
+/// task that UE was running.
+TEST_F(ue_manager_test, when_ue_is_removed_then_its_pending_tasks_do_not_run)
+{
+  manual_event_flag first_ue_task_done;
+  manual_event_flag second_ue_task_done;
+  bool              pending_task_run = false;
+
+  // The first UE is removed while it runs a task.
+  cu_cp_ue_index_t first_ue_index = ue_mng.add_ue(cu_cp_du_index_t::min);
+  ASSERT_NE(first_ue_index, cu_cp_ue_index_t::invalid);
+  ue_mng.find_ue(first_ue_index)
+      ->get_task_sched()
+      .schedule_async_task(launch_async([&first_ue_task_done](coro_context<async_task<void>>& ctx) {
+        CORO_BEGIN(ctx);
+        CORO_AWAIT(first_ue_task_done);
+        CORO_RETURN();
+      }));
+  ue_mng.remove_ue(first_ue_index);
+
+  // The second UE is removed while it runs a task and has another task pending.
+  cu_cp_ue_index_t second_ue_index = ue_mng.add_ue(cu_cp_du_index_t::min);
+  ASSERT_NE(second_ue_index, cu_cp_ue_index_t::invalid);
+  ue_task_scheduler& second_ue_task_sched = ue_mng.find_ue(second_ue_index)->get_task_sched();
+  second_ue_task_sched.schedule_async_task(launch_async([&second_ue_task_done](coro_context<async_task<void>>& ctx) {
+    CORO_BEGIN(ctx);
+    CORO_AWAIT(second_ue_task_done);
+    CORO_RETURN();
+  }));
+  second_ue_task_sched.schedule_async_task(launch_async([&pending_task_run](coro_context<async_task<void>>& ctx) {
+    CORO_BEGIN(ctx);
+    pending_task_run = true;
+    CORO_RETURN();
+  }));
+  ue_mng.remove_ue(second_ue_index);
+
+  // The running task of the second UE completes before the one of the first UE.
+  second_ue_task_done.set();
+  ASSERT_FALSE(pending_task_run);
+
+  first_ue_task_done.set();
+  ASSERT_FALSE(pending_task_run);
 }
 
 /// Test creation of multiple DU UEs.
