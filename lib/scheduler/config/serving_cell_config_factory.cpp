@@ -40,7 +40,7 @@ static std::optional<radio_link_monitoring_config> make_default_rlm_config(const
     rlm_params = rlm_helper::rlm_builder_params(rlm_type, l_max);
   }
 
-  span<const nzp_csi_rs_resource> csi_rs_resources;
+  std::vector<nzp_csi_rs_resource> csi_rs_resources;
   if (cell_cfg.init_bwp.csi.has_value()) {
     csi_helper::csi_meas_config_builder_params csi_params =
         config_helpers::make_csi_meas_config_builder_params(cell_cfg);
