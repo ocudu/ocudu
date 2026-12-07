@@ -848,6 +848,20 @@ TEST_F(ntn_configuration_manager_test, t_service_outside_the_sib19_range_is_reje
   EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
 }
 
+TEST_F(ntn_configuration_manager_test, distance_threshold_outside_the_sib19_range_is_rejected)
+{
+  create_manager(make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1}));
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().distance_threshold = 65525 * 50 + 1;
+  EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+
+  req.cells.back().distance_threshold   = 65525 * 50;
+  const ntn_config_update_result result = manager->handle_ntn_config_update(req);
+  EXPECT_TRUE(result.error.empty()) << result.error;
+}
+
 // t_service outlives the updates that do not mention it, so clearing it takes an explicit request.
 TEST_F(ntn_configuration_manager_test, t_service_is_removed_on_request)
 {

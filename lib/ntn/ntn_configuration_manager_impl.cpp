@@ -240,6 +240,9 @@ static constexpr std::chrono::system_clock::time_point min_t_service{std::chrono
 static constexpr std::chrono::system_clock::time_point max_t_service =
     min_t_service + std::chrono::milliseconds(549755813887LL * 10);
 
+/// Largest distanceThresh-r17 in meters, i.e. 65525 steps of 50 m, as per TS 38.331.
+static constexpr unsigned max_distance_threshold_m = 65525 * 50;
+
 /// Returns whether t can be encoded as t-Service-r17 or t-ServiceStart-r18.
 static bool is_valid_t_service(std::chrono::system_clock::time_point t)
 {
@@ -593,6 +596,12 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
     }
     if (cell_req.sat_switch_with_resync and cell_req.remove_sat_switch) {
       return fmt::format("cell={:#x} both sets and removes its satellite switch", cell_req.nr_cgi.nci);
+    }
+    if (cell_req.distance_threshold and *cell_req.distance_threshold > max_distance_threshold_m) {
+      return fmt::format("cell={:#x} has a distance_threshold {} out of range [0, {}] meters",
+                         cell_req.nr_cgi.nci,
+                         *cell_req.distance_threshold,
+                         max_distance_threshold_m);
     }
     if (cell_req.t_service and not is_valid_t_service(*cell_req.t_service)) {
       return fmt::format("cell={:#x} has a t_service outside the range of SIB19", cell_req.nr_cgi.nci);
