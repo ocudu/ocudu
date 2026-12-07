@@ -1286,11 +1286,11 @@ void pdcp_entity_tx::handle_desired_buffer_size_notification(uint32_t desired_bs
   }
   logger.log_debug("Got desired buffer size notification. bs={}", desired_bs);
   desired_buffer_size = desired_bs;
+  target_fwd_st |= target_forwarding_st::desired_bs_rx;
 
   if (!target_forwarding) {
     return;
   }
-  target_fwd_st |= target_forwarding_st::desired_bs_rx;
   if (has_all(target_fwd_st, target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx)) {
     /// Now that we have the state set correctly, we can flush the forward buffer.
     while (not forward_buffer.empty()) {
