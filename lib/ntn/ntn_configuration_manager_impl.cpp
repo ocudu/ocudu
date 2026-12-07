@@ -228,6 +228,13 @@ static void add_satellite_refs(const ntn_cell_config_update_info& update, std::s
 }
 
 /// Returns the start slot of the next SI window for the given SI scheduling info, strictly after cur_sl.
+/// Range of cellSpecificKoffset-r17, as per TS 38.331. The field counts slots of 15 kHz, i.e. milliseconds.
+static constexpr std::chrono::milliseconds min_cell_specific_koffset{1};
+static constexpr std::chrono::milliseconds max_cell_specific_koffset{1023};
+/// Range of kmac-r17, as per TS 38.331. The field counts slots of 15 kHz, i.e. milliseconds.
+static constexpr std::chrono::milliseconds min_k_mac{1};
+static constexpr std::chrono::milliseconds max_k_mac{512};
+
 /// Returns whether seconds is a value of ntn-UlSyncValidityDuration-r17, as per TS 38.331.
 static bool is_valid_ul_sync_validity_dur(unsigned seconds)
 {
@@ -259,6 +266,17 @@ static std::string check_ntn_params(const ntn_config& cfg, std::string_view what
 {
   if (cfg.ntn_ul_sync_validity_dur and not is_valid_ul_sync_validity_dur(*cfg.ntn_ul_sync_validity_dur)) {
     return fmt::format("{} has an invalid ntn_ul_sync_validity_dur {}", what, *cfg.ntn_ul_sync_validity_dur);
+  }
+  if (cfg.cell_specific_koffset and (*cfg.cell_specific_koffset < min_cell_specific_koffset or
+                                     *cfg.cell_specific_koffset > max_cell_specific_koffset)) {
+    return fmt::format("{} has a cell_specific_koffset {} out of range [{}, {}]",
+                       what,
+                       *cfg.cell_specific_koffset,
+                       min_cell_specific_koffset,
+                       max_cell_specific_koffset);
+  }
+  if (cfg.k_mac and (*cfg.k_mac < min_k_mac or *cfg.k_mac > max_k_mac)) {
+    return fmt::format("{} has a k_mac {} out of range [{}, {}]", what, *cfg.k_mac, min_k_mac, max_k_mac);
   }
   return {};
 }

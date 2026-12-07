@@ -793,6 +793,36 @@ TEST_F(ntn_configuration_manager_test, ul_sync_validity_duration_outside_the_spe
   EXPECT_TRUE(result.error.empty()) << result.error;
 }
 
+TEST_F(ntn_configuration_manager_test, koffset_and_k_mac_outside_the_spec_range_are_rejected)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  add_second_satellite(cfg);
+  create_manager(cfg);
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().t_service     = t0 + std::chrono::seconds(10);
+  ntn_sat_switch_update_info& sw = req.cells.back().sat_switch_with_resync.emplace();
+  sw.satellite_idx               = 1;
+
+  sw.ntn_cfg.cell_specific_koffset = std::chrono::milliseconds(0);
+  EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+  sw.ntn_cfg.cell_specific_koffset = std::chrono::milliseconds(1024);
+  EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+  sw.ntn_cfg.cell_specific_koffset = std::chrono::milliseconds(1023);
+  sw.ntn_cfg.k_mac                 = std::chrono::milliseconds(513);
+  EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+
+  ntn_config_update_info ncell;
+  ncell.cells.push_back(make_cell_update());
+  ncell.cells.back().ncells.emplace().emplace_back().ntn_cfg.emplace().k_mac = std::chrono::milliseconds(0);
+  EXPECT_FALSE(manager->handle_ntn_config_update(ncell).error.empty());
+
+  sw.ntn_cfg.k_mac                      = std::chrono::milliseconds(512);
+  const ntn_config_update_result result = manager->handle_ntn_config_update(req);
+  EXPECT_TRUE(result.error.empty()) << result.error;
+}
+
 // t_service outlives the updates that do not mention it, so clearing it takes an explicit request.
 TEST_F(ntn_configuration_manager_test, t_service_is_removed_on_request)
 {
