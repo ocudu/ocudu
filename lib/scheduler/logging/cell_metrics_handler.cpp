@@ -94,9 +94,39 @@ void cell_metrics_handler::handle_slice_removal(ran_slice_id_t slice_id)
   // The capacity of the list is reserved, so slices removed beyond it in a report period are not reported.
   const slice_metric_context& s = slices[slice_id];
   if (removed_slices.size() < removed_slices.capacity()) {
-    removed_slices.push_back({slice_id.value(), s.member, s.tot_pdsch_prbs_used, s.tot_pusch_prbs_used});
+    removed_slices.push_back(s.report());
   }
   slices.erase(slice_id);
+}
+
+void cell_metrics_handler::handle_slice_active_ues(ran_slice_id_t slice_id, unsigned nof_dl_ues, unsigned nof_ul_ues)
+{
+  if (not enabled() or not slices.contains(slice_id)) {
+    return;
+  }
+
+  slice_metric_context& s = slices[slice_id];
+  s.nof_active_ues_dl_sum += nof_dl_ues;
+  s.nof_active_ues_ul_sum += nof_ul_ues;
+  ++s.nof_active_ue_samples;
+  s.max_active_ues_dl = std::max(s.max_active_ues_dl, nof_dl_ues);
+  s.max_active_ues_ul = std::max(s.max_active_ues_ul, nof_ul_ues);
+}
+
+scheduler_slice_metrics cell_metrics_handler::slice_metric_context::report() const
+{
+  scheduler_slice_metrics r;
+  r.slice_id            = slice_id.value();
+  r.member              = member;
+  r.tot_pdsch_prbs_used = tot_pdsch_prbs_used;
+  r.tot_pusch_prbs_used = tot_pusch_prbs_used;
+  r.max_active_ues_dl   = max_active_ues_dl;
+  r.max_active_ues_ul   = max_active_ues_ul;
+  if (nof_active_ue_samples > 0) {
+    r.mean_active_ues_dl = static_cast<float>(nof_active_ues_dl_sum) / nof_active_ue_samples;
+    r.mean_active_ues_ul = static_cast<float>(nof_active_ues_ul_sum) / nof_active_ue_samples;
+  }
+  return r;
 }
 
 cell_metrics_handler::slice_metric_context* cell_metrics_handler::find_slice(std::optional<uint8_t> ran_slice_id)
@@ -489,9 +519,14 @@ void cell_metrics_handler::report_metrics()
   }
   next_report->events.swap(pending_events);
   for (slice_metric_context& s : slices) {
-    next_report->slice_metrics.push_back({s.slice_id.value(), s.member, s.tot_pdsch_prbs_used, s.tot_pusch_prbs_used});
-    s.tot_pdsch_prbs_used = 0;
-    s.tot_pusch_prbs_used = 0;
+    next_report->slice_metrics.push_back(s.report());
+    s.tot_pdsch_prbs_used   = 0;
+    s.tot_pusch_prbs_used   = 0;
+    s.nof_active_ues_dl_sum = 0;
+    s.nof_active_ues_ul_sum = 0;
+    s.nof_active_ue_samples = 0;
+    s.max_active_ues_dl     = 0;
+    s.max_active_ues_ul     = 0;
   }
   next_report->slice_metrics.insert(next_report->slice_metrics.end(), removed_slices.begin(), removed_slices.end());
   removed_slices.clear();

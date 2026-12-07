@@ -187,6 +187,9 @@ cell_harq_repository<IsDl>::cell_harq_repository(unsigned                max_nof
 {
   ues.resize(max_nof_ue_indexes);
 
+  // Reserved in advance, so that the first use of a RAN slice does not allocate.
+  slice_ues_with_harq.reserve(MAX_NOF_RAN_SLICE_IDS);
+
   harq_timeout_wheel.resize(
       get_allocator_ring_size_gt_min(max_ack_wait_timeout + get_max_slot_ul_alloc_delay(ntn_ul_alloc_delay_slots_)));
 }
@@ -427,6 +430,37 @@ void cell_harq_repository<IsDl>::dealloc_harq(harq_type& h)
   if (not ue_harq_entity.reuse_blocked.test(h.h_id)) {
     ue_harq_entity.free_harqs.set(h.h_id);
   }
+
+  if (h.prev_tx_params.slice_id.has_value()) {
+    update_slice_ue(h.ue_idx, *h.prev_tx_params.slice_id);
+  }
+}
+
+/// Whether a HARQ process is in use and its transmission was sized for a RAN slice. The processes in feedback-disabled
+/// or mode B are left out, as they get no ACK.
+template <typename HarqProcess>
+static bool is_in_use_for_slice(const HarqProcess& h, ran_slice_id_t slice_id)
+{
+  return h.status != harq_state_t::empty and h.mode == harq_mode_t::normal and h.prev_tx_params.slice_id == slice_id;
+}
+
+template <bool IsDl>
+void cell_harq_repository<IsDl>::update_slice_ue(du_ue_index_t    ue_idx,
+                                                 ran_slice_id_t   slice_id,
+                                                 const harq_type* in_use_harq)
+{
+  const auto& ue_harqs = ues[ue_idx]->harqs;
+  const bool  in_use   = (in_use_harq != nullptr and is_in_use_for_slice(*in_use_harq, slice_id)) or
+                      std::any_of(ue_harqs.begin(), ue_harqs.end(), [slice_id](const harq_type& h) {
+                        return is_in_use_for_slice(h, slice_id);
+                      });
+  if (slice_id.value() >= slice_ues_with_harq.size()) {
+    if (not in_use) {
+      return;
+    }
+    slice_ues_with_harq.resize(slice_id.value() + 1, bounded_bitset<MAX_NOF_DU_UES>(ues.size()));
+  }
+  slice_ues_with_harq[slice_id.value()].set(ue_idx, in_use);
 }
 
 template <bool IsDl>
@@ -746,6 +780,13 @@ bool cell_harq_manager::contains(du_ue_index_t ue_idx) const
   return ue_idx < dl.ues.size() and dl.ues[ue_idx] != nullptr;
 }
 
+const bounded_bitset<MAX_NOF_DU_UES>& cell_harq_manager::ues_with_harq_in_use(ran_slice_id_t slice_id, bool is_dl) const
+{
+  static const bounded_bitset<MAX_NOF_DU_UES> no_ues;
+  const auto&                                 slice_ues = is_dl ? dl.slice_ues_with_harq : ul.slice_ues_with_harq;
+  return slice_id.value() < slice_ues.size() ? slice_ues[slice_id.value()] : no_ues;
+}
+
 dl_harq_pending_retx_list cell_harq_manager::pending_dl_retxs()
 {
   return dl_harq_pending_retx_list{dl};
@@ -923,6 +964,10 @@ void dl_harq_process_handle::save_grant_params(const dl_harq_alloc_context& ctx,
   prev_params.rbs         = pdsch.rbs;
   prev_params.nof_symbols = pdsch.symbols.length();
   prev_params.dmrs_ports  = pdsch.dmrs.dmrs_ports;
+
+  if (impl->nof_retxs == 0 and ctx.slice_id.has_value()) {
+    harq_repo->update_slice_ue(impl->ue_idx, *ctx.slice_id, impl);
+  }
 }
 
 bool ul_harq_process_handle::new_retx(slot_point pusch_slot, uint8_t nof_repetitions)
@@ -968,6 +1013,9 @@ void ul_harq_process_handle::save_grant_params(const ul_harq_alloc_context& ctx,
     prev_tx_params.slice_id                         = ctx.slice_id;
     prev_tx_params.nof_dmrs_cdm_groups_without_data = pusch.dmrs.num_dmrs_cdm_grps_no_data;
     prev_tx_params.is_rach_less_ho                  = ctx.is_rach_less_ho;
+    if (ctx.slice_id.has_value()) {
+      harq_repo->update_slice_ue(impl->ue_idx, *ctx.slice_id, impl);
+    }
   } else {
     ocudu_assert(ctx.dci_cfg_type == prev_tx_params.dci_cfg_type,
                  "DCI format and RNTI type cannot change during HARQ retxs");

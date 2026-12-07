@@ -116,6 +116,23 @@ protected:
     h_ul->save_grant_params(ctxt, pusch);
   }
 
+  /// Allocates a DL HARQ of the UE for a RAN slice, as if a PDSCH had been scheduled and its ACK was not received yet.
+  void allocate_dl_harq(du_ue_index_t ue_idx, ran_slice_id_t slice_id)
+  {
+    auto h_dl = ue_db[ue_idx].get_pcell().harqs.alloc_dl_harq(next_slot, next_slot, 4, 4, 0);
+    report_fatal_error_if_not(h_dl.has_value(), "No DL HARQ process available");
+    dl_harq_alloc_context ctxt{dci_dl_rnti_config_type::c_rnti_f1_0};
+    ctxt.slice_id = slice_id;
+    dl_msg_alloc pdsch{};
+    pdsch.pdsch_cfg.rnti    = to_rnti(0x4601 + ue_idx);
+    pdsch.pdsch_cfg.harq_id = h_dl->id();
+    pdsch.pdsch_cfg.rbs     = vrb_interval{0, 10};
+    pdsch.pdsch_cfg.codewords.resize(1);
+    pdsch.pdsch_cfg.codewords[0].tb_size_bytes = units::bytes{500};
+    pdsch.tb_list.push_back(dl_msg_tb_info{});
+    h_dl->save_grant_params(ctxt, pdsch);
+  }
+
   ocudulog::basic_logger&                 logger = ocudulog::fetch_basic_logger("TEST");
   const scheduler_expert_config           expert_cfg;
   test_helpers::test_sched_config_manager test_cfg;
@@ -445,4 +462,27 @@ TEST_F(slice_ue_repository_test, an_unrestricted_grant_keeps_the_minimum_an_sr_e
   EXPECT_EQ(units::bytes{selection.pending_bytes}, u.pending_ul_newtx_bytes());
   EXPECT_GT(selection.pending_bytes, ue_db[ue_idx].logical_channels().ul_pending_bytes(SRB_RAN_SLICE_ID))
       << "the grant was cut down to the bytes the slice holds";
+}
+
+TEST_F(slice_ue_repository_test, ues_with_data_pending_or_a_harq_in_use_are_active_in_the_slice)
+{
+  const slice_ue_repository& drb_slice = *slices[DEFAULT_DRB_RAN_SLICE_ID.value()];
+  for (unsigned i = 0; i != 5; ++i) {
+    add_ue(to_du_ue_index(i));
+  }
+
+  // UE0 has DL and UL data pending. UE1 has DL data in a HARQ, and UE2 UL data in a HARQ, with nothing pending. The
+  // HARQs of UE3 are for another slice, and UE4 has nothing.
+  ue_db[to_du_ue_index(0)].handle_dl_buffer_state_indication(LCID_MIN_DRB, 1000);
+  ue_db[to_du_ue_index(0)].handle_bsr_indication(
+      create_short_bsr(to_du_ue_index(0), ul_bsr_lcg_report_list{{lcg_id_t{1}, 1000}}));
+  allocate_dl_harq(to_du_ue_index(1), DEFAULT_DRB_RAN_SLICE_ID);
+  allocate_ul_harq_bytes(to_du_ue_index(2), units::bytes{500}, DEFAULT_DRB_RAN_SLICE_ID);
+  allocate_dl_harq(to_du_ue_index(3), ran_slice_id_t{2});
+  allocate_ul_harq_bytes(to_du_ue_index(3), units::bytes{500}, ran_slice_id_t{2});
+
+  ASSERT_EQ(drb_slice.nof_active_ues(true), 2);
+  ASSERT_EQ(drb_slice.nof_active_ues(false), 2);
+  ASSERT_EQ(slices[2]->nof_active_ues(true), 1);
+  ASSERT_EQ(slices[2]->nof_active_ues(false), 1);
 }

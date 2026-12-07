@@ -100,6 +100,20 @@ static units::bytes sum_allocated_ul_harq_bytes(const ue& u, std::optional<ran_s
   return bytes_in_harqs;
 }
 
+unsigned slice_ue_repository::nof_active_ues(bool is_dl) const
+{
+  bounded_bitset<MAX_NOF_DU_UES>        active_ues = get_ues_with_pending_newtx_data(is_dl);
+  const bounded_bitset<MAX_NOF_DU_UES>& ues_with_harq =
+      ues.get_cell_harqs(cell_index).ues_with_harq_in_use(slice_id, is_dl);
+  // The UEs with a HARQ process in use that have no data pending are counted too.
+  if (not ues_with_harq.empty()) {
+    // The HARQ bitset spans all the UE indexes of the cell, so this never truncates.
+    active_ues.resize(ues_with_harq.size());
+    active_ues |= ues_with_harq;
+  }
+  return active_ues.count();
+}
+
 units::bytes slice_ue::pending_ul_newtx_bytes() const
 {
   return get_newtx_bytes(units::bytes{u.logical_channels().ul_pending_bytes(slice_id)});

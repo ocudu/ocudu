@@ -6,6 +6,7 @@
 #pragma once
 
 #include "../slicing/ran_slice_id.h"
+#include "ocudu/adt/bounded_bitset.h"
 #include "ocudu/adt/fixed_bitset.h"
 #include "ocudu/adt/intrusive_list.h"
 #include "ocudu/ocudulog/ocudulog.h"
@@ -257,6 +258,14 @@ struct cell_harq_repository {
 
   slot_point last_sl_ind;
 
+  /// \brief UEs that have a HARQ process in use, whose transmission was sized for a RAN slice, indexed by RAN slice id.
+  ///
+  /// A process is in use from its transmission until its ACK, or until its last retransmission is dropped. Processes
+  /// in feedback-disabled or mode B get no ACK, so they are left out. It is updated when a process starts a
+  /// transmission and when it is released, so that the number of UEs of a slice with a process in use is known without
+  /// visiting the UEs.
+  std::vector<bounded_bitset<MAX_NOF_DU_UES>> slice_ues_with_harq;
+
   // Note: Declared before the list of UEs, as the entities handed out to the UEs belong to it.
   ue_entity_pool_type                                            ue_entity_pool;
   std::vector<ue_entity_pool_ptr>                                ues;
@@ -315,6 +324,11 @@ struct cell_harq_repository {
   harq_type*         find_ue_harq_in_state(du_ue_index_t ue_idx, harq_utils::harq_state_t state);
   const harq_type*   find_ue_harq_in_state(du_ue_index_t ue_idx, harq_utils::harq_state_t state) const;
   bool               is_ntn_harq_mode_b_enabled() const;
+  /// \brief Updates whether a UE has a process in use that was sized for a RAN slice, in \c slice_ues_with_harq.
+  ///
+  /// \param[in] in_use_harq Process that is known to be in use for the slice (the one that just started a
+  /// transmission), which saves looking at the other processes of the UE. Left null on a release.
+  void update_slice_ue(du_ue_index_t ue_idx, ran_slice_id_t slice_id, const harq_type* in_use_harq = nullptr);
 };
 
 template <bool IsDl>
@@ -622,6 +636,12 @@ public:
 
   /// Checks whether a UE with the provided ue index exists.
   bool contains(du_ue_index_t ue_idx) const;
+
+  /// \brief Retrieves the UEs that have a DL (or UL) HARQ process in use whose transmission was sized for a RAN slice.
+  ///
+  /// A process is in use from its transmission until its ACK, or until its last retransmission is dropped. Processes
+  /// in feedback-disabled or mode B are left out, as they get no ACK.
+  const bounded_bitset<MAX_NOF_DU_UES>& ues_with_harq_in_use(ran_slice_id_t slice_id, bool is_dl) const;
 
   /// Retrieve list of HARQ processes with pending retxs.
   dl_harq_pending_retx_list pending_dl_retxs();

@@ -412,6 +412,56 @@ TEST_F(multi_slice_dedicated_ul_rbs_test, prbs_used_are_reported_for_each_config
   ASSERT_EQ(slices_ul, ue_75->tot_pusch_prbs_used + ue_25->tot_pusch_prbs_used);
 }
 
+// Tests that the mean and the maximum number of UEs with data pending are reported per slice, for DL and UL separately,
+// and that the SRBs are not counted.
+TEST_F(multi_slice_dedicated_ul_rbs_test, mean_and_max_active_ues_are_reported_for_each_configured_slice)
+{
+  // UE0 in the 75% slice (sst=1,sd=1) has DL and UL data. UE1 in the 25% slice (sst=2,sd=42) has DL data only.
+  rnti_t rnti_75 = this->add_ue_to_slice(0, nssai_75());
+  this->add_ue_to_slice(1, nssai_25());
+  push_bsr_for_ue(to_du_ue_index(0), rnti_75);
+  this->push_dl_buffer_state(dl_buffer_state_indication_message{to_du_ue_index(0), LCID_MIN_DRB, 10000000});
+  this->push_dl_buffer_state(dl_buffer_state_indication_message{to_du_ue_index(1), LCID_MIN_DRB, 10000000});
+  // The SRB data of UE0 is in a slice that is not counted.
+  this->push_dl_buffer_state(dl_buffer_state_indication_message{to_du_ue_index(0), LCID_SRB1, 10000000});
+
+  for (unsigned i = 0; i != 500; ++i) {
+    run_slot();
+  }
+  this->request_metrics_on_next_slot();
+  run_slot();
+  ASSERT_TRUE(this->last_metrics().has_value());
+  const scheduler_cell_metrics& metrics = *this->last_metrics();
+
+  auto find_slice = [&metrics](const std::optional<rrm_policy_member>& member) {
+    return std::find_if(metrics.slice_metrics.begin(),
+                        metrics.slice_metrics.end(),
+                        [&member](const scheduler_slice_metrics& s) { return s.member == member; });
+  };
+  auto slice_75 = find_slice(get_rrm_policy(1, 1));
+  auto slice_25 = find_slice(get_rrm_policy(2, 42));
+  auto srb      = std::find_if(metrics.slice_metrics.begin(),
+                          metrics.slice_metrics.end(),
+                          [](const scheduler_slice_metrics& s) { return s.slice_id == 0; });
+  ASSERT_NE(slice_75, metrics.slice_metrics.end());
+  ASSERT_NE(slice_25, metrics.slice_metrics.end());
+  ASSERT_NE(srb, metrics.slice_metrics.end());
+
+  // The buffers are not drained in the test, so the UEs have data pending in every slot.
+  ASSERT_NEAR(slice_75->mean_active_ues_dl, 1.0F, 0.05F);
+  ASSERT_NEAR(slice_75->mean_active_ues_ul, 1.0F, 0.05F);
+  ASSERT_NEAR(slice_25->mean_active_ues_dl, 1.0F, 0.05F);
+  ASSERT_EQ(slice_25->mean_active_ues_ul, 0.0F);
+  ASSERT_EQ(srb->mean_active_ues_dl, 0.0F);
+  ASSERT_EQ(srb->mean_active_ues_ul, 0.0F);
+  ASSERT_EQ(slice_75->max_active_ues_dl, 1);
+  ASSERT_EQ(slice_75->max_active_ues_ul, 1);
+  ASSERT_EQ(slice_25->max_active_ues_dl, 1);
+  ASSERT_EQ(slice_25->max_active_ues_ul, 0);
+  ASSERT_EQ(srb->max_active_ues_dl, 0);
+  ASSERT_EQ(srb->max_active_ues_ul, 0);
+}
+
 // Tests that UL dedicated PRB ratios are respected when two slices together cover 100% of the cell bandwidth.
 // Regression test for: slicing: dedicated UL proportion not following config and DL (issue #383).
 // Slice config mirrors the original bug report:

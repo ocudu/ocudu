@@ -126,6 +126,15 @@ class cell_metrics_handler final : public sched_metrics_ue_configurator
     std::optional<rrm_policy_member> member;
     unsigned                         tot_pdsch_prbs_used = 0;
     unsigned                         tot_pusch_prbs_used = 0;
+    /// Sums of the UEs with DL and UL data pending over the slots sampled in this report period.
+    unsigned nof_active_ues_dl_sum = 0;
+    unsigned nof_active_ues_ul_sum = 0;
+    unsigned nof_active_ue_samples = 0;
+    unsigned max_active_ues_dl     = 0;
+    unsigned max_active_ues_ul     = 0;
+
+    /// Returns the metrics of the slice since the last report.
+    scheduler_slice_metrics report() const;
   };
 
   /// Counters for scheduler cell metrics that get reset on every report.
@@ -230,6 +239,9 @@ public:
 
   /// \brief Register the removal of a RAN slice. Its metrics since the last report are reported with the next one.
   void handle_slice_removal(ran_slice_id_t slice_id);
+
+  /// Samples the number of UEs of the cell with data pending in a RAN slice, in one slot.
+  void handle_slice_active_ues(ran_slice_id_t slice_id, unsigned nof_dl_ues, unsigned nof_ul_ues);
 
   /// \brief Register UE reconfiguration.
   void handle_ue_reconfiguration(du_ue_index_t ue_index) override;

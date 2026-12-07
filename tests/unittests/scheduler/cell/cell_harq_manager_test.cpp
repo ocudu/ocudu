@@ -339,6 +339,110 @@ TEST_F(single_harq_process_test, negative_ack_sets_harq_to_pending_retx)
   ASSERT_TRUE(h_ul.has_pending_retx());
 }
 
+TEST_F(single_harq_process_test, harq_in_use_is_reported_for_the_slice_it_was_sized_for)
+{
+  const ran_slice_id_t slice{1};
+  const ran_slice_id_t other_slice{2};
+
+  // The transmissions of the fixture name no slice.
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(slice, true).any());
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(slice, false).any());
+
+  dl_harq_alloc_context dl_ctxt{dci_dl_rnti_config_type::c_rnti_f1_0};
+  dl_ctxt.slice_id = slice;
+  h_dl.save_grant_params(dl_ctxt, ue_pdsch);
+  ul_harq_alloc_context ul_ctxt{dci_ul_rnti_config_type::c_rnti_f0_0};
+  ul_ctxt.slice_id = slice;
+  h_ul.save_grant_params(ul_ctxt, pusch_info);
+
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, true).test(ue_index));
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, false).test(ue_index));
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(other_slice, true).any());
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(other_slice, false).any());
+
+  // A process waiting for a retransmission is still in use.
+  ASSERT_TRUE(h_dl.dl_ack_info(mac_harq_ack_report_status::nack, 5));
+  ASSERT_TRUE(h_dl.has_pending_retx());
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, true).test(ue_index));
+  h_ul.ul_crc_info(false);
+  ASSERT_TRUE(h_ul.has_pending_retx());
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, false).test(ue_index));
+}
+
+TEST_F(single_harq_process_test, harq_is_no_longer_in_use_once_it_is_acked)
+{
+  const ran_slice_id_t  slice{1};
+  dl_harq_alloc_context dl_ctxt{dci_dl_rnti_config_type::c_rnti_f1_0};
+  dl_ctxt.slice_id = slice;
+  h_dl.save_grant_params(dl_ctxt, ue_pdsch);
+  ul_harq_alloc_context ul_ctxt{dci_ul_rnti_config_type::c_rnti_f0_0};
+  ul_ctxt.slice_id = slice;
+  h_ul.save_grant_params(ul_ctxt, pusch_info);
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, true).test(ue_index));
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, false).test(ue_index));
+
+  ASSERT_TRUE(h_dl.dl_ack_info(mac_harq_ack_report_status::ack, 5));
+  ASSERT_TRUE(h_ul.ul_crc_info(true).has_value());
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(slice, true).test(ue_index));
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(slice, false).test(ue_index));
+}
+
+TEST_F(single_harq_process_test, ue_stays_in_use_in_the_slice_until_its_last_harq_of_the_slice_is_released)
+{
+  const ran_slice_id_t  slice{1};
+  dl_harq_alloc_context dl_ctxt{dci_dl_rnti_config_type::c_rnti_f1_0};
+  dl_ctxt.slice_id = slice;
+  h_dl.save_grant_params(dl_ctxt, ue_pdsch);
+  ul_harq_alloc_context ul_ctxt{dci_ul_rnti_config_type::c_rnti_f0_0};
+  ul_ctxt.slice_id = slice;
+  h_ul.save_grant_params(ul_ctxt, pusch_info);
+
+  // A second process of the same UE, for the same slice.
+  dl_harq_process_handle h_dl2{harq_ent.alloc_dl_harq(current_slot, current_slot, k1, max_retxs, 1).value()};
+  dl_msg_alloc           ue_pdsch2 = ue_pdsch;
+  ue_pdsch2.pdsch_cfg.harq_id      = h_dl2.id();
+  h_dl2.save_grant_params(dl_ctxt, ue_pdsch2);
+  ul_harq_process_handle h_ul2{harq_ent.alloc_ul_harq(current_slot, current_slot + k2, max_retxs).value()};
+  pusch_information      pusch_info2 = pusch_info;
+  pusch_info2.harq_id                = h_ul2.id();
+  h_ul2.save_grant_params(ul_ctxt, pusch_info2);
+
+  // The first process is released, and the UE still has the second one in use.
+  ASSERT_TRUE(h_dl.dl_ack_info(mac_harq_ack_report_status::ack, 5));
+  ASSERT_TRUE(h_ul.ul_crc_info(true).has_value());
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, true).test(ue_index));
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, false).test(ue_index));
+
+  ASSERT_TRUE(h_dl2.dl_ack_info(mac_harq_ack_report_status::ack, 5));
+  ASSERT_TRUE(h_ul2.ul_crc_info(true).has_value());
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(slice, true).test(ue_index));
+  ASSERT_FALSE(cell_harqs.ues_with_harq_in_use(slice, false).test(ue_index));
+}
+
+TEST_F(single_ntn_ue_ul_harq_mode_b_process_test, ul_harq_in_mode_b_is_not_in_use_for_its_slice)
+{
+  const ran_slice_id_t  slice{1};
+  ul_harq_alloc_context ul_ctxt{dci_ul_rnti_config_type::c_rnti_f0_0};
+  ul_ctxt.slice_id = slice;
+  h_ul.save_grant_params(ul_ctxt, pusch_info);
+
+  // The process gets no ACK, so it does not make any UE active in the slice.
+  ASSERT_TRUE(h_ul.is_waiting_ack());
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, false).none());
+}
+
+TEST_F(single_ntn_ue_harq_dl_feedback_disabled_process_test, dl_harq_without_feedback_is_not_in_use_for_its_slice)
+{
+  const ran_slice_id_t  slice{1};
+  dl_harq_alloc_context dl_ctxt{dci_dl_rnti_config_type::c_rnti_f1_0};
+  dl_ctxt.slice_id = slice;
+  h_dl.save_grant_params(dl_ctxt, ue_pdsch);
+
+  // The process gets no ACK, so it does not make any UE active in the slice.
+  ASSERT_TRUE(h_dl.is_waiting_ack());
+  ASSERT_TRUE(cell_harqs.ues_with_harq_in_use(slice, true).none());
+}
+
 TEST_F(single_harq_process_test, ack_of_empty_harq_is_failure)
 {
   float pucch_snr = 5;

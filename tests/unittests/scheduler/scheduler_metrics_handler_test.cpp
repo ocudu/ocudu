@@ -431,6 +431,77 @@ TEST_F(scheduler_metrics_handler_tester, when_a_slice_is_removed_then_it_is_repo
   ASSERT_EQ(metrics_notif.last_report.slice_metrics[0].member, other_member);
 }
 
+TEST_F(scheduler_metrics_handler_tester, mean_and_max_active_ues_are_reported_per_slice_and_reset_on_every_report)
+{
+  const rrm_policy_member member{plmn_identity::test_value(), s_nssai_t{slice_service_type{2}}};
+  metrics.handle_slice_creation(ran_slice_id_t{1}, std::nullopt);
+  metrics.handle_slice_creation(ran_slice_id_t{2}, member);
+
+  // Discard first report, as it may have not enough slots.
+  get_next_metric();
+
+  // The slice 1 is sampled in four slots, the slice 2 is never sampled, and the slice 9 does not exist.
+  metrics.handle_slice_active_ues(ran_slice_id_t{1}, 1, 0);
+  metrics.handle_slice_active_ues(ran_slice_id_t{1}, 2, 0);
+  metrics.handle_slice_active_ues(ran_slice_id_t{1}, 3, 0);
+  metrics.handle_slice_active_ues(ran_slice_id_t{1}, 0, 4);
+  metrics.handle_slice_active_ues(ran_slice_id_t{9}, 5, 5);
+
+  this->get_next_metric();
+  const auto& slice_metrics = metrics_notif.last_report.slice_metrics;
+  ASSERT_EQ(slice_metrics.size(), 2);
+  auto find = [&](unsigned id) {
+    return std::find_if(slice_metrics.begin(), slice_metrics.end(), [id](const scheduler_slice_metrics& m) {
+      return m.slice_id == id;
+    });
+  };
+  ASSERT_NE(find(1), slice_metrics.end());
+  ASSERT_NE(find(2), slice_metrics.end());
+  ASSERT_FLOAT_EQ(find(1)->mean_active_ues_dl, 1.5F);
+  ASSERT_FLOAT_EQ(find(1)->mean_active_ues_ul, 1.0F);
+  ASSERT_EQ(find(1)->max_active_ues_dl, 3);
+  ASSERT_EQ(find(1)->max_active_ues_ul, 4);
+  ASSERT_EQ(find(2)->max_active_ues_dl, 0);
+  ASSERT_EQ(find(2)->max_active_ues_ul, 0);
+  ASSERT_FLOAT_EQ(find(2)->mean_active_ues_dl, 0.0F);
+  ASSERT_FLOAT_EQ(find(2)->mean_active_ues_ul, 0.0F);
+
+  // The samples do not carry over to the next report, which averages over its own samples only.
+  metrics.handle_slice_active_ues(ran_slice_id_t{1}, 2, 0);
+  this->get_next_metric();
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics.size(), 2);
+  for (const scheduler_slice_metrics& m : metrics_notif.last_report.slice_metrics) {
+    ASSERT_FLOAT_EQ(m.mean_active_ues_dl, m.slice_id == 1 ? 2.0F : 0.0F);
+    ASSERT_FLOAT_EQ(m.mean_active_ues_ul, 0.0F);
+    ASSERT_EQ(m.max_active_ues_dl, m.slice_id == 1 ? 2 : 0);
+    ASSERT_EQ(m.max_active_ues_ul, 0);
+  }
+}
+
+TEST_F(scheduler_metrics_handler_tester, when_a_slice_is_removed_then_its_mean_and_max_active_ues_are_reported_once)
+{
+  const rrm_policy_member member{plmn_identity::test_value(), s_nssai_t{slice_service_type{2}}};
+  metrics.handle_slice_creation(ran_slice_id_t{2}, member);
+
+  // Discard first report, as it may have not enough slots.
+  get_next_metric();
+
+  metrics.handle_slice_active_ues(ran_slice_id_t{2}, 2, 1);
+  metrics.handle_slice_active_ues(ran_slice_id_t{2}, 4, 0);
+  metrics.handle_slice_removal(ran_slice_id_t{2});
+
+  // Sampling a removed slice has no effect.
+  metrics.handle_slice_active_ues(ran_slice_id_t{2}, 7, 7);
+
+  this->get_next_metric();
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics.size(), 1);
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics[0].member, member);
+  ASSERT_FLOAT_EQ(metrics_notif.last_report.slice_metrics[0].mean_active_ues_dl, 3.0F);
+  ASSERT_FLOAT_EQ(metrics_notif.last_report.slice_metrics[0].mean_active_ues_ul, 0.5F);
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics[0].max_active_ues_dl, 4);
+  ASSERT_EQ(metrics_notif.last_report.slice_metrics[0].max_active_ues_ul, 1);
+}
+
 TEST_F(scheduler_metrics_handler_tester, compute_bitrate)
 {
   units::bytes dl_tbs{test_rng::uniform_int<unsigned>(1, 1000)};

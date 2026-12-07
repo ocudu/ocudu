@@ -169,6 +169,12 @@ public:
     return ues.get_ues_with_pending_newtx_data(slice_id, cell_index, is_dl);
   }
 
+  /// \brief Counts the UEs of this cell with data available for transmission in this RAN slice.
+  ///
+  /// A UE has data available when it has data pending, or a HARQ process in use whose transmission was sized for the
+  /// slice, as per TS 38.314, Section 4.2.1.3.2 and 4.2.1.3.4.
+  unsigned nof_active_ues(bool is_dl) const;
+
 private:
   /// Adds new UE to the RAN slice.
   bool add_ue(ue& u);

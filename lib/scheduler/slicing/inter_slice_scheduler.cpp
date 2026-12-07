@@ -141,6 +141,16 @@ void inter_slice_scheduler::slot_indication(slot_point slot_tx, const cell_resou
     }
   }
 
+  // Sample the UEs with data pending in each slice. The SRBs are not counted, as the measurement is of DRBs.
+  if (metrics.enabled()) {
+    for (const auto& slice : slices) {
+      if (slice->inst.id != SRB_RAN_SLICE_ID) {
+        metrics.handle_slice_active_ues(
+            slice->inst.id, slice->inst.get_ues().nof_active_ues(true), slice->inst.get_ues().nof_active_ues(false));
+      }
+    }
+  }
+
   // Clear the priority queues.
   dl_prio_queue.clear();
   ul_prio_queue.clear();

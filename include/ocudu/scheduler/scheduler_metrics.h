@@ -116,6 +116,16 @@ struct scheduler_slice_metrics {
   unsigned tot_pdsch_prbs_used = 0;
   /// Total number of PRBs used by the UE PUSCH grants of the slice in the report period.
   unsigned tot_pusch_prbs_used = 0;
+  /// Mean number of UEs of the slice with DL data pending, sampled in every slot, as per TS 28.552, Section 5.1.1.23.1.
+  float mean_active_ues_dl = 0.0f;
+  /// Mean number of UEs of the slice with UL data pending, sampled in every slot, as per TS 28.552, Section 5.1.1.23.3.
+  float mean_active_ues_ul = 0.0f;
+  /// Maximum number of UEs of the slice with DL data pending in a slot of the report period, as per TS 28.552,
+  /// Section 5.1.1.23.2.
+  unsigned max_active_ues_dl = 0;
+  /// Maximum number of UEs of the slice with UL data pending in a slot of the report period, as per TS 28.552,
+  /// Section 5.1.1.23.4.
+  unsigned max_active_ues_ul = 0;
 };
 
 /// \brief Event that occurred in the cell of the scheduler.
