@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
+#include "../support/prach_buffer_test_doubles.h"
 #include "../support/resource_grid_test_doubles.h"
 #include "rx_resource_grid_printer_backend.h"
 #include "upper_phy_rx_results_notifier_test_doubles.h"
@@ -85,9 +86,28 @@ protected:
     ocudulog::basic_logger& logger = ocudulog::fetch_basic_logger("RX_PRINTER_TEST", false);
     logger.set_level(ocudulog::basic_levels::info);
 
-    grid    = shared_rg.get_grid();
-    backend = std::make_unique<rx_resource_grid_printer_backend>(logger, filename, nof_rb, interval<unsigned>(0, 1));
+    grid = shared_rg.get_grid();
+    create_backend({.pusch_on_ko = true});
+  }
+
+  /// Creates the backend with the given triggers, replacing the current one.
+  void create_backend(const rx_symbol_trigger_configuration& triggers)
+  {
+    backend.reset();
+    ocudulog::basic_logger& logger = ocudulog::fetch_basic_logger("RX_PRINTER_TEST", false);
+    backend                        = std::make_unique<rx_resource_grid_printer_backend>(
+        logger, filename, nof_rb, interval<unsigned>(0, 1), triggers);
     backend->on_new_sector(0, std::make_unique<upper_phy_rx_results_notifier_spy>());
+  }
+
+  /// Gets a PRACH buffer from a single-buffer pool.
+  shared_prach_buffer get_prach_buffer()
+  {
+    if (prach_pool == nullptr) {
+      prach_buffers.push_back(std::make_unique<prach_buffer_spy>());
+      prach_pool = std::make_unique<prach_buffer_pool>(prach_buffers);
+    }
+    return prach_pool->get();
   }
 
   void TearDown() override
@@ -123,6 +143,8 @@ protected:
   resource_grid_spy                                 rg{reader, writer};
   shared_resource_grid_spy                          shared_rg{rg};
   shared_resource_grid                              grid;
+  std::vector<std::unique_ptr<prach_buffer>>        prach_buffers;
+  std::unique_ptr<prach_buffer_pool>                prach_pool;
   std::unique_ptr<rx_resource_grid_printer_backend> backend;
 };
 
@@ -197,4 +219,84 @@ TEST_F(RxResourceGridPrinterBackendFixture, PendingTriggerOfOtherIndexIsKept)
   buffer_grid(test_slot);
 
   ASSERT_EQ(stop_and_count_written_grids(), 1);
+}
+
+/// Catches grids held by the backend when no trigger can write them, which keeps their uplink processors busy.
+TEST_F(RxResourceGridPrinterBackendFixture, GridIsNotBufferedWithoutGridTriggers)
+{
+  create_backend({.prach_threshold_rssi_dB = -200});
+
+  buffer_grid(test_slot);
+  ASSERT_EQ(shared_rg.get_ref_count(), 1);
+
+  trigger(test_slot);
+  ASSERT_EQ(stop_and_count_written_grids(), 0);
+}
+
+/// Catches PRACH buffers held by the backend when no trigger can write them, which takes them from the PRACH pool.
+TEST_F(RxResourceGridPrinterBackendFixture, PrachBufferIsNotBufferedWithoutPrachTrigger)
+{
+  shared_prach_buffer prach = get_prach_buffer();
+  backend->handle_rx_prach_window({.slot = test_slot, .sector = 0}, prach.clone());
+
+  ASSERT_TRUE(prach.unique());
+}
+
+/// Catches PRACH buffers not being buffered when the PRACH trigger is enabled.
+TEST_F(RxResourceGridPrinterBackendFixture, PrachBufferIsBufferedWithPrachTrigger)
+{
+  create_backend({.prach_threshold_rssi_dB = -200});
+
+  shared_prach_buffer prach = get_prach_buffer();
+  backend->handle_rx_prach_window({.slot = test_slot, .sector = 0}, prach.clone());
+
+  ASSERT_FALSE(prach.unique());
+  backend->stop();
+}
+
+/// Catches print triggers reported as enabled in the default configuration.
+TEST(RxSymbolTriggerConfiguration, DefaultHasNoTrigger)
+{
+  rx_symbol_trigger_configuration triggers;
+
+  ASSERT_FALSE(triggers.has_prach_trigger());
+  ASSERT_FALSE(triggers.has_grid_trigger());
+}
+
+/// Catches a PRACH trigger reported as a grid trigger, or not reported at all.
+TEST(RxSymbolTriggerConfiguration, PrachThresholdIsPrachTrigger)
+{
+  rx_symbol_trigger_configuration triggers = {.prach_threshold_rssi_dB = -60};
+
+  ASSERT_TRUE(triggers.has_prach_trigger());
+  ASSERT_FALSE(triggers.has_grid_trigger());
+}
+
+/// Catches a grid trigger that is not reported, which would leave its grids unbuffered and never written.
+TEST(RxSymbolTriggerConfiguration, EachGridTriggerIsGridTrigger)
+{
+  for (const rx_symbol_trigger_configuration& triggers :
+       {rx_symbol_trigger_configuration{.pusch_on_ko = true},
+        rx_symbol_trigger_configuration{.pusch_threshold_sinr_dB = 10},
+        rx_symbol_trigger_configuration{.pusch_threshold_iter = 3},
+        rx_symbol_trigger_configuration{.pucch_on_ko = true},
+        rx_symbol_trigger_configuration{.pucch_threshold_sinr_dB = 10},
+        rx_symbol_trigger_configuration{.srs_threshold_rsrp_dB = -80}}) {
+    ASSERT_TRUE(triggers.has_grid_trigger());
+    ASSERT_FALSE(triggers.has_prach_trigger());
+  }
+}
+
+/// Catches NaN thresholds reported as enabled triggers, since the result notifier never fires them.
+TEST(RxSymbolTriggerConfiguration, NanThresholdIsNoTrigger)
+{
+  constexpr float                 nan      = std::numeric_limits<float>::quiet_NaN();
+  rx_symbol_trigger_configuration triggers = {.prach_threshold_rssi_dB = nan,
+                                              .pusch_threshold_sinr_dB = nan,
+                                              .pusch_threshold_iter    = nan,
+                                              .pucch_threshold_sinr_dB = nan,
+                                              .srs_threshold_rsrp_dB   = nan};
+
+  ASSERT_FALSE(triggers.has_prach_trigger());
+  ASSERT_FALSE(triggers.has_grid_trigger());
 }

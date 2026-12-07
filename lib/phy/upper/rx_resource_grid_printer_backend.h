@@ -10,6 +10,7 @@
 #include "ocudu/phy/support/prach_buffer_context.h"
 #include "ocudu/phy/support/resource_grid_reader.h"
 #include "ocudu/phy/support/shared_resource_grid.h"
+#include "ocudu/phy/upper/rx_symbol_printer_configuration.h"
 #include "ocudu/phy/upper/upper_phy_rx_results_notifier.h"
 #include "ocudu/phy/upper/upper_phy_rx_symbol_handler.h"
 #include "ocudu/ran/cyclic_prefix.h"
@@ -48,11 +49,15 @@ public:
   /// \param[in] filename        Path of the binary output file.
   /// \param[in] nof_rb          Number of resource blocks (determines temporary buffer size).
   /// \param[in] ul_print_ports  Inclusive range of uplink antenna ports to dump.
-  rx_resource_grid_printer_backend(ocudulog::basic_logger& logger_,
-                                   const std::string&      filename,
-                                   unsigned                nof_rb,
-                                   interval<unsigned>      ul_print_ports) :
+  /// \param[in] triggers        Print triggers. Only the resources that a trigger can write are buffered.
+  rx_resource_grid_printer_backend(ocudulog::basic_logger&                logger_,
+                                   const std::string&                     filename,
+                                   unsigned                               nof_rb,
+                                   interval<unsigned>                     ul_print_ports,
+                                   const rx_symbol_trigger_configuration& triggers) :
     logger(logger_),
+    has_grid_trigger(triggers.has_grid_trigger()),
+    has_prach_trigger(triggers.has_prach_trigger()),
     worker(async_worker_name, async_worker_queue_size),
     temp_buffer(nof_rb * NOF_SUBCARRIERS_PER_RB),
     temp_prach_buffer(prach_constants::LONG_SEQUENCE_LENGTH),
@@ -228,7 +233,8 @@ public:
   /// This method is the consumer-facing entry point — it is called by the upper physical layer when the last symbol
   /// of a slot has been received. Only on the final symbol (i.e. when \c symbol equals <em>nof_symbols - 1</em> does it
   /// store a copy of the resource grid in the per-sector, per-slot ring buffer for later writing. The actual file I/O
-  /// is deferred to the task worker and triggered via on_grid_trigger().
+  /// is deferred to the task worker and triggered via on_grid_trigger(). No copy is stored if grid buffering is
+  /// disabled.
   ///
   /// \param context  Context containing sector, slot, and symbol index.
   /// \param grid     Shared resource grid for the received slot.
@@ -240,8 +246,11 @@ public:
       return;
     }
 
-    // Early return if the number of symbols does not reach the configured one or the file is not open.
-    if ((context.symbol != (nof_symbols - 1)) || !file.is_open()) {
+    // Early return if at least one condition is not satisfied:
+    // - a resource grid trigger is configured, since a buffered grid keeps its uplink processor busy;
+    // - the number of symbols reached the last one;
+    // - the file is open.
+    if (!has_grid_trigger || (context.symbol != (nof_symbols - 1)) || !file.is_open()) {
       return;
     }
 
@@ -278,7 +287,7 @@ public:
   /// \brief Buffers a received PRACH window (occasion) for later file writing.
   ///
   /// Stores the PRACH buffer in the per-sector, per-slot ring buffer. The actual file I/O is deferred to the task
-  /// worker and triggered via on_prach_trigger().
+  /// worker and triggered via on_prach_trigger(). The buffer is not stored if the PRACH trigger is disabled.
   ///
   /// \param context  PRACH buffer context containing sector and slot information.
   /// \param buffer   Shared PRACH buffer owned by the caller before this call.
@@ -287,6 +296,12 @@ public:
     // Skip if stop was requested.
     auto token = stop_control.get_token();
     if (token.is_stop_requested()) {
+      return;
+    }
+
+    // A buffered PRACH buffer is not available to the PRACH buffer pool, so PRACH buffers are not buffered when no
+    // trigger can write them.
+    if (!has_prach_trigger) {
       return;
     }
 
@@ -409,6 +424,10 @@ private:
   size_t file_offset = 0;
   /// Logger instance.
   ocudulog::basic_logger& logger;
+  /// Set to true if at least one trigger saves the uplink resource grid.
+  const bool has_grid_trigger;
+  /// Set to true if the PRACH buffer trigger is enabled.
+  const bool has_prach_trigger;
   /// Binary output file stream.
   std::ofstream file;
   /// Background task worker (4 threads) for deferred I/O.

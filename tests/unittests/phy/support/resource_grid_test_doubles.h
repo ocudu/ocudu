@@ -523,6 +523,9 @@ public:
     ocudu_assert(available, "The grid must NOT be reserved.");
     return {*this, ref_count};
   }
+
+  /// Gets the number of scopes in which the grid is active.
+  unsigned get_ref_count() const { return ref_count; }
 };
 
 /// \brief Describes a resource grid dummy used for testing classes that handle resource grids but do not use the

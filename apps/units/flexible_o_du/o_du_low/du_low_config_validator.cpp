@@ -8,6 +8,7 @@
 #include "ocudu/adt/interval.h"
 #include "ocudu/cuda/support/cuda_device.h"
 #include "ocudu/phy/upper/channel_processors/prach/prach_detector_phy_validator.h"
+#include "ocudu/phy/upper/rx_symbol_printer_configuration.h"
 #include <thread>
 
 using namespace ocudu;
@@ -113,6 +114,19 @@ static bool validate_cuda_unit_config(const du_low_unit_cuda_config& config)
 
 static bool validate_log_options(const du_low_unit_logger_config& config, const du_low_prach_validation_config& cell)
 {
+  const du_low_unit_rx_symbol_trigger_config& app_triggers = config.phy_rx_symbol_printer.triggers;
+  rx_symbol_trigger_configuration triggers = {.prach_threshold_rssi_dB = app_triggers.prach_threshold_rssi_dB,
+                                              .pusch_on_ko             = app_triggers.pusch_on_ko,
+                                              .pusch_threshold_sinr_dB = app_triggers.pusch_threshold_sinr_dB,
+                                              .pusch_threshold_iter    = app_triggers.pusch_threshold_iter,
+                                              .pucch_on_ko             = app_triggers.pucch_on_ko,
+                                              .pucch_threshold_sinr_dB = app_triggers.pucch_threshold_sinr_dB,
+                                              .srs_threshold_rsrp_dB   = app_triggers.srs_threshold_rsrp_dB};
+  if (!config.phy_rx_symbol_printer.filename.empty() && !triggers.has_prach_trigger() && !triggers.has_grid_trigger()) {
+    fmt::print("Requested IQ dump without any trigger, enable at least one of the phy_rx_symbols trigger options.\n");
+    return false;
+  }
+
   if (!config.phy_rx_symbol_printer.filename.empty() && config.phy_rx_symbol_printer.port.has_value() &&
       (config.phy_rx_symbol_printer.port.value() >= cell.nof_antennas_ul)) {
     fmt::print("Requested IQ dump from Rx port {}, valid Rx ports are 0-{}.\n",

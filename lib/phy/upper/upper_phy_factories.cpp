@@ -484,7 +484,8 @@ public:
           std::make_shared<rx_resource_grid_printer_backend>(logger,
                                                              factory_config.rx_symbol_printer.filename,
                                                              factory_config.ul_bw_rb,
-                                                             factory_config.rx_symbol_printer.ul_ports);
+                                                             factory_config.rx_symbol_printer.ul_ports,
+                                                             factory_config.rx_symbol_printer.triggers);
 
       rx_symbol_handler_factory = std::make_shared<upper_phy_rx_symbol_handler_printer_decorator_factory>(
           std::move(rx_symbol_handler_factory), backend);

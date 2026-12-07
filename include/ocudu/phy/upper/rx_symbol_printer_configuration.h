@@ -52,6 +52,18 @@ struct rx_symbol_trigger_configuration {
   /// Saves the uplink resource grid in the file when the slot contains SRS and the measured SRS RSRP is above the given
   /// threshold. Set to infinity for disabling this trigger.
   float srs_threshold_rsrp_dB = std::numeric_limits<float>::infinity();
+
+  /// Returns true if the PRACH buffer trigger is enabled.
+  bool has_prach_trigger() const { return prach_threshold_rssi_dB < std::numeric_limits<float>::infinity(); }
+
+  /// Returns true if at least one trigger saves the uplink resource grid.
+  bool has_grid_trigger() const
+  {
+    return pusch_on_ko || pucch_on_ko || (pusch_threshold_sinr_dB > -std::numeric_limits<float>::infinity()) ||
+           (pusch_threshold_iter < std::numeric_limits<float>::infinity()) ||
+           (pucch_threshold_sinr_dB > -std::numeric_limits<float>::infinity()) ||
+           (srs_threshold_rsrp_dB < std::numeric_limits<float>::infinity());
+  }
 };
 
 struct rx_symbol_printer_configuration {
