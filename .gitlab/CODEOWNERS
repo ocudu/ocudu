@@ -35,9 +35,6 @@
 /lib/ocudulog/
 /include/ocudu/ocudulog/
 /tests/*/ocudulog/
-/lib/ocuduvec/
-/include/ocudu/ocuduvec/
-/tests/*/ocuduvec/
 /include/ocudu/adt/
 /tests/*/adt/
 /lib/gateways/
@@ -68,6 +65,9 @@
 /lib/phy/
 /include/ocudu/phy/
 /tests/*/phy/
+/lib/ocuduvec/
+/include/ocudu/ocuduvec/
+/tests/*/ocuduvec/
 
 [HAL][1] @xarteaga @ofontbach
 /lib/hal/
