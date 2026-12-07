@@ -764,6 +764,35 @@ TEST_F(ntn_configuration_manager_test, setting_and_removing_the_same_sat_switch_
   EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
 }
 
+TEST_F(ntn_configuration_manager_test, ul_sync_validity_duration_outside_the_spec_values_is_rejected)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  add_second_satellite(cfg);
+  create_manager(cfg);
+
+  ntn_config_update_info cell;
+  cell.cells.push_back(make_cell_update());
+  cell.cells.back().ntn_ul_sync_validity_duration = 7;
+  EXPECT_FALSE(manager->handle_ntn_config_update(cell).error.empty());
+
+  ntn_config_update_info sat_switch;
+  sat_switch.cells.push_back(make_cell_update());
+  sat_switch.cells.back().t_service   = t0 + std::chrono::seconds(10);
+  ntn_sat_switch_update_info& sw      = sat_switch.cells.back().sat_switch_with_resync.emplace();
+  sw.satellite_idx                    = 1;
+  sw.ntn_cfg.ntn_ul_sync_validity_dur = 100;
+  EXPECT_FALSE(manager->handle_ntn_config_update(sat_switch).error.empty());
+
+  ntn_config_update_info ncell;
+  ncell.cells.push_back(make_cell_update());
+  ncell.cells.back().ncells.emplace().emplace_back().ntn_cfg.emplace().ntn_ul_sync_validity_dur = 0;
+  EXPECT_FALSE(manager->handle_ntn_config_update(ncell).error.empty());
+
+  cell.cells.back().ntn_ul_sync_validity_duration = 900;
+  const ntn_config_update_result result           = manager->handle_ntn_config_update(cell);
+  EXPECT_TRUE(result.error.empty()) << result.error;
+}
+
 // t_service outlives the updates that do not mention it, so clearing it takes an explicit request.
 TEST_F(ntn_configuration_manager_test, t_service_is_removed_on_request)
 {

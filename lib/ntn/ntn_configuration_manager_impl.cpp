@@ -228,6 +228,41 @@ static void add_satellite_refs(const ntn_cell_config_update_info& update, std::s
 }
 
 /// Returns the start slot of the next SI window for the given SI scheduling info, strictly after cur_sl.
+/// Returns whether seconds is a value of ntn-UlSyncValidityDuration-r17, as per TS 38.331.
+static bool is_valid_ul_sync_validity_dur(unsigned seconds)
+{
+  switch (seconds) {
+    case 5:
+    case 10:
+    case 15:
+    case 20:
+    case 25:
+    case 30:
+    case 35:
+    case 40:
+    case 45:
+    case 50:
+    case 55:
+    case 60:
+    case 120:
+    case 180:
+    case 240:
+    case 900:
+      return true;
+    default:
+      return false;
+  }
+}
+
+/// Returns why the NTN parameters cfg of an update are invalid, or an empty string if they are valid.
+static std::string check_ntn_params(const ntn_config& cfg, std::string_view what)
+{
+  if (cfg.ntn_ul_sync_validity_dur and not is_valid_ul_sync_validity_dur(*cfg.ntn_ul_sync_validity_dur)) {
+    return fmt::format("{} has an invalid ntn_ul_sync_validity_dur {}", what, *cfg.ntn_ul_sync_validity_dur);
+  }
+  return {};
+}
+
 static slot_point get_next_si_win_start(const ntn_si_scheduling_info& si_sched, slot_point cur_sl)
 {
   // TS 38.331 (schedulingInfoList2): the SI window starts at slot a = x mod N in the radio frame for which
@@ -514,6 +549,19 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
     if (not is_ntn and cell_req.sat_switch_with_resync) {
       return fmt::format("cell={:#x} is a TN cell and has no satellite switch", cell_req.nr_cgi.nci);
     }
+    if (cell_req.ntn_ul_sync_validity_duration and
+        not is_valid_ul_sync_validity_dur(*cell_req.ntn_ul_sync_validity_duration)) {
+      return fmt::format("cell={:#x} has an invalid ntn_ul_sync_validity_duration {}",
+                         cell_req.nr_cgi.nci,
+                         *cell_req.ntn_ul_sync_validity_duration);
+    }
+    if (cell_req.sat_switch_with_resync) {
+      const std::string error = check_ntn_params(cell_req.sat_switch_with_resync->ntn_cfg,
+                                                 fmt::format("cell={:#x} satellite switch", cell_req.nr_cgi.nci));
+      if (not error.empty()) {
+        return error;
+      }
+    }
     if (cell_req.sat_switch_with_resync and cell_req.remove_sat_switch) {
       return fmt::format("cell={:#x} both sets and removes its satellite switch", cell_req.nr_cgi.nci);
     }
@@ -527,6 +575,13 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
       for (const auto& ncell : *cell_req.ncells) {
         if (not is_ntn and not ncell.satellite_idx) {
           return fmt::format("cell={:#x} is a TN cell, so each neighbour needs a satellite_idx", cell_req.nr_cgi.nci);
+        }
+        if (ncell.ntn_cfg) {
+          const std::string error =
+              check_ntn_params(*ncell.ntn_cfg, fmt::format("cell={:#x} neighbour", cell_req.nr_cgi.nci));
+          if (not error.empty()) {
+            return error;
+          }
         }
       }
     }
