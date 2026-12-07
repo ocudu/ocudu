@@ -14,6 +14,8 @@
 #include <complex>
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
+#include <string>
+#include <thread>
 #include <vector>
 
 using namespace ocudu;
@@ -500,4 +502,104 @@ TEST_F(srs_estimator_kernel_test, an_estimator_holds_a_shape_only_while_a_config
 
   ASSERT_TRUE(outcome.has_value()) << outcome.error();
   EXPECT_EQ(outcome.value(), cuda::srs_estimator_outcome::estimated);
+}
+
+TEST_F(srs_estimator_kernel_test, estimators_on_several_threads_each_report_their_own_result)
+{
+  srs_resource_configuration resource = make_resource(1);
+  std::vector<cf_t>          sequences;
+  std::vector<cbf16_t>       grid = make_grid(resource, 1, 1, sequences);
+
+  // The windowed geometry is the one that captures a graph, and the capture of an estimator is
+  // skipped where another estimator holds the capture. Every estimate reports its own result
+  // whether it ran from a graph or from the kernels launched directly.
+  cuda::srs_estimator_geometry windowed = make_geometry(resource, 1, 1);
+  windowed.correlation_window_size      = 128;
+
+  constexpr unsigned nof_threads   = 4;
+  constexpr unsigned nof_estimates = 8;
+
+  struct record {
+    bool        ok       = false;
+    unsigned    nof_done = 0;
+    float       phase    = 0.0F;
+    std::string error;
+  };
+  std::vector<record>      records(nof_threads);
+  std::vector<std::thread> threads;
+
+  for (unsigned i_thread = 0; i_thread != nof_threads; ++i_thread) {
+    threads.emplace_back([&, i_thread]() {
+      record& rec = records[i_thread];
+
+      cuda::cuda_expected<cuda::cuda_stream> created_stream = cuda::cuda_stream::create();
+      if (!created_stream.has_value()) {
+        rec.error = created_stream.error();
+        return;
+      }
+      cuda::cuda_stream own_stream = std::move(created_stream.value());
+
+      cuda::cuda_expected<cuda::srs_estimator_backend> created = cuda::srs_estimator_backend::create();
+      if (!created.has_value()) {
+        rec.error = created.error();
+        return;
+      }
+      cuda::srs_estimator_backend own_gpu = std::move(created.value());
+
+      if (!own_gpu.configure(windowed, span<const cf_t>(sequences), own_stream).has_value()) {
+        rec.error = "the configuration of the estimator was refused";
+        return;
+      }
+
+      cuda::cuda_expected<cuda::device_vector<cbf16_t>> own_grid = cuda::device_vector<cbf16_t>::create(grid.size());
+      if (!own_grid.has_value()) {
+        rec.error = own_grid.error();
+        return;
+      }
+      // The copy is queued on this thread's own stream rather than taken through the blocking
+      // copy_to_device(), which synchronizes the whole device and is refused while any thread
+      // captures a graph.
+      cuda::cuda_result copied = cuda::copy_to_device_async(own_grid.value(), span<const cbf16_t>(grid), own_stream);
+      if (!copied.has_value()) {
+        rec.error = copied.error();
+        return;
+      }
+      cuda::cuda_result drained = own_stream.synchronize();
+      if (!drained.has_value()) {
+        rec.error = drained.error();
+        return;
+      }
+
+      for (unsigned i_estimate = 0; i_estimate != nof_estimates; ++i_estimate) {
+        cuda::srs_estimator_result                       result;
+        cuda::cuda_expected<cuda::srs_estimator_outcome> outcome =
+            own_gpu.estimate(result, own_grid.value().data(), std::chrono::milliseconds(500), own_stream);
+
+        // An estimate that reports anything but a result leaves its kernels on the stream, and the
+        // grid they read is released where this thread returns.
+        if (!outcome.has_value() || (outcome.value() != cuda::srs_estimator_outcome::estimated)) {
+          static_cast<void>(own_stream.synchronize());
+          rec.error = outcome.has_value() ? "the estimate reported no result" : outcome.error();
+          return;
+        }
+        if (result.measurements.coefficients.empty()) {
+          rec.error = "the estimate carried no coefficient";
+          return;
+        }
+        rec.phase = std::arg(result.measurements.coefficients[0]);
+        ++rec.nof_done;
+      }
+      rec.ok = true;
+    });
+  }
+
+  for (std::thread& worker : threads) {
+    worker.join();
+  }
+
+  for (unsigned i_thread = 0; i_thread != nof_threads; ++i_thread) {
+    EXPECT_TRUE(records[i_thread].ok) << records[i_thread].error;
+    EXPECT_EQ(records[i_thread].nof_done, nof_estimates);
+    EXPECT_NEAR(records[i_thread].phase, std::arg(make_channel_coefficient(0, 0)), 0.05F);
+  }
 }

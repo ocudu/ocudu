@@ -1123,10 +1123,16 @@ srs_estimator_backend::impl::estimate_auto_ta(srs_estimator_backend::impl*    ha
     }
 
     if (!graph_launched) {
-      std::lock_guard<std::mutex> lock(graph_capture_mutex());
       destroy_graph(handle);
-      cudaGraph_t captured_graph = nullptr;
-      if (cudaStreamBeginCapture(native_stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess) {
+
+      // The capture serializes against the captures of the other estimators, and this estimate
+      // carries a deadline that the wait below is bounded by. A capture that another estimator
+      // holds is therefore skipped rather than waited for: this estimate launches its kernels
+      // directly, which is what every estimate does until a graph exists, and the next estimate
+      // of this shape captures again.
+      std::unique_lock<std::mutex> lock(graph_capture_mutex(), std::try_to_lock);
+      cudaGraph_t                  captured_graph = nullptr;
+      if (lock.owns_lock() && cudaStreamBeginCapture(native_stream, cudaStreamCaptureModeThreadLocal) == cudaSuccess) {
         cuda_result launch_status  = launch_fast_auto_ta_operations(handle, d_grid_cbf16, native_stream);
         cudaError_t copy_status    = cudaMemcpyAsync(handle->h_result,
                                                   handle->d_result.data(),
