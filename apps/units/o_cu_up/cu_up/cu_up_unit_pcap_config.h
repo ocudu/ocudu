@@ -22,6 +22,10 @@ struct cu_up_unit_pcap_config {
   struct {
     std::string filename;
     bool        enabled = false;
+  } xnu;
+  struct {
+    std::string filename;
+    bool        enabled = false;
   } e1ap;
 
   /// When using the gNB app, there is no point in instantiating

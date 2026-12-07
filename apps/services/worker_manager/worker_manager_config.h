@@ -111,6 +111,7 @@ struct worker_manager_config {
     bool is_e2ap_enabled = false;
     bool is_ngu_enabled  = false;
     bool is_f1u_enabled  = false;
+    bool is_xnu_enabled  = false;
     bool is_mac_enabled  = false;
     bool is_rlc_enabled  = false;
   };

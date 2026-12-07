@@ -21,6 +21,7 @@ o_cu_up_application_unit_impl::o_cu_up_application_unit_impl(std::string_view ap
 {
   unit_cfg.cu_up_cfg.pcap_cfg.ngu.filename  = fmt::format("/tmp/{}_ngu.pcap", app_name);
   unit_cfg.cu_up_cfg.pcap_cfg.f1u.filename  = fmt::format("/tmp/{}_f1u.pcap", app_name);
+  unit_cfg.cu_up_cfg.pcap_cfg.xnu.filename  = fmt::format("/tmp/{}_xnu.pcap", app_name);
   unit_cfg.cu_up_cfg.pcap_cfg.e1ap.filename = fmt::format("/tmp/{}_e1ap.pcap", app_name);
 }
 

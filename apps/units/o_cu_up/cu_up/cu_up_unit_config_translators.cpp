@@ -148,4 +148,7 @@ void ocudu::fill_cu_up_worker_manager_config(worker_manager_config& config, cons
   if (unit_cfg.pcap_cfg.f1u.enabled) {
     pcap_cfg.is_f1u_enabled = true;
   }
+  if (unit_cfg.pcap_cfg.xnu.enabled) {
+    pcap_cfg.is_xnu_enabled = true;
+  }
 }

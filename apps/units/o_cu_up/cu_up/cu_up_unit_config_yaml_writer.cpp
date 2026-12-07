@@ -101,6 +101,8 @@ static void fill_cu_up_pcap_section(YAML::Node node, const cu_up_unit_pcap_confi
   node["n3_enable"]     = config.ngu.enabled;
   node["f1u_filename"]  = config.f1u.filename;
   node["f1u_enable"]    = config.f1u.enabled;
+  node["xnu_filename"]  = config.xnu.filename;
+  node["xnu_enable"]    = config.xnu.enabled;
   node["e1ap_filename"] = config.e1ap.filename;
   node["e1ap_enable"]   = config.e1ap.enabled;
 }
