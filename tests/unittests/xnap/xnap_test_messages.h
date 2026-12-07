@@ -74,6 +74,12 @@ xnap_message generate_sn_status_transfer(local_xnap_ue_id_t           local_xnap
                                          peer_xnap_ue_id_t            peer_xnap_ue_id,
                                          const std::vector<drb_id_t>& extra_drb_ids = {});
 
+/// Generates a Handover Success naming the CHO candidate cell the UE accessed (TS 38.423 section 8.2.8). The arguments
+/// take the receiving source node's view.
+xnap_message generate_handover_success(local_xnap_ue_id_t         local_xnap_ue_id,
+                                       peer_xnap_ue_id_t          peer_xnap_ue_id,
+                                       const nr_cell_global_id_t& cell);
+
 /// \brief Generate a dummy UE Context Release message.
 xnap_message generate_ue_context_release(local_xnap_ue_id_t local_xnap_ue_id, peer_xnap_ue_id_t peer_xnap_ue_id);
 

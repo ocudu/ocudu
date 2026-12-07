@@ -324,6 +324,24 @@ xnap_message ocudu::ocucp::generate_sn_status_transfer(local_xnap_ue_id_t       
   return xnap_msg;
 }
 
+xnap_message ocudu::ocucp::generate_handover_success(local_xnap_ue_id_t         local_xnap_ue_id,
+                                                     peer_xnap_ue_id_t          peer_xnap_ue_id,
+                                                     const nr_cell_global_id_t& cell)
+{
+  xnap_message xnap_msg;
+
+  xnap_msg.pdu.set_init_msg();
+  xnap_msg.pdu.init_msg().load_info_obj(ASN1_XNAP_ID_HO_SUCCESS);
+
+  auto& ho_success = xnap_msg.pdu.init_msg().value.ho_success();
+
+  ho_success->source_ng_ran_node_ue_xnap_id            = to_underlying(local_xnap_ue_id);
+  ho_success->target_ng_ran_node_ue_xnap_id            = to_underlying(peer_xnap_ue_id);
+  ho_success->requested_target_cell_global_id.set_nr() = cgi_to_asn1(cell);
+
+  return xnap_msg;
+}
+
 xnap_message ocudu::ocucp::generate_ue_context_release(local_xnap_ue_id_t local_xnap_ue_id,
                                                        peer_xnap_ue_id_t  peer_xnap_ue_id)
 {

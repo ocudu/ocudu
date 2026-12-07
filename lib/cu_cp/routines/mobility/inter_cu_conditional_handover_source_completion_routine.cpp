@@ -12,21 +12,21 @@ using namespace ocudu;
 using namespace ocucp;
 
 inter_cu_conditional_handover_source_completion_routine::inter_cu_conditional_handover_source_completion_routine(
-    cu_cp_ue_index_t                  source_ue_index_,
-    const nr_cell_global_id_t&        winner_cgi_,
-    ue_manager&                       ue_mng_,
-    cu_up_processor_repository&       cu_up_db_,
-    xnap_interface*                   winner_xnap_,
-    xnap_repository*                  xnap_db_,
-    cu_cp_ue_context_release_handler& release_handler_,
-    ocudulog::basic_logger&           logger_) :
+    cu_cp_ue_index_t                       source_ue_index_,
+    const nr_cell_global_id_t&             winner_cgi_,
+    ue_manager&                            ue_mng_,
+    cu_up_processor_repository&            cu_up_db_,
+    xnap_interface*                        winner_xnap_,
+    xnap_repository*                       xnap_db_,
+    cu_cp_ue_context_manipulation_handler& cu_cp_handler_,
+    ocudulog::basic_logger&                logger_) :
   source_ue_index(source_ue_index_),
   winner_cgi(winner_cgi_),
   ue_mng(ue_mng_),
   cu_up_db(cu_up_db_),
   winner_xnap(winner_xnap_),
   xnap_db(xnap_db_),
-  release_handler(release_handler_),
+  cu_cp_handler(cu_cp_handler_),
   logger(logger_)
 {
 }
@@ -47,6 +47,10 @@ void inter_cu_conditional_handover_source_completion_routine::operator()(coro_co
     // Clear CHO context now to prevent stale callbacks.
     source_ue->get_cho_context()->clear();
   }
+
+  // The target triggers the release of the source with UE Context Release (TS 38.300 section 9.2.3.4.2). The timer
+  // releases the source UE if that never arrives (TS 38.423 section 8.2.7.4).
+  initialize_source_release_timer();
 
   // Step 2: Query CU-UP for PDCP SN status (per TS 38.423, source sends SN Status Transfer AFTER HandoverSuccess).
   fill_e1ap_bearer_modification_request_pdcp_sn_query();
@@ -71,15 +75,6 @@ void inter_cu_conditional_handover_source_completion_routine::operator()(coro_co
 
   // Step 3: Send SN Status Transfer to the winning target CU-CP via Xn.
   winner_xnap->handle_sn_status_transfer_required(status_transfer);
-
-  // Step 4: Release source UE context.
-  if (ue_mng.find_du_ue(source_ue_index) != nullptr) {
-    release_cmd                      = {};
-    release_cmd.ue_index             = source_ue_index;
-    release_cmd.cause                = ngap_cause_radio_network_t::unspecified;
-    release_cmd.requires_rrc_message = false;
-    CORO_AWAIT_VALUE(release_complete, release_handler.handle_ue_context_release_command(release_cmd));
-  }
 
   logger.info("ue={}: \"{}\" completed successfully", source_ue_index, name());
 
@@ -110,6 +105,26 @@ void inter_cu_conditional_handover_source_completion_routine::fill_e1ap_bearer_m
     bearer_mod_req.ng_ran_bearer_context_mod_request->pdu_session_res_to_modify_list.emplace(pdu_session_id,
                                                                                              e1ap_pdu_session_item);
   }
+}
+
+void inter_cu_conditional_handover_source_completion_routine::initialize_source_release_timer()
+{
+  // TXnRELOCoverall does not run for a CHO (TS 38.423 section 8.2.1.2). This timer takes its role, so on expiry the
+  // source asks the AMF to release the UE with the TXnRELOCoverall expiry cause (TS 38.423 section 8.2.7.4).
+  static constexpr std::chrono::milliseconds timeout{10000};
+
+  if (ue_mng.find_du_ue(source_ue_index) == nullptr) {
+    return;
+  }
+  ue_mng.find_du_ue(source_ue_index)->get_ue_context().ho_command_delivered = true;
+  // The UE reached a candidate, so a release held for a radio link failure during the CHO execution no longer applies.
+  ue_mng.find_du_ue(source_ue_index)->get_handover_ue_release_timer().stop();
+  cu_cp_handler.initialize_handover_ue_release_timer(
+      source_ue_index,
+      timeout,
+      cu_cp_ue_context_release_request{source_ue_index,
+                                       ue_mng.find_du_ue(source_ue_index)->get_up_resource_manager().get_pdu_sessions(),
+                                       ngap_cause_radio_network_t::txnrelocoverall_expiry});
 }
 
 bool inter_cu_conditional_handover_source_completion_routine::fill_status_transfer()

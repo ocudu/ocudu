@@ -29,14 +29,14 @@ namespace ocudu::ocucp {
 class inter_cu_conditional_handover_source_completion_routine
 {
 public:
-  inter_cu_conditional_handover_source_completion_routine(cu_cp_ue_index_t                  source_ue_index_,
-                                                          const nr_cell_global_id_t&        winner_cgi_,
-                                                          ue_manager&                       ue_mng_,
-                                                          cu_up_processor_repository&       cu_up_db_,
-                                                          xnap_interface*                   winner_xnap_,
-                                                          xnap_repository*                  xnap_db_,
-                                                          cu_cp_ue_context_release_handler& release_handler_,
-                                                          ocudulog::basic_logger&           logger_);
+  inter_cu_conditional_handover_source_completion_routine(cu_cp_ue_index_t                       source_ue_index_,
+                                                          const nr_cell_global_id_t&             winner_cgi_,
+                                                          ue_manager&                            ue_mng_,
+                                                          cu_up_processor_repository&            cu_up_db_,
+                                                          xnap_interface*                        winner_xnap_,
+                                                          xnap_repository*                       xnap_db_,
+                                                          cu_cp_ue_context_manipulation_handler& cu_cp_handler_,
+                                                          ocudulog::basic_logger&                logger_);
 
   void operator()(coro_context<async_task<void>>& ctx);
 
@@ -45,21 +45,20 @@ public:
 private:
   void fill_e1ap_bearer_modification_request_pdcp_sn_query();
   bool fill_status_transfer();
+  void initialize_source_release_timer();
 
-  const cu_cp_ue_index_t            source_ue_index;
-  const nr_cell_global_id_t         winner_cgi;
-  ue_manager&                       ue_mng;
-  cu_up_processor_repository&       cu_up_db;
-  xnap_interface*                   winner_xnap = nullptr;
-  xnap_repository*                  xnap_db     = nullptr;
-  cu_cp_ue_context_release_handler& release_handler;
-  ocudulog::basic_logger&           logger;
+  const cu_cp_ue_index_t                 source_ue_index;
+  const nr_cell_global_id_t              winner_cgi;
+  ue_manager&                            ue_mng;
+  cu_up_processor_repository&            cu_up_db;
+  xnap_interface*                        winner_xnap = nullptr;
+  xnap_repository*                       xnap_db     = nullptr;
+  cu_cp_ue_context_manipulation_handler& cu_cp_handler;
+  ocudulog::basic_logger&                logger;
 
-  e1ap_bearer_context_modification_request  bearer_mod_req   = {};
-  e1ap_bearer_context_modification_response bearer_mod_resp  = {};
-  cu_cp_status_transfer                     status_transfer  = {};
-  cu_cp_ue_context_release_command          release_cmd      = {};
-  cu_cp_ue_context_release_complete         release_complete = {};
+  e1ap_bearer_context_modification_request  bearer_mod_req  = {};
+  e1ap_bearer_context_modification_response bearer_mod_resp = {};
+  cu_cp_status_transfer                     status_transfer = {};
 };
 
 } // namespace ocudu::ocucp
