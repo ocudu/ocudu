@@ -235,6 +235,17 @@ static constexpr std::chrono::milliseconds max_cell_specific_koffset{1023};
 static constexpr std::chrono::milliseconds min_k_mac{1};
 static constexpr std::chrono::milliseconds max_k_mac{512};
 
+/// Range of t-Service-r17 and t-ServiceStart-r18, counted in 10 ms from 1900-01-01, as per TS 38.331.
+static constexpr std::chrono::system_clock::time_point min_t_service{std::chrono::seconds(-2208988800)};
+static constexpr std::chrono::system_clock::time_point max_t_service =
+    min_t_service + std::chrono::milliseconds(549755813887LL * 10);
+
+/// Returns whether t can be encoded as t-Service-r17 or t-ServiceStart-r18.
+static bool is_valid_t_service(std::chrono::system_clock::time_point t)
+{
+  return t >= min_t_service and t <= max_t_service;
+}
+
 /// Returns whether seconds is a value of ntn-UlSyncValidityDuration-r17, as per TS 38.331.
 static bool is_valid_ul_sync_validity_dur(unsigned seconds)
 {
@@ -582,6 +593,13 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
     }
     if (cell_req.sat_switch_with_resync and cell_req.remove_sat_switch) {
       return fmt::format("cell={:#x} both sets and removes its satellite switch", cell_req.nr_cgi.nci);
+    }
+    if (cell_req.t_service and not is_valid_t_service(*cell_req.t_service)) {
+      return fmt::format("cell={:#x} has a t_service outside the range of SIB19", cell_req.nr_cgi.nci);
+    }
+    if (cell_req.sat_switch_with_resync and cell_req.sat_switch_with_resync->t_service_start and
+        not is_valid_t_service(*cell_req.sat_switch_with_resync->t_service_start)) {
+      return fmt::format("cell={:#x} has a t_service_start outside the range of SIB19", cell_req.nr_cgi.nci);
     }
     if (cell_req.t_service and cell_req.remove_t_service) {
       return fmt::format("cell={:#x} both sets and removes its t_service", cell_req.nr_cgi.nci);

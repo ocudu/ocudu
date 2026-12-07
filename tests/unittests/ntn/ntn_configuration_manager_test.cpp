@@ -823,6 +823,31 @@ TEST_F(ntn_configuration_manager_test, koffset_and_k_mac_outside_the_spec_range_
   EXPECT_TRUE(result.error.empty()) << result.error;
 }
 
+TEST_F(ntn_configuration_manager_test, t_service_outside_the_sib19_range_is_rejected)
+{
+  ntn_configuration_manager_config cfg = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  add_second_satellite(cfg);
+  create_manager(cfg);
+
+  // SIB19 counts t-Service in 10 ms from 1900-01-01 on 39 bits, i.e. up to early 2074.
+  const time_point before_1900 = time_point(std::chrono::seconds(-2208988800)) - std::chrono::milliseconds(10);
+  const time_point after_2074  = time_point(std::chrono::seconds(3288758400));
+  for (const time_point t : {before_1900, after_2074}) {
+    ntn_config_update_info req;
+    req.cells.push_back(make_cell_update());
+    req.cells.back().t_service = t;
+    EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+  }
+
+  ntn_config_update_info req;
+  req.cells.push_back(make_cell_update());
+  req.cells.back().t_service     = t0 + std::chrono::seconds(10);
+  ntn_sat_switch_update_info& sw = req.cells.back().sat_switch_with_resync.emplace();
+  sw.satellite_idx               = 1;
+  sw.t_service_start             = before_1900;
+  EXPECT_FALSE(manager->handle_ntn_config_update(req).error.empty());
+}
+
 // t_service outlives the updates that do not mention it, so clearing it takes an explicit request.
 TEST_F(ntn_configuration_manager_test, t_service_is_removed_on_request)
 {
