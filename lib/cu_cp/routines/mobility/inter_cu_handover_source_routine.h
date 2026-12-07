@@ -35,7 +35,6 @@ public:
 
 private:
   void initialize_reloc_overall_timer(std::optional<std::chrono::milliseconds> t304);
-  void fill_e1ap_bearer_context_modification_request();
   bool fill_status_transfer();
 
   cu_cp_rrc_handover_command             command;

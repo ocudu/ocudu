@@ -42,6 +42,15 @@ void inter_cu_conditional_handover_source_completion_routine::operator()(coro_co
       CORO_EARLY_RETURN();
     }
 
+    // Keep the forwarding tunnels of the winner: late data forwarding goes to the target the UE accessed (TS 38.423
+    // section 8.2.8.2).
+    for (const cu_cp_cho_candidate& candidate : source_ue->get_cho_context()->candidates) {
+      if (candidate.is_inter_cu() and candidate.target_cgi == winner_cgi) {
+        winner_forwarding_info = candidate.data_forwarding_info_from_target;
+        break;
+      }
+    }
+
     cancel_cho_candidates(*source_ue, ue_mng, xnap_db, cu_cp_ue_index_t::invalid, winner_cgi);
 
     // Clear CHO context now to prevent stale callbacks.
@@ -52,12 +61,14 @@ void inter_cu_conditional_handover_source_completion_routine::operator()(coro_co
   // releases the source UE if that never arrives (TS 38.423 section 8.2.7.4).
   initialize_source_release_timer();
 
-  // Step 2: Query CU-UP for PDCP SN status (per TS 38.423, source sends SN Status Transfer AFTER HandoverSuccess).
-  fill_e1ap_bearer_modification_request_pdcp_sn_query();
+  // Step 2: Query the CU-UP for the PDCP SN status and start forwarding to the winner. The SN Status Transfer follows
+  // the Handover Success (TS 38.300 section 9.2.3.4.4).
   if (ue_mng.find_du_ue(source_ue_index) == nullptr) {
     logger.warning("ue={}: \"{}\" source UE gone before CU-UP query", source_ue_index, name());
     CORO_EARLY_RETURN();
   }
+  bearer_mod_req = fill_source_bearer_context_modification_request(
+      source_ue_index, ue_mng.find_du_ue(source_ue_index)->get_up_resource_manager(), winner_forwarding_info, logger);
 
   CORO_AWAIT_VALUE(bearer_mod_resp,
                    cu_up_db.find_cu_up_processor(ue_mng.find_du_ue(source_ue_index)->get_cu_up_index())
@@ -79,32 +90,6 @@ void inter_cu_conditional_handover_source_completion_routine::operator()(coro_co
   logger.info("ue={}: \"{}\" completed successfully", source_ue_index, name());
 
   CORO_RETURN();
-}
-
-void inter_cu_conditional_handover_source_completion_routine::fill_e1ap_bearer_modification_request_pdcp_sn_query()
-{
-  bearer_mod_req.ue_index = source_ue_index;
-  bearer_mod_req.ng_ran_bearer_context_mod_request.emplace();
-  cu_cp_ue* source_ue = ue_mng.find_du_ue(source_ue_index);
-  if (source_ue == nullptr) {
-    return;
-  }
-  const auto& pdu_sessions = source_ue->get_up_resource_manager().get_pdu_sessions();
-  for (const auto& pdu_session_id : pdu_sessions) {
-    e1ap_pdu_session_res_to_modify_item e1ap_pdu_session_item;
-    e1ap_pdu_session_item.pdu_session_id = pdu_session_id;
-
-    const up_pdu_session_context& pdu_session =
-        source_ue->get_up_resource_manager().get_pdu_session_context(pdu_session_id);
-    for (const auto& [drb_id, drb_ctx] : pdu_session.drbs) {
-      e1ap_drb_to_modify_item_ng_ran drb_to_mod;
-      drb_to_mod.drb_id                 = drb_id;
-      drb_to_mod.pdcp_sn_status_request = true;
-      e1ap_pdu_session_item.drb_to_modify_list_ng_ran.emplace(drb_id, drb_to_mod);
-    }
-    bearer_mod_req.ng_ran_bearer_context_mod_request->pdu_session_res_to_modify_list.emplace(pdu_session_id,
-                                                                                             e1ap_pdu_session_item);
-  }
 }
 
 void inter_cu_conditional_handover_source_completion_routine::initialize_source_release_timer()

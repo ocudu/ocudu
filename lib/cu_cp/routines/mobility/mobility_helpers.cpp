@@ -383,3 +383,81 @@ static bool unpack_as_config_rrc_reconfiguration(asn1::rrc_nr::rrc_recfg_s&    s
 
   return true;
 }
+
+e1ap_bearer_context_modification_request ocudu::ocucp::fill_source_bearer_context_modification_request(
+    cu_cp_ue_index_t           ue_index,
+    const up_resource_manager& up_mng,
+    const std::map<pdu_session_id_t, cu_cp_data_forwarding_info_from_target_ng_ran_node>&
+                            data_forwarding_info_from_target,
+    ocudulog::basic_logger& logger)
+{
+  e1ap_bearer_context_modification_request bearer_mod_req;
+  bearer_mod_req.ue_index = ue_index;
+  bearer_mod_req.ng_ran_bearer_context_mod_request.emplace();
+  const std::vector<pdu_session_id_t> pdu_sessions = up_mng.get_pdu_sessions();
+  for (const auto& pdu_session_id : pdu_sessions) {
+    e1ap_pdu_session_res_to_modify_item e1ap_pdu_session_item;
+    e1ap_pdu_session_item.pdu_session_id = pdu_session_id;
+
+    // The forwarding tunnels accepted for this PDU session, if any.
+    const auto forwarding_info     = data_forwarding_info_from_target.find(pdu_session_id);
+    const bool has_forwarding_info = forwarding_info != data_forwarding_info_from_target.end();
+
+    // Give the CU-UP the PDU session level forwarding tunnel, together with the QoS flows to be forwarded over it.
+    bool forwarding_tunnel_programmed = false;
+    if (has_forwarding_info and forwarding_info->second.pdu_session_level_dl_data_forwarding_info.has_value()) {
+      e1ap_data_forwarding_info session_forwarding_info;
+      session_forwarding_info.dl_data_forwarding = forwarding_info->second.pdu_session_level_dl_data_forwarding_info;
+      session_forwarding_info.data_forwarding_to_ng_ran_qos_flow_info_list =
+          forwarding_info->second.qos_flows_accepted_for_data_forwarding_list;
+      logger.info("ue={}: Forwarding {} over the PDU session level tunnel. tnl_info={}",
+                  ue_index,
+                  pdu_session_id,
+                  session_forwarding_info.dl_data_forwarding.value());
+      e1ap_pdu_session_item.pdu_session_data_forwarding_info = std::move(session_forwarding_info);
+      forwarding_tunnel_programmed                           = true;
+    }
+
+    const up_pdu_session_context& pdu_session = up_mng.get_pdu_session_context(pdu_session_id);
+    for (const std::pair<const drb_id_t, up_drb_context>& drb : pdu_session.drbs) {
+      e1ap_drb_to_modify_item_ng_ran drb_to_mod;
+      drb_to_mod.drb_id                 = drb.first;
+      drb_to_mod.pdcp_sn_status_request = true;
+
+      // Give the CU-UP the DRB level forwarding tunnel, so that it forwards the PDCP SDUs of this DRB with their
+      // sequence numbers preserved (TS 38.300 section 9.2.3.2.3).
+      if (has_forwarding_info) {
+        for (const cu_cp_data_forwarding_resp_drb_item& drb_item :
+             forwarding_info->second.data_forwarding_resp_drb_item_list) {
+          if (drb_item.drb_id != drb.first or not drb_item.dl_forwarding_up_tnl.has_value()) {
+            continue;
+          }
+          e1ap_data_forwarding_info drb_forwarding_info;
+          drb_forwarding_info.dl_data_forwarding = drb_item.dl_forwarding_up_tnl;
+          drb_to_mod.drb_data_forwarding_info    = drb_forwarding_info;
+          forwarding_tunnel_programmed           = true;
+          logger.info("ue={}: Forwarding {} over its own tunnel. tnl_info={}",
+                      ue_index,
+                      drb.first,
+                      drb_item.dl_forwarding_up_tnl.value());
+          break;
+        }
+      }
+
+      e1ap_pdu_session_item.drb_to_modify_list_ng_ran.emplace(drb.first, drb_to_mod);
+    }
+
+    // This node proposes DL forwarding for every QoS flow it hands over, so a PDU session left without any tunnel
+    // means the data still held for the UE is lost. The 5GC may report QoS flows as accepted for forwarding and
+    // still provide no endpoint to send them to.
+    if (not forwarding_tunnel_programmed) {
+      logger.info(
+          "ue={}: Not forwarding the data of {}. Cause: no forwarding tunnel was provided", ue_index, pdu_session_id);
+    }
+
+    bearer_mod_req.ng_ran_bearer_context_mod_request->pdu_session_res_to_modify_list.emplace(pdu_session_id,
+                                                                                             e1ap_pdu_session_item);
+  }
+
+  return bearer_mod_req;
+}

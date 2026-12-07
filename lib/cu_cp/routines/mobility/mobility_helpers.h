@@ -76,5 +76,14 @@ unsigned cancel_cho_candidates(cu_cp_ue&                          source_ue,
                                cu_cp_ue_index_t                   winner_ue_index = cu_cp_ue_index_t::invalid,
                                std::optional<nr_cell_global_id_t> winner_cgi      = std::nullopt);
 
+/// Fills the source CU-UP Bearer Context Modification Request of an inter-CU handover, as per TS 38.300,
+/// Section 9.2.3.2.3.
+e1ap_bearer_context_modification_request fill_source_bearer_context_modification_request(
+    cu_cp_ue_index_t           ue_index,
+    const up_resource_manager& up_mng,
+    const std::map<pdu_session_id_t, cu_cp_data_forwarding_info_from_target_ng_ran_node>&
+                            data_forwarding_info_from_target,
+    ocudulog::basic_logger& logger);
+
 } // namespace ocucp
 } // namespace ocudu

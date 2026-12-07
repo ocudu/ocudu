@@ -43,7 +43,6 @@ public:
   static const char* name() { return "Inter-CU CHO Source Completion Routine"; }
 
 private:
-  void fill_e1ap_bearer_modification_request_pdcp_sn_query();
   bool fill_status_transfer();
   void initialize_source_release_timer();
 
@@ -55,6 +54,9 @@ private:
   xnap_repository*                       xnap_db     = nullptr;
   cu_cp_ue_context_manipulation_handler& cu_cp_handler;
   ocudulog::basic_logger&                logger;
+
+  /// Forwarding tunnels of the winning target, per PDU session.
+  std::map<pdu_session_id_t, cu_cp_data_forwarding_info_from_target_ng_ran_node> winner_forwarding_info;
 
   e1ap_bearer_context_modification_request  bearer_mod_req  = {};
   e1ap_bearer_context_modification_response bearer_mod_resp = {};

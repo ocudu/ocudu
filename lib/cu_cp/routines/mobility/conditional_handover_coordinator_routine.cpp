@@ -176,10 +176,11 @@ std::vector<async_task<cu_cp_cho_candidate>> conditional_handover_coordinator_ro
       CORO_BEGIN(ctx);
       CORO_AWAIT_VALUE(resp, xnap->handle_handover_request_required(ho_request));
       if (resp.success) {
-        cand.prepared_rrc_recfg          = std::move(resp.packed_rrc_recfg);
-        cand.t304                        = get_t304_from_cho_rrc_recfg(cand.prepared_rrc_recfg);
-        cand.rrc_reconfig_transaction_id = resp.rrc_transaction_id;
-        cand.peer_xnap_ue_id             = resp.peer_xnap_ue_id;
+        cand.prepared_rrc_recfg               = std::move(resp.packed_rrc_recfg);
+        cand.t304                             = get_t304_from_cho_rrc_recfg(cand.prepared_rrc_recfg);
+        cand.rrc_reconfig_transaction_id      = resp.rrc_transaction_id;
+        cand.peer_xnap_ue_id                  = resp.peer_xnap_ue_id;
+        cand.data_forwarding_info_from_target = std::move(resp.data_forwarding_info_from_target);
       }
       CORO_RETURN(cand);
     }));

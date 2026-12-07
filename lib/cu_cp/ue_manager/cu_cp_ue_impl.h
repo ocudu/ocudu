@@ -12,6 +12,7 @@
 #include "../ue_location_manager/ue_location_manager.h"
 #include "ue_task_scheduler_impl.h"
 #include "ocudu/ran/gnb_du_id.h"
+#include "ocudu/ran/inter_cu_handover_messages.h"
 
 namespace ocudu::ocucp {
 
@@ -97,6 +98,8 @@ struct cu_cp_cho_candidate {
   peer_xnap_ue_id_t peer_xnap_ue_id = peer_xnap_ue_id_t::invalid;
   /// T304 set by the target; empty if not found in its RRCReconfiguration.
   std::optional<std::chrono::milliseconds> t304;
+  /// Forwarding tunnels the target allocated in HO Request Ack, per PDU session; empty for intra-CU candidates.
+  std::map<pdu_session_id_t, cu_cp_data_forwarding_info_from_target_ng_ran_node> data_forwarding_info_from_target;
 
   /// \brief Returns true if this candidate targets a remote CU-CP (Xn-based CHO).
   bool is_inter_cu() const { return xnc_index.has_value(); }

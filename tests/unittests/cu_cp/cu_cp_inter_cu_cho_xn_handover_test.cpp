@@ -58,7 +58,7 @@ public:
   }
 
   /// Prepares a CHO towards the cell of the Xn-C peer and delivers the conditional reconfiguration to the UE.
-  [[nodiscard]] bool prepare_cho()
+  [[nodiscard]] bool prepare_cho(bool with_data_forwarding_info = false)
   {
     const std::vector<pci_t> candidate_pcis = {pci_t{4}};
     report_fatal_error_if_not(
@@ -75,7 +75,8 @@ public:
     cho_local_xnap_ue_id = uint_to_local_xnap_ue_id(ho_request->source_ng_ran_node_ue_xnap_id);
 
     get_xnc_cu_cp(xnc_peer_idx)
-        .push_tx_pdu(generate_cho_handover_request_ack(cho_local_xnap_ue_id, cho_peer_xnap_ue_id, cho_target_cgi));
+        .push_tx_pdu(generate_cho_handover_request_ack(
+            cho_local_xnap_ue_id, cho_peer_xnap_ue_id, cho_target_cgi, with_data_forwarding_info));
 
     // The source DU is asked for a measurement gap, then carries the conditional reconfiguration to the UE.
     report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu), "Failed to receive the gap request");
@@ -163,6 +164,61 @@ TEST_F(cu_cp_inter_cu_xn_cho_test, when_handover_success_is_received_then_source
   ASSERT_FALSE(
       tick_until(std::chrono::milliseconds{2000}, [&]() { return this->get_amf().try_pop_rx_pdu(ngap_pdu); }, false));
   ASSERT_EQ(this->get_cu_cp().get_metrics_handler().request_metrics_report().ues.size(), 0) << "UE should be removed";
+}
+
+/// Late data forwarding uses the tunnels of the candidate the UE accessed (TS 38.423 section 8.2.8.2).
+TEST_F(cu_cp_inter_cu_xn_cho_test, when_handover_success_is_received_then_source_forwards_to_the_winners_tunnels)
+{
+  ASSERT_TRUE(attach_cho_ue());
+  ASSERT_TRUE(prepare_cho(true));
+  ASSERT_TRUE(send_handover_success_and_await_bearer_context_modification_request());
+
+  // The Bearer Context Modification Request points the source CU-UP at the forwarding tunnels of the winner.
+  const auto& bearer_ctxt_mod_req = e1ap_pdu.pdu.init_msg().value.bearer_context_mod_request();
+  ASSERT_TRUE(bearer_ctxt_mod_req->sys_bearer_context_mod_request_present);
+  const auto& ng_ran_mod_req = bearer_ctxt_mod_req->sys_bearer_context_mod_request.ng_ran_bearer_context_mod_request();
+  ASSERT_TRUE(ng_ran_mod_req.pdu_session_res_to_modify_list_present);
+  ASSERT_EQ(ng_ran_mod_req.pdu_session_res_to_modify_list.size(), 1U);
+  const asn1::e1ap::pdu_session_res_to_modify_item_s& pdu_session = ng_ran_mod_req.pdu_session_res_to_modify_list[0];
+
+  ASSERT_TRUE(pdu_session.pdu_session_data_forwarding_info_present);
+  ASSERT_TRUE(pdu_session.pdu_session_data_forwarding_info.dl_data_forwarding_present);
+  EXPECT_EQ(pdu_session.pdu_session_data_forwarding_info.dl_data_forwarding.gtp_tunnel().gtp_teid.to_number(),
+            0x20000283U);
+
+  ASSERT_EQ(pdu_session.drb_to_modify_list_ng_ran.size(), 1U);
+  const auto& drb_to_modify = pdu_session.drb_to_modify_list_ng_ran[0];
+  ASSERT_TRUE(drb_to_modify.drb_data_forwarding_info_present);
+  ASSERT_TRUE(drb_to_modify.drb_data_forwarding_info.dl_data_forwarding_present);
+  ASSERT_FALSE(drb_to_modify.drb_data_forwarding_info.ul_data_forwarding_present);
+  EXPECT_EQ(drb_to_modify.drb_data_forwarding_info.dl_data_forwarding.gtp_tunnel().gtp_teid.to_number(), 0x40000283U);
+
+  // The PDCP SN status is still queried alongside the forwarding tunnels.
+  ASSERT_TRUE(drb_to_modify.pdcp_sn_status_request_present);
+
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_sn_status_transfer(ue_ctx->cu_cp_e1ap_id.value(),
+                                                                                     ue_ctx->cu_up_e1ap_id.value()));
+}
+
+TEST_F(cu_cp_inter_cu_xn_cho_test, when_winner_reported_no_fwd_tunnels_then_source_only_queries_pdcp_sn_status)
+{
+  ASSERT_TRUE(attach_cho_ue());
+  ASSERT_TRUE(prepare_cho());
+  ASSERT_TRUE(send_handover_success_and_await_bearer_context_modification_request());
+
+  // Without forwarding tunnels from the winner, the source CU-UP is only asked for the PDCP SN status.
+  const auto& ng_ran_mod_req = e1ap_pdu.pdu.init_msg()
+                                   .value.bearer_context_mod_request()
+                                   ->sys_bearer_context_mod_request.ng_ran_bearer_context_mod_request();
+  ASSERT_EQ(ng_ran_mod_req.pdu_session_res_to_modify_list.size(), 1U);
+  const asn1::e1ap::pdu_session_res_to_modify_item_s& pdu_session = ng_ran_mod_req.pdu_session_res_to_modify_list[0];
+  ASSERT_FALSE(pdu_session.pdu_session_data_forwarding_info_present);
+  ASSERT_EQ(pdu_session.drb_to_modify_list_ng_ran.size(), 1U);
+  ASSERT_FALSE(pdu_session.drb_to_modify_list_ng_ran[0].drb_data_forwarding_info_present);
+  ASSERT_TRUE(pdu_session.drb_to_modify_list_ng_ran[0].pdcp_sn_status_request_present);
+
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_sn_status_transfer(ue_ctx->cu_cp_e1ap_id.value(),
+                                                                                     ue_ctx->cu_up_e1ap_id.value()));
 }
 
 TEST_F(cu_cp_inter_cu_xn_cho_test, when_target_never_releases_source_ue_then_source_requests_ue_context_release)
