@@ -19,13 +19,14 @@ constexpr unsigned CELL_ID = 0U;
 /// [Implementation defined] Number of PRACH ports.
 constexpr unsigned PRACH_NOF_PORTS = 1U;
 
-/// [Implementation defined] Maximum number of layers for PUSCH.
+/// [Implementation defined] Placeholder number of layers for PUSCH, used before the cell configuration is known.
 constexpr unsigned PUSCH_MAX_NOF_LAYERS = 1U;
 
 /// [Implementation defined] Maximum number of cells supported by the split 6 O-DU low.
 constexpr unsigned NOF_CELLS_SUPPORTED = 1U;
 
-/// [Implementation defined] Maximum number of transmission antennas supported.
+/// [Implementation defined] Placeholder number of transmission antennas supported, used before the cell configuration
+/// is known.
 constexpr unsigned NOF_TX_ANTENNA_SUPPORTED = 4U;
 
 /// [Implementation defined] Frequency range supported for O-DU low split 6.

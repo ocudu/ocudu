@@ -24,6 +24,7 @@
 #include "ocudu/fapi_adaptor/phy/phy_fapi_sector_fastpath_adaptor.h"
 #include "ocudu/ran/band_helper.h"
 #include "ocudu/ran/prach/prach_configuration.h"
+#include "ocudu/ran/pusch/pusch_constants.h"
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 
 using namespace ocudu;
@@ -192,7 +193,7 @@ split6_flexible_o_du_low_session_factory::create_o_du_low(const fapi::cell_confi
   du_low_cell.scs_common           = config.scs_common;
   du_low_cell.prach_config_index   = config.prach_cfg.rach_cfg_generic.prach_config_index;
   du_low_cell.max_puschs_per_slot  = MAX_PUSCH_PDUS_PER_SLOT;
-  du_low_cell.pusch_max_nof_layers = split6_du_low::PUSCH_MAX_NOF_LAYERS;
+  du_low_cell.pusch_max_nof_layers = std::min<unsigned>(config.carrier_cfg.num_rx_ant, pusch_constants::MAX_NOF_LAYERS);
 
   // TDD pattern.
   du_low_cell.tdd_pattern = config.tdd_ul_dl_cfg_common;
