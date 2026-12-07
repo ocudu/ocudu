@@ -155,6 +155,9 @@ void pdcp_entity_tx::end_buffering()
 {
   logger.log_debug("End SDU buffering");
   buffering = false;
+  if (target_forwarding) {
+    flush_target_forwarding_buffers();
+  }
   while (not sdu_buffer.empty()) {
     byte_buffer buf = std::move(sdu_buffer.top());
     sdu_buffer.pop();
@@ -269,9 +272,10 @@ void pdcp_entity_tx::handle_forwarded_sdu_impl(byte_buffer buf, std::optional<ui
     return;
   }
 
-  // Target forwarding either PDCP state or desired buffer size have not arrived.
-  // Buffer forwarded SDU.
-  if (not has_all(target_fwd_st, target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx)) {
+  // Target forwarding either PDCP state or desired buffer size have not arrived, or the entity is buffering.
+  // Buffer forwarded SDU: only the forward buffer keeps its SN.
+  if (buffering or
+      not has_all(target_fwd_st, target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx)) {
     buffer_forwarded_sdu(std::move(buf), forward_sn);
     return;
   }
@@ -1291,29 +1295,7 @@ void pdcp_entity_tx::handle_desired_buffer_size_notification(uint32_t desired_bs
   if (!target_forwarding) {
     return;
   }
-  if (has_all(target_fwd_st, target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx)) {
-    /// Now that we have the state set correctly, we can flush the forward buffer.
-    while (not forward_buffer.empty()) {
-      forward_sdu_info fwd = std::move(forward_buffer.top());
-      forward_buffer.pop();
-      handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
-    }
-  }
-
-  if (!has_all(target_fwd_st,
-               target_forwarding_st::pdcp_state_rx | target_forwarding_st::desired_bs_rx |
-                   target_forwarding_st::end_marker_rx)) {
-    return;
-  }
-
-  target_forwarding = false;
-  target_fwd_st     = target_forwarding_st::none;
-  /// Finished forwarding. Flush buffer for NG-U PDUs.
-  while (not sdu_while_forwarding_buffer.empty()) {
-    byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
-    sdu_while_forwarding_buffer.pop();
-    handle_sdu_impl(std::move(buf));
-  }
+  flush_target_forwarding_buffers();
 }
 
 uint32_t pdcp_entity_tx::notification_count_estimation(uint32_t notification_sn) const
@@ -1661,24 +1643,22 @@ void pdcp_entity_tx::data_forwarding_timeout()
   logger.log_info("t-DataForwarding timer expired. timeout={}", cfg.custom.data_forwarding_timeout);
 
   if (has_all(target_fwd_st, target_forwarding_st::desired_bs_rx | target_forwarding_st::pdcp_state_rx)) {
-    // Both PDCP state and desired buffer size received: flush forwarded SDUs normally.
-    while (not forward_buffer.empty()) {
-      forward_sdu_info fwd = std::move(forward_buffer.top());
-      forward_buffer.pop();
-      handle_forwarded_sdu_impl(std::move(fwd.buf), fwd.sn);
-    }
-  } else {
-    // PDCP state or desired buffer size not yet received: forwarded SDUs cannot be transmitted.
-    logger.log_warning("t-DataForwarding: dropping {} buffered forwarding SDUs. timeout={}",
-                       forward_buffer.size(),
-                       cfg.custom.data_forwarding_timeout);
-    while (not forward_buffer.empty()) {
-      forward_buffer.pop();
-      metrics.add_lost_sdus(1);
-    }
+    // End forwarding as if the end marker arrived. While buffering, end_buffering() sends the forwarded SDUs.
+    target_fwd_st |= target_forwarding_st::end_marker_rx;
+    flush_target_forwarding_buffers();
+    return;
   }
 
-  // In any case: stop target forwarding and flush NG-U SDU buffer immediately.
+  // PDCP state or desired buffer size not yet received: forwarded SDUs cannot be transmitted.
+  logger.log_warning("t-DataForwarding: dropping {} buffered forwarding SDUs. timeout={}",
+                     forward_buffer.size(),
+                     cfg.custom.data_forwarding_timeout);
+  while (not forward_buffer.empty()) {
+    forward_buffer.pop();
+    metrics.add_lost_sdus(1);
+  }
+
+  // Stop target forwarding and flush NG-U SDU buffer immediately.
   target_forwarding = false;
   target_fwd_st     = target_forwarding_st::none;
   while (not sdu_while_forwarding_buffer.empty()) {
@@ -1827,6 +1807,15 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
   logger.log_info("Status transfer applied. st=[{}] target_forwarding={}", st, target_forwarding);
 
   target_fwd_st |= target_forwarding_st::pdcp_state_rx;
+  flush_target_forwarding_buffers();
+}
+
+void pdcp_entity_tx::flush_target_forwarding_buffers()
+{
+  // Forwarded SDUs keep their SN only in the forward buffer, so they wait there until the entity stops buffering.
+  if (buffering) {
+    return;
+  }
 
   /// Received the desired buffer state and the the PDCP state.
   /// We can start forwarding SDUs to the lower layers.
@@ -1893,25 +1882,7 @@ void pdcp_entity_tx::stop_target_dl_forwarding()
   data_forwarding_timer.stop();
 
   target_fwd_st |= target_forwarding_st::end_marker_rx;
-
-  if (!has_all(target_fwd_st,
-               target_forwarding_st::desired_bs_rx | target_forwarding_st::pdcp_state_rx |
-                   target_forwarding_st::end_marker_rx)) {
-    // We have not received all messages needed to stop forwarding.
-    return;
-  }
-
-  /// We recevied desired buffer state, the PDCP state and the end-marker.
-  /// We can stop forwarding and flush the buffer.
-  target_forwarding = false;
-  target_fwd_st     = target_forwarding_st::none;
-
-  /// Flush buffer for NG-U PDUs.
-  while (not sdu_while_forwarding_buffer.empty()) {
-    byte_buffer buf = std::move(sdu_while_forwarding_buffer.top());
-    sdu_while_forwarding_buffer.pop();
-    handle_sdu_impl(std::move(buf));
-  }
+  flush_target_forwarding_buffers();
 }
 
 bool pdcp_entity_tx::drop_sdu_if_stopped()

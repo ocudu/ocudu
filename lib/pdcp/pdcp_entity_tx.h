@@ -364,6 +364,9 @@ private:
   void handle_sdu_impl(byte_buffer buf);
   /// Implementation of the handle_forwareded_sdu() function. Avoids metrics being counted twice when flushing buffers.
   void handle_forwarded_sdu_impl(byte_buffer buf, std::optional<uint32_t> sn = std::nullopt);
+  /// Flushes the forwarded SDUs once the PDCP state and desired buffer size are known, and the NG-U SDUs once the end
+  /// marker also arrived. Does nothing while the entity is buffering.
+  void flush_target_forwarding_buffers();
   /// Common code for both forwarded SDUs and regular SDUs.
   void handle_sdu_common(byte_buffer sdu, std::optional<uint32_t> pdu_count);
 

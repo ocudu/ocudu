@@ -305,6 +305,101 @@ TEST_P(pdcp_tx_forward_test, when_desired_buffer_state_arrives_after_pdcp_state_
   EXPECT_EQ(test_spy.get_error_counter(), 0);
 }
 
+/// The PDCP state can arrive while the entity is buffering, e.g. while the target applies its security
+/// configuration. Forwarded SDUs keep their SN until buffering ends.
+TEST_P(pdcp_tx_forward_test, when_pdcp_state_arrives_while_buffering_forwarded_sdus_keep_their_sn)
+{
+  init(GetParam(), pdcp_rb_type::drb);
+
+  pdcp_tx_state st = {0, 0, 0, 0, 0};
+  pdcp_tx->set_state(st);
+  pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
+  pdcp_tx->start_target_dl_forwarding();
+  // 20 MiB in the RLC buffer.
+  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+
+  // Forwarded SDUs arrive before the PDCP state.
+  pdcp_count_info fwd_count_info{.sn = 5, .hfn = 0};
+  uint32_t        n_fwd_pdus = 3;
+  for (uint32_t i = 0; i < n_fwd_pdus; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_forwarded_sdu(std::move(sdu), fwd_count_info.sn - n_fwd_pdus + i);
+  }
+
+  // The PDCP state arrives while the entity is buffering: nothing is transmitted yet.
+  pdcp_tx->begin_buffering();
+  pdcp_tx->set_count(fwd_count_info);
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+  FLUSH_AND_ASSERT_EQ(0, pdcp_tx->nof_pdus_in_window());
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
+
+  // Once buffering ends, the forwarded SDUs are transmitted with their own COUNTs.
+  pdcp_tx->end_buffering();
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+  FLUSH_AND_ASSERT_EQ(n_fwd_pdus, pdcp_tx->nof_pdus_in_window());
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_fwd_pdus);
+  EXPECT_EQ(pdcp_tx->get_state().tx_next_ack, fwd_count_info.sn - n_fwd_pdus);
+  EXPECT_EQ(pdcp_tx->get_state().tx_next, fwd_count_info.sn);
+
+  EXPECT_EQ(test_spy.get_warning_counter(), 0);
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
+
+/// t-DataForwarding can expire while the entity is buffering. The forwarded SDUs are sent with their own COUNTs once
+/// buffering ends, followed by the NG-U SDUs.
+TEST_P(pdcp_tx_forward_test, when_t_data_forwarding_expires_while_buffering_forwarded_sdus_are_sent_after_buffering)
+{
+  init(GetParam(), pdcp_rb_type::drb);
+
+  pdcp_tx_state st = {0, 0, 0, 0, 0};
+  pdcp_tx->set_state(st);
+  pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
+  pdcp_tx->start_target_dl_forwarding();
+  // 20 MiB in the RLC buffer.
+  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+
+  pdcp_count_info fwd_count_info{.sn = 5, .hfn = 0};
+  uint32_t        n_fwd_pdus = 3;
+  uint32_t        n_ngu_pdus = 2;
+  for (uint32_t i = 0; i < n_fwd_pdus; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_forwarded_sdu(std::move(sdu), fwd_count_info.sn - n_fwd_pdus + i);
+  }
+  for (uint32_t i = 0; i < n_ngu_pdus; i++) {
+    byte_buffer sdu = byte_buffer::create(sdu1).value();
+    pdcp_tx->handle_sdu(std::move(sdu));
+  }
+
+  // The PDCP state arrives while buffering, and t-DataForwarding expires before buffering ends.
+  pdcp_tx->begin_buffering();
+  pdcp_tx->set_count(fwd_count_info);
+  tick_all(pdcp_tx_data_forwarding_timeout.count());
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
+
+  pdcp_tx->end_buffering();
+  wait_pending_crypto();
+  worker.run_pending_tasks();
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_fwd_pdus + n_ngu_pdus);
+  EXPECT_EQ(pdcp_tx->get_state().tx_next_ack, fwd_count_info.sn - n_fwd_pdus);
+  EXPECT_EQ(pdcp_tx->get_state().tx_next, fwd_count_info.sn + n_ngu_pdus);
+
+  // Forwarded SDUs go first, then the NG-U SDUs (TS 38.300 Section 9.2.3.2.2).
+  for (uint32_t exp_sn = fwd_count_info.sn - n_fwd_pdus; exp_sn < fwd_count_info.sn + n_ngu_pdus; exp_sn++) {
+    const byte_buffer& pdu = test_frame.pdu_queue.front();
+    uint32_t           sn  = sn_size == pdcp_sn_size::size12bits ? ((pdu[0] & 0x0fU) << 8U) | pdu[1]
+                                                                 : ((pdu[0] & 0x03U) << 16U) | (pdu[1] << 8U) | pdu[2];
+    EXPECT_EQ(sn, exp_sn);
+    test_frame.pdu_queue.pop();
+  }
+
+  EXPECT_EQ(test_spy.get_warning_counter(), 0);
+  EXPECT_EQ(test_spy.get_error_counter(), 0);
+}
+
 /// t-DataForwarding expires and flushes the NG-U SDU buffer automatically.
 /// desired_bs_rx and pdcp_state_rx are both set so forwarding SDUs are also flushed.
 TEST_P(pdcp_tx_forward_test, t_data_forwarding_expires_and_flushes_buffer)
