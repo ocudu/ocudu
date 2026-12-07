@@ -233,8 +233,8 @@ public:
   /// This method is the consumer-facing entry point — it is called by the upper physical layer when the last symbol
   /// of a slot has been received. Only on the final symbol (i.e. when \c symbol equals <em>nof_symbols - 1</em> does it
   /// store a copy of the resource grid in the per-sector, per-slot ring buffer for later writing. The actual file I/O
-  /// is deferred to the task worker and triggered via on_grid_trigger(). No copy is stored if grid buffering is
-  /// disabled.
+  /// is deferred to the task worker and triggered via on_grid_trigger(). No copy is stored if no grid trigger is
+  /// enabled. Buffered grids that are at least \c nof_slots_timeout slots older than the received slot are released.
   ///
   /// \param context  Context containing sector, slot, and symbol index.
   /// \param grid     Shared resource grid for the received slot.
@@ -265,6 +265,11 @@ public:
     if (not worker.push_task([this, context, rg = grid.copy(), tk = std::move(token)]() mutable {
           unsigned           index  = context.slot.system_slot() % nof_slots_timeout;
           sector_repository& sector = sectors[context.sector];
+
+          // Release the grids and pending triggers that are too old to be written. A buffered grid keeps its uplink
+          // processor busy, and with sparse uplink traffic the next grid with the same index may come much later than
+          // nof_slots_timeout slots.
+          release_expired(sector, context.slot);
 
           slot_entry<shared_resource_grid>& entry = sector.grid_entries[index];
           entry.slot                              = context.slot;
@@ -363,7 +368,9 @@ private:
   /// \brief Number of slot entries retained in the per-sector ring buffers.
   ///
   /// Provides a 5-slot history window so that trigger requests arriving slightly out of order can still find their
-  /// buffered data.
+  /// buffered data. Buffered grids older than this are released, since each of them keeps its uplink processor busy.
+  /// The window must be shorter than the number of uplink processors (one per slot in a frame) minus the maximum
+  /// processing delay, so that a grid is released before its processor is requested again.
   static constexpr unsigned nof_slots_timeout = 5;
 
   /// \brief Stores a slot-identifying key alongside its associated resource (grid or PRACH buffer).
@@ -381,9 +388,29 @@ private:
     /// \brief Slots whose grid trigger arrived before the grid was buffered, indexed like \c grid_entries.
     ///
     /// An invalid slot point means no pending trigger. Each entry is cleared by the next grid buffered with the same
-    /// index, whether it matches or not, so a pending trigger lives for at most \c nof_slots_timeout slots.
+    /// index, whether it matches or not, or when a grid at least \c nof_slots_timeout slots newer is buffered.
     std::array<slot_point, nof_slots_timeout> pending_grid_triggers;
   };
+
+  /// \brief Releases the buffered grids and clears the pending grid triggers of a sector that are at least
+  /// \c nof_slots_timeout slots older than the given slot.
+  ///
+  /// It must be called from the task worker. The slot of a released grid entry is kept, so that a late trigger for it
+  /// finds an invalid grid and writes nothing.
+  static void release_expired(sector_repository& sector, slot_point slot)
+  {
+    for (slot_entry<shared_resource_grid>& entry : sector.grid_entries) {
+      if (entry.slot.valid() && ((slot - entry.slot) >= static_cast<int>(nof_slots_timeout))) {
+        entry.resource.release();
+      }
+    }
+
+    for (slot_point& pending_trigger : sector.pending_grid_triggers) {
+      if (pending_trigger.valid() && ((slot - pending_trigger) >= static_cast<int>(nof_slots_timeout))) {
+        pending_trigger = slot_point();
+      }
+    }
+  }
 
   /// \brief Writes a buffered resource grid to the file.
   ///

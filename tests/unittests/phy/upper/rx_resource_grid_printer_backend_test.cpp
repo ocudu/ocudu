@@ -9,8 +9,10 @@
 #include "upper_phy_rx_results_notifier_test_doubles.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ocuduvec/zero.h"
+#include <chrono>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <thread>
 
 using namespace ocudu;
 
@@ -126,6 +128,19 @@ protected:
   /// Triggers writing the grid for the given slot.
   void trigger(slot_point slot) { backend->on_grid_trigger(0, slot); }
 
+  /// \brief Waits until the grid is active in the given number of scopes, as the backend tasks run asynchronously.
+  /// \return \c true if the number of scopes is reached before the timeout, \c false otherwise.
+  bool wait_grid_ref_count(unsigned expected) const
+  {
+    for (unsigned i = 0; i != 1000; ++i) {
+      if (shared_rg.get_ref_count() == expected) {
+        return true;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+  }
+
   /// Waits for the pending tasks, closes the file and returns the number of grids written in it.
   size_t stop_and_count_written_grids()
   {
@@ -210,7 +225,7 @@ TEST_F(RxResourceGridPrinterBackendFixture, PendingTriggerExpiresWhenGridIsMisse
   ASSERT_EQ(stop_and_count_written_grids(), 0);
 }
 
-/// Catches pending triggers being expired by grids with a different index, which would drop them too early.
+/// Catches pending triggers being expired by recent grids with a different index, which would drop them too early.
 TEST_F(RxResourceGridPrinterBackendFixture, PendingTriggerOfOtherIndexIsKept)
 {
   trigger(test_slot);
@@ -219,6 +234,34 @@ TEST_F(RxResourceGridPrinterBackendFixture, PendingTriggerOfOtherIndexIsKept)
   buffer_grid(test_slot);
 
   ASSERT_EQ(stop_and_count_written_grids(), 1);
+}
+
+/// Catches pending triggers whose grid is never buffered surviving until the SFN wraps around when no later grid has
+/// the same index, which would write an unrelated grid with the same slot identity.
+TEST_F(RxResourceGridPrinterBackendFixture, PendingTriggerExpiresWithNewerGridOfOtherIndex)
+{
+  trigger(test_slot);
+  buffer_grid(test_slot + 6);
+
+  // A grid with the same slot identity after the SFN wraps around must not be written.
+  buffer_grid(test_slot);
+
+  ASSERT_EQ(stop_and_count_written_grids(), 0);
+}
+
+/// Catches buffered grids held until a later grid with the same index arrives, which keeps their uplink processors
+/// busy for an unbounded time when the uplink traffic is sparse.
+TEST_F(RxResourceGridPrinterBackendFixture, GridIsReleasedAfterTimeout)
+{
+  buffer_grid(test_slot);
+  buffer_grid(test_slot + 6);
+
+  // Only the test reference and the newest grid remain.
+  ASSERT_TRUE(wait_grid_ref_count(2)) << "Grid references: " << shared_rg.get_ref_count();
+
+  // A late trigger for the released grid writes nothing.
+  trigger(test_slot);
+  ASSERT_EQ(stop_and_count_written_grids(), 0);
 }
 
 /// Catches grids held by the backend when no trigger can write them, which keeps their uplink processors busy.
@@ -275,13 +318,14 @@ TEST(RxSymbolTriggerConfiguration, PrachThresholdIsPrachTrigger)
 /// Catches a grid trigger that is not reported, which would leave its grids unbuffered and never written.
 TEST(RxSymbolTriggerConfiguration, EachGridTriggerIsGridTrigger)
 {
-  for (const rx_symbol_trigger_configuration& triggers :
-       {rx_symbol_trigger_configuration{.pusch_on_ko = true},
-        rx_symbol_trigger_configuration{.pusch_threshold_sinr_dB = 10},
-        rx_symbol_trigger_configuration{.pusch_threshold_iter = 3},
-        rx_symbol_trigger_configuration{.pucch_on_ko = true},
-        rx_symbol_trigger_configuration{.pucch_threshold_sinr_dB = 10},
-        rx_symbol_trigger_configuration{.srs_threshold_rsrp_dB = -80}}) {
+  for (const rx_symbol_trigger_configuration& triggers : {
+           rx_symbol_trigger_configuration{.pusch_on_ko = true},
+           rx_symbol_trigger_configuration{.pusch_threshold_sinr_dB = 10},
+           rx_symbol_trigger_configuration{.pusch_threshold_iter = 3},
+           rx_symbol_trigger_configuration{.pucch_on_ko = true},
+           rx_symbol_trigger_configuration{.pucch_threshold_sinr_dB = 10},
+           rx_symbol_trigger_configuration{.srs_threshold_rsrp_dB = -80},
+       }) {
     ASSERT_TRUE(triggers.has_grid_trigger());
     ASSERT_FALSE(triggers.has_prach_trigger());
   }
@@ -291,11 +335,13 @@ TEST(RxSymbolTriggerConfiguration, EachGridTriggerIsGridTrigger)
 TEST(RxSymbolTriggerConfiguration, NanThresholdIsNoTrigger)
 {
   constexpr float                 nan      = std::numeric_limits<float>::quiet_NaN();
-  rx_symbol_trigger_configuration triggers = {.prach_threshold_rssi_dB = nan,
-                                              .pusch_threshold_sinr_dB = nan,
-                                              .pusch_threshold_iter    = nan,
-                                              .pucch_threshold_sinr_dB = nan,
-                                              .srs_threshold_rsrp_dB   = nan};
+  rx_symbol_trigger_configuration triggers = {
+      .prach_threshold_rssi_dB = nan,
+      .pusch_threshold_sinr_dB = nan,
+      .pusch_threshold_iter    = nan,
+      .pucch_threshold_sinr_dB = nan,
+      .srs_threshold_rsrp_dB   = nan,
+  };
 
   ASSERT_FALSE(triggers.has_prach_trigger());
   ASSERT_FALSE(triggers.has_grid_trigger());
