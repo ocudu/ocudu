@@ -862,6 +862,29 @@ TEST_F(ntn_configuration_manager_test, distance_threshold_outside_the_sib19_rang
   EXPECT_TRUE(result.error.empty()) << result.error;
 }
 
+TEST_F(ntn_configuration_manager_test, ephemeris_outside_the_sib19_range_is_rejected)
+{
+  ntn_configuration_manager_config cfg          = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  cfg.satellites.emplace_back().satellite_index = 1;
+  create_manager(cfg);
+
+  ecef_coordinates_t far = sat_b_ecef();
+  far.position_x         = 5e7;
+  ntn_config_update_info state_vector;
+  state_vector.satellites.push_back(make_satellite(1, far, t0));
+  EXPECT_FALSE(manager->handle_ntn_config_update(state_vector).error.empty());
+
+  // A LEO orbit, apart from an eccentricity above the largest SIB19 can carry.
+  ntn_config_update_info orbital;
+  orbital.satellites.push_back(make_satellite(1, sat_b_ecef(), t0));
+  orbital.satellites.back().ephemeris_info = orbital_coordinates_t{7000000.0, 0.1, 1.0, 1.0, 1.0, 1.0};
+  EXPECT_FALSE(manager->handle_ntn_config_update(orbital).error.empty());
+
+  const ntn_config_update_result result =
+      manager->handle_ntn_config_update(ntn_config_update_info{{make_satellite(1, sat_b_ecef(), t0)}, {}});
+  EXPECT_TRUE(result.error.empty()) << result.error;
+}
+
 // t_service outlives the updates that do not mention it, so clearing it takes an explicit request.
 TEST_F(ntn_configuration_manager_test, t_service_is_removed_on_request)
 {

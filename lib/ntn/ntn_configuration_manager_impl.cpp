@@ -249,6 +249,29 @@ static bool is_valid_t_service(std::chrono::system_clock::time_point t)
   return t >= min_t_service and t <= max_t_service;
 }
 
+/// Returns whether v lies in [lo, hi]. NaN does not.
+static bool is_in_range(double v, double lo, double hi)
+{
+  return v >= lo and v <= hi;
+}
+
+/// Returns whether the ephemeris fits the EphemerisInfo-r17 fields of TS 38.331.
+static bool is_valid_ephemeris(const ntn_ephemeris_info_t& ephemeris)
+{
+  if (const auto* sv = std::get_if<ecef_coordinates_t>(&ephemeris)) {
+    return is_in_range(sv->position_x, -43620761.6, 43620759.3) and
+           is_in_range(sv->position_y, -43620761.6, 43620759.3) and
+           is_in_range(sv->position_z, -43620761.6, 43620759.3) and is_in_range(sv->velocity_vx, -7864.32, 7864.26) and
+           is_in_range(sv->velocity_vy, -7864.32, 7864.26) and is_in_range(sv->velocity_vz, -7864.32, 7864.26);
+  }
+  const auto& oe = std::get<orbital_coordinates_t>(ephemeris);
+  return is_in_range(oe.semi_major_axis, 6500000.0, 42998632.07) and
+         is_in_range(oe.eccentricity, 0.0, 0.01500510825) and is_in_range(oe.periapsis, 0.0, 6.28407400155) and
+         is_in_range(oe.longitude, 0.0, 6.28407400155) and
+         is_in_range(oe.inclination, -1.57101850624, 1.57101848283) and
+         is_in_range(oe.mean_anomaly, 0.0, 6.28407400155);
+}
+
 /// Returns whether seconds is a value of ntn-UlSyncValidityDuration-r17, as per TS 38.331.
 static bool is_valid_ul_sync_validity_dur(unsigned seconds)
 {
@@ -541,6 +564,9 @@ std::string ntn_configuration_manager_impl::validate_config_update(const ntn_con
     }
     if (sat_ctx == satellite_contexts.end()) {
       return fmt::format("satellite_idx {} does not exist", sat.satellite_idx);
+    }
+    if (not is_valid_ephemeris(sat.ephemeris_info)) {
+      return fmt::format("satellite_idx {} has an ephemeris outside the range of SIB19", sat.satellite_idx);
     }
     // The ephemeris queue is kept in epoch order, so a refresh may not reach back to or before the last epoch.
     if (const auto last_epoch = sat_ctx->second.ocm.last_ephemeris_epoch();
