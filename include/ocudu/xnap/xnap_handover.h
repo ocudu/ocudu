@@ -57,6 +57,8 @@ struct xnap_handover_preparation_response {
   byte_buffer packed_rrc_recfg;
   /// Target XNAP UE ID.
   peer_xnap_ue_id_t peer_xnap_ue_id = peer_xnap_ue_id_t::invalid;
+  /// Forwarding tunnels the target allocated, per PDU session (TS 38.423 section 9.2.1.16).
+  std::map<pdu_session_id_t, cu_cp_data_forwarding_info_from_target_ng_ran_node> data_forwarding_info_from_target;
 };
 
 struct xnap_handover_target_execution_context {

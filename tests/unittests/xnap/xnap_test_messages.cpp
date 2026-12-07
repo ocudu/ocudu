@@ -256,9 +256,10 @@ xnap_message ocudu::ocucp::generate_handover_request_ack(local_xnap_ue_id_t loca
 
 xnap_message ocudu::ocucp::generate_cho_handover_request_ack(local_xnap_ue_id_t         local_xnap_ue_id,
                                                              peer_xnap_ue_id_t          peer_xnap_ue_id,
-                                                             const nr_cell_global_id_t& cell)
+                                                             const nr_cell_global_id_t& cell,
+                                                             bool                       with_data_forwarding_info)
 {
-  xnap_message xnap_msg = generate_handover_request_ack(local_xnap_ue_id, peer_xnap_ue_id);
+  xnap_message xnap_msg = generate_handover_request_ack(local_xnap_ue_id, peer_xnap_ue_id, with_data_forwarding_info);
 
   auto& ho_request_ack = xnap_msg.pdu.successful_outcome().value.ho_request_ack();
 

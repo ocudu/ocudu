@@ -793,6 +793,27 @@ TEST_F(xnap_cho_preparation_test, when_two_cho_candidates_prepared_then_each_ack
   ASSERT_TRUE(t_b.get().success);
 }
 
+/// The forwarding tunnels of a CHO candidate reach the CU-CP with its preparation result, so that the source can
+/// forward to the target the UE accesses (TS 38.423 section 8.2.8.2).
+TEST_F(xnap_cho_preparation_test, when_cho_handover_request_ack_reports_fwd_tunnels_then_they_reach_the_cu_cp)
+{
+  async_task<xnap_handover_preparation_response> t = xnap->handle_handover_request_required(make_cho_request(cell_a));
+  lazy_task_launcher<xnap_handover_preparation_response> launcher(t);
+
+  xnap->handle_message(
+      ::generate_cho_handover_request_ack(local_id, peer_a, cell_a, /*with_data_forwarding_info=*/true));
+  ASSERT_TRUE(t.ready());
+  ASSERT_TRUE(t.get().success);
+
+  const auto& forwarding = t.get().data_forwarding_info_from_target;
+  ASSERT_EQ(forwarding.size(), 1U);
+  const auto& forwarding_info = forwarding.at(uint_to_pdu_session_id(1));
+  ASSERT_TRUE(forwarding_info.pdu_session_level_dl_data_forwarding_info.has_value());
+  ASSERT_EQ(forwarding_info.data_forwarding_resp_drb_item_list.size(), 1U);
+  EXPECT_EQ(forwarding_info.data_forwarding_resp_drb_item_list[0].drb_id, uint_to_drb_id(1));
+  EXPECT_TRUE(forwarding_info.data_forwarding_resp_drb_item_list[0].dl_forwarding_up_tnl.has_value());
+}
+
 /// A Handover Preparation Failure naming one candidate cell must fail only that preparation.
 TEST_F(xnap_cho_preparation_test, when_one_cho_candidate_fails_then_the_other_stays_pending)
 {
