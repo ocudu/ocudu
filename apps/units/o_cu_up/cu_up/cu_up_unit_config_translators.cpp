@@ -92,7 +92,8 @@ std::map<five_qi_t, ocuup::cu_up_qos_config> ocudu::generate_cu_up_qos_config(co
         cu_up_config.warn_on_drop,
         timer_duration(cu_up_config.metrics.layers_cfg.enable_pdcp ? cu_up_config.metrics.cu_up_report_period
                                                                    : std::chrono::milliseconds(0)),
-        cu_up_config.test_mode_cfg.enabled);
+        cu_up_config.test_mode_cfg.enabled,
+        cu_up_config.pdcp_cfg.data_forwarding_timeout);
   }
 
   std::map<five_qi_t, ocuup::cu_up_qos_config> out_cfg;
@@ -107,9 +108,10 @@ std::map<five_qi_t, ocuup::cu_up_qos_config> ocudu::generate_cu_up_qos_config(co
     out_pdcp_custom.metrics_period =
         timer_duration(cu_up_config.metrics.layers_cfg.enable_pdcp ? cu_up_config.metrics.cu_up_report_period
                                                                    : std::chrono::milliseconds(0));
-    out_pdcp_custom.rx.warn_on_drop = cu_up_config.warn_on_drop;
-    out_pdcp_custom.tx.warn_on_drop = cu_up_config.warn_on_drop;
-    out_pdcp_custom.tx.test_mode    = cu_up_config.test_mode_cfg.enabled;
+    out_pdcp_custom.rx.warn_on_drop            = cu_up_config.warn_on_drop;
+    out_pdcp_custom.tx.warn_on_drop            = cu_up_config.warn_on_drop;
+    out_pdcp_custom.tx.test_mode               = cu_up_config.test_mode_cfg.enabled;
+    out_pdcp_custom.tx.data_forwarding_timeout = cu_up_config.pdcp_cfg.data_forwarding_timeout;
 
     // Convert F1-U config
     ocuup::f1u_config& f1u_cfg = out_cfg[qos.five_qi].f1u_cfg;

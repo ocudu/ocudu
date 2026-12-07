@@ -95,8 +95,7 @@ pdcp_entity_tx::pdcp_entity_tx(uint32_t                        ue_index,
                               [this]() { crypto_reordering_timeout(); });
 
   data_forwarding_timer = ue_ctrl_timer_factory.create_timer();
-  data_forwarding_timer.set(std::chrono::milliseconds{pdcp_tx_data_forwarding_timeout_ms},
-                            [this]() { data_forwarding_timeout(); });
+  data_forwarding_timer.set(cfg.custom.data_forwarding_timeout, [this]() { data_forwarding_timeout(); });
 
   // Populate null security engines
   sec_engine_pool.reserve(max_nof_crypto_workers);
@@ -1653,13 +1652,13 @@ void pdcp_entity_tx::data_forwarding_timeout()
 {
   if (stopped) {
     logger.log_error("t-DataForwarding timer expired after bearer was stopped. timeout={}",
-                     pdcp_tx_data_forwarding_timeout_ms);
+                     cfg.custom.data_forwarding_timeout);
     return;
   }
   if (!target_forwarding) {
     return;
   }
-  logger.log_info("t-DataForwarding timer expired. timeout={}", pdcp_tx_data_forwarding_timeout_ms);
+  logger.log_info("t-DataForwarding timer expired. timeout={}", cfg.custom.data_forwarding_timeout);
 
   if (has_all(target_fwd_st, target_forwarding_st::desired_bs_rx | target_forwarding_st::pdcp_state_rx)) {
     // Both PDCP state and desired buffer size received: flush forwarded SDUs normally.
@@ -1672,7 +1671,7 @@ void pdcp_entity_tx::data_forwarding_timeout()
     // PDCP state or desired buffer size not yet received: forwarded SDUs cannot be transmitted.
     logger.log_warning("t-DataForwarding: dropping {} buffered forwarding SDUs. timeout={}",
                        forward_buffer.size(),
-                       pdcp_tx_data_forwarding_timeout_ms);
+                       cfg.custom.data_forwarding_timeout);
     while (not forward_buffer.empty()) {
       forward_buffer.pop();
       metrics.add_lost_sdus(1);
@@ -1761,7 +1760,7 @@ void pdcp_entity_tx::buffer_regular_sdu_while_forwarding(byte_buffer buf)
   }
   if (was_empty && not data_forwarding_timer.is_running()) {
     data_forwarding_timer.run();
-    logger.log_info("Started t-DataForwarding. timeout_ms={}", pdcp_tx_data_forwarding_timeout_ms);
+    logger.log_info("Started t-DataForwarding. timeout_ms={}", cfg.custom.data_forwarding_timeout);
   }
 }
 

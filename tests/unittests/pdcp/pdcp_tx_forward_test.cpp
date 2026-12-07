@@ -333,7 +333,7 @@ TEST_P(pdcp_tx_forward_test, t_data_forwarding_expires_and_flushes_buffer)
   FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
   // One tick before expiry: buffer must still be held.
-  tick_all(pdcp_tx_data_forwarding_timeout_ms - 1);
+  tick_all(pdcp_tx_data_forwarding_timeout.count() - 1);
   FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
   // Final tick: timer fires, flushes NG-U SDU buffer.
@@ -376,7 +376,7 @@ TEST_P(pdcp_tx_forward_test, external_stop_cancels_t_data_forwarding_timer)
   FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
 
   // Advance past where the timer would have fired — no additional PDUs must appear.
-  tick_all(pdcp_tx_data_forwarding_timeout_ms);
+  tick_all(pdcp_tx_data_forwarding_timeout.count());
 
   wait_pending_crypto();
   worker.run_pending_tasks();
@@ -401,7 +401,7 @@ TEST_P(pdcp_tx_forward_test, t_data_forwarding_not_started_when_no_sdu_arrives)
   pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
 
   // No NG-U SDUs — timer must not fire.
-  tick_all(pdcp_tx_data_forwarding_timeout_ms + 1);
+  tick_all(pdcp_tx_data_forwarding_timeout.count() + 1);
 
   // Push an NG-U SDU now. If the timer had incorrectly started at forwarding start and
   // already expired, the entity would no longer be in target_forwarding mode and would
@@ -450,7 +450,7 @@ TEST_P(pdcp_tx_forward_test, t_data_forwarding_timeout_no_desired_bs_flushes_ngu
   FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
   // One tick before expiry: NG-U SDUs still buffered.
-  tick_all(pdcp_tx_data_forwarding_timeout_ms - 1);
+  tick_all(pdcp_tx_data_forwarding_timeout.count() - 1);
   FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
   // Final tick: timer fires. No desired_bs_rx → forwarding SDUs dropped (none here),

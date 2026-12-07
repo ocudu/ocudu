@@ -159,6 +159,16 @@ static void configure_cli11_xnu_args(CLI::App& app, cu_up_unit_xnu_config& xnu_p
   configure_cli11_xnu_sockets_args(app, xnu_params.sockets_cfg);
 }
 
+static void configure_cli11_cu_up_pdcp_args(CLI::App& app, cu_up_unit_pdcp_config& pdcp_params)
+{
+  add_option(app,
+             "--data_forwarding_timeout_ms",
+             pdcp_params.data_forwarding_timeout,
+             "t-DataForwarding watchdog timeout (ms)")
+      ->capture_default_str()
+      ->check(CLI::NonNegativeNumber);
+}
+
 static void configure_cli11_cu_up_args(CLI::App& app, cu_up_unit_config& cu_up_params)
 {
   // NG-U section.
@@ -168,6 +178,10 @@ static void configure_cli11_cu_up_args(CLI::App& app, cu_up_unit_config& cu_up_p
   // Xn-U section.
   CLI::App* xnu_subcmd = add_subcommand(app, "xnu", "Xn-U parameters")->configurable();
   configure_cli11_xnu_args(*xnu_subcmd, cu_up_params.xnu_cfg);
+
+  // PDCP section.
+  CLI::App* pdcp_subcmd = add_subcommand(app, "pdcp", "PDCP parameters")->configurable();
+  configure_cli11_cu_up_pdcp_args(*pdcp_subcmd, cu_up_params.pdcp_cfg);
 
   // Test mode section.
   CLI::App* test_mode_subcmd = add_subcommand(app, "test_mode", "CU-UP test mode parameters")->configurable();

@@ -116,6 +116,11 @@ struct cu_up_unit_test_mode_config {
   uint32_t                  nof_ues          = 1;
 };
 
+/// PDCP configuration.
+struct cu_up_unit_pdcp_config {
+  std::chrono::milliseconds data_forwarding_timeout{1000};
+};
+
 struct cu_up_unit_execution_config {
   uint32_t dl_ue_executor_queue_size   = 8192;
   uint32_t ul_ue_executor_queue_size   = 8192;
@@ -151,6 +156,8 @@ struct cu_up_unit_config {
   std::vector<cu_up_unit_qos_config> qos_cfg;
   /// Supported PLMN IDs (up to 12 PLMNs).
   std::vector<std::string> plmn_list;
+  /// PDCP configuration.
+  cu_up_unit_pdcp_config pdcp_cfg;
   /// Test mode.
   cu_up_unit_test_mode_config test_mode_cfg;
 };
