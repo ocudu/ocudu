@@ -148,7 +148,7 @@ public:
   virtual void handle_forwarded_sdu(byte_buffer sdu, std::optional<uint32_t> sn = std::nullopt) = 0;
 
   /// Handle the reception of the end-marker on upper-layers and stop the forwarding.
-  virtual void handle_end_marker() = 0;
+  virtual void stop_source_dl_forwarding() = 0;
 
   /// Interface to notify that DL forwarding has stopped and any subsequent forwarded SDUs should be dropped.
   virtual void stop_target_dl_forwarding() = 0;
@@ -217,7 +217,7 @@ public:
   ///
   /// When using AM, this will forward all un-acked SDUs to the target. Any SDU that reaches the PDCP after calling this
   /// function, will also be forwarded to the tunnel.
-  virtual void start_dl_forwarding(pdcp_tx_forward_notifier* tx_forward) = 0;
+  virtual void start_source_dl_forwarding(pdcp_tx_forward_notifier* tx_forward) = 0;
 
   /// Start DL forwarding at the target DRB from the GTP-U forwarding tunnel.
   virtual void start_target_dl_forwarding() = 0;

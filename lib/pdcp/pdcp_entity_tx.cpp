@@ -202,19 +202,6 @@ bool pdcp_entity_tx::resume()
   return true;
 }
 
-void pdcp_entity_tx::start_dl_forwarding(pdcp_tx_forward_notifier* tx_forward_)
-{
-  forward_dn = tx_forward_;
-  for (uint32_t count = st.tx_next_ack; count < st.tx_next; ++count) {
-    // Forward each stored SDU.
-    if (tx_window.has_sn(count) && !tx_window[count].sdu_info.sdu.empty()) {
-      forward_dn->on_new_pdu(std::move(tx_window[count].sdu_info.sdu), SN(tx_window[count].sdu_info.count));
-      logger.log_info("TX forwarded SDU. node=src count={}", count);
-    }
-  }
-  logger.log_info("DL forwarding started. node=src st={}", st);
-}
-
 manual_event_flag& pdcp_entity_tx::crypto_awaitable()
 {
   return token_mngr.get_awaitable();
@@ -1876,7 +1863,20 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
   }
 }
 
-void pdcp_entity_tx::handle_end_marker()
+void pdcp_entity_tx::start_source_dl_forwarding(pdcp_tx_forward_notifier* tx_forward_)
+{
+  forward_dn = tx_forward_;
+  for (uint32_t count = st.tx_next_ack; count < st.tx_next; ++count) {
+    // Forward each stored SDU.
+    if (tx_window.has_sn(count) && !tx_window[count].sdu_info.sdu.empty()) {
+      forward_dn->on_new_pdu(std::move(tx_window[count].sdu_info.sdu), SN(tx_window[count].sdu_info.count));
+      logger.log_info("TX forwarded SDU. node=src count={}", count);
+    }
+  }
+  logger.log_info("DL forwarding started. node=src st={}", st);
+}
+
+void pdcp_entity_tx::stop_source_dl_forwarding()
 {
   if (!forward_dn) {
     logger.log_info("Request to stop source forwarding received, but forwarding is not enabled.");

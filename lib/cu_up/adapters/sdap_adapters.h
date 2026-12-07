@@ -63,7 +63,7 @@ public:
       return;
     }
 
-    pdcp_handler->handle_end_marker();
+    pdcp_handler->stop_source_dl_forwarding();
   }
 
 private:

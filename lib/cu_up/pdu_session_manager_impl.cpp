@@ -716,7 +716,6 @@ pdu_session_manager_impl::modify_pdu_session(const e1ap_pdu_session_res_to_modif
         drb->egress_dl_data_forwarding_tnl_info = drb_to_mod.drb_data_forwarding_info->dl_data_forwarding;
 
         // Create forwarding GTP-U tunnel.
-        // TODO create GTP-U UL forwarding.
         gtpu_tunnel_pdcp_config fwd_cfg = {
             .rx = {.lif         = gtpu_logical_interface::xnu,
                    .local_teid  = {},
@@ -740,10 +739,10 @@ pdu_session_manager_impl::modify_pdu_session(const e1ap_pdu_session_res_to_modif
         // Connect GTP-U TX to Xn-U network gateway.
         gtpu_tnl_pdu_session& xnu_gw = xnu_session_mngr->get_next_xnu_gateway();
         drb->xnu_gtpu_to_udp_adapter.connect_network_gateway(xnu_gw);
-        logger.log_info("Received DL data forwarding tunnel for {}. tnl_info={}",
+        logger.log_info("Starting source DL data forwarding tunnel for {}. egress_tnl_info={}",
                         drb_to_mod.drb_id,
                         drb->egress_dl_data_forwarding_tnl_info.value());
-        drb->pdcp->get_tx_upper_control_interface().start_dl_forwarding(&drb->pdcp_to_gtpu_forwarding_adapter);
+        drb->pdcp->get_tx_upper_control_interface().start_source_dl_forwarding(&drb->pdcp_to_gtpu_forwarding_adapter);
       }
     }
 

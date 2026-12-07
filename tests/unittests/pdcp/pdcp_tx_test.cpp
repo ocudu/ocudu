@@ -987,7 +987,7 @@ TEST_P(pdcp_tx_test, tx_buffer)
 }
 
 // Test PDCP forwarding of PDUs from source durign handover.
-TEST_P(pdcp_tx_test, tx_forwarding)
+TEST_P(pdcp_tx_test, tx_source_forwarding)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
   init(GetParam());
@@ -1010,7 +1010,7 @@ TEST_P(pdcp_tx_test, tx_forwarding)
   pdcp_tx->handle_transmit_notification(pdcp_compute_sn(1, sn_size));
   pdcp_tx->handle_delivery_notification(pdcp_compute_sn(1, sn_size));
 
-  pdcp_tx->start_dl_forwarding(&test_frame);
+  pdcp_tx->start_source_dl_forwarding(&test_frame);
 
   ASSERT_EQ(test_frame.forwarding_queue.size(), 2);
   ASSERT_EQ(test_frame.pdu_queue.size(), 4);
