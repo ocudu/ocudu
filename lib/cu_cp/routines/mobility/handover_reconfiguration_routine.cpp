@@ -86,11 +86,13 @@ void handover_reconfiguration_routine::operator()(coro_context<async_task<bool>>
 
   if (!ue_context_mod_response.success) {
     source_ue.get_ho_context().reset();
+    source_ue.get_ue_context().ho_command_delivered = false;
     logger.debug(
         "source_ue={} target_ue={}: UE context modification failed", source_ue.get_ue_index(), target_ue_index);
     logger.debug("source_ue={} target_ue={}: \"{}\" failed", source_ue.get_ue_index(), target_ue_index, name());
     CORO_EARLY_RETURN(false);
   }
+  source_ue.get_ue_context().ho_command_delivered = true;
 
   // Store updated cell group config.
   source_ue.get_rrc_ue()->update_cell_group_config(ue_context_mod_response.du_to_cu_rrc_info.cell_group_cfg.copy());

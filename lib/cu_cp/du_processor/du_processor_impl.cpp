@@ -702,6 +702,15 @@ void du_processor_impl::handle_du_initiated_ue_context_release_request(const f1a
 
   logger.debug("ue={}: Handling DU initiated UE context release request. Cause: {}", request.ue_index, request.cause);
 
+  // A UE that handed over is silent at the source DU. Its release is left to the target, or to the handover release
+  // timer, so that the AMF is not asked to release a UE that the target is switching the path of. A UE that never got
+  // the handover command is still served by the source DU, so its loss is reported right away.
+  if (ue->get_handover_ue_release_timer().is_running() and ue->get_ue_context().ho_command_delivered) {
+    logger.debug("ue={}: Ignoring DU initiated UE context release request. Cause: Ongoing handover for this UE",
+                 request.ue_index);
+    return;
+  }
+
   // The DU requested a UE release, so we cancel all ongoing RRC transactions for the UE. This is a UE-specific
   // abnormal failure.
   auto* rrc_ue = ue->get_rrc_ue();

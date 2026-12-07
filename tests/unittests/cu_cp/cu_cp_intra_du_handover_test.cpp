@@ -710,6 +710,66 @@ TEST_F(cu_cp_intra_du_handover_test, when_ho_fails_and_ue_is_gone_then_source_an
   ASSERT_EQ(report.ues.size(), 0) << "Target UE should be removed";
 }
 
+/// The source DU reports a radio link failure for a UE that is handing over. The release is left to the handover
+/// release timer, so the AMF is not asked to release the UE early.
+TEST_F(cu_cp_intra_du_handover_test, when_source_du_reports_rlf_during_ho_then_release_waits_for_ho_release_timer)
+{
+  // Inject Measurement Report and await F1AP UE Context Setup Request.
+  ASSERT_TRUE(send_rrc_measurement_report_and_await_ue_context_setup_request());
+
+  // Inject UE Context Setup Response and await UE Context Modification Request.
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_ue_context_modification_request());
+
+  // Inject UE Context Modification Response.
+  ASSERT_TRUE(send_ue_context_modification_response());
+
+  // The source DU loses the UE.
+  get_du(du_idx).push_ul_pdu(
+      test_helpers::generate_ue_context_release_request(ue_ctx->cu_ue_id.value(), ue_ctx->du_ue_id.value()));
+
+  // Let the RRC Reconfiguration timeout and await F1AP UE Context Release Command for target UE.
+  ASSERT_TRUE(timeout_rrc_reconfiguration_and_await_f1ap_ue_context_release_command());
+  ASSERT_FALSE(this->get_amf().try_pop_rx_pdu(ngap_pdu)) << "The AMF must not be asked to release the UE yet";
+
+  // Inject F1AP UE Context Release Complete for target UE.
+  ASSERT_TRUE(send_f1ap_ue_context_release_complete(target_cu_ue_id, target_du_ue_id));
+
+  // The AMF is not asked to release the UE before the handover release timer expires.
+  ASSERT_FALSE(tick_until(
+      std::chrono::milliseconds(3900), [&]() { return this->get_amf().try_pop_rx_pdu(ngap_pdu); }, false))
+      << "The AMF must not be asked to release the UE before the handover release timer expires";
+
+  // Let the UE release timer timeout and await NGAP UE Context Release Request for source UE.
+  ASSERT_TRUE(timeout_handover_ue_release_timer_and_await_ngap_ue_context_release_request());
+}
+
+/// The source DU rejects the handover command, so the UE stays at the source. A radio link failure the source DU
+/// reports afterwards reaches the AMF without waiting for the handover release timer.
+TEST_F(cu_cp_intra_du_handover_test, when_source_du_reports_rlf_after_ho_command_failed_then_amf_is_asked_right_away)
+{
+  // Inject Measurement Report and await F1AP UE Context Setup Request.
+  ASSERT_TRUE(send_rrc_measurement_report_and_await_ue_context_setup_request());
+
+  // Inject UE Context Setup Response and await UE Context Modification Request.
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_ue_context_modification_request());
+
+  // The source DU fails to deliver the handover command.
+  get_du(du_idx).push_ul_pdu(
+      test_helpers::generate_ue_context_modification_failure(ue_ctx->cu_ue_id.value(), ue_ctx->du_ue_id.value()));
+
+  // The source DU loses the UE.
+  get_du(du_idx).push_ul_pdu(
+      test_helpers::generate_ue_context_release_request(ue_ctx->cu_ue_id.value(), ue_ctx->du_ue_id.value()));
+
+  // The failed handover releases the target UE first.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+  ASSERT_TRUE(send_f1ap_ue_context_release_complete(target_cu_ue_id, target_du_ue_id));
+
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "The AMF must be asked to release the UE right away";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(ngap_pdu));
+}
+
 TEST_F(cu_cp_intra_du_handover_test,
        when_source_ue_release_is_ongoing_at_rrc_reconfiguration_complete_then_source_and_target_ue_are_removed)
 {

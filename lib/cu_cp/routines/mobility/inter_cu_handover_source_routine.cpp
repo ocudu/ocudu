@@ -67,6 +67,7 @@ void inter_cu_handover_source_routine::operator()(coro_context<async_task<bool>>
   // Start the timer only once the UE has the RRC Reconfiguration. Otherwise the UE stays in the source and must not be
   // released.
   initialize_reloc_overall_timer(ho_cmd_ctxt.t304);
+  ue_mng.find_du_ue(ue_index)->get_ue_context().ho_command_delivered = true;
 
   // Notify mobility manager about requested handover execution.
   ue_mng.find_du_ue(ue_index)->get_ue_context().inter_gnb_handover_execution_requested = true;
