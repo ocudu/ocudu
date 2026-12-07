@@ -12,11 +12,14 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/gateways/baseband/buffer/baseband_gateway_buffer_pool.h"
 #include "ocudu/ocuduvec/copy.h"
+#include "ocudu/phy/lower/processors/lower_phy_cfo_controller.h"
 #include "ocudu/phy/lower/processors/uplink/uplink_processor_baseband.h"
 #include "ocudu/phy/lower/processors/uplink/uplink_processor_factories.h"
 #include "ocudu/ran/resource_block.h"
 #include "ocudu/support/executors/manual_task_worker.h"
+#include "ocudu/support/math/math_utils.h"
 #include "fmt/ostream.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <random>
 
@@ -311,6 +314,89 @@ TEST_P(LowerPhyUplinkProcessorFixture, Flow)
       }
     }
   }
+}
+
+TEST_P(LowerPhyUplinkProcessorFixture, CfoPhaseFollowsTime)
+{
+  // Maximum phase error, in radians, caused by the 16-bit quantization of the samples.
+  static constexpr double max_phase_error = 5e-3;
+  // Magnitude of the input samples.
+  static constexpr float amplitude = 16000;
+
+  unsigned           nof_rx_ports           = std::get<0>(GetParam());
+  sampling_rate      srate                  = std::get<1>(GetParam());
+  subcarrier_spacing scs                    = std::get<2>(GetParam());
+  cyclic_prefix      cp                     = std::get<3>(GetParam());
+  unsigned           base_symbol_size       = srate.get_dft_size(scs);
+  unsigned           nof_symbols_per_slot   = get_nsymb_per_slot(cp);
+  unsigned           nof_slots_per_subframe = get_nof_slots_per_subframe(scs);
+
+  baseband_gateway_buffer_pool  buffer_pool(1, nof_rx_ports, 2 * base_symbol_size);
+  uplink_processor_notifier_spy uplink_proc_notifier_spy;
+  prach_processor_notifier_spy  prach_proc_notifier_spy;
+  puxch_processor_notifier_spy  puxch_proc_notifier_spy;
+  ul_processor->connect(uplink_proc_notifier_spy, prach_proc_notifier_spy, puxch_proc_notifier_spy);
+  uplink_processor_baseband& ul_proc_baseband = ul_processor->get_baseband();
+  lower_phy_cfo_controller&  cfo_control      = ul_processor->get_cfo_control();
+
+  // Expected compensation phase: it is zero at the first timestamp and it follows the CFO from the last reference.
+  constexpr double           cfo1_Hz   = 1234.5;
+  constexpr double           cfo2_Hz   = -567.8;
+  double                     cfo_Hz    = cfo1_Hz;
+  baseband_gateway_timestamp ref_ts    = 0;
+  double                     ref_phase = 0;
+
+  // Processes the symbols of a subframe and asserts the phase of every sample passed to the PRACH processor.
+  auto process_subframe = [&](baseband_gateway_timestamp timestamp) {
+    for (unsigned i_symbol_sf = 0; i_symbol_sf != nof_slots_per_subframe * nof_symbols_per_slot; ++i_symbol_sf) {
+      unsigned symbol_size = cp.get_length(i_symbol_sf, scs).to_samples(srate.to_Hz()) + base_symbol_size;
+
+      baseband_gateway_buffer_ptr buffer = buffer_pool.get();
+      ASSERT_TRUE(buffer);
+      buffer->resize(symbol_size);
+      for (unsigned i_port = 0; i_port != nof_rx_ports; ++i_port) {
+        span<ci16_t> port_buffer = (*buffer)[i_port];
+        std::generate(port_buffer.begin(), port_buffer.end(), []() {
+          return to_ci16(std::polar(amplitude, TWOPI / 2 * dist_sample(rgen)));
+        });
+      }
+
+      prach_proc_spy->clear();
+      ul_proc_baseband.process(buffer.clone(), timestamp);
+      ASSERT_EQ(prach_proc_spy->get_baseband_entries().size(), 1);
+      const baseband_gateway_buffer_reader& output = prach_proc_spy->get_baseband_entries().back().samples;
+      ASSERT_EQ(output.get_nof_samples(), symbol_size);
+
+      for (unsigned i_port = 0; i_port != nof_rx_ports; ++i_port) {
+        span<const ci16_t> in  = buffer->get_reader()[i_port];
+        span<const ci16_t> out = output[i_port];
+        for (unsigned i_sample = 0; i_sample != symbol_size; ++i_sample) {
+          double phase = std::arg(to_cf(out[i_sample]) * std::conj(to_cf(in[i_sample])));
+          double expected =
+              ref_phase + TWOPI * cfo_Hz * static_cast<double>(timestamp + i_sample - ref_ts) / srate.to_Hz<double>();
+          double error = std::remainder(phase - expected, TWOPI);
+          ASSERT_LT(std::abs(error), max_phase_error)
+              << fmt::format("Timestamp {}, port {}, phase error {} rad.", timestamp + i_sample, i_port, error);
+        }
+      }
+      timestamp += symbol_size;
+    }
+  };
+
+  unsigned nof_samples_subframe = srate.to_kHz();
+
+  // The first subframe uses the first CFO.
+  cfo_control.schedule_cfo_command({}, cfo1_Hz);
+  ASSERT_NO_FATAL_FAILURE(process_subframe(0));
+
+  // The second subframe is skipped. The third one uses the second CFO and starts with the phase advanced through the
+  // skipped subframe with the first CFO.
+  baseband_gateway_timestamp resume_ts = 2 * nof_samples_subframe;
+  ref_phase += TWOPI * cfo1_Hz * static_cast<double>(resume_ts - ref_ts) / srate.to_Hz<double>();
+  ref_ts = resume_ts;
+  cfo_Hz = cfo2_Hz;
+  cfo_control.schedule_cfo_command({}, cfo2_Hz);
+  ASSERT_NO_FATAL_FAILURE(process_subframe(resume_ts));
 }
 
 TEST_P(LowerPhyUplinkProcessorFixture, UnalignedFlow)

@@ -137,12 +137,14 @@ downlink_processor_baseband_impl::process(baseband_gateway_timestamp timestamp)
     // Obtain the downlink baseband processing for the slot independently of the sample alignment. This avoids leaving
     // resource grids in the PDxCH processor.
     tx_buffer = pdxch_proc_baseband.process_slot({.slot = slot.without_hyper_sfn(), .sector = sector_id});
-  }
 
-  // Apply carrier frequency offset for the entire transmit slot buffer if available.
-  if (tx_buffer) {
+    // Apply carrier frequency offset for the entire transmit slot buffer if available. The phase advances to the slot
+    // start also without transmission, so that it stays continuous in time.
+    cfo_processor.advance_to(timestamp - i_sample_slot);
     cfo_processor.next_cfo_command();
-    cfo_processor.process(tx_buffer->get_writer());
+    if (tx_buffer) {
+      cfo_processor.process(tx_buffer->get_writer());
+    }
   }
 
   // Align with the next slot using a different baseband buffer if the next sample is not aligned with the beginning of

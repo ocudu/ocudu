@@ -12,9 +12,12 @@
 #include "ocudu/phy/antenna_ports.h"
 #include "ocudu/phy/lower/processors/downlink/downlink_processor_baseband.h"
 #include "ocudu/phy/lower/processors/downlink/downlink_processor_factories.h"
+#include "ocudu/phy/lower/processors/lower_phy_cfo_controller.h"
 #include "ocudu/ran/resource_block.h"
 #include "ocudu/support/executors/manual_task_worker.h"
+#include "ocudu/support/math/math_utils.h"
 #include "fmt/ostream.h"
+#include <cmath>
 #include <gtest/gtest.h>
 #include <random>
 
@@ -381,6 +384,74 @@ TEST_P(LowerPhyDownlinkProcessorFixture, UnalignedFlow)
     // Return buffer to the pool.
     result.buffer.reset();
   }
+}
+
+TEST_P(LowerPhyDownlinkProcessorFixture, CfoPhaseFollowsTime)
+{
+  // Maximum phase error, in radians, caused by the 16-bit quantization of samples of at least the minimum magnitude.
+  static constexpr double max_phase_error = 5e-3;
+  // Only samples within these magnitudes are checked, as weaker samples are too coarse and stronger ones saturate.
+  static constexpr float min_magnitude = 4000;
+  static constexpr float max_magnitude = 30000;
+
+  downlink_processor_notifier_spy downlink_proc_notifier_spy;
+  pdxch_processor_notifier_spy    pdxch_proc_notifier_spy;
+  dl_processor->connect(downlink_proc_notifier_spy, pdxch_proc_notifier_spy);
+  downlink_processor_baseband& dl_proc_baseband = dl_processor->get_baseband();
+  lower_phy_cfo_controller&    cfo_control      = dl_processor->get_cfo_control();
+
+  // Expected compensation phase: it is zero at the first timestamp and it follows the CFO from the last reference.
+  constexpr double           cfo1_Hz   = 1234.5;
+  constexpr double           cfo2_Hz   = -567.8;
+  double                     cfo_Hz    = cfo1_Hz;
+  baseband_gateway_timestamp ref_ts    = 0;
+  double                     ref_phase = 0;
+
+  // Processes the slots of a subframe and asserts the phase of every output sample.
+  auto process_subframe = [&](baseband_gateway_timestamp timestamp) {
+    for (unsigned i_slot = 0; i_slot != nof_slots_per_subframe; ++i_slot) {
+      pdxch_proc_spy->clear();
+      downlink_processor_baseband::processing_result result = dl_proc_baseband.process(timestamp);
+      ASSERT_TRUE(result.buffer);
+      ASSERT_EQ(pdxch_proc_spy->get_baseband_entries().size(), 1);
+      const baseband_gateway_buffer_reader& input  = pdxch_proc_spy->get_baseband_entries().back().samples;
+      const baseband_gateway_buffer_reader& output = result.buffer->get_reader();
+      ASSERT_EQ(input.get_nof_samples(), output.get_nof_samples());
+
+      for (unsigned i_port = 0; i_port != input.get_nof_channels(); ++i_port) {
+        span<const ci16_t> in  = input[i_port];
+        span<const ci16_t> out = output[i_port];
+        for (unsigned i_sample = 0; i_sample != in.size(); ++i_sample) {
+          cf_t in_sample = to_cf(in[i_sample]);
+          if ((std::abs(in_sample) < min_magnitude) || (std::abs(in_sample) > max_magnitude)) {
+            continue;
+          }
+          double phase = std::arg(to_cf(out[i_sample]) * std::conj(in_sample));
+          double expected =
+              ref_phase + TWOPI * cfo_Hz * static_cast<double>(timestamp + i_sample - ref_ts) / srate.to_Hz<double>();
+          double error = std::remainder(phase - expected, TWOPI);
+          ASSERT_LT(std::abs(error), max_phase_error)
+              << fmt::format("Timestamp {}, port {}, phase error {} rad.", timestamp + i_sample, i_port, error);
+        }
+      }
+      timestamp += result.buffer->get_nof_samples();
+    }
+  };
+
+  unsigned nof_samples_subframe = srate.to_kHz();
+
+  // The first subframe uses the first CFO.
+  cfo_control.schedule_cfo_command({}, cfo1_Hz);
+  ASSERT_NO_FATAL_FAILURE(process_subframe(0));
+
+  // The second subframe is skipped. The third one uses the second CFO and starts with the phase advanced through the
+  // skipped subframe with the first CFO.
+  baseband_gateway_timestamp resume_ts = 2 * nof_samples_subframe;
+  ref_phase += TWOPI * cfo1_Hz * static_cast<double>(resume_ts - ref_ts) / srate.to_Hz<double>();
+  ref_ts = resume_ts;
+  cfo_Hz = cfo2_Hz;
+  cfo_control.schedule_cfo_command({}, cfo2_Hz);
+  ASSERT_NO_FATAL_FAILURE(process_subframe(resume_ts));
 }
 
 // Creates test suite that combines all possible parameters.

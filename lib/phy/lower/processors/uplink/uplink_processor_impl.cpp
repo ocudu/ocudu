@@ -158,6 +158,8 @@ void lower_phy_uplink_processor_impl::process_symbol_boundary(const baseband_gat
   temp_buffer_write_index  = 0;
   current_symbol_timestamp = timestamp;
 
+  // Advance the compensation phase to the symbol start before the CFO is updated.
+  cfo_processor.advance_to(timestamp);
   if (i_symbol == 0) {
     cfo_processor.next_cfo_command();
   }
@@ -230,9 +232,6 @@ void lower_phy_uplink_processor_impl::process_collecting(const baseband_gateway_
 
     // Perform carrier frequency offset compensation.
     cfo_processor.process(filling_buffer->get_writer());
-
-    // Advance CFO processor number of samples.
-    cfo_processor.advance(filling_buffer->get_nof_samples());
 
     // The symbol is complete. Pass the buffer ownership to the processing chain, so the next symbol is assembled in
     // another buffer while the processing of this one is still ongoing.
