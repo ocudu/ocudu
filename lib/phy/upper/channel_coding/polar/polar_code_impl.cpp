@@ -275,31 +275,19 @@ span<const uint16_t> ocudu::polar_code_impl::get_blk_interleaver(uint8_t n_)
   return {};
 }
 
-unsigned ocudu::polar_code_impl::setdiff_stable(const uint16_t* x,
-                                                const uint16_t* y,
-                                                uint16_t*       z,
-                                                uint16_t        T,
-                                                uint16_t        len1,
-                                                uint16_t        len2)
+unsigned
+ocudu::polar_code_impl::setdiff_stable(span<const uint16_t> x, span<const uint16_t> y, span<uint16_t> z, uint16_t T)
 {
-  uint16_t o = 0;
-  for (uint16_t i = 0; i != len1; ++i) {
-    // is x[i] in y ?
-    unsigned flag = 0;
-    if (x[i] <= T) {
-      flag = 1;
-    } else {
-      for (uint16_t j = 0; j != len2; ++j) {
-        if (x[i] == y[j]) {
-          flag = 1;
-          break;
-        }
-      }
-    }
+  // Mark the elements of y in a mask, so that membership checks are constant time.
+  bounded_bitset<NMAX> y_mask(NMAX);
+  for (uint16_t value : y) {
+    y_mask.set(value);
+  }
 
-    if (flag == 0) {
-      z[o] = x[i];
-      o++;
+  unsigned o = 0;
+  for (uint16_t value : x) {
+    if ((value > T) && !y_mask.test(value)) {
+      z[o++] = value;
     }
   }
   return o;
@@ -434,7 +422,7 @@ void ocudu::polar_code_impl::set(unsigned K_, unsigned E_, uint8_t nMax, polar_c
                      blk_interleaver.subspan(E, tmp_F_set_size)); // The first (less reliable) after interleaving
     }
 
-    unsigned tmp_K = setdiff_stable(mother_code.data(), F_set.data(), tmp_K_set.data(), T, N, tmp_F_set_size);
+    unsigned tmp_K = setdiff_stable(mother_code.first(N), F_set.first(tmp_F_set_size), tmp_K_set, T);
     K_set          = span<const uint16_t>(tmp_K_set).subspan(tmp_K - K - nPC, K + nPC);
   }
 

@@ -60,8 +60,7 @@ private:
 
   /// \brief Extracts the elements in \c x that are smaller than \c T or are in \c y.
   /// \return The length of the output vector \c z.
-  static unsigned
-  setdiff_stable(const uint16_t* x, const uint16_t* y, uint16_t* z, uint16_t T, uint16_t len1, uint16_t len2);
+  static unsigned setdiff_stable(span<const uint16_t> x, span<const uint16_t> y, span<uint16_t> z, uint16_t T);
 
   /// Computes all the internal data fields based on the message size \c K, the rate-matched codeword size \c E and the
   /// base-2 logarithm of the maximum codeblock length \c nMax.
