@@ -8,6 +8,12 @@
 
 using namespace ocudu;
 
+/// Key of the device arguments that selects the connection of the transmit sockets.
+static constexpr const char* ZMQ_TX_CONNECTION_ARG_KEY = "tx_connection";
+
+/// Key of the device arguments that selects the connection of the receive sockets.
+static constexpr const char* ZMQ_RX_CONNECTION_ARG_KEY = "rx_connection";
+
 /// Removes leading and trailing white spaces.
 static std::string trim(const std::string& str)
 {

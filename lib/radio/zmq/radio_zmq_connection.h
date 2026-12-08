@@ -21,12 +21,6 @@ enum class radio_zmq_connection {
   connect
 };
 
-/// Key of the device arguments that selects the connection of the transmit sockets.
-inline constexpr const char* ZMQ_TX_CONNECTION_ARG_KEY = "tx_connection";
-
-/// Key of the device arguments that selects the connection of the receive sockets.
-inline constexpr const char* ZMQ_RX_CONNECTION_ARG_KEY = "rx_connection";
-
 /// Returns the name of the connection as written in the device arguments.
 const char* to_string(radio_zmq_connection connection);
 
