@@ -328,7 +328,7 @@ const std::vector<test_case_t> radio_zmq_validator_test_data = {
        config.rx_streams.front().channels.front().args = "ipc://*";
        return config;
      },
-     "The receive socket connects and cannot use the wildcard IPC path of ipc://*.\n"},
+     "The receive socket connects, so its address ipc://* needs an IPC file path, not the wildcard '*'.\n"},
     {[] {
        radio_configuration::radio config               = radio_base_config;
        config.rx_streams.front().channels.front().args = "ipc://";

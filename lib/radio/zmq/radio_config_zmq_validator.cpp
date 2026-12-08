@@ -85,7 +85,9 @@ validate_channel_address(const std::string& address, radio_zmq_connection connec
     }
     // "ipc://*" makes a binding socket pick a unique file name, so there is nothing to connect to.
     if (connects && (endpoint == "*")) {
-      fmt::print("The {} socket connects and cannot use the wildcard IPC path of {}.\n", socket_name, address);
+      fmt::print("The {} socket connects, so its address {} needs an IPC file path, not the wildcard '*'.\n",
+                 socket_name,
+                 address);
       return false;
     }
     return true;
