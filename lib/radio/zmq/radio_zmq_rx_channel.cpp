@@ -84,12 +84,17 @@ bool radio_zmq_rx_channel::open_socket()
   }
 
   // Bind or connect the socket.
-  if (description.connection == radio_zmq_connection::bind) {
-    if (!radio_zmq_bind_socket(sock, description.address, logger, "receiver")) {
-      return false;
-    }
-  } else if (!radio_zmq_connect_socket(sock, description.address, logger, "receiver")) {
-    return false;
+  switch (description.connection) {
+    case radio_zmq_connection::bind:
+      if (!radio_zmq_bind_socket(sock, description.address, logger, "receiver")) {
+        return false;
+      }
+      break;
+    case radio_zmq_connection::connect:
+      if (!radio_zmq_connect_socket(sock, description.address, logger, "receiver")) {
+        return false;
+      }
+      break;
   }
 
   // If a timeout is set...
