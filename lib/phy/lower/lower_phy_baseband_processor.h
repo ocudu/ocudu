@@ -10,7 +10,7 @@
 #include "ocudu/gateways/baseband/baseband_gateway_timestamp.h"
 #include "ocudu/gateways/baseband/baseband_gateway_transmitter.h"
 #include "ocudu/gateways/baseband/buffer/baseband_gateway_buffer_dynamic.h"
-#include "ocudu/phy/lower/lower_phy_controller.h"
+#include "ocudu/phy/lower/lower_phy_operation_controller.h"
 #include "ocudu/phy/lower/processors/downlink/downlink_processor_baseband.h"
 #include "ocudu/phy/lower/processors/uplink/uplink_processor_baseband.h"
 #include "ocudu/phy/lower/sampling_rate.h"
@@ -73,7 +73,7 @@ struct lower_phy_baseband_processor_dependencies {
 ///
 /// This class interfaces and manages the baseband data flow between the baseband gateways and the processors. This
 /// class is agnostic to the sampling rate and radio frame timing.
-class lower_phy_baseband_processor : public lower_phy_controller
+class lower_phy_baseband_processor : public lower_phy_operation_controller
 {
 public:
   /// Constructs a baseband adaptor.

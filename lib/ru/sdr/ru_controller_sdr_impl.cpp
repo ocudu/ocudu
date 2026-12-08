@@ -11,6 +11,7 @@
 #include "ocudu/gateways/baseband/buffer/baseband_gateway_buffer_reader.h"
 #include "ocudu/gateways/baseband/buffer/baseband_gateway_buffer_writer.h"
 #include "ocudu/phy/lower/lower_phy_controller.h"
+#include "ocudu/phy/lower/lower_phy_operation_controller.h"
 #include "ocudu/phy/lower/processors/lower_phy_center_freq_controller.h"
 #include "ocudu/phy/lower/processors/lower_phy_cfo_controller.h"
 #include "ocudu/phy/lower/processors/lower_phy_tx_time_offset_controller.h"
@@ -62,7 +63,7 @@ void ru_controller_sdr_impl::start()
     // Start radio and lower physical layer at the given timestamp.
     radio->start(time_start);
     for (auto& sector : lower_phy_sectors) {
-      sector->get_controller().start(time_start, sfn0_ref_time);
+      sector->get_controller().get_operation_controller().start(time_start, sfn0_ref_time);
     }
 
     return;
@@ -80,7 +81,7 @@ void ru_controller_sdr_impl::start()
   // Start radio and lower physical layer at the given timestamp.
   radio->start(start_ts);
   for (auto& sector : lower_phy_sectors) {
-    sector->get_controller().start(start_ts);
+    sector->get_controller().get_operation_controller().start(start_ts);
   }
 }
 
@@ -88,7 +89,7 @@ void ru_controller_sdr_impl::stop()
 {
   // Request the lower PHY to stop before stopping the radio.
   for (auto& sector : lower_phy_sectors) {
-    sector->get_controller().request_stop();
+    sector->get_controller().get_operation_controller().request_stop();
   }
 
   // Stop the radio.
@@ -96,7 +97,7 @@ void ru_controller_sdr_impl::stop()
 
   // Wait for the lower PHY to stop.
   for (auto& sector : lower_phy_sectors) {
-    sector->get_controller().wait_stop();
+    sector->get_controller().get_operation_controller().wait_stop();
   }
 }
 
@@ -132,7 +133,7 @@ bool ru_gain_controller_sdr_impl::set_rx_gain(unsigned port_id, double gain_dB)
 bool ru_cfo_controller_sdr_impl::set_tx_cfo(unsigned sector_id, const cfo_compensation_request& cfo_request)
 {
   if (sector_id < phy_sectors.size()) {
-    return phy_sectors[sector_id]->get_tx_cfo_control().schedule_cfo_command(
+    return phy_sectors[sector_id]->get_controller().get_tx_cfo_controller().schedule_cfo_command(
         cfo_request.start_timestamp.value_or(std::chrono::system_clock::now()),
         cfo_request.cfo_hz,
         cfo_request.cfo_drift_hz_s);
@@ -143,7 +144,7 @@ bool ru_cfo_controller_sdr_impl::set_tx_cfo(unsigned sector_id, const cfo_compen
 bool ru_cfo_controller_sdr_impl::set_rx_cfo(unsigned sector_id, const cfo_compensation_request& cfo_request)
 {
   if (sector_id < phy_sectors.size()) {
-    return phy_sectors[sector_id]->get_rx_cfo_control().schedule_cfo_command(
+    return phy_sectors[sector_id]->get_controller().get_rx_cfo_controller().schedule_cfo_command(
         cfo_request.start_timestamp.value_or(std::chrono::system_clock::now()),
         cfo_request.cfo_hz,
         cfo_request.cfo_drift_hz_s);
@@ -162,7 +163,8 @@ bool ru_center_frequency_controller_sdr_impl::set_tx_center_frequency(unsigned s
     return false;
   }
 
-  return phy_sectors[sector_id]->get_tx_center_freq_control().set_carrier_center_frequency(center_freq_Hz);
+  return phy_sectors[sector_id]->get_controller().get_tx_center_freq_controller().set_carrier_center_frequency(
+      center_freq_Hz);
 }
 
 bool ru_center_frequency_controller_sdr_impl::set_rx_center_frequency(unsigned sector_id, double center_freq_Hz)
@@ -176,13 +178,14 @@ bool ru_center_frequency_controller_sdr_impl::set_rx_center_frequency(unsigned s
     return false;
   }
 
-  return phy_sectors[sector_id]->get_rx_center_freq_control().set_carrier_center_frequency(center_freq_Hz);
+  return phy_sectors[sector_id]->get_controller().get_rx_center_freq_controller().set_carrier_center_frequency(
+      center_freq_Hz);
 }
 
 bool ru_tx_time_offset_controller_sdr_impl::set_tx_time_offset(unsigned sector_id, phy_time_unit tx_time_offset)
 {
   if (sector_id < phy_sectors.size()) {
-    phy_sectors[sector_id]->get_tx_time_offset_control().set_tx_time_offset(tx_time_offset);
+    phy_sectors[sector_id]->get_controller().get_tx_time_offset_controller().set_tx_time_offset(tx_time_offset);
     return true;
   }
   return false;

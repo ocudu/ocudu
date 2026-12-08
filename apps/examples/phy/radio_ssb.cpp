@@ -25,6 +25,7 @@
 #include "ocudu/adt/to_array.h"
 #include "ocudu/phy/lower/lower_phy.h"
 #include "ocudu/phy/lower/lower_phy_controller.h"
+#include "ocudu/phy/lower/lower_phy_operation_controller.h"
 #include "ocudu/radio/radio_factory.h"
 #include "ocudu/ran/antenna_topology.h"
 #include "ocudu/support/executors/task_worker.h"
@@ -712,7 +713,7 @@ int main(int argc, char** argv)
 
   // Start processing.
   radio->start(start_time);
-  lower_phy_instance->get_controller().start(start_time);
+  lower_phy_instance->get_controller().get_operation_controller().start(start_time);
 
   // Receive and transmit per block basis.
   for (unsigned slot_count = 0; slot_count != duration_slots && !stop; ++slot_count) {
@@ -734,7 +735,7 @@ int main(int argc, char** argv)
 
   // Stop lower PHY.
   if (lower_phy_instance != nullptr) {
-    lower_phy_instance->get_controller().stop();
+    lower_phy_instance->get_controller().get_operation_controller().stop();
   }
 
   // Stop workers.

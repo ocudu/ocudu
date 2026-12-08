@@ -21,28 +21,3 @@ lower_phy_controller& lower_phy_sector::get_controller()
 {
   return lower_phy->get_controller();
 }
-
-lower_phy_cfo_controller& lower_phy_sector::get_tx_cfo_control()
-{
-  return lower_phy->get_tx_cfo_control();
-}
-
-lower_phy_cfo_controller& lower_phy_sector::get_rx_cfo_control()
-{
-  return lower_phy->get_rx_cfo_control();
-}
-
-lower_phy_center_freq_controller& lower_phy_sector::get_tx_center_freq_control()
-{
-  return lower_phy->get_tx_center_freq_control();
-}
-
-lower_phy_center_freq_controller& lower_phy_sector::get_rx_center_freq_control()
-{
-  return lower_phy->get_rx_center_freq_control();
-}
-
-lower_phy_tx_time_offset_controller& lower_phy_sector::get_tx_time_offset_control()
-{
-  return lower_phy->get_tx_time_offset_control();
-}

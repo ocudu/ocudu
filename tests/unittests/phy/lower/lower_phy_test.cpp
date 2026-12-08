@@ -15,6 +15,7 @@
 #include "ocudu/phy/lower/lower_phy_controller.h"
 #include "ocudu/phy/lower/lower_phy_downlink_handler.h"
 #include "ocudu/phy/lower/lower_phy_factory.h"
+#include "ocudu/phy/lower/lower_phy_operation_controller.h"
 #include "ocudu/phy/lower/lower_phy_uplink_request_handler.h"
 #include "ocudu/phy/lower/processors/downlink/downlink_processor_notifier.h"
 #include "ocudu/phy/lower/processors/uplink/uplink_processor_notifier.h"
@@ -333,11 +334,12 @@ protected:
     }
 
     // Request stop streaming asynchronously. As executors run in the main thread, it avoids deadlock.
-    std::atomic<bool> stop_thread_started = false;
-    std::thread       stop_thread([&lphy_controller = lphy->get_controller(), &stop_thread_started]() {
+    lower_phy_operation_controller& lphy_controller     = lphy->get_controller().get_operation_controller();
+    std::atomic<bool>               stop_thread_started = false;
+    std::thread                     stop_thread([&lphy_controller, &stop_thread_started]() {
       stop_thread_started = true;
       lphy_controller.stop();
-          });
+    });
 
     //  Wait for stop thread to start.
     while (!stop_thread_started) {
@@ -788,7 +790,7 @@ TEST_P(LowerPhyFixture, BasebandDownlinkFlow)
   static constexpr unsigned nof_slots = 5;
 
   // Get lower PHY controller.
-  lower_phy_controller& lphy_controller = lphy->get_controller();
+  lower_phy_operation_controller& lphy_controller = lphy->get_controller().get_operation_controller();
 
   // Make sure executors have no pending tasks before starting.
   ASSERT_FALSE(rx_task_executor.has_pending_tasks());
@@ -845,7 +847,7 @@ TEST_P(LowerPhyFixture, BasebandUplinkFlow)
   static constexpr unsigned nof_slots = 5;
 
   // Get lower PHY controller.
-  lower_phy_controller& lphy_controller = lphy->get_controller();
+  lower_phy_operation_controller& lphy_controller = lphy->get_controller().get_operation_controller();
 
   // Make sure executors have no pending tasks before starting.
   ASSERT_FALSE(rx_task_executor.has_pending_tasks());
@@ -899,7 +901,7 @@ TEST_P(LowerPhyFixture, StopWaitsForQueuedUplinkTasks)
 {
   static constexpr unsigned nof_blocks = 3;
 
-  lower_phy_controller& lphy_controller = lphy->get_controller();
+  lower_phy_operation_controller& lphy_controller = lphy->get_controller().get_operation_controller();
 
   // Start streaming and receive a number of blocks without running their uplink tasks.
   baseband_gateway_timestamp init_time = 100;
@@ -944,7 +946,7 @@ TEST_P(LowerPhyFixture, DestroyWhileUplinkProcessorHoldsBuffer)
   // Keep a receive buffer in the uplink processor, as the PUxCH demodulator does with the OFDM symbols it demodulates.
   uplink_proc_spy->keep_last_baseband_buffer();
 
-  lower_phy_controller& lphy_controller = lphy->get_controller();
+  lower_phy_operation_controller& lphy_controller = lphy->get_controller().get_operation_controller();
 
   // Start streaming and process one block.
   baseband_gateway_timestamp init_time = 100;
@@ -987,7 +989,7 @@ TEST_P(LowerPhyFixture, BasebandUplinkNotEnoughBuffers)
   ASSERT_LT(nof_rx_buffers, max_nof_pending_ul_tasks) << "The uplink executor queue cannot hold all the buffers.";
 
   // Get lower PHY controller.
-  lower_phy_controller& lphy_controller = lphy->get_controller();
+  lower_phy_operation_controller& lphy_controller = lphy->get_controller().get_operation_controller();
 
   // Make sure executors have no pending tasks before starting.
   ASSERT_FALSE(rx_task_executor.has_pending_tasks());

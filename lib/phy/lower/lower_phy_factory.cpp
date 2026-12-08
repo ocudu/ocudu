@@ -160,7 +160,7 @@ public:
     };
 
     // Create lower PHY controller from the processor baseband adaptor.
-    std::unique_ptr<lower_phy_controller> controller =
+    std::unique_ptr<lower_phy_operation_controller> controller =
         std::make_unique<lower_phy_baseband_processor>(proc_bb_adaptor_config, proc_bb_adaptor_deps);
     ocudu_assert(controller, "Failed to create the lower PHY controller.");
 
