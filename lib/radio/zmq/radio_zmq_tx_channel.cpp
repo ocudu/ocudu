@@ -44,12 +44,17 @@ radio_zmq_tx_channel::radio_zmq_tx_channel(void*                      zmq_contex
   }
 
   // Bind or connect the socket.
-  if (config.connection == radio_zmq_connection::connect) {
-    if (!radio_zmq_connect_socket(sock, config.address, logger, "transmitter")) {
-      return;
-    }
-  } else if (!radio_zmq_bind_socket(sock, config.address, logger, "transmitter")) {
-    return;
+  switch (config.connection) {
+    case radio_zmq_connection::bind:
+      if (!radio_zmq_bind_socket(sock, config.address, logger, "transmitter")) {
+        return;
+      }
+      break;
+    case radio_zmq_connection::connect:
+      if (!radio_zmq_connect_socket(sock, config.address, logger, "transmitter")) {
+        return;
+      }
+      break;
   }
 
   // If a timeout is set...
