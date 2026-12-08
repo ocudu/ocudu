@@ -4,10 +4,13 @@
 
 #include "radio_config_zmq_validator.h"
 #include "radio_zmq_connection.h"
+#include "ocudu/adt/interval.h"
+#include "ocudu/support/string_parsing_utils.h"
 #include "fmt/base.h"
 #include <algorithm>
 #include <cctype>
-#include <charconv>
+#include <cstdint>
+#include <limits>
 #include <string_view>
 
 using namespace ocudu;
@@ -53,10 +56,10 @@ static bool is_valid_tcp_host(std::string_view host)
 /// Returns true if the port of a TCP address is a number from 1 to 65535.
 static bool is_valid_tcp_port(std::string_view port)
 {
-  const char*            port_end = port.data() + port.size();
-  unsigned               value    = 0;
-  std::from_chars_result result   = std::from_chars(port.data(), port_end, value);
-  return (result.ec == std::errc()) && (result.ptr == port_end) && (value >= 1) && (value <= 65535);
+  static constexpr interval<unsigned, true> valid_port_range(1, std::numeric_limits<uint16_t>::max());
+
+  expected<unsigned, std::string> value = parse_int<unsigned>(port);
+  return value.has_value() && valid_port_range.contains(*value);
 }
 
 /// Checks every field of a socket address for the transports that a ZMQ radio socket can use.
