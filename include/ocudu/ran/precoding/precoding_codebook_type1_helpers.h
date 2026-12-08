@@ -17,6 +17,10 @@
 
 namespace ocudu {
 
+/// Maximum number of layers for which the Type I single-panel codebook uses at most two spatial beams, as per
+/// TS 38.214 Section 5.2.2.2.1.
+constexpr unsigned max_nof_typeI_sp_two_beam_layers = 4;
+
 /// \brief Precoding Matrix Indicator (PMI) parameter bit-widths for Type I single-panel codebooks.
 ///
 /// Unused or fix values for the given configuration are set to zero.

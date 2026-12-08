@@ -534,12 +534,11 @@ static precoding_beam_list get_beams_from_pmi(const pmi_typeI_single_panel& pmi,
 
 precoding_beamforming_composite ocudu::calculate_mimo_matrix(const pmi_typeI_single_panel& pmi, unsigned nof_layers)
 {
-  /// Maximum number of layers supported for one codeword.
-  static constexpr unsigned max_nof_typeI_sp_layers = 4;
-
   // Validate the PMI against the number of layers.
-  ocudu_assert((nof_layers > 0) && (nof_layers <= max_nof_typeI_sp_layers),
-               "The Type I Single-Panel codebook supports one to four layers for one codeword, requested {}.",
+  ocudu_assert((nof_layers > 0) && (nof_layers <= max_nof_typeI_sp_two_beam_layers),
+               "The Type I Single-Panel codebook supports one to {} layers in MIMO precoding matrix and beam list "
+               "calculation, requested {}.",
+               max_nof_typeI_sp_two_beam_layers,
                nof_layers);
   ocudu_assert(pmi.panel_config.mode == pmi_codebook_typeI_mode::one, "Unsupported mode.");
 

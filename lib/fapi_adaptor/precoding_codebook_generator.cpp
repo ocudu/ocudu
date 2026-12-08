@@ -39,6 +39,20 @@ make_composite(const precoding_matrix_indicator& pmi, unsigned nof_layers, anten
   return {precoding, get_default_beam_list(precoding.get_nof_ports())};
 }
 
+/// \brief Returns the maximum number of PDSCH layers that the Type I single-panel codebook generates.
+///
+/// Without a beam grid, every rank of the codebook is generated. With a beam grid, the ranks are limited to those whose
+/// PMIs select at most two beams, as the split into \f$W_{MIMO}\f$ and a beam list supports no more.
+static unsigned get_max_nof_pdsch_layers(const pmi_codebook_typeI_single_panel& codebook_config,
+                                         antenna_topology                       topology)
+{
+  unsigned max_rank = get_precoding_codebook_max_rank(codebook_config);
+  if (has_beam_grid(topology)) {
+    return std::min(max_rank, max_nof_typeI_sp_two_beam_layers);
+  }
+  return max_rank;
+}
+
 /// Returns the maximum number of codebooks for the given number of antenna ports.
 static unsigned get_max_num_codebooks(unsigned nof_ports)
 {
@@ -257,7 +271,9 @@ struct codebook_table_generator {
     offset                           = generate_pdcch(offset, nof_ports, repo_builder);
     mapper_offsets.pdsch_omni_offset = offset;
     offset                           = generate_pdsch_omnidirectional(offset, nof_ports, repo_builder);
-    for (unsigned nof_layers = 1; nof_layers <= nof_ports; ++nof_layers) {
+    for (unsigned nof_layers = 1, max_nof_layers = get_max_nof_pdsch_layers(codebook_config, topology);
+         nof_layers <= max_nof_layers;
+         ++nof_layers) {
       mapper_offsets.pdsch_codebook_offsets.push_back(offset);
       offset = generate_pdsch_sp_type1(offset, codebook_config, nof_layers, topology, repo_builder);
     }
