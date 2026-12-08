@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "lib/scheduler/ue_context/ue_channel_state_manager.h"
+#include "ocudu/ran/antenna_topology.h"
 #include "ocudu/ran/pdsch/pdsch_constants.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include <gtest/gtest.h>
@@ -12,9 +13,18 @@ using namespace ocudu;
 
 namespace {
 
-ue_channel_state_manager make_channel_state_manager(unsigned nof_dl_ports)
+/// Creates the channel state with the given single-panel codebook, or with the default one of the DL ports.
+ue_channel_state_manager
+make_channel_state_manager(unsigned                                       nof_dl_ports,
+                           std::optional<pmi_codebook_typeI_single_panel> panel_codebook = std::nullopt)
 {
-  return ue_channel_state_manager(config_helpers::make_default_scheduler_expert_config().ue, nof_dl_ports);
+  if (!panel_codebook.has_value() && (nof_dl_ports > 2)) {
+    // By default, use the codebook of a topology without a beam grid, where the panel follows the number of ports.
+    panel_codebook = pmi_codebook_typeI_single_panel{get_single_panel_config(antenna_topology::one_port, nof_dl_ports),
+                                                     pmi_codebook_typeI_mode::one};
+  }
+  return ue_channel_state_manager(
+      config_helpers::make_default_scheduler_expert_config().ue, nof_dl_ports, panel_codebook);
 }
 
 } // namespace
@@ -72,6 +82,23 @@ TEST(ue_channel_state_manager_test, eight_ports_use_four_one_codebook)
     EXPECT_EQ(std::get<pmi_typeI_single_panel>(std::get<precoding_matrix_indicator>(precoding)).panel_config.n1_n2,
               pmi_codebook_single_panel_config::four_one)
         << "unexpected codebook for nof_layers=" << nof_layers;
+  }
+}
+
+// With 8 ports and a two_two codebook, the initial precoding uses the given codebook, not the port-count default.
+TEST(ue_channel_state_manager_test, eight_ports_with_two_two_codebook_use_two_two_codebook)
+{
+  const ue_channel_state_manager csm = make_channel_state_manager(
+      8, pmi_codebook_typeI_single_panel{pmi_codebook_single_panel_config::two_two, pmi_codebook_typeI_mode::one});
+
+  for (unsigned nof_layers = 1; nof_layers <= pdsch_constants::MAX_NOF_LAYERS_PER_CODEWORD; ++nof_layers) {
+    const precoding_and_beamforming_info precoding = csm.get_precoding(nof_layers);
+    ASSERT_TRUE(std::holds_alternative<precoding_matrix_indicator>(precoding));
+    const auto& pmi = std::get<pmi_typeI_single_panel>(std::get<precoding_matrix_indicator>(precoding));
+    EXPECT_EQ(pmi.panel_config.n1_n2, pmi_codebook_single_panel_config::two_two)
+        << "unexpected codebook for nof_layers=" << nof_layers;
+    // N2 > 1, so the PMI carries i_1_2.
+    EXPECT_TRUE(pmi.i_1_2.has_value());
   }
 }
 

@@ -8,6 +8,7 @@
 #include "ocudu/adt/slotted_array.h"
 #include "ocudu/fapi_adaptor/precoding_codebook_mapper.h"
 #include "ocudu/ran/antenna_topology.h"
+#include "ocudu/ran/precoding/precoding_codebook_properties.h"
 #include "ocudu/ran/precoding/precoding_codebook_type1_helpers.h"
 #include "ocudu/ran/precoding/precoding_codebooks.h"
 
@@ -273,6 +274,21 @@ struct codebook_table_generator {
 };
 
 } // namespace
+
+pmi_codebook_config ocudu::fapi_adaptor::get_pmi_codebook_config(antenna_topology topology, unsigned nof_ports)
+{
+  switch (nof_ports) {
+    case 1:
+      return pmi_codebook_one_port{};
+    case 2:
+      return pmi_codebook_two_port{};
+    default:
+      return pmi_codebook_typeI_single_panel{
+          .n1_n2 = get_single_panel_config(topology, nof_ports),
+          .mode  = pmi_codebook_typeI_mode::one,
+      };
+  }
+}
 
 std::pair<std::unique_ptr<precoding_codebook_mapper>, std::unique_ptr<precoding_codebook_repository>>
 ocudu::fapi_adaptor::generate_precoding_codebooks(const pmi_codebook_config& codebook_config,

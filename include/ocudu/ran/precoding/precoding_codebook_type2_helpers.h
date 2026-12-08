@@ -29,6 +29,14 @@ static constexpr unsigned max_nof_typeII_beams = 4;
 /// Maximum number of layers of the Type II codebook, as per TS 38.214 Section 5.2.2.2.3.
 static constexpr unsigned max_nof_typeII_layers = 2;
 
+/// \brief Determines whether the Type II codebook supports a single-panel configuration.
+///
+/// TS 38.214 Section 5.2.2.2.3 defines more configurations. Only \f$(2, 1)\f$ and \f$(4, 1)\f$ are supported.
+constexpr bool is_typeII_single_panel_config_supported(pmi_codebook_single_panel_config n1_n2)
+{
+  return (n1_n2 == pmi_codebook_single_panel_config::two_one) || (n1_n2 == pmi_codebook_single_panel_config::four_one);
+}
+
 /// \brief Precoding matrix of a Type II codebook.
 ///
 /// TS 38.214 Section 5.2.2.2.3 limits the rank of the codebook to two, so the matrix holds fewer layers than

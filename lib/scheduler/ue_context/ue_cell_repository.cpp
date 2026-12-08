@@ -38,6 +38,20 @@ private:
 
 } // namespace
 
+/// Gets the Type I single-panel codebook signalled in the CSI-ReportConfig of the cell, if any.
+static std::optional<pmi_codebook_typeI_single_panel> get_dl_panel_codebook(const ue_cell_configuration& ue_cell_cfg)
+{
+  const auto& dl_csi = ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].dl().csi;
+  if (!dl_csi.has_value()) {
+    return std::nullopt;
+  }
+
+  if (const auto* panel_codebook = std::get_if<pmi_codebook_typeI_single_panel>(&dl_csi->type1_report.pmi_codebook)) {
+    return *panel_codebook;
+  }
+  return std::nullopt;
+}
+
 ue_cell_repository::ue_cell_repository(const cell_configuration& cell_cfg, cell_metrics_handler* cell_metrics) :
   cell_idx(cell_cfg.cell_index),
   metrics(cell_metrics),
@@ -91,9 +105,9 @@ ue_cell& ue_cell_repository::add_ue(const ue_configuration& ue_cfg,
 
   // Create UE cell components. The UE takes their ownership, returning them to the pools on removal.
   ue_cell_components components;
-  components.pcell_state = ue_pcell_fsm;
-  components.channel_state =
-      channel_state_pool.get(ue_cell_cfg.cell_cfg_common.expert_cfg.ue, ue_cell_cfg.get_nof_dl_ports());
+  components.pcell_state   = ue_pcell_fsm;
+  components.channel_state = channel_state_pool.get(
+      ue_cell_cfg.cell_cfg_common.expert_cfg.ue, ue_cell_cfg.get_nof_dl_ports(), get_dl_panel_codebook(ue_cell_cfg));
   components.ue_mcs_calculator    = mcs_calculator_pool.get(ue_cell_cfg.cell_cfg_common, *components.channel_state);
   components.pusch_pwr_controller = pusch_pwr_controller_pool.get(ue_cell_cfg, *components.channel_state, logger);
   components.pucch_pwr_controller = pucch_pwr_controller_pool.get(ue_cell_cfg, logger);

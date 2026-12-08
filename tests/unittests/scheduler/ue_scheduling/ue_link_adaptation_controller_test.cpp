@@ -51,7 +51,7 @@ public:
   test_helpers::test_sched_config_manager cfg_mng{sched_cfg};
   const cell_configuration&               cell_cfg{
       *cfg_mng.add_cell(sched_config_helper::make_default_sched_cell_configuration_request())};
-  ue_channel_state_manager      ue_channel_state{sched_cfg.ue, 1};
+  ue_channel_state_manager      ue_channel_state{sched_cfg.ue, 1, std::nullopt};
   ue_link_adaptation_controller controller{cell_cfg, ue_channel_state};
 
   const pdsch_mcs_table dl_mcs_table = pdsch_mcs_table::qam64;
@@ -243,7 +243,7 @@ TEST(ue_link_adaptation_controller_pucch_rep_test, no_rep_config_always_returns_
   test_helpers::test_sched_config_manager cfg_mng{sched_cfg};
   const cell_configuration&               cell_cfg =
       *cfg_mng.add_cell(sched_config_helper::make_default_sched_cell_configuration_request());
-  ue_channel_state_manager      ue_channel_state{sched_cfg.ue, 1};
+  ue_channel_state_manager      ue_channel_state{sched_cfg.ue, 1, std::nullopt};
   ue_link_adaptation_controller controller{cell_cfg, ue_channel_state};
 
   // No matter the SNR, if there is no repetition configuration, the recommended repetition factor is always n1.
@@ -273,7 +273,7 @@ TEST(ue_link_adaptation_controller_pucch_rep_test, rep_factor_follows_sinr_thres
 
   test_helpers::test_sched_config_manager cfg_mng{sched_cfg};
   const cell_configuration&               cell_cfg = *cfg_mng.add_cell(req);
-  ue_channel_state_manager                ue_channel_state{sched_cfg.ue, 1};
+  ue_channel_state_manager                ue_channel_state{sched_cfg.ue, 1, std::nullopt};
   ue_link_adaptation_controller           controller{cell_cfg, ue_channel_state};
 
   // SINR at or above the n2 threshold does not warrant any repetition.

@@ -94,6 +94,40 @@ antenna_topology ocudu::get_single_panel_topology(pmi_codebook_single_panel_conf
                static_cast<unsigned>(n1_n2));
 }
 
+pmi_codebook_single_panel_config ocudu::get_single_panel_config(antenna_topology topology, unsigned nof_ports)
+{
+  if (has_beam_grid(topology)) {
+    report_error_if_not(get_total_nof_ports(topology) == nof_ports,
+                        "The antenna topology {} has {} ports, but the cell has {}.",
+                        to_string(topology),
+                        get_total_nof_ports(topology),
+                        nof_ports);
+
+    switch (topology) {
+      case antenna_topology::single_panel_two_one:
+        return pmi_codebook_single_panel_config::two_one;
+      case antenna_topology::single_panel_two_two:
+        return pmi_codebook_single_panel_config::two_two;
+      case antenna_topology::single_panel_four_one:
+        return pmi_codebook_single_panel_config::four_one;
+      default:
+        report_error("The antenna topology {} has no single-panel codebook configuration.", to_string(topology));
+    }
+  }
+
+  switch (nof_ports) {
+    case 4:
+      return pmi_codebook_single_panel_config::two_one;
+    case 8:
+      return pmi_codebook_single_panel_config::four_one;
+    default:
+      break;
+  }
+  report_error("No single-panel codebook configuration is defined for the antenna topology {} with {} ports.",
+               to_string(topology),
+               nof_ports);
+}
+
 namespace {
 
 /// MIMO precoding matrix calculator from a given Precoding Matrix Indicator (PMI).

@@ -5,40 +5,32 @@
 
 #include "ue_channel_state_manager.h"
 #include "ocudu/ran/pdsch/pdsch_constants.h"
+#include "ocudu/ran/precoding/precoding_codebook_properties.h"
 #include <algorithm>
 
 using namespace ocudu;
 
-ue_channel_state_manager::ue_channel_state_manager(const scheduler_ue_expert_config& expert_cfg,
-                                                   unsigned                          nof_dl_ports_) :
+ue_channel_state_manager::ue_channel_state_manager(const scheduler_ue_expert_config&              expert_cfg,
+                                                   unsigned                                       nof_dl_ports_,
+                                                   std::optional<pmi_codebook_typeI_single_panel> dl_panel_codebook) :
   nof_dl_ports(nof_dl_ports_),
   pusch_snr_db(expert_cfg.initial_ul_sinr),
   average_pusch_sinr_dB(expert_cfg.ul_power_ctrl.ema_alpha_cl_pw_control_sinr),
   wideband_cqi(expert_cfg.initial_cqi)
 {
   // Set initial precoding value when no CSI has yet been received.
-  // The panel configs must match the codebookConfig signalled in the CSI-ReportConfig, see csi_helper.cpp.
   if (nof_dl_ports == 2) {
     recommended_prg_info.resize(2, precoding_matrix_indicator{pmi_two_antenna_port{.pmi = 0}});
-  } else if (nof_dl_ports == 4) {
-    recommended_prg_info.resize(
-        4,
-        precoding_matrix_indicator{pmi_typeI_single_panel{
-            .panel_config = {pmi_codebook_single_panel_config::two_one, pmi_codebook_typeI_mode::one},
-            .i_1_1        = 0,
-            .i_1_2        = std::nullopt,
-            .i_1_3        = std::nullopt,
-            .i_2          = 0}});
-  } else if (nof_dl_ports == 8) {
+  } else if (nof_dl_ports == 4 || nof_dl_ports == 8) {
+    ocudu_assert(dl_panel_codebook.has_value(), "{} DL ports require a Type I single-panel codebook", nof_dl_ports);
+    // i_1_2 only exists for panels with more than one element in the second dimension.
+    std::optional<uint8_t> i_1_2 =
+        (get_single_panel_info(dl_panel_codebook->n1_n2).n2 > 1) ? std::optional<uint8_t>(0) : std::nullopt;
     // Capped at MAX_NOF_LAYERS_PER_CODEWORD layers, as two codewords are not yet supported.
     recommended_prg_info.resize(
-        4,
+        std::min(nof_dl_ports, pdsch_constants::MAX_NOF_LAYERS_PER_CODEWORD),
         precoding_matrix_indicator{pmi_typeI_single_panel{
-            .panel_config = {pmi_codebook_single_panel_config::four_one, pmi_codebook_typeI_mode::one},
-            .i_1_1        = 0,
-            .i_1_2        = std::nullopt,
-            .i_1_3        = std::nullopt,
-            .i_2          = 0}});
+            .panel_config = *dl_panel_codebook, .i_1_1 = 0, .i_1_2 = i_1_2, .i_1_3 = std::nullopt, .i_2 = 0}});
   }
 }
 

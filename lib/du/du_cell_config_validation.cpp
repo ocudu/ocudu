@@ -14,6 +14,7 @@
 #include "ocudu/ran/prach/prach_configuration.h"
 #include "ocudu/ran/prach/prach_frequency_mapping.h"
 #include "ocudu/ran/prach/prach_preamble_information.h"
+#include "ocudu/ran/precoding/precoding_codebook_type2_helpers.h"
 #include "ocudu/ran/prs/prs.h"
 #include "ocudu/ran/prs/prs_constants.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
@@ -217,6 +218,23 @@ static check_outcome check_dl_config_common(const du_cell_config& cell_cfg)
       }
     }
   }
+  return {};
+}
+
+/// \brief Checks that a Type-II codebook supports the panel of a beam-grid DL antenna topology.
+///
+/// The number of ports of the topology is checked by the application, see \c validate_tx_antenna_topology.
+static check_outcome check_type2_codebook_topology(const du_cell_config& cell_cfg)
+{
+  const carrier_configuration& dl_carrier = cell_cfg.ran.dl_carrier;
+  const auto&                  csi        = cell_cfg.ran.init_bwp.csi;
+  if (!has_beam_grid(dl_carrier.topology) || !csi.has_value() || !csi->type2_codebook.has_value()) {
+    return {};
+  }
+
+  CHECK_TRUE(is_typeII_single_panel_config_supported(get_single_panel_config(dl_carrier.topology, dl_carrier.nof_ant)),
+             "The Type-II codebook does not support the DL antenna topology {}",
+             to_string(dl_carrier.topology));
   return {};
 }
 
@@ -1212,6 +1230,7 @@ check_outcome odu::is_du_cell_config_valid(const du_cell_config& cell_cfg, const
   CHECK_EQ_OR_BELOW(fmt::underlying(cell_cfg.ran.dl_cfg_common.init_dl_bwp.generic_params.scs),
                     fmt::underlying(subcarrier_spacing::kHz120),
                     "SCS common");
+  HANDLE_ERROR(check_type2_codebook_topology(cell_cfg));
   HANDLE_ERROR(is_coreset0_ss0_idx_valid(cell_cfg));
   HANDLE_ERROR(check_dl_config_common(cell_cfg));
   HANDLE_ERROR(check_ul_config_common(cell_cfg));

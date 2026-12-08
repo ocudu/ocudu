@@ -192,6 +192,46 @@ TEST(csi_helper_test, csi_report_config_with_eight_ports_uses_four_one_codebook)
   EXPECT_EQ(port_cfg.n1_n2_restriction_type, pmi_codebook_single_panel_config::four_one);
 }
 
+/// Pairs a beam-grid antenna topology with the Type I single-panel configuration and restriction bitmap size
+/// (TS 38.331 \e CodebookConfig) the cell must signal for it.
+struct beam_grid_codebook_test_params {
+  antenna_topology                 topology;
+  pmi_codebook_single_panel_config n1_n2;
+  unsigned                         nof_restriction_bits;
+};
+
+class csi_helper_beam_grid_test : public ::testing::TestWithParam<beam_grid_codebook_test_params>
+{};
+
+TEST_P(csi_helper_beam_grid_test, type1_codebook_follows_the_topology_geometry)
+{
+  const beam_grid_codebook_test_params& test_params = GetParam();
+
+  csi_helper::csi_meas_config_builder_params params =
+      make_csi_params_for_ports(get_total_nof_ports(test_params.topology));
+  params.dl_topology = test_params.topology;
+
+  const codebook_config::type1 type1        = csi_helper::make_type1_codebook_config(params);
+  const auto&                  single_panel = std::get<codebook_config::type1::single_panel>(type1.sub_type);
+  const auto&                  port_cfg =
+      std::get<codebook_config::type1::single_panel::more_than_two_antenna_ports>(single_panel.nof_antenna_ports);
+  EXPECT_EQ(port_cfg.n1_n2_restriction_type, test_params.n1_n2);
+  EXPECT_EQ(port_cfg.n1_n2_restriction_value.size(), test_params.nof_restriction_bits);
+  EXPECT_TRUE(port_cfg.n1_n2_restriction_value.all());
+}
+
+INSTANTIATE_TEST_SUITE_P(csi_helper_test,
+                         csi_helper_beam_grid_test,
+                         ::testing::Values(beam_grid_codebook_test_params{antenna_topology::single_panel_two_one,
+                                                                          pmi_codebook_single_panel_config::two_one,
+                                                                          8},
+                                           beam_grid_codebook_test_params{antenna_topology::single_panel_two_two,
+                                                                          pmi_codebook_single_panel_config::two_two,
+                                                                          64},
+                                           beam_grid_codebook_test_params{antenna_topology::single_panel_four_one,
+                                                                          pmi_codebook_single_panel_config::four_one,
+                                                                          16}));
+
 TEST(csi_helper_test, ssb_slot_offsets_are_all_avoided)
 {
   // With L_max=4 and all beams active, SSBs occupy slots 0 and 1 (for 30 kHz SCS, case C).

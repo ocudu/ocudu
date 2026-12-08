@@ -626,19 +626,22 @@ codebook_config::type2 csi_helper::make_type2_codebook_config(const csi_meas_con
                "The Type-II codebook requires aperiodic CSI reporting, as the PMI is carried in CSI Part 2");
 
   typeii sub_type{};
-  if (params.nof_ports == 4) {
-    // As per TS 38.214 Section 5.2.2.2.3, four CSI-RS ports only support two beams.
-    ocudu_assert(type2_params.nof_beams == 2,
-                 "Four antenna ports only support two Type-II beams, given {}",
-                 type2_params.nof_beams);
-
-    sub_type.n1_n2_codebook_subset_restriction_type = typeii::n1_n2_codebook_subset_restriction_type_t::two_one;
-    sub_type.n1_n2_codebook_subset_restriction_value.resize(16);
-  } else if (params.nof_ports == 8) {
-    sub_type.n1_n2_codebook_subset_restriction_type = typeii::n1_n2_codebook_subset_restriction_type_t::four_one;
-    sub_type.n1_n2_codebook_subset_restriction_value.resize(32);
-  } else {
-    report_error("Unsupported number of antenna ports {} for the Type-II codebook", params.nof_ports);
+  sub_type.n1_n2_codebook_subset_restriction_type = get_single_panel_config(params.dl_topology, params.nof_ports);
+  switch (sub_type.n1_n2_codebook_subset_restriction_type) {
+    case pmi_codebook_single_panel_config::two_one:
+      // As per TS 38.214 Section 5.2.2.2.3, four CSI-RS ports only support two beams.
+      ocudu_assert(type2_params.nof_beams == 2,
+                   "Four antenna ports only support two Type-II beams, given {}",
+                   type2_params.nof_beams);
+      sub_type.n1_n2_codebook_subset_restriction_value.resize(16);
+      break;
+    case pmi_codebook_single_panel_config::four_one:
+      sub_type.n1_n2_codebook_subset_restriction_value.resize(32);
+      break;
+    default:
+      report_error("The Type-II codebook does not support the antenna topology {} with {} ports",
+                   to_string(params.dl_topology),
+                   params.nof_ports);
   }
 
   // Enable all beam combinations.
@@ -667,30 +670,18 @@ codebook_config::type1 csi_helper::make_type1_codebook_config(const csi_meas_con
     codebook_config::type1::single_panel::two_antenna_ports_two_tx_codebook_subset_restriction bitmap(6);
     bitmap.fill(0, 6, true);
     single_panel.nof_antenna_ports = bitmap;
-  } else if (params.nof_ports == 4) {
-    codebook_config::type1::single_panel::more_than_two_antenna_ports port_cfg{};
-    port_cfg.n1_n2_restriction_type =
-        codebook_config::type1::single_panel::more_than_two_antenna_ports::n1_n2_restriction_type_t::two_one;
-    // Enable all beam combinations.
-    port_cfg.n1_n2_restriction_value.resize(8);
-    port_cfg.n1_n2_restriction_value.fill(0, 8, true);
-    // Enable all i2 options.
-    port_cfg.typei_single_panel_codebook_subset_restriction_i2.resize(16);
-    port_cfg.typei_single_panel_codebook_subset_restriction_i2.fill(0, 16, true);
-    single_panel.nof_antenna_ports = port_cfg;
-  } else if (params.nof_ports == 8) {
-    codebook_config::type1::single_panel::more_than_two_antenna_ports port_cfg{};
-    port_cfg.n1_n2_restriction_type =
-        codebook_config::type1::single_panel::more_than_two_antenna_ports::n1_n2_restriction_type_t::four_one;
-    // Enable all beam combinations.
-    port_cfg.n1_n2_restriction_value.resize(16);
-    port_cfg.n1_n2_restriction_value.fill(0, 16, true);
-    // Enable all i2 options.
-    port_cfg.typei_single_panel_codebook_subset_restriction_i2.resize(16);
-    port_cfg.typei_single_panel_codebook_subset_restriction_i2.fill(0, 16, true);
-    single_panel.nof_antenna_ports = port_cfg;
   } else {
-    report_error("Unsupported number of antenna ports {}", params.nof_ports);
+    codebook_config::type1::single_panel::more_than_two_antenna_ports port_cfg{};
+    port_cfg.n1_n2_restriction_type = get_single_panel_config(params.dl_topology, params.nof_ports);
+    // Enable all beam combinations, one bit per beam (N1 O1 N2 O2 bits) as per TS 38.331.
+    const pmi_codebook_single_panel_info& panel         = get_single_panel_info(port_cfg.n1_n2_restriction_type);
+    unsigned                              nof_beam_bits = panel.n1 * panel.o1 * panel.n2 * panel.o2;
+    port_cfg.n1_n2_restriction_value.resize(nof_beam_bits);
+    port_cfg.n1_n2_restriction_value.fill(0, nof_beam_bits, true);
+    // Enable all i2 options.
+    port_cfg.typei_single_panel_codebook_subset_restriction_i2.resize(16);
+    port_cfg.typei_single_panel_codebook_subset_restriction_i2.fill(0, 16, true);
+    single_panel.nof_antenna_ports = port_cfg;
   }
 
   // Maximum number of layers must be in line with available number of ports.

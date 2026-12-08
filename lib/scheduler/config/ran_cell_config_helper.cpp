@@ -426,6 +426,7 @@ config_helpers::make_csi_meas_config_builder_params(const ran_cell_config& cell_
   csi_params.pci            = cell_cfg.pci;
   csi_params.nof_rbs        = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs.length();
   csi_params.nof_ports      = cell_cfg.dl_carrier.nof_ant;
+  csi_params.dl_topology    = cell_cfg.dl_carrier.topology;
   csi_params.max_nof_layers = cell_cfg.init_bwp.pdsch.max_nof_layers;
   csi_params.mcs_table      = cell_cfg.init_bwp.pdsch.mcs_table;
   csi_params.csi_params     = cell_cfg.init_bwp.csi.value();

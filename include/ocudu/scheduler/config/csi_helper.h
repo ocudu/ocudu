@@ -90,6 +90,8 @@ struct csi_meas_config_builder_params {
   unsigned nof_rbs;
   /// Number of ports set for the CSI-RS.
   unsigned nof_ports = 1;
+  /// Transmit antenna topology of the cell. With a beam grid, it sets the codebook \f$(N_1, N_2)\f$.
+  antenna_topology dl_topology = antenna_topology::one_port;
   /// Maximum number of DL layers.
   unsigned max_nof_layers = 1;
   /// PDSCH MCS table used to select the CSI CQI table.

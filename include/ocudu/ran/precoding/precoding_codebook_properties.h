@@ -66,4 +66,18 @@ const pmi_codebook_single_panel_info& get_single_panel_info(pmi_codebook_single_
 /// \remark An error is reported if no supported antenna topology realizes the configuration.
 antenna_topology get_single_panel_topology(pmi_codebook_single_panel_config n1_n2);
 
+/// \brief Gets the single-panel codebook configuration \f$(N_1, N_2)\f$ for the given transmit antennas.
+///
+/// For a single-panel topology, the configuration matches the panel layout, so that the beams of each PMI land on the
+/// antennas that form them. Independent antenna ports match no codebook, as every \f$(N_1, N_2)\f$ configuration
+/// assumes a panel with two polarizations. They use the configuration with the same number of ports: \f$(2, 1)\f$ for
+/// four ports and \f$(4, 1)\f$ for eight.
+///
+/// \param[in] topology  Transmit antenna topology of the cell.
+/// \param[in] nof_ports Number of CSI-RS antenna ports, four or more.
+/// \return The single-panel configuration \f$(N_1, N_2)\f$.
+/// \remark An error is reported if the topology has a beam grid with a different number of ports, or if no
+/// configuration is defined for the number of ports.
+pmi_codebook_single_panel_config get_single_panel_config(antenna_topology topology, unsigned nof_ports);
+
 } // namespace ocudu

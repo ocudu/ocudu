@@ -9,6 +9,7 @@
 #include "ocudu/ran/csi_report/csi_report_data.h"
 #include "ocudu/ran/pdsch/pdsch_constants.h"
 #include "ocudu/ran/positioning/srs_resource.h"
+#include "ocudu/ran/precoding/precoding_codebook_configuration.h"
 #include "ocudu/ran/pusch/pusch_tpmi_select.h"
 #include "ocudu/ran/srs/srs_channel_matrix.h"
 #include "ocudu/scheduler/config/scheduler_expert_config.h"
@@ -23,7 +24,15 @@ namespace ocudu {
 class ue_channel_state_manager
 {
 public:
-  ue_channel_state_manager(const scheduler_ue_expert_config& expert_cfg_, unsigned nof_dl_ports_);
+  /// \brief Creates the channel state of a UE.
+  ///
+  /// \param[in] expert_cfg_       Scheduler UE expert configuration.
+  /// \param[in] nof_dl_ports_     Number of DL antenna ports of the cell.
+  /// \param[in] dl_panel_codebook Type I single-panel codebook of the cell, present for more than two DL ports. It sets
+  ///                              the initial PMI before the first CSI report.
+  ue_channel_state_manager(const scheduler_ue_expert_config&              expert_cfg_,
+                           unsigned                                       nof_dl_ports_,
+                           std::optional<pmi_codebook_typeI_single_panel> dl_panel_codebook);
 
   const std::optional<csi_report_data>& get_latest_csi_report() const { return latest_csi_report; }
 
