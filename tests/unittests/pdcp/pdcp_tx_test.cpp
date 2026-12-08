@@ -20,6 +20,7 @@ TEST_P(pdcp_tx_test, create_new_entity)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -37,6 +38,7 @@ TEST_P(pdcp_tx_test, sn_pack)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -82,6 +84,7 @@ TEST_P(pdcp_tx_test, pdu_gen)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -141,6 +144,7 @@ TEST_P(pdcp_tx_test, pdu_gen)
 TEST_P(pdcp_tx_test, sdu_max_size)
 {
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
 
   // SDU of the maximum size is transmitted.
@@ -169,6 +173,7 @@ TEST_P(pdcp_tx_test, pdu_stall_then_continue_via_deliv_notif)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am, pdcp_discard_timer::infinity);
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -278,6 +283,7 @@ TEST_P(pdcp_tx_test, pdu_stall_then_continue_via_deliv_retx_notif)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am, pdcp_discard_timer::infinity);
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -372,6 +378,7 @@ TEST_P(pdcp_tx_test, discard_timer_and_expiry)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -463,6 +470,7 @@ TEST_P(pdcp_tx_test_manual_crypto, discard_timer_and_expiry_while_applying_secur
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -547,6 +555,7 @@ TEST_P(pdcp_tx_test_manual_crypto, discard_timer_and_expiry_on_crypto_reordering
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -625,6 +634,7 @@ TEST_P(pdcp_tx_test, discard_timer_and_stop)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -742,6 +752,7 @@ TEST_P(pdcp_tx_test, pdu_stall_with_discard)
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
 
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am);
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -871,6 +882,7 @@ TEST_P(pdcp_tx_test, count_wraparound)
   uint32_t       n_sdus         = 20;
   pdcp_max_count max_count{tx_next_notify, tx_next_max};
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am, pdcp_discard_timer::ms10, max_count);
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -924,6 +936,7 @@ TEST_P(pdcp_tx_test, tx_buffer)
   uint32_t n_no_buffer_sdus = 5;
   uint32_t n_buffer_sdus    = 5;
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -991,6 +1004,7 @@ TEST_P(pdcp_tx_test, tx_source_forwarding)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-SEC-O-CU-13");
   init(GetParam());
+  trigger_desired_buffer_size_notification();
 
   // Set state of PDCP entiy.
   pdcp_tx_state st = {0, 0, 0, 0, 0};
@@ -1036,6 +1050,7 @@ TEST_P(pdcp_tx_test, tx_source_forwarding)
 TEST_P(pdcp_tx_test_srb, when_srb_pdu_submitted_then_sdu_removed_from_window)
 {
   init(GetParam(), pdcp_rb_type::srb, pdcp_rlc_mode::am, pdcp_discard_timer::infinity);
+  trigger_desired_buffer_size_notification();
 
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::off);
 

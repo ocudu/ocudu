@@ -41,6 +41,7 @@ protected:
 TEST_P(pdcp_tx_empty_pool_test, empty_pool)
 {
   init(GetParam());
+  trigger_desired_buffer_size_notification();
   uint32_t n_sdus          = pool_size + 1;
   auto     test_empty_pool = [this, n_sdus](uint32_t tx_next) {
     // Set state of PDCP entiy

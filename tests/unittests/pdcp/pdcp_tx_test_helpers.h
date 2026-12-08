@@ -200,7 +200,13 @@ protected:
                                                *pdcp_rohc_factory,
                                                *metrics_agg);
     pdcp_tx->set_status_provider(&test_frame);
-    pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20)); // 20 MBi in RLC buffer
+  }
+
+  /// \brief Trigger desired buffer size notification.
+  /// \param desired_bs Desired buffer size notification (default: 20 MBi in RLC buffer).
+  void trigger_desired_buffer_size_notification(uint32_t desired_bs = 20 * (1 << 20))
+  {
+    pdcp_tx->handle_desired_buffer_size_notification(desired_bs);
   }
 
   /// \brief Gets expected PDU based on the COUNT being tested

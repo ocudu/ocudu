@@ -125,6 +125,7 @@ TEST_F(pdcp_tx_metrics_container_test, values)
 TEST_P(pdcp_tx_metrics_test, sdu_pdu)
 {
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am, pdcp_discard_timer::ms150);
+  trigger_desired_buffer_size_notification();
 
   auto test_pdu_gen = [this](uint32_t tx_next) {
     ocudu::test_delimit_logger delimiter("TX SDU/PDU metrics test. SN_SIZE={} COUNT={}", sn_size, tx_next);

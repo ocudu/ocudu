@@ -14,8 +14,9 @@ using namespace ocudu;
 /// \brief Test correct creation of PDCP TX  entity
 TEST_P(pdcp_tx_stop_test, stop_when_there_are_no_pending_pdus)
 {
+  ocudu::test_delimit_logger delimiter("Normal stop test. SN_SIZE={} ", std::get<pdcp_sn_size>(GetParam()));
   init(GetParam());
-  ocudu::test_delimit_logger delimiter("Normal stop test. SN_SIZE={} ", sn_size);
+  trigger_desired_buffer_size_notification();
 
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
 
@@ -33,8 +34,9 @@ TEST_P(pdcp_tx_stop_test, stop_when_there_are_no_pending_pdus)
 /// \brief Test correct packing of PDCP data PDU headers
 TEST_P(pdcp_tx_stop_test, stop_when_there_are_pending_pdus)
 {
+  ocudu::test_delimit_logger delimiter("Normal stop test. SN_SIZE={} ", std::get<pdcp_sn_size>(GetParam()));
   init(GetParam());
-  ocudu::test_delimit_logger delimiter("Normal stop test. SN_SIZE={} ", sn_size);
+  trigger_desired_buffer_size_notification();
 
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
 
@@ -85,8 +87,10 @@ TEST_P(pdcp_tx_stop_test, stop_when_there_are_pending_pdus)
 /// 5. Check SDU processing is back to normal.
 TEST_P(pdcp_tx_stop_test, full_crypto_engine_does_not_stall)
 {
+  ocudu::test_delimit_logger delimiter("Full crypto engine does not stall. SN_SIZE={} ",
+                                       std::get<pdcp_sn_size>(GetParam()));
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am, pdcp_discard_timer::infinity);
-  ocudu::test_delimit_logger delimiter("Full crypto engine does not stall. SN_SIZE={} ", sn_size);
+  trigger_desired_buffer_size_notification();
 
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
 
@@ -152,8 +156,10 @@ TEST_P(pdcp_tx_stop_test, full_crypto_engine_does_not_stall)
 /// \brief Test correct functioning when DL worker drops PDUs
 TEST_P(pdcp_tx_stop_test, full_dl_worker_does_not_stall)
 {
+  ocudu::test_delimit_logger delimiter("Full DL worker does not stall. SN_SIZE={} ",
+                                       std::get<pdcp_sn_size>(GetParam()));
   init(GetParam());
-  ocudu::test_delimit_logger delimiter("Full DL worker does not stall. SN_SIZE={} ", sn_size);
+  trigger_desired_buffer_size_notification();
 
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::on);
 

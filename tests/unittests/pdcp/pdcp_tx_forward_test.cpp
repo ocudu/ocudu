@@ -67,7 +67,7 @@ TEST_P(pdcp_tx_forward_test, when_forward_sdu_has_valid_sn_pdu_is_forwarded)
   pdcp_tx->start_target_dl_forwarding();
 
   // Set desired buffer size after starting the forwarding.
-  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20)); // 20 MBi in RLC buffer
+  trigger_desired_buffer_size_notification();
 
   // State the PDCP will be set to.
   pdcp_count_info fwd_count_info{.sn = 5, .hfn = 0};
@@ -149,7 +149,7 @@ TEST_P(pdcp_tx_forward_test, when_end_marker_arrives_before_pdcp_state_sdus_are_
   pdcp_tx->start_target_dl_forwarding();
 
   // Set desired buffer size after starting the forwarding.
-  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20)); // 20 MBi in RLC buffer
+  trigger_desired_buffer_size_notification();
 
   // State the PDCP will be set to.
   pdcp_count_info fwd_count_info{.sn = 5, .hfn = 0};
@@ -278,7 +278,7 @@ TEST_P(pdcp_tx_forward_test, when_desired_buffer_state_arrives_after_pdcp_state_
   FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
   // Set desired buffer size after starting the forwarding.
-  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20)); // 20 MBi in RLC buffer
+  trigger_desired_buffer_size_notification();
 
   wait_pending_crypto();
   worker.run_pending_tasks();
@@ -319,7 +319,7 @@ TEST_P(pdcp_tx_forward_test, t_data_forwarding_expires_and_flushes_buffer)
 
   pdcp_count_info fwd_count_info{.sn = 0, .hfn = 0};
   pdcp_tx->set_count(fwd_count_info);
-  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+  trigger_desired_buffer_size_notification();
 
   uint32_t n_ngu_pdus = 5;
   for (uint32_t i = 0; i < n_ngu_pdus; i++) {
@@ -359,7 +359,7 @@ TEST_P(pdcp_tx_forward_test, external_stop_cancels_t_data_forwarding_timer)
 
   pdcp_count_info fwd_count_info{.sn = 0, .hfn = 0};
   pdcp_tx->set_count(fwd_count_info);
-  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+  trigger_desired_buffer_size_notification();
 
   uint32_t n_ngu_pdus = 5;
   for (uint32_t i = 0; i < n_ngu_pdus; i++) {
@@ -398,7 +398,7 @@ TEST_P(pdcp_tx_forward_test, t_data_forwarding_not_started_when_no_sdu_arrives)
 
   pdcp_count_info fwd_count_info{.sn = 0, .hfn = 0};
   pdcp_tx->set_count(fwd_count_info);
-  pdcp_tx->handle_desired_buffer_size_notification(20 * (1 << 20));
+  trigger_desired_buffer_size_notification();
 
   // No NG-U SDUs — timer must not fire.
   tick_all(pdcp_tx_data_forwarding_timeout.count() + 1);
@@ -460,11 +460,11 @@ TEST_P(pdcp_tx_forward_test, t_data_forwarding_timeout_no_desired_bs_flushes_ngu
   wait_pending_crypto();
   worker.run_pending_tasks();
 
-  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
   // Subsequent stop and set_count are no-ops: forwarding already ended.
   pdcp_tx->stop_target_dl_forwarding();
-  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), n_ngu_pdus);
+  FLUSH_AND_ASSERT_EQ(test_frame.pdu_queue.size(), 0);
 
   EXPECT_EQ(test_spy.get_error_counter(), 0);
 }

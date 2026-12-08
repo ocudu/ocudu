@@ -16,6 +16,7 @@ using namespace ocudu;
 TEST_P(pdcp_tx_reestablish_test_srb, when_srb_reestablish_then_state_reset)
 {
   init(GetParam(), pdcp_rb_type::srb, pdcp_rlc_mode::am, pdcp_discard_timer::infinity);
+  trigger_desired_buffer_size_notification();
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), 0);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
 
@@ -48,6 +49,7 @@ TEST_P(pdcp_tx_reestablish_test_srb, when_srb_reestablish_then_state_reset)
 TEST_P(pdcp_tx_reestablish_test, when_drb_um_reestablish_then_pdus_and_discard_timers_preserved)
 {
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::um);
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -89,6 +91,7 @@ TEST_P(pdcp_tx_reestablish_test, when_drb_um_reestablish_then_new_sdu_keeps_full
   constexpr uint32_t           discard_timer_ticks = static_cast<uint32_t>(discard_timer);
   constexpr uint32_t           half_discard_ticks  = discard_timer_ticks / 2;
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::um, discard_timer);
+  trigger_desired_buffer_size_notification();
 
   pdcp_tx->set_state(pdcp_tx_state{0, 0, 0, 0, 0});
   pdcp_tx->configure_security(sec_cfg, security::integrity_enabled::on, security::ciphering_enabled::off);
@@ -118,6 +121,7 @@ TEST_P(pdcp_tx_reestablish_test, when_drb_um_reestablish_then_new_sdu_keeps_full
 TEST_P(pdcp_tx_reestablish_test, when_drb_am_reestablish_then_pdus_retx)
 {
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am);
+  trigger_desired_buffer_size_notification();
   unsigned exp_nof_compressors = header_compression.has_value() ? 1 : 0;
   EXPECT_EQ(pdcp_rohc_factory->get_nof_compressors(), exp_nof_compressors);
   EXPECT_EQ(pdcp_rohc_factory->get_nof_decompressors(), 0);
@@ -194,6 +198,7 @@ TEST_P(pdcp_tx_reestablish_test, when_drb_am_reestablish_then_pdus_retx)
 TEST_P(pdcp_tx_reestablish_test, when_drb_am_count_is_reset_then_pdus_dropped_and_reestablish_does_not_retx)
 {
   init(GetParam(), pdcp_rb_type::drb, pdcp_rlc_mode::am);
+  trigger_desired_buffer_size_notification();
 
   // Set state of PDCP entiy
   pdcp_tx_state st = {0, 0, 0, 0, 0};
