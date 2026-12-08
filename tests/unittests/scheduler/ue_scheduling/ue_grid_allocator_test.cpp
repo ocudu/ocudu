@@ -2910,9 +2910,12 @@ protected:
   /// \param[in] csi_rs_list       CSI-RS transmitted in the slot of the PDSCH.
   /// \param[in] use_odd_rbgs_only Set to true to mark a VRB of every even RBG as used, so that a resource allocation
   ///                              type 0 grant is not contiguous.
+  /// \param[in] pending_bytes     Bytes pending for the UE.
   /// \return The PDSCH grant of the UE, if it was scheduled.
-  const dl_msg_alloc*
-  allocate_pdsch_with_csi_rs(const ue& u, span<const csi_rs_info> csi_rs_list, bool use_odd_rbgs_only = false)
+  const dl_msg_alloc* allocate_pdsch_with_csi_rs(const ue&               u,
+                                                 span<const csi_rs_info> csi_rs_list,
+                                                 bool                    use_odd_rbgs_only = false,
+                                                 units::bytes            pending_bytes     = units::bytes{100000})
   {
     const crb_interval     bwp_crbs = cell_cfg.params.dl_cfg_common.init_dl_bwp.generic_params.crbs;
     const nominal_rbg_size P        = get_nominal_rbg_size(bwp_crbs.length(), rbg_size::config1);
@@ -2932,7 +2935,7 @@ protected:
             rbg.set(rbg_idx);
             used_dl_vrbs.set(convert_rbgs_to_vrbs(rbg, bwp_crbs, P).find_lowest());
           }
-          allocate_dl_newtx_grant(slice_ues[u.ue_index], units::bytes{100000}, false);
+          allocate_dl_newtx_grant(slice_ues[u.ue_index], pending_bytes, false);
         },
         [&]() { return find_ue_pdsch(u.crnti, res_grid[0].result_reader().dl().ue_grants()) != nullptr; });
     return found ? find_ue_pdsch(u.crnti, res_grid[0].result_reader().dl().ue_grants()) : nullptr;
@@ -3112,6 +3115,53 @@ TEST_P(ue_grid_allocator_csi_rs_qam64_mcs17_test, mcs_with_a_higher_spectral_eff
   // highest MCS with a spectral efficiency not above 2.5664 * 125 / 126 = 2.5460.
   ASSERT_EQ(grant->pdsch_cfg.codewords.front().mcs_index.value(), 15);
 }
+
+class ue_grid_allocator_csi_rs_qam64_mcs20_test : public ue_grid_allocator_csi_rs_test
+{
+protected:
+  /// TS 38.214, Table 5.1.3.1-1, MCS 20: 64QAM with a spectral efficiency of 3.3223.
+  ue_grid_allocator_csi_rs_qam64_mcs20_test() : ue_grid_allocator_csi_rs_test(pdsch_mcs_table::qam64, sch_mcs_index{20})
+  {
+  }
+
+  /// \brief Schedules newTxs of several sizes in slots with the given CSI-RS, and checks that each TB carries all the
+  /// pending bytes, although its MCS is lowered below the one of the link adaptation.
+  void check_tb_carries_pending_bytes(span<const csi_rs_info> csi_rs_list)
+  {
+    const ue& u = add_ue(resource_allocation::type_1);
+    for (unsigned nof_bytes : {100U, 300U, 600U, 1000U, 1500U}) {
+      const dl_msg_alloc* grant = allocate_pdsch_with_csi_rs(u, csi_rs_list, false, units::bytes{nof_bytes});
+      ASSERT_NE(grant, nullptr);
+      check_nof_re_per_prb(grant->pdsch_cfg);
+      const pdsch_codeword& cw = grant->pdsch_cfg.codewords.front();
+      ASSERT_LT(cw.mcs_index.value(), 20);
+      ASSERT_GE(cw.tb_size_bytes.value(), nof_bytes)
+          << fmt::format("mcs={} nof_prbs={}", cw.mcs_index.value(), grant->pdsch_cfg.rbs.type1().length());
+      // Move to the slot before the next fully DL slot, so that the next newTx has as many OFDM symbols.
+      do {
+        slot_indication([]() {});
+      } while (not cell_cfg.is_fully_dl_enabled(current_slot + 1));
+    }
+  }
+};
+
+TEST_P(ue_grid_allocator_csi_rs_qam64_mcs20_test,
+       tb_of_pdsch_rate_matched_around_eight_port_csi_rs_carries_pending_bytes)
+{
+  // 16 of the 126 resource elements per PRB are occupied by CSI-RS: MCS 18 (2.7305) instead of MCS 20.
+  check_tb_carries_pending_bytes(make_eight_port_csi_rs());
+}
+
+TEST_P(ue_grid_allocator_csi_rs_qam64_mcs20_test,
+       tb_of_pdsch_rate_matched_around_single_port_csi_rs_carries_pending_bytes)
+{
+  // One of the 126 resource elements per PRB is occupied by CSI-RS: MCS 19 (3.0293) instead of MCS 20.
+  check_tb_carries_pending_bytes(make_single_port_csi_rs());
+}
+
+INSTANTIATE_TEST_SUITE_P(ue_grid_allocator_test,
+                         ue_grid_allocator_csi_rs_qam64_mcs20_test,
+                         testing::Values(duplex_mode::FDD, duplex_mode::TDD));
 
 INSTANTIATE_TEST_SUITE_P(ue_grid_allocator_test,
                          ue_grid_allocator_csi_rs_qam256_mcs20_test,

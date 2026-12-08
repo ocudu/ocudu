@@ -9,6 +9,8 @@
 #include "../slicing/slice_ue_repository.h"
 #include "../support/sch_pdu_builder.h"
 #include "ocudu/ran/sch/sch_mcs.h"
+#include "ocudu/scheduler/result/csi_rs_info.h"
+#include "ocudu/scheduler/result/sched_result_grid.h"
 
 namespace ocudu {
 
@@ -47,12 +49,14 @@ struct dl_sched_context {
 /// The number of Rel-16 PDSCH repetitions to request is decided by link adaptation: when it asks for repetitions, the
 /// selector picks the TDRA row carrying that repetitionNumber-r16 and returns nullopt if it does not fit the slot;
 /// otherwise it picks a single-transmission row.
+/// The PDSCH is rate-matched around the CSI-RS of its slot.
 std::optional<dl_sched_context> get_newtx_dl_sched_context(const slice_ue&                 u,
                                                            slot_point                      pdcch_slot,
                                                            slot_point                      pdsch_slot,
                                                            bool                            interleaving_enabled,
                                                            units::bytes                    pending_bytes,
-                                                           dl_transport_block_restrictions restrictions);
+                                                           dl_transport_block_restrictions restrictions,
+                                                           pdu_span<csi_rs_info>           csi_rs_list);
 
 /// Retrieve recommended PDCCH and PDSCH parameters for a reTx DL grant.
 /// The reTx keeps the repetition scheme of the original transmission, so only the TDRA row carrying its

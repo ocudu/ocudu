@@ -7,7 +7,9 @@
 #include "../config/time_domain_mapper.h"
 #include "../slicing/slice_ue_repository.h"
 #include "../support/csi_report_helpers.h"
+#include "../support/csi_rs_helpers.h"
 #include "../support/dmrs_helpers.h"
+#include "../support/mcs_calculator.h"
 #include "../support/prbs_calculator.h"
 #include "../ue_context/ue_cell.h"
 #include "ocudu/ran/sch/tbs_calculator.h"
@@ -33,11 +35,28 @@ struct mcs_prbs_selection {
 static std::optional<mcs_prbs_selection> compute_newtx_required_mcs_and_prbs(const pdsch_config_params& pdsch_cfg,
                                                                              const ue_cell&             ue_cc,
                                                                              units::bytes               pending_bytes,
-                                                                             interval<unsigned>         nof_rb_lims)
+                                                                             interval<unsigned>         nof_rb_lims,
+                                                                             pdu_span<csi_rs_info>      csi_rs_list,
+                                                                             crb_interval               crb_lims)
 {
   // Note: At this point, CQI must be higher than 0, so MCS is valid.
-  const sch_mcs_index       mcs = ue_cc.link_adaptation_controller().calculate_dl_mcs(pdsch_cfg.mcs_table).value();
-  const sch_mcs_description mcs_config = pdsch_mcs_get_config(pdsch_cfg.mcs_table, mcs);
+  const sch_mcs_index mcs = ue_cc.link_adaptation_controller().calculate_dl_mcs(pdsch_cfg.mcs_table).value();
+
+  // Once the PRBs are chosen, the MCS is lowered by the CSI-RS share of the PDSCH resource elements. Size the PRBs for
+  // the lowered MCS, to avoid an underestimation of the PRBs required for the pending bytes of the UE. As the PRBs are
+  // not chosen yet, the CSI-RS share is taken over all the CRBs available to the PDSCH. This assumes that the CSI-RS
+  // have the same density on every RB of those CRBs. With a partial-band CSI-RS, a grant inside the CSI-RS band can
+  // still come out short of the pending bytes.
+  sch_mcs_index sizing_mcs = mcs;
+  if (not csi_rs_list.empty()) {
+    crb_bitmap crbs(crb_lims.stop());
+    crbs.fill(crb_lims.start(), crb_lims.stop());
+    const unsigned nof_csi_rs_re = csi_helper::get_nof_csi_rs_re(csi_rs_list, pdsch_cfg.symbols, crbs);
+    const unsigned nof_re        = crb_lims.length() * (pdsch_cfg.symbols.length() * NOF_SUBCARRIERS_PER_RB -
+                                                 calculate_nof_dmrs_per_rb(pdsch_cfg.dmrs));
+    sizing_mcs                   = lower_mcs_for_re_overhead(pdsch_cfg.mcs_table, mcs, nof_csi_rs_re, nof_re);
+  }
+  const sch_mcs_description mcs_config = pdsch_mcs_get_config(pdsch_cfg.mcs_table, sizing_mcs);
 
   sch_prbs_tbs prbs_tbs = get_nof_prbs(prbs_calculator_sch_config{pending_bytes.value(),
                                                                   pdsch_cfg.symbols.length(),
@@ -220,6 +239,7 @@ static std::optional<dl_sched_context> get_dl_sched_context(const slice_ue&     
                                                             const dl_harq_process_handle*   h_dl,
                                                             units::bytes                    pending_bytes,
                                                             dl_transport_block_restrictions restrictions,
+                                                            pdu_span<csi_rs_info>           csi_rs_list,
                                                             unsigned                        max_rbs = MAX_NOF_PRBS)
 {
   const ue_cell& ue_cc = u.get_cc();
@@ -342,8 +362,9 @@ static std::optional<dl_sched_context> get_dl_sched_context(const slice_ue&     
   }();
 
   const std::optional<mcs_prbs_selection> mcs_prbs_sel =
-      h_dl == nullptr ? compute_newtx_required_mcs_and_prbs(pdsch_cfg, ue_cc, pending_bytes, nof_rb_lims)
-                      : compute_retx_nof_rbs_mcs(pdsch_cfg, h_dl->get_grant_params(), nof_rb_lims);
+      h_dl == nullptr
+          ? compute_newtx_required_mcs_and_prbs(pdsch_cfg, ue_cc, pending_bytes, nof_rb_lims, csi_rs_list, crb_lims)
+          : compute_retx_nof_rbs_mcs(pdsch_cfg, h_dl->get_grant_params(), nof_rb_lims);
   if (not mcs_prbs_sel.has_value()) {
     return std::nullopt;
   }
@@ -367,9 +388,11 @@ std::optional<dl_sched_context> sched_helper::get_newtx_dl_sched_context(const s
                                                                          slot_point      pdsch_slot,
                                                                          bool            interleaving_enabled,
                                                                          units::bytes    pending_bytes,
-                                                                         dl_transport_block_restrictions restrictions)
+                                                                         dl_transport_block_restrictions restrictions,
+                                                                         pdu_span<csi_rs_info>           csi_rs_list)
 {
-  return get_dl_sched_context(u, pdcch_slot, pdsch_slot, interleaving_enabled, nullptr, pending_bytes, restrictions);
+  return get_dl_sched_context(
+      u, pdcch_slot, pdsch_slot, interleaving_enabled, nullptr, pending_bytes, restrictions, csi_rs_list);
 }
 
 std::optional<dl_sched_context> sched_helper::get_retx_dl_sched_context(const slice_ue& u,
@@ -379,7 +402,7 @@ std::optional<dl_sched_context> sched_helper::get_retx_dl_sched_context(const sl
                                                                         const dl_harq_process_handle& h_dl,
                                                                         unsigned                      max_rbs)
 {
-  return get_dl_sched_context(u, pdcch_slot, pdsch_slot, interleaving_enabled, &h_dl, units::bytes{0}, {}, max_rbs);
+  return get_dl_sched_context(u, pdcch_slot, pdsch_slot, interleaving_enabled, &h_dl, units::bytes{0}, {}, {}, max_rbs);
 }
 
 /// Gets the PDSCH resource allocation type that can be used in a DL grant.

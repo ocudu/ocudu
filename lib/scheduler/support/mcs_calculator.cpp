@@ -5,6 +5,7 @@
 
 #include "mcs_calculator.h"
 #include "ocudu/adt/span.h"
+#include "ocudu/support/ocudu_assert.h"
 
 using namespace ocudu;
 
@@ -138,4 +139,28 @@ sch_mcs_index ocudu::map_snr_to_mcs_ul(double snr, pusch_mcs_table mcs_table, bo
   // NOTE: By design, it_ub > ul_snr_mcs_table.begin(). All SNR values such it_ub == ul_snr_mcs_table.begin() are
   // handled above, in the "if (snr <= ul_snr_mcs_table.front())" statement above.
   return it_ub - selected_mcs_table.begin() - 1;
+}
+
+sch_mcs_index ocudu::lower_mcs_for_re_overhead(pdsch_mcs_table mcs_table,
+                                               sch_mcs_index   mcs,
+                                               unsigned        nof_overhead_re,
+                                               unsigned        nof_re)
+{
+  ocudu_assert(nof_re != 0, "The PDSCH has no resource elements");
+  if (nof_overhead_re == 0) {
+    return mcs;
+  }
+
+  // [Implementation-defined] Return the highest MCS whose spectral efficiency, as per TS 38.214, Section 5.1.3.1, does
+  // not exceed that of the given MCS, scaled by the fraction of resource elements that the overhead leaves. The PDSCH
+  // then carries no more bits per resource element than intended. Unlike the code rate, the spectral efficiency is
+  // comparable across modulation orders.
+  const float max_spectral_efficiency = pdsch_mcs_get_config(mcs_table, mcs).get_spectral_efficiency() *
+                                        (1.0F - static_cast<float>(nof_overhead_re) / static_cast<float>(nof_re));
+  sch_mcs_index lowered_mcs = mcs;
+  while (lowered_mcs != 0 and
+         pdsch_mcs_get_config(mcs_table, lowered_mcs).get_spectral_efficiency() > max_spectral_efficiency) {
+    lowered_mcs = lowered_mcs - 1;
+  }
+  return lowered_mcs;
 }

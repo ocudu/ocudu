@@ -7,6 +7,7 @@
 #include "../support/csi_rs_helpers.h"
 #include "../support/dci_builder.h"
 #include "../support/dmrs_helpers.h"
+#include "../support/mcs_calculator.h"
 #include "../support/repetition_helpers.h"
 #include "../ue_context/ue_drx_controller.h"
 #include "grant_params_selector.h"
@@ -111,21 +112,11 @@ std::optional<sch_mcs_tbs> ue_cell_grid_allocator::calculate_dl_mcs_tbs(const ce
   const unsigned nof_csi_rs_re = csi_helper::get_nof_csi_rs_re(
       pdsch_alloc.result_reader().dl().csi_rs(), pdsch_cfg.symbols, prb_to_crb(ss_info.dl_crb_lims, prbs));
 
-  // [Implementation-defined] Lower the MCS of the link adaptation to the highest one whose spectral efficiency, as per
-  // TS 38.214, Section 5.1.3.1, does not exceed its own, scaled by the fraction of resource elements that the CSI-RS
-  // leave. The PDSCH then carries no more bits per resource element than intended. Unlike the code rate, the spectral
-  // efficiency is comparable across modulation orders.
-  sch_mcs_index adjusted_mcs{mcs};
-  if (nof_csi_rs_re != 0) {
-    const unsigned nof_re                  = prbs.count() * (pdsch_cfg.symbols.length() * NOF_SUBCARRIERS_PER_RB -
-                                            calculate_nof_dmrs_per_rb(pdsch_cfg.dmrs));
-    const float    max_spectral_efficiency = pdsch_mcs_get_config(pdsch_cfg.mcs_table, mcs).get_spectral_efficiency() *
-                                          (1.0F - static_cast<float>(nof_csi_rs_re) / static_cast<float>(nof_re));
-    while (adjusted_mcs != 0 and pdsch_mcs_get_config(pdsch_cfg.mcs_table, adjusted_mcs).get_spectral_efficiency() >
-                                     max_spectral_efficiency) {
-      adjusted_mcs = adjusted_mcs - 1;
-    }
-  }
+  // Lower the MCS of the link adaptation by the CSI-RS share of the PDSCH resource elements. The PRBs of a newTx were
+  // sized for this lowered MCS.
+  const unsigned nof_re =
+      prbs.count() * (pdsch_cfg.symbols.length() * NOF_SUBCARRIERS_PER_RB - calculate_nof_dmrs_per_rb(pdsch_cfg.dmrs));
+  const sch_mcs_index adjusted_mcs = lower_mcs_for_re_overhead(pdsch_cfg.mcs_table, mcs, nof_csi_rs_re, nof_re);
 
   // If it's a new Tx, compute the MCS and TBS.
   // As \c txDirectCurrentLocation, in \c SCS-SpecificCarrier, TS 38.331, "If this field (\c
@@ -207,12 +198,14 @@ ue_cell_grid_allocator::allocate_dl_grant(const ue_newtx_dl_grant_request& reque
   const search_space_info&         ss_info      = ue_cc.cfg().search_space(ue_ded_ss_id);
 
   // Select PDCCH searchSpace and PDSCH time-domain resource config.
-  auto sched_ctxt = sched_helper::get_newtx_dl_sched_context(request.user,
-                                                             cell_alloc[0].slot,
-                                                             request.pdsch_slot,
-                                                             request.interleaving_enabled,
-                                                             request.pending_bytes,
-                                                             request.restrictions);
+  auto sched_ctxt =
+      sched_helper::get_newtx_dl_sched_context(request.user,
+                                               cell_alloc[0].slot,
+                                               request.pdsch_slot,
+                                               request.interleaving_enabled,
+                                               request.pending_bytes,
+                                               request.restrictions,
+                                               cell_alloc[request.pdsch_slot].result_reader().dl().csi_rs());
   if (not sched_ctxt.has_value()) {
     // No valid parameters were found for this UE. When repetitions were requested but no repetition row fits this slot
     // (e.g. a special slot), the grant is deferred to a later one.

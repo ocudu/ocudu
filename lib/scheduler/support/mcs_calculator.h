@@ -50,4 +50,15 @@ inline sch_mcs_index get_max_mcs_ul(pusch_mcs_table mcs_table, bool transform_pr
   return ((mcs_table == pusch_mcs_table::qam256) or transform_precoding) ? 27 : 28;
 }
 
+/// \brief Lowers the MCS of a PDSCH by the share of its resource elements taken by an overhead that the TBS does not
+/// account for, such as the CSI-RS around which the PDSCH is rate-matched.
+///
+/// \param[in] mcs_table       MCS table of the PDSCH.
+/// \param[in] mcs             MCS chosen by link adaptation.
+/// \param[in] nof_overhead_re Number of resource elements of the PDSCH taken by the overhead.
+/// \param[in] nof_re          Number of resource elements of the PDSCH, DM-RS excluded. It must not be zero.
+/// \return The lowered MCS, or \c mcs if there is no overhead.
+sch_mcs_index
+lower_mcs_for_re_overhead(pdsch_mcs_table mcs_table, sch_mcs_index mcs, unsigned nof_overhead_re, unsigned nof_re);
+
 } // namespace ocudu
