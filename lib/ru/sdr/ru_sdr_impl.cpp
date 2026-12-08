@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "ru_sdr_impl.h"
+#include "ocudu/ru/sdr/ru_sdr_factory.h"
 
 using namespace ocudu;
 
@@ -16,7 +17,7 @@ ru_sdr_impl::ru_sdr_impl(const ru_sdr_impl_config& config, const ru_sdr_impl_dep
   rx_adapter(dependencies.rx_symbol_handler),
   timing_adapter(dependencies.timing_handler),
   metrics_collector(radio_metrics_collector, config.are_metrics_enabled ? config.nof_sectors : 0),
-  radio_unit_controller(config.srate_MHz, config.start_time),
+  controller_config{.srate_MHz = config.srate_MHz, .start_time = config.start_time},
   ru_downlink_hdlr({}),
   ru_uplink_request_hdlr({})
 {
@@ -28,14 +29,14 @@ void ru_sdr_impl::set_lower_phy_sectors(std::vector<std::unique_ptr<lower_phy_se
 
   ocudu_assert(!phy_sectors.empty(), "SDR Radio Unit received an empty list of sectors");
 
-  radio_unit_controller.set_lower_phy_sectors([this]() -> std::vector<lower_phy_sector*> {
-    std::vector<lower_phy_sector*> sectors;
-    sectors.reserve(phy_sectors.size());
-    for (auto& sector : phy_sectors) {
-      sectors.push_back(sector.get());
-    }
-    return sectors;
-  }());
+  ocudu_assert(radio, "The radio must be set before the lower PHY sectors.");
+
+  std::vector<lower_phy_controller*> sectors;
+  sectors.reserve(phy_sectors.size());
+  for (auto& sector : phy_sectors) {
+    sectors.push_back(&sector->get_controller());
+  }
+  radio_unit_controller = create_sdr_ru_controller(controller_config, {.radio = *radio, .sectors = std::move(sectors)});
 
   ru_downlink_hdlr = ru_lower_phy_downlink_handler_impl([this]() -> std::vector<lower_phy_downlink_handler*> {
     std::vector<lower_phy_downlink_handler*> handlers;

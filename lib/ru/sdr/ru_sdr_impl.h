@@ -6,7 +6,6 @@
 #pragma once
 
 #include "lower_phy/lower_phy_sector.h"
-#include "ru_controller_sdr_impl.h"
 #include "ru_lower_phy_downlink_handler_impl.h"
 #include "ru_lower_phy_error_adapter.h"
 #include "ru_lower_phy_timing_adapter.h"
@@ -16,6 +15,7 @@
 #include "rx_symbol_adapter.h"
 #include "ocudu/radio/radio_session.h"
 #include "ocudu/ru/ru.h"
+#include "ocudu/ru/sdr/ru_sdr_configuration.h"
 #include <memory>
 
 namespace ocudu {
@@ -44,7 +44,11 @@ public:
   ru_sdr_impl(const ru_sdr_impl_config& config, const ru_sdr_impl_dependencies& dependencies);
 
   // See interface for documentation.
-  ru_controller& get_controller() override { return radio_unit_controller; }
+  ru_controller& get_controller() override
+  {
+    ocudu_assert(radio_unit_controller, "The lower PHY sectors must be set before using the controller.");
+    return *radio_unit_controller;
+  }
 
   // See interface for documentation
   ru_downlink_plane_handler& get_downlink_plane_handler() override { return ru_downlink_hdlr; }
@@ -82,7 +86,6 @@ public:
   {
     radio = std::move(radio_ptr);
     ocudu_assert(radio, "Invalid radio");
-    radio_unit_controller.set_radio(*radio);
   }
 
   /// Sets the RU lower PHY sectors.
@@ -106,7 +109,8 @@ private:
   std::unique_ptr<radio_session>                 radio;
   std::vector<std::unique_ptr<lower_phy_sector>> phy_sectors;
   ru_metrics_collector_sdr_impl                  metrics_collector;
-  ru_controller_sdr_impl                         radio_unit_controller;
+  ru_sdr_controller_config                       controller_config;
+  std::unique_ptr<ru_controller>                 radio_unit_controller;
   ru_lower_phy_downlink_handler_impl             ru_downlink_hdlr;
   ru_lower_phy_uplink_request_handler_impl       ru_uplink_request_hdlr;
 };

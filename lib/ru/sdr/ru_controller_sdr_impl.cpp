@@ -4,7 +4,6 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "ru_controller_sdr_impl.h"
-#include "lower_phy/lower_phy_sector.h"
 #include "ocudu/gateways/baseband/baseband_gateway_receiver.h"
 #include "ocudu/gateways/baseband/baseband_gateway_transmitter.h"
 #include "ocudu/gateways/baseband/baseband_gateway_transmitter_metadata.h"
@@ -20,29 +19,45 @@
 #include "ocudu/radio/capabilities/radio_tx_frequency_control.h"
 #include "ocudu/radio/capabilities/radio_tx_gain_control.h"
 #include "ocudu/radio/radio_session.h"
+#include "ocudu/ran/slot_point.h"
+#include "ocudu/ru/sdr/ru_sdr_factory.h"
 #include "ocudu/support/math/math_utils.h"
+#include <algorithm>
 #include <thread>
 
 using namespace ocudu;
 
-ru_controller_sdr_impl::ru_controller_sdr_impl(double                                               srate_MHz_,
-                                               std::optional<std::chrono::system_clock::time_point> start_time_) :
-  srate_MHz(srate_MHz_), start_time(start_time_)
+ru_controller_sdr_impl::ru_controller_sdr_impl(const ru_sdr_controller_config&       config,
+                                               const ru_sdr_controller_dependencies& dependencies) :
+  srate_MHz(config.srate_MHz),
+  start_time(config.start_time),
+  radio(dependencies.radio),
+  lower_phy_controllers(dependencies.sectors),
+  // The radio capabilities remain valid for the lifetime of the radio session.
+  gain_controller(radio.get_capabilities_registry().get<radio_tx_gain_control>(),
+                  radio.get_capabilities_registry().get<radio_rx_gain_control>()),
+  cfo_controller(dependencies.sectors),
+  center_freq_controller(dependencies.sectors,
+                         radio.get_capabilities_registry().get<radio_tx_frequency_control>(),
+                         radio.get_capabilities_registry().get<radio_rx_frequency_control>()),
+  tx_time_offset_controller(dependencies.sectors)
 {
+  ocudu_assert(!lower_phy_controllers.empty(), "Empty list of lower PHY sectors.");
+  ocudu_assert(std::none_of(lower_phy_controllers.begin(),
+                            lower_phy_controllers.end(),
+                            [](const lower_phy_controller* sector) { return sector == nullptr; }),
+               "Invalid lower PHY sector.");
 }
 
 void ru_controller_sdr_impl::start()
 {
-  ocudu_assert(radio, "Null radio");
-  ocudu_assert(!lower_phy_sectors.empty(), "Empty list of lower phy sectors");
-
   // Start streaming at the given time.
   if (start_time.has_value()) {
     // Sleep until the start time.
     std::this_thread::sleep_until(*start_time);
 
     // Get current radio timestamp.
-    baseband_gateway_timestamp current_radio_ts = radio->read_current_time();
+    baseband_gateway_timestamp current_radio_ts = radio.read_current_time();
 
     // Calculate some constants that depend on the sampling rate.
     auto     nof_ticks_per_second  = static_cast<uint64_t>(srate_MHz * 1e6);
@@ -61,9 +76,9 @@ void ru_controller_sdr_impl::start()
     baseband_gateway_timestamp time_start = time_next_pps - start_advance_10ms;
 
     // Start radio and lower physical layer at the given timestamp.
-    radio->start(time_start);
-    for (auto& sector : lower_phy_sectors) {
-      sector->get_controller().get_operation_controller().start(time_start, sfn0_ref_time);
+    radio.start(time_start);
+    for (lower_phy_controller* sector : lower_phy_controllers) {
+      sector->get_operation_controller().start(time_start, sfn0_ref_time);
     }
 
     return;
@@ -71,7 +86,7 @@ void ru_controller_sdr_impl::start()
 
   // Calculate starting time from the radio current time plus one hundred milliseconds.
   double                     delay_s      = 0.1;
-  baseband_gateway_timestamp current_time = radio->read_current_time();
+  baseband_gateway_timestamp current_time = radio.read_current_time();
   baseband_gateway_timestamp start_ts     = current_time + static_cast<uint64_t>(delay_s * srate_MHz * 1e6);
 
   // Round start time to the next subframe.
@@ -79,45 +94,26 @@ void ru_controller_sdr_impl::start()
   start_ts         = divide_ceil(start_ts, sf_duration) * sf_duration;
 
   // Start radio and lower physical layer at the given timestamp.
-  radio->start(start_ts);
-  for (auto& sector : lower_phy_sectors) {
-    sector->get_controller().get_operation_controller().start(start_ts);
+  radio.start(start_ts);
+  for (lower_phy_controller* sector : lower_phy_controllers) {
+    sector->get_operation_controller().start(start_ts);
   }
 }
 
 void ru_controller_sdr_impl::stop()
 {
   // Request the lower PHY to stop before stopping the radio.
-  for (auto& sector : lower_phy_sectors) {
-    sector->get_controller().get_operation_controller().request_stop();
+  for (lower_phy_controller* sector : lower_phy_controllers) {
+    sector->get_operation_controller().request_stop();
   }
 
   // Stop the radio.
-  radio->stop();
+  radio.stop();
 
   // Wait for the lower PHY to stop.
-  for (auto& sector : lower_phy_sectors) {
-    sector->get_controller().get_operation_controller().wait_stop();
+  for (lower_phy_controller* sector : lower_phy_controllers) {
+    sector->get_operation_controller().wait_stop();
   }
-}
-
-void ru_controller_sdr_impl::set_lower_phy_sectors(std::vector<lower_phy_sector*> sectors)
-{
-  ocudu_assert(!sectors.empty(), "Could not set empty sectors");
-  ocudu_assert(radio, "The radio must be set before the lower phy sectors");
-
-  lower_phy_sectors = std::move(sectors);
-
-  // Retrieve the capabilities supported by the radio. They remain valid for the lifetime of the radio session.
-  radio_capabilities_registry& capabilities = radio->get_capabilities_registry();
-
-  gain_controller =
-      ru_gain_controller_sdr_impl(capabilities.get<radio_tx_gain_control>(), capabilities.get<radio_rx_gain_control>());
-  cfo_controller            = ru_cfo_controller_sdr_impl(lower_phy_sectors);
-  center_freq_controller    = ru_center_frequency_controller_sdr_impl(lower_phy_sectors,
-                                                                   capabilities.get<radio_tx_frequency_control>(),
-                                                                   capabilities.get<radio_rx_frequency_control>());
-  tx_time_offset_controller = ru_tx_time_offset_controller_sdr_impl(lower_phy_sectors);
 }
 
 bool ru_gain_controller_sdr_impl::set_tx_gain(unsigned port_id, double gain_dB)
@@ -132,8 +128,8 @@ bool ru_gain_controller_sdr_impl::set_rx_gain(unsigned port_id, double gain_dB)
 
 bool ru_cfo_controller_sdr_impl::set_tx_cfo(unsigned sector_id, const cfo_compensation_request& cfo_request)
 {
-  if (sector_id < phy_sectors.size()) {
-    return phy_sectors[sector_id]->get_controller().get_tx_cfo_controller().schedule_cfo_command(
+  if (sector_id < lower_phy_controllers.size()) {
+    return lower_phy_controllers[sector_id]->get_tx_cfo_controller().schedule_cfo_command(
         cfo_request.start_timestamp.value_or(std::chrono::system_clock::now()),
         cfo_request.cfo_hz,
         cfo_request.cfo_drift_hz_s);
@@ -143,8 +139,8 @@ bool ru_cfo_controller_sdr_impl::set_tx_cfo(unsigned sector_id, const cfo_compen
 
 bool ru_cfo_controller_sdr_impl::set_rx_cfo(unsigned sector_id, const cfo_compensation_request& cfo_request)
 {
-  if (sector_id < phy_sectors.size()) {
-    return phy_sectors[sector_id]->get_controller().get_rx_cfo_controller().schedule_cfo_command(
+  if (sector_id < lower_phy_controllers.size()) {
+    return lower_phy_controllers[sector_id]->get_rx_cfo_controller().schedule_cfo_command(
         cfo_request.start_timestamp.value_or(std::chrono::system_clock::now()),
         cfo_request.cfo_hz,
         cfo_request.cfo_drift_hz_s);
@@ -154,7 +150,7 @@ bool ru_cfo_controller_sdr_impl::set_rx_cfo(unsigned sector_id, const cfo_compen
 
 bool ru_center_frequency_controller_sdr_impl::set_tx_center_frequency(unsigned sector_id, double center_freq_Hz)
 {
-  if (tx_frequency_control == nullptr || sector_id >= phy_sectors.size()) {
+  if (tx_frequency_control == nullptr || sector_id >= lower_phy_controllers.size()) {
     return false;
   }
 
@@ -163,13 +159,12 @@ bool ru_center_frequency_controller_sdr_impl::set_tx_center_frequency(unsigned s
     return false;
   }
 
-  return phy_sectors[sector_id]->get_controller().get_tx_center_freq_controller().set_carrier_center_frequency(
-      center_freq_Hz);
+  return lower_phy_controllers[sector_id]->get_tx_center_freq_controller().set_carrier_center_frequency(center_freq_Hz);
 }
 
 bool ru_center_frequency_controller_sdr_impl::set_rx_center_frequency(unsigned sector_id, double center_freq_Hz)
 {
-  if (rx_frequency_control == nullptr || sector_id >= phy_sectors.size()) {
+  if (rx_frequency_control == nullptr || sector_id >= lower_phy_controllers.size()) {
     return false;
   }
 
@@ -178,15 +173,20 @@ bool ru_center_frequency_controller_sdr_impl::set_rx_center_frequency(unsigned s
     return false;
   }
 
-  return phy_sectors[sector_id]->get_controller().get_rx_center_freq_controller().set_carrier_center_frequency(
-      center_freq_Hz);
+  return lower_phy_controllers[sector_id]->get_rx_center_freq_controller().set_carrier_center_frequency(center_freq_Hz);
 }
 
 bool ru_tx_time_offset_controller_sdr_impl::set_tx_time_offset(unsigned sector_id, phy_time_unit tx_time_offset)
 {
-  if (sector_id < phy_sectors.size()) {
-    phy_sectors[sector_id]->get_controller().get_tx_time_offset_controller().set_tx_time_offset(tx_time_offset);
+  if (sector_id < lower_phy_controllers.size()) {
+    lower_phy_controllers[sector_id]->get_tx_time_offset_controller().set_tx_time_offset(tx_time_offset);
     return true;
   }
   return false;
+}
+
+std::unique_ptr<ru_controller> ocudu::create_sdr_ru_controller(const ru_sdr_controller_config&       config,
+                                                               const ru_sdr_controller_dependencies& dependencies)
+{
+  return std::make_unique<ru_controller_sdr_impl>(config, dependencies);
 }

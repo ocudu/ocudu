@@ -13,6 +13,9 @@
 
 namespace ocudu {
 
+class lower_phy_controller;
+class radio_session;
+
 /// SDR Radio Unit configuration.
 struct ru_sdr_configuration {
   /// Metrics enabled flag.
@@ -62,6 +65,23 @@ struct ru_sdr_dependencies {
   ru_error_notifier& error_notifier;
   /// SDR RU sector dependencies.
   std::vector<ru_sdr_sector_dependencies> sector_dependencies;
+};
+
+/// SDR Radio Unit controller configuration.
+struct ru_sdr_controller_config {
+  /// Sampling rate in MHz.
+  double srate_MHz;
+  /// Optional start time. If present, the controller starts the radio and the lower PHY at this time.
+  std::optional<std::chrono::system_clock::time_point> start_time;
+};
+
+/// SDR Radio Unit controller dependencies.
+struct ru_sdr_controller_dependencies {
+  /// Radio session. It must outlive the controller.
+  radio_session& radio;
+  /// Lower PHY controller of each sector, indexed by sector identifier. It must not be empty, and the lower PHY
+  /// controllers must outlive the controller.
+  std::vector<lower_phy_controller*> sectors;
 };
 
 } // namespace ocudu
