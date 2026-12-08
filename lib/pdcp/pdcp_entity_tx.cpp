@@ -1819,17 +1819,12 @@ void pdcp_entity_tx::set_count(pdcp_count_info count_info)
 {
   uint32_t count = COUNT(count_info.hfn, count_info.sn);
 
-  if (!target_forwarding) {
-    logger.log_warning("Status transfer applied to bearer that is not yet forwarding. st={} count={}", st, count);
-    return;
-  }
-
   if (st.tx_next != 0 || st.tx_trans_crypto != 0 || st.tx_reord_crypto != 0 || st.tx_trans != 0 ||
       st.tx_next_ack != 0) {
-    logger.log_warning("Status transfer applied to bearer with non-zero state. st={} count={}", st, count);
+    logger.log_warning("Status transfer applied to bearer with non-zero state. st=[{}] count={}", st, count);
   }
   st = {count, count, count, count, count};
-  logger.log_info("Setted PDCP TX state. {}", st);
+  logger.log_info("Status transfer applied. st=[{}] target_forwarding={}", st, target_forwarding);
 
   target_fwd_st |= target_forwarding_st::pdcp_state_rx;
 
