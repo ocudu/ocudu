@@ -77,3 +77,28 @@ INSTANTIATE_TEST_SUITE_P(context_repository_helpers_param_test_suite,
                                                               subcarrier_spacing::kHz120,
                                                               subcarrier_spacing::kHz240),
                                             ::testing::Range(4U, 124U, 4U)));
+
+TEST(context_repository_minimum_size_test, short_prach_reception_window_keeps_the_default_size)
+{
+  ASSERT_EQ(20, calculate_minimum_repository_size(5, 18, 14));
+}
+
+TEST(context_repository_minimum_size_test, prach_context_is_not_overwritten_before_the_prach_window_ends)
+{
+  static constexpr unsigned nof_symbols = 14;
+
+  for (unsigned max_proc_delay = 1; max_proc_delay != 11; ++max_proc_delay) {
+    for (unsigned prach_window_end = 0; prach_window_end != 150; ++prach_window_end) {
+      unsigned repo_size = calculate_repository_size(
+          subcarrier_spacing::kHz15, calculate_minimum_repository_size(max_proc_delay, prach_window_end, nof_symbols));
+
+      // The PRACH context of slot 0 is closed in slot 1, after the PRACH reception window.
+      unsigned close_symbol = nof_symbols + prach_window_end + 1;
+      // The context of slot repo_size uses the same index and can be added max_proc_delay slots before its slot.
+      unsigned overwrite_symbol = (repo_size - max_proc_delay) * nof_symbols;
+
+      ASSERT_GE(overwrite_symbol, close_symbol)
+          << "max_proc_delay=" << max_proc_delay << " prach_window_end=" << prach_window_end;
+    }
+  }
+}

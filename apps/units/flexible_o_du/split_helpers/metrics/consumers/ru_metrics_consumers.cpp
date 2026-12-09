@@ -162,6 +162,18 @@ static void log_ru_ofh_performance_metrics_verbose(fmt::basic_memory_buffer<char
                  cell_metrics.tx_metrics.ul_metrics.nof_late_cp_ul);
 }
 
+/// Returns the total number of received messages.
+static unsigned get_total_nof_rx_messages(const ofh::received_messages_metrics& metrics)
+{
+  return metrics.nof_early_messages + metrics.nof_on_time_messages + metrics.nof_late_messages;
+}
+
+/// Converts the given number of symbols to microseconds.
+static float symbols_to_us(int nof_symbols, std::chrono::nanoseconds symbol_duration)
+{
+  return validate_fp_value(static_cast<float>(nof_symbols) * symbol_duration.count() * 1e-3);
+}
+
 static void log_ru_ofh_metrics(ocudulog::log_channel&   log_chan,
                                const ofh::metrics&      metrics,
                                span<const pci_t>        pci_sector_map,
@@ -181,26 +193,27 @@ static void log_ru_ofh_metrics(ocudulog::log_channel&   log_chan,
 
   for (const auto& cell_metrics : metrics.sectors) {
     const ofh::received_messages_metrics& rx_ofh_metrics    = cell_metrics.rx_metrics.rx_messages_metrics;
+    const ofh::received_messages_metrics& rx_prach_metrics  = cell_metrics.rx_metrics.rx_prach_messages_metrics;
     const ofh::closed_rx_window_metrics&  rx_closed_metrics = cell_metrics.rx_metrics.closed_window_metrics;
 
     buffer.clear();
 
-    fmt::format_to(
-        std::back_inserter(buffer),
-        "OFH sector#{} metrics: pci={} received messages stats: rx_total={} rx_early={} "
-        "rx_on_time={} rx_late={} earliest_msg_us={:.2f} latest_msg_us={:.2f}, nof_missed_uplink_symbols={} "
-        "nof_missed_prach_occasions={} ",
-        cell_metrics.sector_id,
-        static_cast<unsigned>(pci_sector_map[cell_metrics.sector_id]),
-        rx_ofh_metrics.nof_early_messages + rx_ofh_metrics.nof_on_time_messages + rx_ofh_metrics.nof_late_messages,
-        rx_ofh_metrics.nof_early_messages,
-        rx_ofh_metrics.nof_on_time_messages,
-        rx_ofh_metrics.nof_late_messages,
-        validate_fp_value(static_cast<float>(rx_ofh_metrics.earliest_rx_msg_in_symbols) * symbol_duration.count() *
-                          1e-3),
-        validate_fp_value(static_cast<float>(rx_ofh_metrics.latest_rx_msg_in_symbols) * symbol_duration.count() * 1e-3),
-        rx_closed_metrics.nof_missing_uplink_symbols,
-        rx_closed_metrics.nof_missing_prach_contexts);
+    fmt::format_to(std::back_inserter(buffer),
+                   "OFH sector#{} metrics: pci={} received messages stats: rx_total={} rx_early={} "
+                   "rx_on_time={} rx_late={} earliest_msg_us={:.2f} latest_msg_us={:.2f} prach_earliest_msg_us={:.2f} "
+                   "prach_latest_msg_us={:.2f}, nof_missed_uplink_symbols={} nof_missed_prach_occasions={} ",
+                   cell_metrics.sector_id,
+                   static_cast<unsigned>(pci_sector_map[cell_metrics.sector_id]),
+                   get_total_nof_rx_messages(rx_ofh_metrics) + get_total_nof_rx_messages(rx_prach_metrics),
+                   rx_ofh_metrics.nof_early_messages + rx_prach_metrics.nof_early_messages,
+                   rx_ofh_metrics.nof_on_time_messages + rx_prach_metrics.nof_on_time_messages,
+                   rx_ofh_metrics.nof_late_messages + rx_prach_metrics.nof_late_messages,
+                   symbols_to_us(rx_ofh_metrics.earliest_rx_msg_in_symbols, symbol_duration),
+                   symbols_to_us(rx_ofh_metrics.latest_rx_msg_in_symbols, symbol_duration),
+                   symbols_to_us(rx_prach_metrics.earliest_rx_msg_in_symbols, symbol_duration),
+                   symbols_to_us(rx_prach_metrics.latest_rx_msg_in_symbols, symbol_duration),
+                   rx_closed_metrics.nof_missing_uplink_symbols,
+                   rx_closed_metrics.nof_missing_prach_contexts);
 
     if (verbose) {
       log_ru_ofh_performance_metrics_verbose(buffer, cell_metrics);
@@ -310,14 +323,17 @@ void ru_metrics_handler_stdout::log_ru_dummy_metrics_in_stdout(const ru_dummy_me
 
 static void print_ofh_header()
 {
-  fmt::println("     | -------------------------- Number of received OFH messages ------------------------- |");
-  fmt::println(" pci | {:^11} | {:^11} | {:^13} | {:^11} | {:^12} | {:^11} |",
+  fmt::println("     | ---------------------------------------- Number of received OFH messages "
+               "----------------------------------------- |");
+  fmt::println(" pci | {:^11} | {:^11} | {:^13} | {:^11} | {:^11} | {:^11} | {:^14} | {:^12} |",
                "Total Count",
                "Early count",
                "On time count",
                "Late count",
-               "Earliest msg",
-               "Latest msg");
+               "UL earliest",
+               "UL latest",
+               "PRACH earliest",
+               "PRACH latest");
 }
 
 void ru_metrics_handler_stdout::log_ru_ofh_metrics_in_stdout(const ofh::metrics& ofh_metrics)
@@ -335,16 +351,18 @@ void ru_metrics_handler_stdout::log_ru_ofh_metrics_in_stdout(const ofh::metrics&
                  cell.sector_id,
                  pci_sector_map.size());
 
-    const ofh::received_messages_metrics& rx_metrics = cell.rx_metrics.rx_messages_metrics;
+    const ofh::received_messages_metrics& rx_metrics       = cell.rx_metrics.rx_messages_metrics;
+    const ofh::received_messages_metrics& rx_prach_metrics = cell.rx_metrics.rx_prach_messages_metrics;
 
-    fmt::println(
-        " {:^3} | {:^11} | {:^11} | {:^13} | {:^11} | {:^12} | {:^11} |",
-        static_cast<unsigned>(pci_sector_map[cell.sector_id]),
-        rx_metrics.nof_early_messages + rx_metrics.nof_late_messages + rx_metrics.nof_on_time_messages,
-        rx_metrics.nof_early_messages,
-        rx_metrics.nof_on_time_messages,
-        rx_metrics.nof_late_messages,
-        validate_fp_value(static_cast<float>(rx_metrics.earliest_rx_msg_in_symbols) * symbol_duration.count() * 1e-3),
-        validate_fp_value(static_cast<float>(rx_metrics.latest_rx_msg_in_symbols) * symbol_duration.count() * 1e-3));
+    fmt::println(" {:^3} | {:^11} | {:^11} | {:^13} | {:^11} | {:^11} | {:^11} | {:^14} | {:^12} |",
+                 static_cast<unsigned>(pci_sector_map[cell.sector_id]),
+                 get_total_nof_rx_messages(rx_metrics) + get_total_nof_rx_messages(rx_prach_metrics),
+                 rx_metrics.nof_early_messages + rx_prach_metrics.nof_early_messages,
+                 rx_metrics.nof_on_time_messages + rx_prach_metrics.nof_on_time_messages,
+                 rx_metrics.nof_late_messages + rx_prach_metrics.nof_late_messages,
+                 symbols_to_us(rx_metrics.earliest_rx_msg_in_symbols, symbol_duration),
+                 symbols_to_us(rx_metrics.latest_rx_msg_in_symbols, symbol_duration),
+                 symbols_to_us(rx_prach_metrics.earliest_rx_msg_in_symbols, symbol_duration),
+                 symbols_to_us(rx_prach_metrics.latest_rx_msg_in_symbols, symbol_duration));
   }
 }

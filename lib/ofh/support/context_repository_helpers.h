@@ -5,6 +5,8 @@
 #pragma once
 
 #include "ocudu/ran/slot_point.h"
+#include "ocudu/support/math/math_utils.h"
+#include <algorithm>
 
 namespace ocudu {
 namespace ofh {
@@ -23,6 +25,23 @@ constexpr unsigned calculate_repository_size(subcarrier_spacing scs, unsigned mi
   }
 
   return minimum_repo_size;
+}
+
+/// \brief Calculates the minimum size of the repositories using the given parameters.
+///
+/// A context is added up to the maximum processing delay before its slot. The PRACH context of a slot is kept until the
+/// PRACH reception window closes in the following slots, so the repository must not wrap around before that.
+///
+/// \param[in] max_processing_delay_slots Maximum processing delay in slots.
+/// \param[in] prach_rx_window_end_symbol Last symbol of the PRACH reception window.
+/// \param[in] nof_symbols_per_slot       Number of OFDM symbols per slot.
+/// \return The minimum repository size in slots.
+constexpr unsigned calculate_minimum_repository_size(unsigned max_processing_delay_slots,
+                                                     unsigned prach_rx_window_end_symbol,
+                                                     unsigned nof_symbols_per_slot)
+{
+  unsigned nof_prach_rx_window_slots = divide_ceil(prach_rx_window_end_symbol + 1, nof_symbols_per_slot);
+  return std::max(max_processing_delay_slots * 4, max_processing_delay_slots + nof_prach_rx_window_slots + 1);
 }
 
 /// Calculates the repository local index for the given slot and repository size.

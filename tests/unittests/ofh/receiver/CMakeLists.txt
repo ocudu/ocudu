@@ -5,6 +5,10 @@
 
 set_directory_properties(PROPERTIES LABELS "receiver")
 
+add_executable(ofh_closed_rx_window_handler_test ofh_closed_rx_window_handler_test.cpp)
+target_link_libraries(ofh_closed_rx_window_handler_test ocudu_ofh_receiver ocudu_support GTest::gtest GTest::gtest_main)
+gtest_discover_tests(ofh_closed_rx_window_handler_test)
+
 add_executable(ofh_data_flow_uplane_uplink_data_impl_test ofh_data_flow_uplane_uplink_data_impl_test.cpp)
 target_link_libraries(ofh_data_flow_uplane_uplink_data_impl_test ocudu_ofh_receiver ocudu_support GTest::gtest GTest::gtest_main)
 gtest_discover_tests(ofh_data_flow_uplane_uplink_data_impl_test)

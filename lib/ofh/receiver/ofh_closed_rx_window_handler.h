@@ -31,6 +31,8 @@ struct closed_rx_window_handler_config {
   unsigned nof_symbols_to_process_uplink = 0;
   /// Open Fronthaul receive window parameters.
   rx_window_timing_parameters rx_timing_params;
+  /// Open Fronthaul PRACH receive window parameters.
+  rx_window_timing_parameters prach_rx_timing_params;
   /// Warn unreceived Open Fronthaul messages.
   warn_unreceived_ru_frames warn_unreceived_frames = warn_unreceived_ru_frames::after_traffic_detection;
 };
@@ -83,11 +85,12 @@ private:
   void handle_prach_context(slot_symbol_point symbol_point);
 
 private:
-  /// \brief Notification delay of the resource grid or PRACH buffer in symbol units.
+  /// \brief Notification delays of the resource grid and of the PRACH buffer in symbol units.
   ///
-  /// This delay is calculated with the T4a_max parameter plus the number of symbols that takes to decode a received
+  /// Each delay is calculated with its T4a_max parameter plus the number of symbols that takes to decode a received
   /// Open Fronthaul message.
   const unsigned                             notification_delay_in_symbols;
+  const unsigned                             prach_notification_delay_in_symbols;
   const unsigned                             sector_id;
   const warn_unreceived_ru_frames            warn_unreceived_frames;
   bool                                       log_unreceived_messages;

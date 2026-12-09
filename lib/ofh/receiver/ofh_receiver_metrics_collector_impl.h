@@ -19,12 +19,13 @@ class receiver_metrics_collector_impl : public receiver_metrics_collector
 public:
   receiver_metrics_collector_impl(bool                                metrics_enabled,
                                   closed_rx_window_handler&           closed_window_handler_,
-                                  rx_window_checker&                  window_checker_,
+                                  uplink_rx_window_checkers&          window_checkers,
                                   message_receiver_metrics_collector* msg_rcv_metrics_collector_,
                                   ether::receiver_metrics_collector*  eth_rcv_metrics_collector_) :
     is_disabled(!metrics_enabled),
     closed_window_handler(closed_window_handler_),
-    window_checker(window_checker_),
+    ul_data_window_checker(window_checkers.data),
+    ul_prach_window_checker(window_checkers.prach),
     msg_rcv_metrics_collector(msg_rcv_metrics_collector_),
     eth_rcv_metrics_collector(eth_rcv_metrics_collector_)
   {
@@ -42,7 +43,8 @@ public:
     }
 
     closed_window_handler.collect_metrics(metrics.closed_window_metrics);
-    window_checker.collect_metrics(metrics.rx_messages_metrics);
+    ul_data_window_checker.collect_metrics(metrics.rx_messages_metrics);
+    ul_prach_window_checker.collect_metrics(metrics.rx_prach_messages_metrics);
     msg_rcv_metrics_collector->collect_metrics(metrics.rx_decoding_perf_metrics);
     eth_rcv_metrics_collector->collect_metrics(metrics.eth_receiver_metrics);
   }
@@ -53,7 +55,8 @@ public:
 private:
   const bool                          is_disabled;
   closed_rx_window_handler&           closed_window_handler;
-  rx_window_checker&                  window_checker;
+  rx_window_checker&                  ul_data_window_checker;
+  rx_window_checker&                  ul_prach_window_checker;
   message_receiver_metrics_collector* msg_rcv_metrics_collector;
   ether::receiver_metrics_collector*  eth_rcv_metrics_collector;
 };

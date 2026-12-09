@@ -30,17 +30,28 @@ void to_json(nlohmann::json& json, const timing_metrics& metrics)
 } // namespace ofh
 } // namespace ocudu
 
-static nlohmann::json generate_received_messages(const ofh::received_messages_metrics& metrics,
+static nlohmann::json generate_received_messages(const ofh::received_messages_metrics& ul_metrics,
+                                                 const ofh::received_messages_metrics& prach_metrics,
                                                  std::chrono::nanoseconds              symbol_duration)
 {
   nlohmann::json json;
 
-  json["total"]           = metrics.nof_early_messages + metrics.nof_late_messages + metrics.nof_on_time_messages;
-  json["early"]           = metrics.nof_early_messages;
-  json["on_time"]         = metrics.nof_on_time_messages;
-  json["late"]            = metrics.nof_late_messages;
-  json["earliest_msg_us"] = validate_fp_value(metrics.earliest_rx_msg_in_symbols * symbol_duration.count() * 1e-3);
-  json["latest_msg_us"]   = validate_fp_value(metrics.latest_rx_msg_in_symbols * symbol_duration.count() * 1e-3);
+  auto to_us = [symbol_duration](int nof_symbols) {
+    return validate_fp_value(nof_symbols * symbol_duration.count() * 1e-3);
+  };
+
+  unsigned nof_early   = ul_metrics.nof_early_messages + prach_metrics.nof_early_messages;
+  unsigned nof_on_time = ul_metrics.nof_on_time_messages + prach_metrics.nof_on_time_messages;
+  unsigned nof_late    = ul_metrics.nof_late_messages + prach_metrics.nof_late_messages;
+
+  json["total"]                 = nof_early + nof_on_time + nof_late;
+  json["early"]                 = nof_early;
+  json["on_time"]               = nof_on_time;
+  json["late"]                  = nof_late;
+  json["earliest_msg_us"]       = to_us(ul_metrics.earliest_rx_msg_in_symbols);
+  json["latest_msg_us"]         = to_us(ul_metrics.latest_rx_msg_in_symbols);
+  json["prach_earliest_msg_us"] = to_us(prach_metrics.earliest_rx_msg_in_symbols);
+  json["prach_latest_msg_us"]   = to_us(prach_metrics.latest_rx_msg_in_symbols);
 
   return json;
 }
@@ -101,7 +112,8 @@ static nlohmann::json generate_uplink(const ofh::receiver_metrics& metrics,
 {
   nlohmann::json json;
 
-  json["received_packets"]  = generate_received_messages(metrics.rx_messages_metrics, symbol_duration);
+  json["received_packets"] =
+      generate_received_messages(metrics.rx_messages_metrics, metrics.rx_prach_messages_metrics, symbol_duration);
   json["ethernet_receiver"] = generate_ethernet_rx(metrics.eth_receiver_metrics, metrics_period_ms);
   json["message_decoder"]   = generate_message_decoder(metrics.rx_decoding_perf_metrics, metrics_period_ms);
   json["rx_window_stats"]   = metrics.closed_window_metrics;

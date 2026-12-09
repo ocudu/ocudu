@@ -108,3 +108,58 @@ TEST(ru_ofh_config_cli11_schema_test, beamforming_yaml_output_round_trips)
     EXPECT_EQ(cell.cell.dl_beamforming->compression_bitwidth, 9);
   }
 }
+
+TEST(ru_ofh_config_cli11_schema_test, prach_ta4_is_not_set_by_default)
+{
+  ru_ofh_unit_config cfg = parse_ru_ofh_config(make_ru_ofh_yaml("", "", ""));
+
+  ASSERT_EQ(cfg.cells.size(), 2);
+  EXPECT_FALSE(cfg.cells[0].cell.prach_Ta4.has_value());
+  EXPECT_FALSE(cfg.cells[1].cell.prach_Ta4.has_value());
+}
+
+TEST(ru_ofh_config_cli11_schema_test, prach_ta4_is_parsed)
+{
+  ru_ofh_unit_config cfg =
+      parse_ru_ofh_config(make_ru_ofh_yaml("  prach_ta4_max: 1810\n  prach_ta4_min: 827\n", "", ""));
+
+  ASSERT_EQ(cfg.cells.size(), 2);
+  for (const auto& cell : cfg.cells) {
+    ASSERT_TRUE(cell.cell.prach_Ta4.has_value());
+    EXPECT_EQ(cell.cell.prach_Ta4->Ta4_max.count(), 1810);
+    EXPECT_EQ(cell.cell.prach_Ta4->Ta4_min.count(), 827);
+  }
+}
+
+TEST(ru_ofh_config_cli11_schema_test, prach_ta4_needs_both_values)
+{
+  EXPECT_THROW(parse_ru_ofh_config(make_ru_ofh_yaml("  prach_ta4_max: 1810\n", "", "")), CLI::RequiresError);
+  EXPECT_THROW(parse_ru_ofh_config(make_ru_ofh_yaml("  prach_ta4_min: 827\n", "", "")), CLI::RequiresError);
+}
+
+TEST(ru_ofh_config_cli11_schema_test, prach_ta4_covers_long_format_sequences)
+{
+  ru_ofh_unit_config cfg =
+      parse_ru_ofh_config(make_ru_ofh_yaml("  prach_ta4_max: 3700\n  prach_ta4_min: 85\n", "", ""));
+
+  ASSERT_EQ(cfg.cells.size(), 2);
+  ASSERT_TRUE(cfg.cells[0].cell.prach_Ta4.has_value());
+  EXPECT_EQ(cfg.cells[0].cell.prach_Ta4->Ta4_max.count(), 3700);
+}
+
+TEST(ru_ofh_config_cli11_schema_test, prach_ta4_yaml_output_keeps_unset_cells_unset)
+{
+  ru_ofh_unit_config cfg = parse_ru_ofh_config(make_ru_ofh_yaml("", "", ""));
+  cfg.cells[0].cell.prach_Ta4 =
+      ru_ofh_prach_ta4_config{std::chrono::microseconds(1810), std::chrono::microseconds(827)};
+
+  YAML::Node node;
+  fill_ru_ofh_config_in_yaml_schema(node, cfg);
+  ru_ofh_unit_config reparsed = parse_ru_ofh_config(YAML::Dump(node));
+
+  ASSERT_EQ(reparsed.cells.size(), 2);
+  ASSERT_TRUE(reparsed.cells[0].cell.prach_Ta4.has_value());
+  EXPECT_EQ(reparsed.cells[0].cell.prach_Ta4->Ta4_max.count(), 1810);
+  EXPECT_EQ(reparsed.cells[0].cell.prach_Ta4->Ta4_min.count(), 827);
+  EXPECT_FALSE(reparsed.cells[1].cell.prach_Ta4.has_value());
+}

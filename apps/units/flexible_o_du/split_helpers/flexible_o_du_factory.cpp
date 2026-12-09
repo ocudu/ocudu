@@ -28,6 +28,7 @@
 #include "ocudu/fapi_adaptor/phy/phy_fapi_sector_fastpath_adaptor.h"
 #include "ocudu/ntn/ntn_configuration_manager.h"
 #include "ocudu/ran/ntn_cell_params.h"
+#include "ocudu/ran/prach/prach_configuration.h"
 #include <algorithm>
 
 using namespace ocudu;
@@ -136,6 +137,11 @@ static flexible_o_du_ru_config generate_o_du_ru_config(span<const odu::du_cell_c
     out_cell.band                       = cell.ran.dl_carrier.band;
     out_cell.freq_range                 = band_helper::get_freq_range(cell.ran.dl_carrier.band);
     out_cell.cp                         = cell.ran.dl_cfg_common.init_dl_bwp.generic_params.cp;
+    const rach_config_common& rach_cfg  = *cell.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
+    out_cell.prach_format               = prach_configuration_get(out_cell.freq_range,
+                                                    band_helper::get_duplex_mode(cell.ran.dl_carrier.band),
+                                                    rach_cfg.rach_cfg_generic.prach_config_index)
+                                .format;
   }
 
   return out_cfg;

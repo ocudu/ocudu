@@ -9,6 +9,7 @@
 #include "apps/units/flexible_o_du/o_du_low/du_low_config.h"
 #include "ocudu/ran/cyclic_prefix.h"
 #include "ocudu/ran/nr_band.h"
+#include "ocudu/ran/prach/prach_format_type.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config.h"
 
 namespace ocudu {
@@ -52,6 +53,7 @@ struct flexible_o_du_ru_config {
     arfcn_t                                ul_arfcn;
     nr_band                                band;
     frequency_range                        freq_range;
+    prach_format_type                      prach_format;
   };
 
   std::vector<cell_config> cells;

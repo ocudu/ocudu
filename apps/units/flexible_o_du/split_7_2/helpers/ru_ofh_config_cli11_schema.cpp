@@ -42,6 +42,15 @@ static void configure_cli11_ru_ofh_beamforming_args(CLI::App& app, std::optional
   });
 }
 
+/// Returns the PRACH Ta4 parameters of the given configuration, creating them when they are not set.
+static ru_ofh_prach_ta4_config& get_or_create_prach_ta4(ru_ofh_unit_base_cell_config& config)
+{
+  if (!config.prach_Ta4.has_value()) {
+    config.prach_Ta4.emplace();
+  }
+  return *config.prach_Ta4;
+}
+
 static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_base_cell_config& config)
 {
   add_option_function<std::string>(
@@ -111,6 +120,23 @@ static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_bas
   add_option(app, "--ta4_min", config.Ta4_min, "Ta4 minimum value for User-Plane")
       ->capture_default_str()
       ->range(0, 1960);
+  // Ta4 range extended by the longest long format PRACH sequence (format 2, 3200 us).
+  CLI::Option* prach_ta4_max_opt =
+      add_option_function<unsigned>(
+          app,
+          "--prach_ta4_max",
+          [&config](unsigned value) { get_or_create_prach_ta4(config).Ta4_max = std::chrono::microseconds(value); },
+          "Ta4 maximum value for long format PRACH User-Plane")
+          ->check(CLI::Range(0, 5160));
+  CLI::Option* prach_ta4_min_opt =
+      add_option_function<unsigned>(
+          app,
+          "--prach_ta4_min",
+          [&config](unsigned value) { get_or_create_prach_ta4(config).Ta4_min = std::chrono::microseconds(value); },
+          "Ta4 minimum value for long format PRACH User-Plane")
+          ->check(CLI::Range(0, 5160));
+  prach_ta4_max_opt->needs(prach_ta4_min_opt);
+  prach_ta4_min_opt->needs(prach_ta4_max_opt);
 
   if (config.T1a_min_cp_dl > config.T1a_max_cp_dl) {
     report_error("Invalid Open Fronthaul Radio Unit configuration detected. T1a maximum value must be greater than "
@@ -142,7 +168,7 @@ static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_bas
   add_option(app,
              "--ignore_prach_start_symbol",
              config.ignore_prach_start_symbol,
-             "Ignore the start symbol field in the PRACH U-Plane packets")
+             "Ignore the start symbol field in the PRACH U-Plane packets and disable their RX window statistics")
       ->capture_default_str();
 
   add_option(app, "--log_lates_as_warnings", config.enable_log_warnings_for_lates, "Log late events as warnings")

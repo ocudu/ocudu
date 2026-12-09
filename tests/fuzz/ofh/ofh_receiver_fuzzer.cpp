@@ -210,6 +210,7 @@ sector_configuration decode_sector_configuration(input_reader& input)
   cfg.mac_src_address                 = du_mac;
   cfg.tx_window_timing_params         = {13, 8, 8, 8, 9, 2};
   cfg.rx_window_timing_params         = rx_window;
+  cfg.prach_rx_window_timing_params   = rx_window;
   cfg.cp                              = cyclic_prefix::NORMAL;
   cfg.is_prach_control_plane_enabled  = (flags & 0x01U) != 0;
   cfg.ignore_prach_start_symbol       = (flags & 0x02U) != 0;
@@ -371,6 +372,7 @@ receiver_config generate_receiver_config(const sector_configuration& cfg)
           .mac_dst_address                    = cfg.mac_src_address,
           .mac_src_address                    = cfg.mac_dst_address,
           .rx_timing_params                   = cfg.rx_window_timing_params,
+          .prach_rx_timing_params             = cfg.prach_rx_window_timing_params,
           .ru_operating_bw                    = cfg.ru_operating_bw,
           .ul_compression_params              = cfg.ul_compression_params,
           .prach_compression_params           = cfg.prach_compression_params,
@@ -477,12 +479,15 @@ public:
     ocudulog::basic_logger& logger = ocudulog::fetch_basic_logger("OFH");
 
     // Repositories shared by the receiver and the uplink request handler, sized as create_ofh_sector() does.
-    unsigned repository_size = calculate_repository_size(cfg.scs, cfg.max_processing_delay_slots * 4);
-    auto     ul_cp_repo      = std::make_shared<uplink_cplane_context_repository>(repository_size);
-    auto     prach_cp_repo   = std::make_shared<uplink_cplane_context_repository>(repository_size);
-    auto     prach_repo      = std::make_shared<prach_context_repository>(repository_size);
-    auto     ul_repo         = std::make_shared<uplink_context_repository>(repository_size);
-    auto     notified_repo   = std::make_shared<uplink_notified_grid_symbol_repository>(repository_size);
+    unsigned repository_size = calculate_repository_size(
+        cfg.scs,
+        calculate_minimum_repository_size(
+            cfg.max_processing_delay_slots, cfg.prach_rx_window_timing_params.sym_end, get_nsymb_per_slot(cfg.cp)));
+    auto ul_cp_repo    = std::make_shared<uplink_cplane_context_repository>(repository_size);
+    auto prach_cp_repo = std::make_shared<uplink_cplane_context_repository>(repository_size);
+    auto prach_repo    = std::make_shared<prach_context_repository>(repository_size);
+    auto ul_repo       = std::make_shared<uplink_context_repository>(repository_size);
+    auto notified_repo = std::make_shared<uplink_notified_grid_symbol_repository>(repository_size);
 
     auto eth_rx_ptr = std::make_unique<fuzz_eth_receiver>();
     eth_rx          = eth_rx_ptr.get();

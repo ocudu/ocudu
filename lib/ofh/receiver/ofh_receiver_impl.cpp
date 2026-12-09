@@ -31,14 +31,15 @@ static message_receiver_config get_message_receiver_configuration(const receiver
 
 static message_receiver_dependencies
 get_message_receiver_dependencies(receiver_impl_dependencies::message_rx_dependencies rx_dependencies,
-                                  rx_window_checker&                                  window_checker,
+                                  uplink_rx_window_checkers&                          window_checkers,
                                   closed_rx_window_handler&                           window_handler)
 {
   message_receiver_dependencies dependencies;
-  dependencies.logger         = rx_dependencies.logger;
-  dependencies.window_checker = &window_checker;
-  dependencies.window_handler = &window_handler;
-  dependencies.ecpri_decoder  = std::move(rx_dependencies.ecpri_decoder);
+  dependencies.logger                  = rx_dependencies.logger;
+  dependencies.ul_data_window_checker  = &window_checkers.data;
+  dependencies.ul_prach_window_checker = &window_checkers.prach;
+  dependencies.window_handler          = &window_handler;
+  dependencies.ecpri_decoder           = std::move(rx_dependencies.ecpri_decoder);
   ocudu_assert(dependencies.ecpri_decoder, "Invalid eCPRI decoder");
   dependencies.eth_frame_decoder = std::move(rx_dependencies.eth_frame_decoder);
   ocudu_assert(dependencies.eth_frame_decoder, "Invalid Ethernet frame decoder");
@@ -58,6 +59,7 @@ static closed_rx_window_handler_config get_closed_rx_window_handler_config(const
   out_config.sector                 = config.sector;
   out_config.warn_unreceived_frames = config.log_unreceived_ru_frames;
   out_config.rx_timing_params       = config.rx_timing_params;
+  out_config.prach_rx_timing_params = config.prach_rx_timing_params;
   // As it runs in the same executor, do not delay the reception window close.
   out_config.nof_symbols_to_process_uplink = 0;
 
@@ -79,6 +81,13 @@ generate_closed_rx_window_dependencies(receiver_impl_dependencies::close_rx_wind
   return out_dependencies;
 }
 
+/// Creates the uplink data and PRACH reception window checkers from the given receiver configuration.
+static uplink_rx_window_checkers create_uplink_rx_window_checkers(const receiver_config& config)
+{
+  return {.data  = {config.are_metrics_enabled, config.rx_timing_params},
+          .prach = {config.are_metrics_enabled && !config.ignore_prach_start_symbol, config.prach_rx_timing_params}};
+}
+
 void ota_symbol_boundary_dispatcher::on_new_symbol(const slot_symbol_point_context& symbol_point_context)
 {
   for (auto& handler : handlers) {
@@ -92,23 +101,26 @@ receiver_impl::receiver_impl(const receiver_config& config, receiver_impl_depend
                         generate_closed_rx_window_dependencies(std::move(dependencies.window_handler_dependencies),
                                                                *dependencies.logger,
                                                                *dependencies.executor)),
-  window_checker(config.are_metrics_enabled, config.rx_timing_params),
-  symbol_boundary_dispatcher([](closed_rx_window_handler& handler, rx_window_checker& checker) {
+  window_checkers(create_uplink_rx_window_checkers(config)),
+  symbol_boundary_dispatcher([](closed_rx_window_handler& handler, uplink_rx_window_checkers& checkers) {
     std::vector<ota_symbol_boundary_notifier*> handlers;
-    if (!checker.disabled()) {
-      handlers.push_back(&checker);
+    if (!checkers.data.disabled()) {
+      handlers.push_back(&checkers.data);
+    }
+    if (!checkers.prach.disabled()) {
+      handlers.push_back(&checkers.prach);
     }
     handlers.push_back(&handler);
 
     return handlers;
-  }(closed_window_handler, window_checker)),
+  }(closed_window_handler, window_checkers)),
   msg_receiver(get_message_receiver_configuration(config),
                get_message_receiver_dependencies(std::move(dependencies.msg_rx_dependencies),
-                                                 window_checker,
+                                                 window_checkers,
                                                  closed_window_handler)),
   metrics_collector(config.are_metrics_enabled,
                     closed_window_handler,
-                    window_checker,
+                    window_checkers,
                     msg_receiver.get_metrics_collector(),
                     dependencies.eth_receiver->get_metrics_collector()),
   rcv_task_dispatcher(*dependencies.logger,

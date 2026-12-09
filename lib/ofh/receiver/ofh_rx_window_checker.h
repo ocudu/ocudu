@@ -82,5 +82,13 @@ public:
   uint64_t nof_late_messages() const { return statistics.nof_late_messages(); }
 };
 
+/// Uplink reception window checkers.
+struct uplink_rx_window_checkers {
+  /// Uplink data U-Plane window checker.
+  rx_window_checker data;
+  /// PRACH U-Plane window checker.
+  rx_window_checker prach;
+};
+
 } // namespace ofh
 } // namespace ocudu

@@ -61,9 +61,10 @@ static receiver_config generate_receiver_config(const sector_configuration& conf
   rx_config.ul_eaxc.assign(config.ul_eaxc.begin(), config.ul_eaxc.begin() + config.nof_antennas_ul);
 
   // In rx, dst and src addresses are swapped.
-  rx_config.mac_dst_address  = config.mac_src_address;
-  rx_config.mac_src_address  = config.mac_dst_address;
-  rx_config.rx_timing_params = config.rx_window_timing_params;
+  rx_config.mac_dst_address        = config.mac_src_address;
+  rx_config.mac_src_address        = config.mac_dst_address;
+  rx_config.rx_timing_params       = config.rx_window_timing_params;
+  rx_config.prach_rx_timing_params = config.prach_rx_window_timing_params;
 
   return rx_config;
 }
@@ -168,7 +169,11 @@ create_txrx(const sector_configuration&                        sector_cfg,
 std::unique_ptr<sector> ocudu::ofh::create_ofh_sector(const sector_configuration& sector_cfg,
                                                       sector_dependencies&&       sector_deps)
 {
-  unsigned repository_size = calculate_repository_size(sector_cfg.scs, sector_cfg.max_processing_delay_slots * 4);
+  unsigned repository_size =
+      calculate_repository_size(sector_cfg.scs,
+                                calculate_minimum_repository_size(sector_cfg.max_processing_delay_slots,
+                                                                  sector_cfg.prach_rx_window_timing_params.sym_end,
+                                                                  get_nsymb_per_slot(sector_cfg.cp)));
 
   auto cp_repo                      = std::make_shared<uplink_cplane_context_repository>(repository_size);
   auto prach_cp_repo                = std::make_shared<uplink_cplane_context_repository>(repository_size);

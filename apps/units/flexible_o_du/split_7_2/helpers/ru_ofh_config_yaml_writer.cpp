@@ -126,6 +126,10 @@ static YAML::Node build_ru_ofh_cell_section(const ru_ofh_unit_cell_config& confi
   YAML::Node node;
 
   fill_ru_ofh_base_cell_section(node, config.cell);
+  if (config.cell.prach_Ta4.has_value()) {
+    node["prach_ta4_max"] = config.cell.prach_Ta4->Ta4_max.count();
+    node["prach_ta4_min"] = config.cell.prach_Ta4->Ta4_min.count();
+  }
   node["network_interface"]  = config.network_interface;
   node["enable_promiscuous"] = config.enable_promiscuous_mode;
   node["mtu"]                = config.mtu_size.value();

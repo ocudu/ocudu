@@ -1031,7 +1031,8 @@ static void configure_ofh_sector(ofh::sector_configuration& sector_cfg)
   sector_cfg.ignore_ecpri_payload_size_field = test_params.ignore_ecpri_payload_size_field;
   sector_cfg.tx_window_timing_params         = {
       T1a_max_cp_dl, T1a_min_cp_dl, T1a_max_cp_ul, T1a_min_cp_ul, T1a_max_up, T1a_min_up};
-  sector_cfg.rx_window_timing_params = {Ta4_min, Ta4_max};
+  sector_cfg.rx_window_timing_params       = {Ta4_min, Ta4_max};
+  sector_cfg.prach_rx_window_timing_params = {Ta4_min, Ta4_max};
 
   // Configure compression
   sector_cfg.dl_compression_params                = test_params.data_compr_params;

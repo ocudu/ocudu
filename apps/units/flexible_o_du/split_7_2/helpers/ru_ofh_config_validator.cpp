@@ -114,6 +114,12 @@ static bool validate_ru_ofh_unit_config(span<const ru_ofh_unit_cell_config>     
       return false;
     }
 
+    if (ofh_cell.cell.prach_Ta4.has_value() && ofh_cell.cell.prach_Ta4->Ta4_min > ofh_cell.cell.prach_Ta4->Ta4_max) {
+      fmt::println("PRACH Ta4 maximum value must be greater than or equal to the minimum value");
+
+      return false;
+    }
+
     if (ofh_cell.cell.dl_beamforming.has_value() && !validate_beamforming_config(*ofh_cell.cell.dl_beamforming)) {
       return false;
     }

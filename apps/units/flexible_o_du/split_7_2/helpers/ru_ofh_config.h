@@ -77,6 +77,14 @@ struct ru_ofh_beamforming_config {
   unsigned compression_bitwidth = 16;
 };
 
+/// Ta4 parameters for long format PRACH User-Plane.
+struct ru_ofh_prach_ta4_config {
+  /// Ta4 maximum parameter in microseconds.
+  std::chrono::microseconds Ta4_max;
+  /// Ta4 minimum parameter in microseconds.
+  std::chrono::microseconds Ta4_min;
+};
+
 /// gNB app Open Fronthaul base cell configuration.
 struct ru_ofh_unit_base_cell_config {
   /// \brief RU operating bandwidth.
@@ -99,6 +107,8 @@ struct ru_ofh_unit_base_cell_config {
   std::chrono::microseconds Ta4_max{500};
   /// Ta4 minimum parameter for uplink User-Plane in microseconds.
   std::chrono::microseconds Ta4_min{85};
+  /// Ta4 parameters for long format PRACH User-Plane. The maximum and minimum values are set together.
+  std::optional<ru_ofh_prach_ta4_config> prach_Ta4;
   /// Enables the Control-Plane PRACH message signalling.
   bool is_prach_control_plane_enabled = true;
   /// Requests every PRACH time-domain occasion of a slot from the RU. Requires the PRACH Control-Plane.

@@ -152,6 +152,11 @@ class dummy_eth_receiver : public ether::receiver, public ether::receiver_operat
 
 } // namespace
 
+static uint64_t get_nof_received_messages(const rx_window_checker& checker)
+{
+  return checker.nof_on_time_messages() + checker.nof_early_messages() + checker.nof_late_messages();
+}
+
 class ofh_message_receiver_fixture : public ::testing::Test
 {
 protected:
@@ -163,7 +168,8 @@ protected:
   static_vector<unsigned, MAX_NOF_SUPPORTED_EAXC> ul_eaxc       = {4, 5};
   manual_task_worker_always_enqueue_tasks         executor;
   closed_rx_window_handler                        closed_window_handler;
-  rx_window_checker                               window_checker;
+  rx_window_checker                               ul_data_window_checker;
+  rx_window_checker                               ul_prach_window_checker;
   ecpri::packet_parameters                        ecpri_params;
   data_flow_uplane_uplink_data_spy*               df_uplink;
   data_flow_uplane_uplink_prach_spy*              df_prach;
@@ -181,11 +187,13 @@ public:
                            std::make_shared<prach_context_repository>(20),
                            std::make_shared<uplink_context_repository>(20),
                            std::make_shared<dummy_uplane_rx_symbol_notifier>()}),
-    window_checker(false, {}),
+    ul_data_window_checker(true, {}),
+    ul_prach_window_checker(true, {}),
     check_seq_id(check_seq_id_),
     ul_handler(generate_config(), generate_dependencies())
   {
-    window_checker.on_new_symbol({{{1, 0}, 0, 14}, {}});
+    ul_data_window_checker.on_new_symbol({{{1, 0}, 0, 14}, {}});
+    ul_prach_window_checker.on_new_symbol({{{1, 0}, 0, 14}, {}});
   }
 
   message_receiver_config generate_config()
@@ -203,9 +211,10 @@ public:
   message_receiver_dependencies generate_dependencies()
   {
     message_receiver_dependencies dependencies;
-    dependencies.logger         = &ocudulog::fetch_basic_logger("TEST");
-    dependencies.window_checker = &window_checker;
-    dependencies.window_handler = &closed_window_handler;
+    dependencies.logger                  = &ocudulog::fetch_basic_logger("TEST");
+    dependencies.ul_data_window_checker  = &ul_data_window_checker;
+    dependencies.ul_prach_window_checker = &ul_prach_window_checker;
+    dependencies.window_handler          = &closed_window_handler;
 
     {
       auto temp                    = std::make_unique<data_flow_uplane_uplink_prach_spy>();
@@ -359,6 +368,8 @@ TEST_F(ofh_message_receiver_fixture, valid_uplink_message_gets_processed_by_data
   ASSERT_TRUE(ecpri_decoder->has_decode_function_been_called());
   ASSERT_TRUE(df_uplink->has_decode_function_been_called());
   ASSERT_FALSE(df_prach->has_decode_function_been_called());
+  ASSERT_EQ(1, get_nof_received_messages(ul_data_window_checker));
+  ASSERT_EQ(0, get_nof_received_messages(ul_prach_window_checker));
 }
 
 TEST_F(ofh_message_receiver_fixture, valid_long_prach_message_gets_processed_by_data_flow)
@@ -370,6 +381,8 @@ TEST_F(ofh_message_receiver_fixture, valid_long_prach_message_gets_processed_by_
   ASSERT_TRUE(ecpri_decoder->has_decode_function_been_called());
   ASSERT_FALSE(df_uplink->has_decode_function_been_called());
   ASSERT_TRUE(df_prach->has_decode_function_been_called());
+  ASSERT_EQ(0, get_nof_received_messages(ul_data_window_checker));
+  ASSERT_EQ(1, get_nof_received_messages(ul_prach_window_checker));
 }
 
 TEST_F(ofh_message_receiver_fixture, valid_short_prach_message_gets_processed_by_data_flow)
@@ -381,6 +394,8 @@ TEST_F(ofh_message_receiver_fixture, valid_short_prach_message_gets_processed_by
   ASSERT_TRUE(ecpri_decoder->has_decode_function_been_called());
   ASSERT_FALSE(df_uplink->has_decode_function_been_called());
   ASSERT_TRUE(df_prach->has_decode_function_been_called());
+  ASSERT_EQ(0, get_nof_received_messages(ul_data_window_checker));
+  ASSERT_EQ(1, get_nof_received_messages(ul_prach_window_checker));
 }
 
 /// Message receiver fixture that checks the eCPRI sequence identifier of the received messages.

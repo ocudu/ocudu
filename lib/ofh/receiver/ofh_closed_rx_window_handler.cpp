@@ -12,6 +12,7 @@ using namespace ofh;
 closed_rx_window_handler::closed_rx_window_handler(const closed_rx_window_handler_config&  config,
                                                    closed_rx_window_handler_dependencies&& dependencies) :
   notification_delay_in_symbols(config.nof_symbols_to_process_uplink + config.rx_timing_params.sym_end + 1),
+  prach_notification_delay_in_symbols(config.nof_symbols_to_process_uplink + config.prach_rx_timing_params.sym_end + 1),
   sector_id(config.sector),
   warn_unreceived_frames(config.warn_unreceived_frames),
   log_unreceived_messages(config.warn_unreceived_frames == warn_unreceived_ru_frames::always),
@@ -33,7 +34,8 @@ void closed_rx_window_handler::on_new_symbol(const slot_symbol_point_context& sy
     return;
   }
 
-  if (!executor.defer([internal_slot = symbol_point_context.symbol_point - notification_delay_in_symbols,
+  if (!executor.defer([internal_slot       = symbol_point_context.symbol_point - notification_delay_in_symbols,
+                       prach_internal_slot = symbol_point_context.symbol_point - prach_notification_delay_in_symbols,
                        this,
                        tk = std::move(token)]() {
         // Add pending contexts to the repository.
@@ -42,7 +44,7 @@ void closed_rx_window_handler::on_new_symbol(const slot_symbol_point_context& sy
 
         // Check the repositories for unhandled contexts.
         handle_uplink_context(internal_slot);
-        handle_prach_context(internal_slot);
+        handle_prach_context(prach_internal_slot);
       })) {
     logger.warning(
         "Sector#{}: failed to dispatch task for checking for lost messages in reception for slot '{}' and symbol '{}'",

@@ -54,6 +54,8 @@ struct sector_configuration {
   tx_window_timing_parameters tx_window_timing_params;
   /// Reception window timing parameters.
   rx_window_timing_parameters rx_window_timing_params;
+  /// PRACH reception window timing parameters.
+  rx_window_timing_parameters prach_rx_window_timing_params;
 
   /// Cyclic prefix.
   cyclic_prefix cp;
