@@ -97,13 +97,20 @@ bool odu::handle_paging_request(const paging_s&          msg,
     auto& edrx = info.edrx.emplace();
 
     // Convert number of HSFNs to radio frames.
-    edrx.cycle_idle = radio_frames{
-        static_cast<int64_t>(std::round(msg->nr_paginge_drx_info.nrpaging_e_drx_cycle_idle.to_number() * NOF_SFNS))};
+    edrx.cycle_idle =
+        paging_helper::edrx_cycle_to_radio_frames(msg->nr_paginge_drx_info.nrpaging_e_drx_cycle_idle.to_number());
 
     if (msg->nr_paginge_drx_info.nrpaging_time_win_present) {
       // The PTW length is given in multiples of 1.28 seconds.
-      auto ptw     = msg->nr_paginge_drx_info.nrpaging_time_win.to_number() * std::chrono::milliseconds{1280};
-      edrx.ptw_len = std::chrono::duration_cast<radio_frames>(ptw);
+      edrx.ptw_len = paging_helper::edrx_ptw_to_radio_frames(msg->nr_paginge_drx_info.nrpaging_time_win.to_number());
+    }
+
+    if (not paging_helper::is_edrx_ptw_valid(edrx.cycle_idle, edrx.ptw_len)) {
+      logger.error(
+          "ue_id={}: Discarding Paging message. Cause: eDRX cycle of {} radio frames requires a paging time window",
+          info.ue_identity,
+          edrx.cycle_idle.count());
+      return false;
     }
 
     // Compute UE_ID and UE_ID_H as per TS 38.304, 7.1 and 7.4.

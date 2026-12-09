@@ -18,6 +18,7 @@
 #include "ocudu/asn1/rrc_nr/sys_info.h"
 #include "ocudu/f1ap/f1ap_message.h"
 #include "ocudu/ran/pcch/paging_helper.h"
+#include <ostream>
 
 using namespace ocudu;
 using namespace odu;
@@ -248,3 +249,96 @@ TEST_F(edrx_paging_test, when_f1_edrx_paging_is_received_then_it_is_sent_to_lowe
   }
   ASSERT_TRUE(found);
 }
+
+TEST_F(edrx_paging_test, when_f1_edrx_paging_has_absent_ptw_then_du_discards_it_without_aborting)
+{
+  static constexpr uint64_t five_g_tmsi = 0x01011066fef7;
+  cu_notifier.f1ap_ul_msgs.clear();
+  const auto&  du_cell_cfg            = this->du_high_cfg.ran.cells[0];
+  f1ap_message msg                    = generate_paging_message(five_g_tmsi, du_cell_cfg.nr_cgi);
+  auto&        paging                 = msg.pdu.init_msg().value.paging();
+  paging->nr_paginge_drx_info_present = true;
+  auto& edrx                          = paging->nr_paginge_drx_info;
+  edrx.nrpaging_e_drx_cycle_idle      = nr_paging_e_drx_cycle_idle_opts::hf2;
+  edrx.nrpaging_time_win_present      = false;
+
+  this->du_hi->get_f1ap_pdu_handler().handle_message(msg);
+
+  // Step across a full paging DRX cycle; without F1AP validation this aborts in paging_scheduler.
+  const unsigned max_slot_count = (paging->paging_drx.to_number() + 1) * next_slot.nof_slots_per_frame();
+  EXPECT_FALSE(this->run_until(
+      [this]() {
+        const auto& dl_res = this->phy.cells[0].last_dl_res;
+        return dl_res.has_value() and not dl_res->dl_res.paging_grants().empty();
+      },
+      max_slot_count + 1));
+
+  ASSERT_EQ(cu_notifier.f1ap_ul_msgs.size(), 1U);
+  const auto& tx_pdu = cu_notifier.f1ap_ul_msgs.begin()->second.pdu;
+  ASSERT_EQ(tx_pdu.type().value, f1ap_pdu_c::types_opts::init_msg);
+  EXPECT_EQ(tx_pdu.init_msg().value.type().value, f1ap_elem_procs_o::init_msg_c::types_opts::error_ind);
+}
+
+struct edrx_full_cycle_ptw_case {
+  nr_paging_e_drx_cycle_idle_e cycle;
+  nr_paging_time_win_e         ptw;
+};
+
+void PrintTo(const edrx_full_cycle_ptw_case& tc, std::ostream* os)
+{
+  *os << fmt::format("{}_{}", tc.cycle.to_string(), tc.ptw.to_string());
+}
+
+class edrx_full_cycle_ptw_paging_test : public edrx_paging_test,
+                                        public ::testing::WithParamInterface<edrx_full_cycle_ptw_case>
+{};
+
+TEST_P(edrx_full_cycle_ptw_paging_test, when_ptw_covers_full_edrx_cycle_then_ue_is_paged_at_next_po)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BAS-16-1");
+
+  static constexpr uint64_t five_g_tmsi = 0x01011066fef7;
+  const auto                tc          = GetParam();
+  cu_notifier.f1ap_ul_msgs.clear();
+  const auto&  du_cell_cfg            = this->du_high_cfg.ran.cells[0];
+  f1ap_message msg                    = generate_paging_message(five_g_tmsi, du_cell_cfg.nr_cgi);
+  auto&        paging                 = msg.pdu.init_msg().value.paging();
+  paging->nr_paginge_drx_info_present = true;
+  auto& edrx                          = paging->nr_paginge_drx_info;
+  edrx.nrpaging_e_drx_cycle_idle      = tc.cycle;
+  edrx.nrpaging_time_win_present      = true;
+  edrx.nrpaging_time_win              = tc.ptw;
+
+  this->du_hi->get_f1ap_pdu_handler().handle_message(msg);
+
+  const unsigned max_slot_count = (paging->paging_drx.to_number() + 1) * next_slot.nof_slots_per_frame();
+  EXPECT_TRUE(this->run_until(
+      [this]() {
+        const auto& dl_res = this->phy.cells[0].last_dl_res;
+        if (not dl_res.has_value()) {
+          return false;
+        }
+        for (const auto& grant : dl_res->dl_res.paging_grants()) {
+          for (const auto& ue_pg : grant.paging_ue_list) {
+            if (ue_pg.paging_type_indicator == paging_ue_info::cn_ue_paging_identity and
+                ue_pg.paging_identity == five_g_tmsi) {
+              return true;
+            }
+          }
+        }
+        return false;
+      },
+      max_slot_count + 1));
+  EXPECT_TRUE(cu_notifier.f1ap_ul_msgs.empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    full_cycle_ptw,
+    edrx_full_cycle_ptw_paging_test,
+    ::testing::Values(edrx_full_cycle_ptw_case{nr_paging_e_drx_cycle_idle_opts::hf2, nr_paging_time_win_opts::s16},
+                      edrx_full_cycle_ptw_case{nr_paging_e_drx_cycle_idle_opts::hf2, nr_paging_time_win_opts::s17},
+                      edrx_full_cycle_ptw_case{nr_paging_e_drx_cycle_idle_opts::hf2, nr_paging_time_win_opts::s32},
+                      edrx_full_cycle_ptw_case{nr_paging_e_drx_cycle_idle_opts::hf4, nr_paging_time_win_opts::s32}),
+    [](const ::testing::TestParamInfo<edrx_full_cycle_ptw_case>& params_item) -> std::string {
+      return fmt::format("{}_{}", params_item.param.cycle.to_string(), params_item.param.ptw.to_string());
+    });

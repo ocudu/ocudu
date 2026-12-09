@@ -175,12 +175,12 @@ bool paging_scheduler::is_paging_opportunity(slot_point_extended pdcch_slot, con
   if (req.edrx.has_value() and req.edrx->cycle_idle > hyper_frames{1}) {
     ocudu_assert(req.edrx->ptw_len.has_value(),
                  "If eDRX cycle is longer than 1024 radio frames, Paging Time Window needs to be provided");
-    ocudu_assert(*req.edrx->ptw_len < req.edrx->cycle_idle, "PTW must be shorter than eDRX cycle idle");
     const unsigned     UE_ID_H     = req.edrx->hashed_ue_identity;
     const radio_frames Tedrxcn_rfs = req.edrx->cycle_idle;
     const hyper_frames Tedrxcn     = std::chrono::duration_cast<hyper_frames>(Tedrxcn_rfs);
     const unsigned     iedrxcn     = (UE_ID_H / Tedrxcn.count()) % 8U;
-    const radio_frames L           = *req.edrx->ptw_len;
+    // Clamp the PTW to one eDRX cycle; a PTW >= cycle keeps the window continuously open.
+    const radio_frames L = std::min(*req.edrx->ptw_len, Tedrxcn_rfs);
     const radio_frames ptw_start{128 * iedrxcn};
 
     // Check if current slot is inside the PTW.

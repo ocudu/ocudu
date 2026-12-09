@@ -5,8 +5,12 @@
 
 #pragma once
 
+#include "ocudu/ran/time/radio_frame.h"
 #include "ocudu/support/math/bit_ops.h"
+#include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <optional>
 
 namespace ocudu {
 namespace paging_helper {
@@ -44,6 +48,24 @@ inline uint32_t compute_hashed_ID(uint64_t tmsi48)
 inline uint32_t compute_UE_ID_H(uint64_t tmsi48)
 {
   return detail::compute_hashed_ID(tmsi48) >> (32U - 13U);
+}
+
+/// Converts an eDRX cycle in hyperframes to radio frames.
+inline radio_frames edrx_cycle_to_radio_frames(float edrx_cycle_hf)
+{
+  return radio_frames{static_cast<int64_t>(std::round(edrx_cycle_hf * radio_frame_constants::NOF_SFNS))};
+}
+
+/// Converts a PTW in multiples of 1.28 s to radio frames.
+inline constexpr radio_frames edrx_ptw_to_radio_frames(uint8_t ptw_len)
+{
+  return std::chrono::duration_cast<radio_frames>(ptw_len * std::chrono::milliseconds{1280});
+}
+
+/// Returns true if the PTW is valid for the eDRX cycle, as per TS 38.304, Section 7.4.
+inline constexpr bool is_edrx_ptw_valid(radio_frames cycle_idle, std::optional<radio_frames> ptw_len)
+{
+  return cycle_idle <= hyper_frames{1} or ptw_len.has_value();
 }
 
 } // namespace paging_helper
