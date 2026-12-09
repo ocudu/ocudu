@@ -72,7 +72,8 @@ struct bench_params {
 constexpr unsigned max_nof_concurrent_ues = 1024;
 
 /// Time without a completed UE after which the benchmark fails.
-constexpr std::chrono::seconds stall_timeout{10};
+/// Must exceed the longest per-UE procedure timeout (rrc_procedure_guard_time_ms = 30s) plus release work.
+constexpr std::chrono::seconds stall_timeout{60};
 
 /// Sizes of the task queues of the CU-CP worker pool, the peer thread and the timer thread.
 constexpr unsigned cu_cp_pool_queue_size = 4096;
