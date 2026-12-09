@@ -90,11 +90,12 @@ template <typename... Args>
   detail::vterminate(reason_fmt, fmt::make_format_args(args...));
 }
 
+} // namespace ocudu
+
 /// \brief Verifies if condition is true. If not, report a fatal error and closes the application.
 #define report_fatal_error_if_not(condition, fmtstr, ...)                                                              \
-  (void)((condition) || (report_fatal_error(fmtstr, ##__VA_ARGS__), 0))
+  (void)((condition) || (ocudu::report_fatal_error(fmtstr, ##__VA_ARGS__), 0))
 
 /// \brief Verifies if condition is true. If not, report an error and close the application.
-#define report_error_if_not(condition, fmtstr, ...) (void)((condition) || (report_error(fmtstr, ##__VA_ARGS__), 0))
-
-} // namespace ocudu
+#define report_error_if_not(condition, fmtstr, ...)                                                                    \
+  (void)((condition) || (ocudu::report_error(fmtstr, ##__VA_ARGS__), 0))
