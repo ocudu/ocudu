@@ -249,3 +249,24 @@ TEST_F(rrc_ue_reest, when_validated_context_import_fails_after_transfer_then_ue_
   EXPECT_EQ(rrc_ue_cu_cp_notifier.last_cu_cp_ue_context_release_request.ue_index, allocated_ue_index);
   EXPECT_TRUE(rrc_ue_f1ap_notifier.last_rrc_pdu.empty());
 }
+
+TEST_F(rrc_ue_reest, when_old_ue_reestablishment_is_ongoing_then_fallback_does_not_release_old_ue)
+{
+  rrc_ue_reestablishment_context_response reest_context{};
+  reest_context.ue_index                = uint_to_ue_index(0);
+  reest_context.reestablishment_ongoing = true;
+  rrc_ue_cu_cp_notifier.add_ue_context(std::move(reest_context));
+  add_retrievable_ue_context();
+
+  receive_valid_reestablishment_request(1, to_rnti(0x4601));
+
+  ASSERT_FALSE(rrc_ue_cu_cp_notifier.last_context_retrieval_request.has_value());
+  EXPECT_EQ(rrc_ue_cu_cp_notifier.nof_ue_context_transfers, 0U);
+  ASSERT_EQ(get_srb0_pdu_type(), asn1::rrc_nr::dl_ccch_msg_type_c::c1_c_::types::rrc_setup);
+
+  check_srb1_exists();
+  receive_setup_complete();
+  check_initial_ue_message_sent();
+
+  EXPECT_EQ(rrc_ue_cu_cp_notifier.nof_rrc_reestablishment_failures, 0U);
+}

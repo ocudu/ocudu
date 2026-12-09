@@ -593,6 +593,57 @@ TEST_F(
 }
 
 TEST_F(cu_cp_reestablishment_test,
+       when_unverified_reestablishment_request_has_no_du_to_cu_container_then_old_ue_is_not_released)
+{
+  // Attach UE 0x4601.
+  EXPECT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+
+  // A request for the old UE whose shortMAC-I does not verify, without DU to CU RRC Container.
+  byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
+      test_helpers::create_rrc_reestablishment_request(old_crnti, old_pci, "0000000000000000"));
+  gnb_du_ue_f1ap_id_t new_du_ue_id         = int_to_gnb_du_ue_f1ap_id(1);
+  f1ap_message        f1ap_init_ul_rrc_msg = test_helpers::generate_init_ul_rrc_message_transfer(
+      new_du_ue_id, to_rnti(0x4602), plmn_identity::test_value(), {}, std::move(rrc_container));
+  f1ap_init_ul_rrc_msg.pdu.init_msg().value.init_ul_rrc_msg_transfer()->du_to_cu_rrc_container_present = false;
+  f1ap_init_ul_rrc_msg.pdu.init_msg().value.init_ul_rrc_msg_transfer()->du_to_cu_rrc_container.clear();
+  get_du(du_idx).push_ul_pdu(f1ap_init_ul_rrc_msg);
+
+  // The new UE is rejected.
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+  ASSERT_EQ(int_to_gnb_du_ue_f1ap_id(f1ap_pdu.pdu.init_msg().value.ue_context_release_cmd()->gnb_du_ue_f1ap_id),
+            new_du_ue_id);
+
+  // The old UE is kept: no UE Context Release Request is sent to the AMF for it.
+  ngap_message ngap_pdu;
+  ASSERT_FALSE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{100}))
+      << "An unverified RRC Reestablishment Request released the old UE";
+}
+
+TEST_F(cu_cp_reestablishment_test,
+       when_reestablishment_request_fails_verification_then_later_valid_reestablishment_succeeds)
+{
+  // Attach UE 0x4601.
+  EXPECT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+
+  // A request with an invalid shortMAC-I falls back to RRC Setup.
+  byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
+      test_helpers::create_rrc_reestablishment_request(old_crnti, old_pci, "0000000000000000"));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+      int_to_gnb_du_ue_f1ap_id(1), to_rnti(0x4602), ue_plmn, {}, std::move(rrc_container)));
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(f1ap_pdu));
+  ASSERT_EQ(f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->srb_id, 0) << "RRC Setup fallback expected";
+
+  // A later request from the real UE must still be able to reestablish the old UE.
+  ASSERT_TRUE(
+      send_rrc_reest_request_and_wait_response(int_to_gnb_du_ue_f1ap_id(2), to_rnti(0x4603), old_crnti, old_pci))
+      << "Unverified request blocked a later valid reestablishment";
+}
+
+TEST_F(cu_cp_reestablishment_test,
        when_old_ue_has_drb_then_reestablishment_succeeds_and_no_ngap_release_request_is_sent_for_old_ue)
 {
   // Attach UE 0x4601.
@@ -1293,6 +1344,26 @@ TEST_F(cu_cp_reestablishment_with_cho_execution_test, when_ue_reestablishes_duri
   ngap_message ngap_pdu;
   ASSERT_FALSE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{7000}))
       << "Reestablished UE released by the CHO hold";
+}
+
+TEST_F(cu_cp_reestablishment_with_cho_execution_test,
+       when_unverified_reestablishment_request_arrives_during_cho_then_cho_is_not_cancelled)
+{
+  // An RRC Reestablishment Request for the source UE with an invalid shortMAC-I arrives at the source DU.
+  byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
+      test_helpers::create_rrc_reestablishment_request(old_crnti, old_pci, "0000000000000000"));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+      int_to_gnb_du_ue_f1ap_id(5), to_rnti(0x4605), plmn_identity::test_value(), {}, std::move(rrc_container)));
+
+  // The unverified request falls back to RRC Setup.
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(f1ap_pdu));
+  ASSERT_EQ(f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->srb_id, 0);
+
+  // TEST: The CHO candidate is not cancelled by the unverified request.
+  ASSERT_FALSE(this->wait_for_f1ap_tx_pdu(target_du_idx, f1ap_pdu, std::chrono::milliseconds{100}))
+      << "CHO candidate was cancelled by an unverified RRC Reestablishment Request";
 }
 
 TEST(reestablishment_context_modification_routine_test,

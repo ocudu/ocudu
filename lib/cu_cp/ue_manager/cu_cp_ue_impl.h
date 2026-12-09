@@ -42,6 +42,8 @@ struct cu_cp_ue_context {
   std::optional<cu_cp_release_redirect_info> pending_redirect_info;
   /// Early RedCap indication received in Initial UL RRC Message Transfer.
   bool is_redcap = false;
+  /// Whether a verified RRC Reestablishment is transferring this UE context.
+  bool reestablishment_ongoing = false;
 };
 
 /// Holds the CU-CP UE handover context.

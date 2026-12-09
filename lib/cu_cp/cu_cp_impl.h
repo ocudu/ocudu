@@ -351,6 +351,9 @@ private:
   timer_manager&                 timers;
   cu_cp_metrics_report_notifier* metrics_notifier = nullptr;
 
+  // Declared before ue_mng so teardown-time UE task cleanup can safely observe shutdown.
+  std::atomic<bool> stopped{false};
+
   // Components.
   // UE manager.
   ue_manager ue_mng;
@@ -414,8 +417,6 @@ private:
   metrics_handler_impl metrics_hdlr;
 
   unique_timer statistics_report_timer;
-
-  std::atomic<bool> stopped{false};
 
   cu_configurator_impl cu_cp_cfgtr;
 

@@ -201,7 +201,8 @@ async_task<void> rrc_reestablishment_procedure::handle_rrc_reestablishment_fallb
                                                  logger,
                                                  true));
 
-    if (old_ue_reest_context.ue_index != cu_cp_ue_index_t::invalid and !old_ue_reest_context.old_ue_fully_attached) {
+    if (old_ue_reest_context.ue_index != cu_cp_ue_index_t::invalid and
+        not old_ue_reest_context.reestablishment_ongoing and not old_ue_reest_context.old_ue_fully_attached) {
       // The UE exists but still has not established an SRB2 and DRB. Request the release of the old UE.
       logger.log_debug("old_ue={} was not fully attached yet. Requesting UE context release",
                        old_ue_reest_context.ue_index);
@@ -217,9 +218,7 @@ async_task<void> rrc_reestablishment_procedure::handle_rrc_reestablishment_fallb
 rrc_reestablishment_procedure::local_reestablishment_outcome
 rrc_reestablishment_procedure::is_local_reestablishment_accepted()
 {
-  // Notify the CU-CP about the reestablishment. This will return the old RRC UE context if it exists.
-  // Note that this needs to be run before any other sanity check, as it will also cancel an possibly ongoing handover
-  // transaction for the old UE.
+  // Look up the old UE context without mutating it; context transfer cancels ongoing mobility only after verification.
   old_ue_reest_context = cu_cp_notifier.on_rrc_reestablishment_request(
       reestablishment_request.rrc_reest_request.ue_id.pci,
       to_rnti(reestablishment_request.rrc_reest_request.ue_id.c_rnti),

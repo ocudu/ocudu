@@ -710,6 +710,30 @@ TEST_F(cu_cp_intra_du_handover_test, when_ho_fails_and_ue_is_gone_then_source_an
   ASSERT_EQ(report.ues.size(), 0) << "Target UE should be removed";
 }
 
+TEST_F(cu_cp_intra_du_handover_test,
+       when_unverified_reestablishment_request_arrives_during_ho_release_timer_then_timer_is_not_stopped)
+{
+  // Run HO through RRC Reconfiguration timeout and target UE release so handover_ue_release_timer is running.
+  ASSERT_TRUE(send_rrc_measurement_report_and_await_ue_context_setup_request());
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_ue_context_modification_request());
+  ASSERT_TRUE(send_ue_context_modification_response());
+  ASSERT_TRUE(timeout_rrc_reconfiguration_and_await_f1ap_ue_context_release_command());
+  ASSERT_TRUE(send_f1ap_ue_context_release_complete(target_cu_ue_id, target_du_ue_id));
+
+  // An unverified RRC Reestablishment Request for the source UE falls back to RRC Setup.
+  byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
+      test_helpers::create_rrc_reestablishment_request(ue_ctx->crnti, 0, "0000000000000000"));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+      int_to_gnb_du_ue_f1ap_id(5), to_rnti(0x4605), plmn_identity::test_value(), {}, std::move(rrc_container)));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(f1ap_pdu));
+  ASSERT_EQ(f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->srb_id, 0);
+
+  // The handover UE release timer must still fire for the source UE.
+  ASSERT_TRUE(timeout_handover_ue_release_timer_and_await_ngap_ue_context_release_request())
+      << "Unverified RRC Reestablishment Request stopped handover UE release timer";
+}
+
 /// The source DU reports a radio link failure for a UE that is handing over. The release is left to the handover
 /// release timer, so the AMF is not asked to release the UE early.
 TEST_F(cu_cp_intra_du_handover_test, when_source_du_reports_rlf_during_ho_then_release_waits_for_ho_release_timer)

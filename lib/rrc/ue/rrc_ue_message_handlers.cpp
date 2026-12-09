@@ -120,17 +120,36 @@ void rrc_ue_impl::handle_rrc_reest_request(const asn1::rrc_nr::rrc_reest_request
   // If the DU to CU container is missing, assume the DU can't serve the UE, so the CU-CP should reject the UE, see
   // TS 38.473 section 8.4.1.2.
   if (du_to_cu_container.empty()) {
-    // Notify the CU-CP about the reestablishment. This will return the old RRC UE context if it exists and will also
-    // cancel an possibly ongoing handover transaction for the old UE.
+    // Look up the old RRC UE context in the CU-CP.
     rrc_ue_reestablishment_context_response old_ue_reest_context =
         cu_cp_notifier.on_rrc_reestablishment_request(msg.rrc_reest_request.ue_id.pci,
                                                       to_rnti(msg.rrc_reest_request.ue_id.c_rnti),
                                                       asn1_to_reest_cause(msg.rrc_reest_request.reest_cause.value));
 
-    // Release the old UE.
-    logger.log_debug("Requesting UE context release for old_ue={}", old_ue_reest_context.ue_index);
-    cu_cp_notifier.on_rrc_reestablishment_failure(
-        {.ue_index = old_ue_reest_context.ue_index, .cause = ngap_cause_radio_network_t::unspecified});
+    if (old_ue_reest_context.ue_index != cu_cp_ue_index_t::invalid) {
+      // Release a fully-attached old UE only if shortMAC-I verifies (TS 33.501, Section 6.11); release an unattached
+      // old UE as in the RRC Setup fallback.
+      const bool release_old_ue =
+          not old_ue_reest_context.reestablishment_ongoing and
+          (not old_ue_reest_context.old_ue_fully_attached or
+           verify_short_mac_i(to_short_mac_i(msg.rrc_reest_request.ue_id.short_mac_i.to_number()),
+                              msg.rrc_reest_request.ue_id.pci,
+                              to_rnti(msg.rrc_reest_request.ue_id.c_rnti),
+                              context.cell.cgi.nci,
+                              old_ue_reest_context.sec_context,
+                              logger));
+      if (release_old_ue) {
+        logger.log_debug("Requesting UE context release for old_ue={}", old_ue_reest_context.ue_index);
+        cu_cp_notifier.on_rrc_reestablishment_failure(
+            {.ue_index = old_ue_reest_context.ue_index, .cause = ngap_cause_radio_network_t::unspecified});
+      } else {
+        logger.log_info("Keeping old_ue={}. Cause: {}",
+                        old_ue_reest_context.ue_index,
+                        old_ue_reest_context.reestablishment_ongoing
+                            ? "Reestablishment is already ongoing"
+                            : "RRC Reestablishment Request could not be verified");
+      }
+    }
 
     // Reject and release the new UE.
     logger.log_warning("Sending rrcReject. Cause: DU is not able to serve the UE");
@@ -1239,14 +1258,6 @@ rrc_ue_reestablishment_context_response rrc_ue_impl::get_context()
   rrc_reest_context.up_ctx             = cu_cp_notifier.on_up_context_required();
   rrc_reest_context.location_meas_info = get_packed_location_meas_info();
   rrc_reest_context.meas_cfg           = context.meas_cfg;
-
-  // TODO: Handle scenario with multiple reestablishments for the same UE.
-  rrc_reest_context.reestablishment_ongoing = context.reestablishment_ongoing;
-
-  // If no reestablishment is ongoing, set it to true.
-  if (not context.reestablishment_ongoing) {
-    context.reestablishment_ongoing = true;
-  }
 
   return rrc_reest_context;
 }

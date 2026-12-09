@@ -46,6 +46,7 @@
 #include "routines/ue_transaction_info_release_routine.h"
 #include "routines/write_replace_warning_routine.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/adt/scope_exit.h"
 #include "ocudu/cu_cp/cu_cp_ntn_ref_time_store.h"
 #include "ocudu/f1ap/cu_cp/f1ap_cu.h"
 #include "ocudu/nrppa/nrppa.h"
@@ -636,42 +637,14 @@ rrc_ue_reestablishment_context_response cu_cp_impl::handle_rrc_reestablishment_r
     logger.debug("ue={}: Could not find UE", old_ue_index);
     return reest_context;
   }
+  logger.debug(
+      "ue={}: RRC Reestablishment Request for old ue={} with reest_cause={}", ue_index, old_ue_index, reest_cause);
 
-  // Stop the UE release timer if it is running.
-  if (old_ue->get_handover_ue_release_timer().is_running()) {
-    logger.debug("ue={}: Stopping handover UE release timer", old_ue_index);
-    old_ue->get_handover_ue_release_timer().stop();
-  }
-
-  // Cancel any ongoing handover transaction for the UE.
-  if (old_ue->get_ho_context().has_value()) {
-    logger.warning("ue={}: Cancelling handover to target ue={}. Cause: RRC Reestablishment Request on ue={} with "
-                   "reest_cause={}",
-                   old_ue_index,
-                   old_ue->get_ho_context()->target_ue_index,
-                   ue_index,
-                   reest_cause);
-
-    auto* const target_ue = ue_mng.find_du_ue(old_ue->get_ho_context()->target_ue_index);
-    if (target_ue == nullptr) {
-      logger.debug("ue={}: Could not find UE", old_ue->get_ho_context()->target_ue_index);
-    } else {
-      target_ue->get_rrc_ue()->cancel_handover_reconfiguration_transaction(
-          old_ue->get_ho_context().value().rrc_reconfig_transaction_id);
-    }
-  }
-
-  // Cancel any ongoing CHO on this UE (as source). Each candidate's target routine observes the cancellation and
-  // self-releases.
-  if (old_ue->get_cho_context().has_value() &&
-      old_ue->get_cho_context()->role == cu_cp_ue_cho_context::role_t::source &&
-      !old_ue->get_cho_context()->candidates.empty()) {
-    logger.warning("ue={}: Cancelling CHO. Cause: RRC Reestablishment Request on ue={} with reest_cause={}",
-                   old_ue_index,
-                   ue_index,
-                   reest_cause);
-    cancel_cho_candidates(*old_ue, ue_mng, &xnap_db);
-    old_ue->get_cho_context()->clear();
+  if (old_ue->get_ue_context().reestablishment_ongoing) {
+    logger.debug("ue={}: Reestablishment is already ongoing for this UE - rejecting RRC reestablishment", old_ue_index);
+    reest_context.ue_index                = old_ue_index;
+    reest_context.reestablishment_ongoing = true;
+    return reest_context;
   }
 
   // Check if a DRB and SRB2 were set up.
@@ -836,7 +809,7 @@ async_task<bool> cu_cp_impl::handle_ue_context_transfer(cu_cp_ue_index_t ue_inde
   }
 
   cu_cp_ue* old_ue = ue_mng.find_du_ue(old_ue_index);
-  if (old_ue == nullptr) {
+  if (old_ue == nullptr or old_ue->get_rrc_ue() == nullptr) {
     logger.warning("Old UE index={} got removed", old_ue_index);
     return launch_async([](coro_context<async_task<bool>>& ctx) {
       CORO_BEGIN(ctx);
@@ -844,8 +817,64 @@ async_task<bool> cu_cp_impl::handle_ue_context_transfer(cu_cp_ue_index_t ue_inde
     });
   }
 
+  if (old_ue->get_ue_context().reestablishment_ongoing) {
+    logger.warning("ue={}: Old ue={} is already in reestablishment", ue_index, old_ue_index);
+    return launch_no_op_task(false);
+  }
+
+  // Mark the old UE as reestablishing and cancel active mobility state only after shortMAC-I verification
+  // (TS 33.501, Section 6.11). Roll back automatically if the transfer fails or is cancelled.
+  old_ue->get_ue_context().reestablishment_ongoing = true;
+  auto rollback_reest_ongoing                      = make_scope_exit([this, old_ue_index]() {
+    // Teardown can destroy this guard while clearing UE tasks; stopped outlives ue_mng by declaration order.
+    if (stopped) {
+      return;
+    }
+    if (cu_cp_ue* ue = ue_mng.find_du_ue(old_ue_index); ue != nullptr) {
+      ue->get_ue_context().reestablishment_ongoing = false;
+    }
+  });
+
+  // Stop the UE release timer if it is running.
+  if (old_ue->get_handover_ue_release_timer().is_running()) {
+    logger.debug("ue={}: Stopping handover UE release timer", old_ue_index);
+    old_ue->get_handover_ue_release_timer().stop();
+  }
+
+  // Cancel any ongoing handover transaction for the UE.
+  if (old_ue->get_ho_context().has_value()) {
+    logger.warning("ue={}: Cancelling handover to target ue={}. Cause: RRC Reestablishment Request on ue={} accepted",
+                   old_ue_index,
+                   old_ue->get_ho_context()->target_ue_index,
+                   ue_index);
+
+    auto* const target_ue = ue_mng.find_du_ue(old_ue->get_ho_context()->target_ue_index);
+    if (target_ue == nullptr) {
+      logger.debug("ue={}: Could not find UE", old_ue->get_ho_context()->target_ue_index);
+    } else {
+      target_ue->get_rrc_ue()->cancel_handover_reconfiguration_transaction(
+          old_ue->get_ho_context().value().rrc_reconfig_transaction_id);
+    }
+  }
+
+  // Cancel any ongoing CHO on this UE (as source). Each candidate's target routine observes the cancellation and
+  // self-releases.
+  if (old_ue->get_cho_context().has_value() &&
+      old_ue->get_cho_context()->role == cu_cp_ue_cho_context::role_t::source &&
+      !old_ue->get_cho_context()->candidates.empty()) {
+    logger.warning(
+        "ue={}: Cancelling CHO. Cause: RRC Reestablishment Request on ue={} accepted", old_ue_index, ue_index);
+    cancel_cho_candidates(*old_ue, ue_mng, &xnap_db);
+    old_ue->get_cho_context()->clear();
+  }
+
   // Cancel all ongoing RRC transactions of the old UE.
   old_ue->get_rrc_ue()->get_rrc_ue_control_message_handler().cancel_all_transactions();
+
+  if (ue_mng.find_du_ue(old_ue_index) == nullptr) {
+    logger.warning("ue={}: Old ue={} got removed during transaction cancellation", ue_index, old_ue_index);
+    return launch_no_op_task(false);
+  }
 
   // Task to run in old UE task scheduler.
   auto handle_ue_context_transfer_impl = [this, ue_index, old_ue_index]() {
@@ -924,34 +953,23 @@ async_task<bool> cu_cp_impl::handle_ue_context_transfer(cu_cp_ue_index_t ue_inde
     return true;
   };
 
-  // Task that the caller will use to sync with the old UE task scheduler.
-  struct transfer_context_task {
-    transfer_context_task(cu_cp_impl& parent_, cu_cp_ue_index_t old_ue_index_, unique_function<bool()> callable) :
-      parent(parent_),
-      old_ue_index(old_ue_index_),
-      task([this, callable = std::move(callable)]() { transfer_successful = callable(); })
-    {
-    }
+  async_task<bool> transfer_task =
+      launch_async([impl = std::move(handle_ue_context_transfer_impl)](coro_context<async_task<bool>>& ctx) {
+        CORO_BEGIN(ctx);
+        CORO_RETURN(impl());
+      });
 
-    void operator()(coro_context<async_task<bool>>& ctx)
-    {
-      CORO_BEGIN(ctx);
-
-      CORO_AWAIT_VALUE(
-          const bool task_run,
-          parent.ue_mng.get_task_sched().dispatch_and_await_task_completion(old_ue_index, std::move(task)));
-
-      CORO_RETURN(task_run and transfer_successful);
-    }
-
-    cu_cp_impl&      parent;
-    cu_cp_ue_index_t old_ue_index;
-    unique_task      task;
-
-    bool transfer_successful = false;
-  };
-
-  return launch_async<transfer_context_task>(*this, old_ue_index, handle_ue_context_transfer_impl);
+  return launch_async(
+      [dispatched = ue_mng.get_task_sched().dispatch_and_await_task_completion(old_ue_index, std::move(transfer_task)),
+       rollback_reest_ongoing = std::move(rollback_reest_ongoing)](coro_context<async_task<bool>>& ctx) mutable {
+        CORO_BEGIN(ctx);
+        CORO_AWAIT_VALUE(const auto result, dispatched);
+        const bool success = result.has_value() and result.value();
+        if (success) {
+          rollback_reest_ongoing.release();
+        }
+        CORO_RETURN(success);
+      });
 }
 
 void cu_cp_impl::handle_handover_reconfiguration_sent(const cu_cp_intra_cu_handover_target_request& request)

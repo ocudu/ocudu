@@ -59,7 +59,6 @@ public:
   // retrieved from the peer NG-RAN node that allocated the I-RNTI.
   std::optional<rrc_resume_context_t> remote_resume_context;
   byte_buffer                         cell_group_config;
-  bool                                reestablishment_ongoing = false;
   /// Last coarse UE location reported by the UE.
   std::optional<coarse_ue_location> coarse_location;
   /// Whether a coarse location request waits to be sent.

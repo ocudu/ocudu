@@ -12,6 +12,7 @@
 #include "tests/test_doubles/f1ap/f1ap_test_messages.h"
 #include "tests/test_doubles/ngap/ngap_test_message_validators.h"
 #include "tests/test_doubles/rrc/rrc_test_message_validators.h"
+#include "tests/test_doubles/rrc/rrc_test_messages.h"
 #include "tests/test_doubles/utils/test_rng.h"
 #include "tests/unittests/ngap/ngap_test_messages.h"
 #include "ocudu/adt/format.h"
@@ -463,6 +464,35 @@ TEST_F(cu_cp_inter_du_handover_test, when_ues_connect_to_different_dus_then_thei
 
   // The gNB-CU UE F1AP ID is unique within the CU-CP (TS 38.401 section 6.2.1).
   ASSERT_NE(new_cu_ue_id, ue_ctx->cu_ue_id.value());
+}
+
+TEST_F(cu_cp_inter_du_handover_test, when_unverified_reestablishment_request_arrives_during_ho_then_ho_is_not_cancelled)
+{
+  // Run the handover up to the RRC Reconfiguration sent to the UE via the source DU.
+  ASSERT_TRUE(send_rrc_measurement_report_and_await_ue_context_setup_request());
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_ue_context_modification_request());
+  ASSERT_TRUE(send_ue_context_modification_response(source_du_idx));
+
+  // An RRC Reestablishment Request for the source UE whose shortMAC-I does not verify arrives at the source DU.
+  byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
+      test_helpers::create_rrc_reestablishment_request(ue_ctx->crnti, source_cell_info.pci, "0000000000000000"));
+  get_du(source_du_idx)
+      .push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+          int_to_gnb_du_ue_f1ap_id(5), to_rnti(0x4605), plmn_identity::test_value(), {}, std::move(rrc_container)));
+
+  // The request falls back to RRC Setup.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(source_du_idx, source_f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(source_f1ap_pdu));
+  ASSERT_EQ(source_f1ap_pdu.pdu.init_msg().value.dl_rrc_msg_transfer()->srb_id, 0);
+
+  // The handover of the source UE still completes at the target DU.
+  get_du(target_du_idx)
+      .push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+          ue_ctx->du_ue_id.value(), target_cu_ue_id, srb_id_t::srb1, make_byte_buffer("80000800db659eb2").value()));
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu))
+      << "The handover was cancelled by an unverified RRC Reestablishment Request";
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu))
+      << "The handover was cancelled by an unverified RRC Reestablishment Request";
 }
 
 TEST_F(cu_cp_inter_du_handover_test, when_ho_starts_then_target_cu_ue_f1ap_id_is_different_from_source_cu_ue_f1ap_id)

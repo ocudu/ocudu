@@ -128,6 +128,7 @@ public:
   void on_rrc_reestablishment_failure(const cu_cp_ue_context_release_request& request) override
   {
     logger.info("ue={}: Received RRC Reestablishment failure notification", request.ue_index);
+    ++nof_rrc_reestablishment_failures;
   }
 
   void on_rrc_reestablishment_complete(cu_cp_ue_index_t old_ue_index) override
@@ -227,6 +228,7 @@ public:
 
   /// Returned by on_up_context_required(); allows tests to inject the UE's active DRBs.
   up_context up_ctxt;
+  unsigned   nof_rrc_reestablishment_failures   = 0;
   unsigned   nof_ue_context_transfers           = 0;
   unsigned   nof_up_context_validation_requests = 0;
   bool       up_context_validation_succeeds     = true;
