@@ -246,13 +246,10 @@ void intra_cu_handover_routine::operator()(coro_context<async_task<cu_cp_intra_c
                                                                       logger));
       if (!rrc_reconfig_sent) {
         logger.warning(
-            "ue={}: \"{}\" failed to send RRC reconfiguration. Releasing target UE", request.source_ue_index, name());
+            "ue={}: \"{}\" failed to send RRC reconfiguration. Cancelling target UE", request.source_ue_index, name());
 
-        ue_context_release_command.ue_index             = target_ue->get_ue_index();
-        ue_context_release_command.cause                = ngap_cause_radio_network_t::unspecified;
-        ue_context_release_command.requires_rrc_message = false;
-        CORO_AWAIT(cu_cp_handler.handle_ue_context_release_command(ue_context_release_command));
-        logger.debug("ue={}: \"{}\" removed target UE context", ue_context_release_command.ue_index, name());
+        // The target routine awaits the RRC Reconfiguration Complete. Cancelling it makes the target release itself.
+        target_ue->get_rrc_ue()->cancel_all_transactions();
 
         logger.debug("ue={}: \"{}\" failed", request.source_ue_index, name());
         CORO_EARLY_RETURN(response_msg);

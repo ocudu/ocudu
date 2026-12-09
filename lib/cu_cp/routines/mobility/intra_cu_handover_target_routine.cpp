@@ -50,10 +50,10 @@ void intra_cu_handover_target_routine::operator()(coro_context<async_task<void>>
 
   logger.info("ue={}: \"{}\" started...", request.target_ue_index, name());
 
-  // Notify RRC UE to await ReconfigurationComplete.
+  // Notify RRC UE to await ReconfigurationComplete. A failure releases the target UE below.
   CORO_AWAIT_VALUE(reconf_result,
-                   target_ue->get_rrc_ue()->handle_handover_reconfiguration_complete_expected(request.transaction_id,
-                                                                                              request.timeout));
+                   target_ue->get_rrc_ue()->handle_handover_reconfiguration_complete_expected(
+                       request.transaction_id, request.timeout, /*release_on_failure=*/false));
 
   // The handover execution ended, so a reestablishment of the source UE has no target transaction to cancel.
   clear_source_handover_context();
@@ -67,6 +67,12 @@ void intra_cu_handover_target_routine::operator()(coro_context<async_task<void>>
     } else {
       logger.info("ue={}: \"{}\" cancelled", request.target_ue_index, name());
     }
+
+    // The UE did not reach the target cell, so release the target without an RRC Release.
+    ue_context_release_command.ue_index = request.target_ue_index;
+    ue_context_release_command.cause    = ngap_cause_radio_network_t::ho_fail_in_target_5_gc_ngran_node_or_target_sys;
+    ue_context_release_command.requires_rrc_message = false;
+    CORO_AWAIT(ue_context_release_handler.handle_ue_context_release_command(ue_context_release_command));
     CORO_EARLY_RETURN();
   }
   // Notify mobility manager about successful handover execution.

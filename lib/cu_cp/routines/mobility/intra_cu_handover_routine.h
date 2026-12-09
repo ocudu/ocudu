@@ -64,7 +64,6 @@ private:
   rrc_reconfiguration_procedure_request    rrc_reconfig_args;
   e1ap_bearer_context_modification_request bearer_context_modification_request;
   f1ap_ue_context_release_command          ue_context_release_cmd; // If HO fails target UE context needs to be removed.
-  cu_cp_ue_context_release_command ue_context_release_command;     // After succesfull HO source UE needs to be removed.
 
   // (sub-)routine results
   cu_cp_intra_cu_handover_response      response_msg;
