@@ -16,6 +16,7 @@ inter_cu_conditional_handover_source_completion_routine::inter_cu_conditional_ha
     const nr_cell_global_id_t&             winner_cgi_,
     ue_manager&                            ue_mng_,
     cu_up_processor_repository&            cu_up_db_,
+    f1ap_ue_context_manager&               source_f1ap_ue_ctxt_mng_,
     xnap_interface*                        winner_xnap_,
     xnap_repository*                       xnap_db_,
     cu_cp_ue_context_manipulation_handler& cu_cp_handler_,
@@ -24,6 +25,7 @@ inter_cu_conditional_handover_source_completion_routine::inter_cu_conditional_ha
   winner_cgi(winner_cgi_),
   ue_mng(ue_mng_),
   cu_up_db(cu_up_db_),
+  source_f1ap_ue_ctxt_mng(source_f1ap_ue_ctxt_mng_),
   winner_xnap(winner_xnap_),
   xnap_db(xnap_db_),
   cu_cp_handler(cu_cp_handler_),
@@ -60,6 +62,15 @@ void inter_cu_conditional_handover_source_completion_routine::operator()(coro_co
   // The target triggers the release of the source with UE Context Release (TS 38.300 section 9.2.3.4.2). The timer
   // releases the source UE if that never arrives (TS 38.423 section 8.2.7.4).
   initialize_source_release_timer();
+
+  // The UE left the source cell, so the source DU stops its data transmission (TS 38.401 section 8.9.4, step 12b).
+  ue_context_mod_req.ue_index      = source_ue_index;
+  ue_context_mod_req.tx_action_ind = f1ap_tx_action_ind::stop;
+  CORO_AWAIT_VALUE(ue_context_mod_resp,
+                   source_f1ap_ue_ctxt_mng.handle_ue_context_modification_request(ue_context_mod_req));
+  if (not ue_context_mod_resp.success) {
+    logger.warning("ue={}: \"{}\" could not stop the data transmission at the source DU", source_ue_index, name());
+  }
 
   // Step 2: Query the CU-UP for the PDCP SN status and start forwarding to the winner. The SN Status Transfer follows
   // the Handover Success (TS 38.300 section 9.2.3.4.4).

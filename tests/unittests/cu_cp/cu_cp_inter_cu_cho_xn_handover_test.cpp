@@ -104,11 +104,19 @@ public:
     return true;
   }
 
-  /// The UE accesses the candidate, and the target reports it. The source queries the PDCP SN status of its CU-UP.
+  /// The UE accesses the candidate, and the target reports it. The source stops the data transmission at the source DU,
+  /// then queries the PDCP SN status of its CU-UP.
   [[nodiscard]] bool send_handover_success_and_await_bearer_context_modification_request()
   {
     get_xnc_cu_cp(xnc_peer_idx)
         .push_tx_pdu(generate_handover_success(cho_local_xnap_ue_id, cho_peer_xnap_ue_id, cho_target_cgi));
+    report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu),
+                              "Failed to receive UE Context Modification Request");
+    report_fatal_error_if_not(test_helpers::is_valid_ue_context_modification_request(f1ap_pdu),
+                              "Invalid UE Context Modification Request");
+    source_du_stop_request = f1ap_pdu.pdu.init_msg().value.ue_context_mod_request();
+    get_du(du_idx).push_ul_pdu(
+        test_helpers::generate_ue_context_modification_response(du_ue_id, ue_ctx->cu_ue_id.value(), crnti));
     report_fatal_error_if_not(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu),
                               "Failed to receive Bearer Context Modification Request");
     report_fatal_error_if_not(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu),
@@ -131,6 +139,9 @@ public:
            this->get_amf().try_pop_rx_pdu(ngap_pdu);
   }
 
+  /// UE Context Modification Request that the source DU received after the Handover Success.
+  asn1::f1ap::ue_context_mod_request_s source_du_stop_request;
+
   /// The CHO source release timer.
   const std::chrono::milliseconds source_release_timeout{10000};
 
@@ -140,6 +151,18 @@ public:
   const nr_cell_global_id_t cho_target_cgi{plmn_identity::test_value(),
                                            nr_cell_identity::create(get_xnc_peer_gnb_id(), 0).value()};
 };
+
+TEST_F(cu_cp_inter_cu_xn_cho_test, when_handover_success_is_received_then_source_du_stops_the_data_transmission)
+{
+  ASSERT_TRUE(attach_cho_ue());
+  ASSERT_TRUE(prepare_cho());
+  ASSERT_TRUE(send_handover_success_and_await_bearer_context_modification_request());
+
+  // TS 38.401 section 8.9.4, step 12b.
+  ASSERT_TRUE(source_du_stop_request->tx_action_ind_present);
+  ASSERT_EQ(source_du_stop_request->tx_action_ind.value, asn1::f1ap::tx_action_ind_opts::stop);
+  ASSERT_FALSE(source_du_stop_request->rrc_container_present);
+}
 
 TEST_F(cu_cp_inter_cu_xn_cho_test, when_handover_success_is_received_then_source_ue_is_kept_until_target_releases_it)
 {

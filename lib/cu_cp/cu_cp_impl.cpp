@@ -1718,7 +1718,15 @@ void cu_cp_impl::handle_xnap_handover_success_received(cu_cp_ue_index_t         
   ue->get_cho_context()->cho_execution_timer.stop();
 
   ue->get_task_sched().schedule_async_task(launch_async<inter_cu_conditional_handover_source_completion_routine>(
-      source_ue_index, winner_cgi, ue_mng, cu_up_db, winner_xnap, &xnap_db, *this, logger));
+      source_ue_index,
+      winner_cgi,
+      ue_mng,
+      cu_up_db,
+      du_db.get_du_processor(ue->get_du_index()).get_f1ap_handler(),
+      winner_xnap,
+      &xnap_db,
+      *this,
+      logger));
 }
 
 std::vector<cu_cp_served_cell_info> cu_cp_impl::handle_served_cells_required()
