@@ -101,7 +101,6 @@ void inter_cu_conditional_handover_source_completion_routine::initialize_source_
   if (ue_mng.find_du_ue(source_ue_index) == nullptr) {
     return;
   }
-  ue_mng.find_du_ue(source_ue_index)->get_ue_context().ho_command_delivered = true;
   // The UE reached a candidate, so a release held for a radio link failure during the CHO execution no longer applies.
   ue_mng.find_du_ue(source_ue_index)->get_handover_ue_release_timer().stop();
   cu_cp_handler.initialize_handover_ue_release_timer(

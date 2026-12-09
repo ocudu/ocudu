@@ -320,6 +320,24 @@ TEST_F(f1ap_cu_ue_context_modification_test, when_ue_modification_failure_receiv
   // The UE CONTEXT MODIFICATION procedure finished unsuccessfully.
   EXPECT_TRUE(t.ready());
   EXPECT_FALSE(t.get().success);
+  EXPECT_TRUE(t.get().cause.has_value());
   EXPECT_EQ(t.get().drbs_setup_list.size(), 0);
   EXPECT_EQ(t.get().srbs_setup_mod_list.size(), 0);
+}
+
+TEST_F(f1ap_cu_ue_context_modification_test, when_du_does_not_answer_then_procedure_is_unsuccessful_without_failure)
+{
+  // Preamble.
+  test_ue& ue = run_ue_context_setup();
+
+  // Start UE CONTEXT MODIFICATION procedure and let it time out.
+  this->start_procedure(generate_ue_context_modification_request(ue.ue_index));
+  for (unsigned i = 0; i != 100000 and not t.ready(); ++i) {
+    this->tick();
+  }
+
+  // The UE CONTEXT MODIFICATION procedure finished unsuccessfully, without a failure from the DU.
+  ASSERT_TRUE(t.ready());
+  EXPECT_FALSE(t.get().success);
+  EXPECT_FALSE(t.get().cause.has_value());
 }

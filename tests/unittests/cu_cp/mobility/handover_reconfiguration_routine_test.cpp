@@ -97,6 +97,13 @@ protected:
     source_f1ap_ue_ctxt_mng.set_ue_context_modification_outcome(ue_context_outcome_t{outcome, {}, {}, {}});
   }
 
+  /// The source DU does not answer the UE CONTEXT MODIFICATION REQUEST in time.
+  void set_sub_procedure_timeout()
+  {
+    source_f1ap_ue_ctxt_mng.set_ue_context_modification_outcome(
+        ue_context_outcome_t{.outcome = false, .failure_received = false});
+  }
+
   bool procedure_ready() const { return t.ready(); }
 
   bool get_result() { return t.get(); }
@@ -182,7 +189,8 @@ TEST_F(handover_reconfiguration_routine_test, when_ue_context_mod_unsuccessful_t
   ASSERT_FALSE(get_result());
 }
 
-TEST_F(handover_reconfiguration_routine_test, when_ue_context_mod_unsuccessful_then_source_ue_release_timer_initialized)
+TEST_F(handover_reconfiguration_routine_test,
+       when_ue_context_mod_unsuccessful_then_source_ue_release_timer_not_initialized)
 {
   unsigned test_transaction_id = 35;
 
@@ -196,7 +204,25 @@ TEST_F(handover_reconfiguration_routine_test, when_ue_context_mod_unsuccessful_t
   ASSERT_TRUE(procedure_ready());
   ASSERT_FALSE(get_result());
 
-  // The source DU can stop the data transmission for the UE, so the CU-CP must release the source UE.
+  // The source DU performed none of the requested modifications and still serves the UE (TS 38.473 section 8.3.4.3).
+  ASSERT_FALSE(check_source_ue_release_timer_initialized());
+}
+
+TEST_F(handover_reconfiguration_routine_test, when_ue_context_mod_times_out_then_source_ue_release_timer_initialized)
+{
+  unsigned test_transaction_id = 36;
+
+  // Test Preamble.
+  create_ues(false, test_transaction_id);
+
+  set_sub_procedure_timeout();
+
+  start_procedure();
+
+  ASSERT_TRUE(procedure_ready());
+  ASSERT_FALSE(get_result());
+
+  // Without an answer from the source DU, the UE may have got the handover command.
   ASSERT_TRUE(check_source_ue_release_timer_initialized());
 }
 

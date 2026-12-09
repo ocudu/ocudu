@@ -110,7 +110,6 @@ f1ap_ue_context_modification_response ue_context_modification_procedure::create_
     }
 
     res.success = false;
-    res.cause   = cause_misc_t::unspecified;
   }
 
   return res;

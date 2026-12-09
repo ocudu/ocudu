@@ -80,19 +80,19 @@ void handover_reconfiguration_routine::operator()(coro_context<async_task<bool>>
   CORO_AWAIT_VALUE(ue_context_mod_response,
                    source_f1ap_ue_ctxt_mng.handle_ue_context_modification_request(ue_context_mod_request));
 
-  // Initialize UE release timer for source UE. The source DU can stop the data transmission for the UE also when the
-  // procedure fails.
-  initialize_handover_ue_release_timer(source_ue.get_ue_index());
+  // The source DU reports a failure only when it performed none of the requested modifications (TS 38.473 section
+  // 8.3.4.3), so it still serves the UE. Without an answer, the UE may have got the handover command.
+  if (ue_context_mod_response.success or not ue_context_mod_response.cause.has_value()) {
+    initialize_handover_ue_release_timer(source_ue.get_ue_index());
+  }
 
   if (!ue_context_mod_response.success) {
     source_ue.get_ho_context().reset();
-    source_ue.get_ue_context().ho_command_delivered = false;
     logger.debug(
         "source_ue={} target_ue={}: UE context modification failed", source_ue.get_ue_index(), target_ue_index);
     logger.debug("source_ue={} target_ue={}: \"{}\" failed", source_ue.get_ue_index(), target_ue_index, name());
     CORO_EARLY_RETURN(false);
   }
-  source_ue.get_ue_context().ho_command_delivered = true;
 
   // Store updated cell group config.
   source_ue.get_rrc_ue()->update_cell_group_config(ue_context_mod_response.du_to_cu_rrc_info.cell_group_cfg.copy());

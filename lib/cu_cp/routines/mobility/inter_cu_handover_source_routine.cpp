@@ -62,13 +62,17 @@ void inter_cu_handover_source_routine::operator()(coro_context<async_task<bool>>
                        .handle_ue_context_modification_request(ue_context_mod_request));
 
   if (not ue_context_mod_response.success) {
+    // The source DU reports a failure only when it performed none of the requested modifications (TS 38.473 section
+    // 8.3.4.3). Without an answer, the UE may have got the RRC Reconfiguration.
+    if (not ue_context_mod_response.cause.has_value()) {
+      initialize_reloc_overall_timer(ho_cmd_ctxt.t304);
+    }
     CORO_EARLY_RETURN(false);
   }
 
   // Start the timer only once the UE has the RRC Reconfiguration. Otherwise the UE stays in the source and must not be
   // released.
   initialize_reloc_overall_timer(ho_cmd_ctxt.t304);
-  ue_mng.find_du_ue(ue_index)->get_ue_context().ho_command_delivered = true;
 
   // Notify mobility manager about requested handover execution.
   ue_mng.find_du_ue(ue_index)->get_ue_context().inter_gnb_handover_execution_requested = true;

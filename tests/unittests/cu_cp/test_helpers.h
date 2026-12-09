@@ -531,6 +531,8 @@ struct ue_context_outcome_t {
   std::list<unsigned> drb_failed_list;  // List of DRB IDs that failed to be setup.
   std::list<unsigned> drb_removed_list; // List of DRB IDs that were removed.
   byte_buffer         cell_group_cfg = make_byte_buffer("5800b24223c853a0120c7c080408c008").value();
+  /// Whether a failed outcome comes from a UE CONTEXT MODIFICATION FAILURE rather than from a timeout.
+  bool failure_received = true;
 };
 
 struct dummy_f1ap_ue_context_manager : public f1ap_ue_context_manager {
@@ -574,6 +576,9 @@ public:
       CORO_BEGIN(ctx);
 
       res.success = ue_context_modification_outcome.outcome;
+      if (not res.success and ue_context_modification_outcome.failure_received) {
+        res.cause = cause_misc_t::unspecified;
+      }
       for (const auto& drb_id : ue_context_modification_outcome.drb_success_list) {
         // Add only the most relevant items.
         f1ap_drb_setupmod drb_item;

@@ -220,6 +220,7 @@ struct f1ap_ue_context_modification_response {
   std::optional<bool>                              full_cfg;
 
   // UE Context Modification Failure
+  /// Set when the gNB-DU answered with a UE CONTEXT MODIFICATION FAILURE.
   std::optional<f1ap_cause_t> cause;
 
   // Common

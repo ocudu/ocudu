@@ -126,6 +126,29 @@ TEST_F(cu_cp_inter_cu_xn_handover_test, when_handover_command_times_out_then_han
   ASSERT_TRUE(timeout_handover_command_and_await_handover_cancel());
 }
 
+TEST_F(cu_cp_inter_cu_xn_handover_test, when_source_du_does_not_answer_handover_command_then_du_release_is_held)
+{
+  // Attach UE.
+  ASSERT_TRUE(attach_ue());
+
+  // Inject RRC Measurement Report and await Handover Request.
+  ASSERT_TRUE(send_rrc_measurement_report_and_await_handover_request(
+      ue_ctx->cu_ue_id.value(), ue_ctx->du_ue_id.value(), source_local_xnap_ue_id, target_peer_xnap_ue_id));
+
+  // Inject Handover Request Ack and await UE Context Modification Request (with RRC Reconfiguration).
+  ASSERT_TRUE(send_handover_request_ack_and_await_ue_context_modification_request(target_local_xnap_ue_id,
+                                                                                  target_peer_xnap_ue_id));
+
+  // The source DU does not answer within the F1AP procedure timeout.
+  ASSERT_FALSE(tick_until(std::chrono::milliseconds{10100}, [&]() { return false; }, false));
+
+  // The UE may have got the RRC Reconfiguration, so the source DU reporting its loss does not reach the AMF.
+  get_du(du_idx).push_ul_pdu(
+      test_helpers::generate_ue_context_release_request(ue_ctx->cu_ue_id.value(), ue_ctx->du_ue_id.value()));
+  ASSERT_FALSE(
+      tick_until(std::chrono::milliseconds{1000}, [&]() { return this->get_amf().try_pop_rx_pdu(ngap_pdu); }, false));
+}
+
 TEST_F(cu_cp_inter_cu_xn_handover_test, when_handover_succeeds_then_amf_releases_ue)
 {
   // Attach UE.
