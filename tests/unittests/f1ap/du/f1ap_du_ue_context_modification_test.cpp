@@ -105,6 +105,41 @@ TEST_F(f1ap_du_ue_context_modification_test, invalid_sp_cell_plmn_returns_modifi
   EXPECT_EQ(cause.radio_network().value, cause_radio_network_opts::cell_not_available);
 }
 
+TEST_F(f1ap_du_ue_context_modification_test, when_request_with_tx_action_stop_succeeds_then_drbs_are_deactivated)
+{
+  f1ap_message msg =
+      test_helpers::generate_ue_context_modification_request(gnb_du_ue_f1ap_id_t{0}, gnb_cu_ue_f1ap_id_t{0});
+  auto& request                                              = *msg.pdu.init_msg().value.ue_context_mod_request();
+  request.tx_action_ind_present                              = true;
+  request.tx_action_ind.value                                = asn1::f1ap::tx_action_ind_opts::stop;
+  f1ap_du_cfg_handler.next_ue_context_update_response.result = true;
+
+  f1ap->handle_message(msg);
+
+  EXPECT_EQ(f1ap_du_cfg_handler.last_ue_drb_deactivation, test_ue_index);
+  ASSERT_TRUE(f1c_gw.tx_pdus_sent());
+  EXPECT_EQ(f1c_gw.last_tx_pdu().pdu.type().value, f1ap_pdu_c::types_opts::successful_outcome);
+}
+
+/// A failed modification leaves the UE as it was, including its data transmission (TS 38.473 section 8.3.4.3).
+TEST_F(f1ap_du_ue_context_modification_test, when_request_with_tx_action_stop_fails_then_drbs_are_not_deactivated)
+{
+  f1ap_message msg =
+      test_helpers::generate_ue_context_modification_request(gnb_du_ue_f1ap_id_t{0}, gnb_cu_ue_f1ap_id_t{0});
+  auto& request                                              = *msg.pdu.init_msg().value.ue_context_mod_request();
+  request.tx_action_ind_present                              = true;
+  request.tx_action_ind.value                                = asn1::f1ap::tx_action_ind_opts::stop;
+  f1ap_du_cfg_handler.next_ue_context_update_response.result = false;
+
+  f1ap->handle_message(msg);
+
+  EXPECT_FALSE(f1ap_du_cfg_handler.last_ue_drb_deactivation.has_value());
+  ASSERT_TRUE(f1c_gw.tx_pdus_sent());
+  ASSERT_EQ(f1c_gw.last_tx_pdu().pdu.type().value, f1ap_pdu_c::types_opts::unsuccessful_outcome);
+  EXPECT_EQ(f1c_gw.last_tx_pdu().pdu.unsuccessful_outcome().value.type().value,
+            f1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::ue_context_mod_fail);
+}
+
 TEST_F(f1ap_du_ue_context_modification_test, when_partly_applied_update_fails_then_release_is_requested_after_failure)
 {
   f1ap_message msg =

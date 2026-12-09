@@ -71,7 +71,9 @@ void f1ap_du_ue_context_modification_procedure::operator()(coro_context<async_ta
     }
   }
 
-  if (req->tx_action_ind_present) {
+  // The DU reports a failure only when it performs none of the requested modifications (TS 38.473 section 8.3.4.3), so
+  // it doesn't stop the UE either.
+  if (du_response.result and req->tx_action_ind_present) {
     // "If the UE CONTEXT MODIFICATION REQUEST message contains the Transmission Action Indicator IE, the gNB-DU
     // shall stop or restart (if already stopped) data transmission for the UE, according to the value of this IE.
     // It is up to gNB-DU implementation when to stop or restart the UE scheduling.

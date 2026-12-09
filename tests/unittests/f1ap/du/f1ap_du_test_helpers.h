@@ -73,6 +73,7 @@ public:
   f1ap_ue_context_update_response                 next_ue_context_update_response;
   std::optional<f1ap_ue_delete_request>           last_ue_delete_req;
   std::optional<du_ue_index_t>                    last_ue_cfg_applied;
+  std::optional<du_ue_index_t>                    last_ue_drb_deactivation;
   std::optional<std::vector<du_ue_index_t>>       last_ues_to_reset;
   std::optional<du_positioning_info_request>      last_positioning_info_request;
   std::optional<du_positioning_meas_request>      last_positioning_meas_request;
@@ -149,7 +150,11 @@ public:
 
   void on_ue_config_applied(du_ue_index_t ue_index) override { last_ue_cfg_applied = ue_index; }
 
-  async_task<void> request_ue_drb_deactivation(du_ue_index_t ue_index) override { return launch_no_op_task(); }
+  async_task<void> request_ue_drb_deactivation(du_ue_index_t ue_index) override
+  {
+    last_ue_drb_deactivation = ue_index;
+    return launch_no_op_task();
+  }
 
   void notify_reestablishment_of_old_ue(du_ue_index_t new_ue_index, du_ue_index_t old_ue_index) override
   {
