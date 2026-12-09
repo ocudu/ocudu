@@ -687,7 +687,8 @@ TEST_F(
 TEST_F(cu_cp_connectivity_test, when_du_does_not_complete_f1_setup_in_time_then_cu_cp_closes_du_connection)
 {
   // A DU connects, but sends no F1 Setup Request.
-  ASSERT_TRUE(connect_new_du().has_value());
+  auto ret = connect_new_du();
+  ASSERT_TRUE(ret.has_value());
   ASSERT_EQ(this->get_cu_cp().get_metrics_handler().request_metrics_report().dus.size(), 1);
 
   // The CU-CP closes the connection once the F1 Setup timeout expires, so that it does not hold a DU slot.
@@ -695,6 +696,9 @@ TEST_F(cu_cp_connectivity_test, when_du_does_not_complete_f1_setup_in_time_then_
       std::chrono::milliseconds{11000},
       [this]() { return this->get_cu_cp().get_metrics_handler().request_metrics_report().dus.empty(); },
       false));
+
+  // The connection is aborted, so that the DU cannot delay the release of the slot.
+  ASSERT_TRUE(get_du(*ret).connection_aborted());
 }
 
 TEST_F(cu_cp_connectivity_test, when_du_completes_f1_setup_then_cu_cp_keeps_du_connection)
@@ -711,6 +715,7 @@ TEST_F(cu_cp_connectivity_test, when_du_completes_f1_setup_then_cu_cp_keeps_du_c
       std::chrono::milliseconds{11000},
       [this]() { return this->get_cu_cp().get_metrics_handler().request_metrics_report().dus.empty(); },
       false));
+  ASSERT_FALSE(get_du(*ret).connection_aborted());
 }
 
 TEST_F(cu_cp_connectivity_test, when_ng_setup_is_not_successful_then_f1_setup_is_accepted_with_no_cell_activated)
@@ -956,7 +961,8 @@ TEST_F(cu_cp_connectivity_test, when_cu_up_does_not_complete_e1_setup_in_time_th
   // Let the E1 Setup timeout expire.
   tick_until(std::chrono::milliseconds{11000}, []() { return false; }, false);
 
-  // The CU-CP closed the connection, so a late E1 Setup Request is not answered.
+  // The CU-CP aborted the connection, so a late E1 Setup Request is not answered.
+  ASSERT_TRUE(get_cu_up(cu_up_idx).connection_aborted());
   get_cu_up(cu_up_idx).push_tx_pdu(generate_valid_cu_up_e1_setup_request());
   e1ap_message e1ap_pdu;
   ASSERT_FALSE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu, std::chrono::milliseconds{100}));
@@ -976,6 +982,7 @@ TEST_F(cu_cp_connectivity_test, when_cu_up_completes_e1_setup_then_cu_cp_keeps_c
   tick_until(std::chrono::milliseconds{11000}, []() { return false; }, false);
 
   // The connection is still up: an E1AP message from the CU-UP is answered.
+  ASSERT_FALSE(get_cu_up(cu_up_idx).connection_aborted());
   get_cu_up(cu_up_idx).push_tx_pdu(generate_valid_cu_up_e1_setup_request());
   e1ap_message e1ap_pdu;
   ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu, std::chrono::milliseconds{1000}));

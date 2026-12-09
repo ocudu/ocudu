@@ -24,6 +24,9 @@ public:
 
   /// Pop the last E1AP PDU received by the CU-UP.
   virtual bool try_pop_rx_pdu(e1ap_message& pdu) = 0;
+
+  /// Whether the CU-CP aborted the connection to this CU-UP.
+  virtual bool connection_aborted() const = 0;
 };
 
 /// Create a mock of the CU-UP for CU-CP testing.

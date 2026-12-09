@@ -23,11 +23,14 @@ public:
   shared_cu_up_connection_context& operator=(shared_cu_up_connection_context&&)      = delete;
   ~shared_cu_up_connection_context() { disconnect(); }
 
-  /// Assign a CU-UP repository index to the context. This is called when the CU-UP repository is actually created.
-  void connect_cu_up(cu_cp_cu_up_index_t cu_up_idx_)
+  /// \brief Assign a CU-UP repository index to the context. This is called when the CU-UP repository is actually
+  /// created.
+  /// \param[in] tx_notifier_ Notifier of the E1AP messages sent to the CU-UP, owned by the CU-UP processor.
+  void connect_cu_up(cu_cp_cu_up_index_t cu_up_idx_, e1ap_message_notifier& tx_notifier_)
   {
     cu_up_idx   = cu_up_idx_;
     msg_handler = &parent.cu_ups.get_cu_up(cu_up_idx).get_e1ap_message_handler();
+    tx_notifier = &tx_notifier_;
 
     // A connection that does not complete the E1 Setup in time is closed, so that it does not hold a CU-UP connection
     // slot.
@@ -37,6 +40,8 @@ public:
         parent.logger.warning("Closing TNL connection to CU-UP {}. Cause: No E1 Setup completed within {}ms",
                               cu_up_idx,
                               parent.e1_setup_timeout.count());
+        // Abort the connection, so that the slot is freed even if the CU-UP does not agree to close it.
+        tx_notifier->abort_connection();
         disconnect();
       }
     });
@@ -63,6 +68,7 @@ public:
 
     cu_up_idx   = cu_cp_cu_up_index_t::invalid;
     msg_handler = nullptr;
+    tx_notifier = nullptr;
   }
 
   /// Handle E1AP message coming from the CU-UP.
@@ -81,6 +87,7 @@ private:
   cu_up_connection_manager& parent;
   cu_cp_cu_up_index_t       cu_up_idx   = cu_cp_cu_up_index_t::invalid;
   e1ap_message_handler*     msg_handler = nullptr;
+  e1ap_message_notifier*    tx_notifier = nullptr;
   unique_timer              e1_setup_timer;
 };
 
@@ -160,15 +167,16 @@ cu_up_connection_manager::handle_new_cu_up_connection(std::unique_ptr<e1ap_messa
 
   // We dispatch the task to allocate a CU-UP processor and "attach" it to the notifier.
   while (!cu_cp_exec.execute([this, shared_ctxt, sender_notifier = std::move(e1ap_tx_pdu_notifier)]() mutable {
-    // Create a new CU-UP processor.
-    cu_cp_cu_up_index_t cu_up_index = cu_ups.add_cu_up(std::move(sender_notifier));
+    // Create a new CU-UP processor, which takes ownership of the Tx notifier.
+    e1ap_message_notifier& tx_notifier = *sender_notifier;
+    cu_cp_cu_up_index_t    cu_up_index = cu_ups.add_cu_up(std::move(sender_notifier));
     if (cu_up_index == cu_cp_cu_up_index_t::invalid) {
       logger.warning("Rejecting new CU-UP TNL connection. Cause: Failed to create a new CU-UP.");
       return;
     }
 
     // Register the allocated CU-UP processor index in the CU-UP connection context.
-    shared_ctxt->connect_cu_up(cu_up_index);
+    shared_ctxt->connect_cu_up(cu_up_index, tx_notifier);
 
     if (!cu_up_connections.insert(std::make_pair(cu_up_index, std::move(shared_ctxt))).second) {
       logger.error("Failed to store new CU-UP connection {}", cu_up_index);

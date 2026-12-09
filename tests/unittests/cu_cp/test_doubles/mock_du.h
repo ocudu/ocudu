@@ -35,6 +35,9 @@ public:
   /// \param[out] msg DL PDU popped.
   /// \return return true if a PDU was popped, false otherwise.
   virtual bool try_pop_dl_pdu(f1ap_message& msg) = 0;
+
+  /// Whether the CU-CP aborted the connection to this DU.
+  virtual bool connection_aborted() const = 0;
 };
 
 /// Parameters passed to mock DU.

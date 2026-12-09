@@ -21,11 +21,13 @@ public:
   shared_du_connection_context& operator=(shared_du_connection_context&&)      = delete;
   ~shared_du_connection_context() { disconnect(); }
 
-  /// Assign a DU repository index to the context. This is called when the DU repository is actually created.
-  void connect_du(cu_cp_du_index_t du_idx_)
+  /// \brief Assign a DU repository index to the context. This is called when the DU repository is actually created.
+  /// \param[in] tx_notifier_ Notifier of the F1AP messages sent to the DU, owned by the DU processor.
+  void connect_du(cu_cp_du_index_t du_idx_, f1ap_message_notifier& tx_notifier_)
   {
     du_idx      = du_idx_;
     msg_handler = &parent.dus.get_du_processor(du_idx).get_f1ap_handler();
+    tx_notifier = &tx_notifier_;
 
     // A connection that does not complete the F1 Setup in time is closed, so that it does not hold a DU connection
     // slot.
@@ -35,6 +37,8 @@ public:
         parent.logger.warning("Closing TNL connection to DU {}. Cause: No F1 Setup completed within {}ms",
                               du_idx,
                               parent.f1_setup_timeout.count());
+        // Abort the connection, so that the slot is freed even if the DU does not agree to close it.
+        tx_notifier->abort_connection();
         disconnect();
       }
     });
@@ -61,6 +65,7 @@ public:
 
     du_idx      = cu_cp_du_index_t::invalid;
     msg_handler = nullptr;
+    tx_notifier = nullptr;
   }
 
   /// Handle F1AP message coming from the DU.
@@ -79,6 +84,7 @@ private:
   du_connection_manager& parent;
   cu_cp_du_index_t       du_idx      = cu_cp_du_index_t::invalid;
   f1ap_message_handler*  msg_handler = nullptr;
+  f1ap_message_notifier* tx_notifier = nullptr;
   unique_timer           f1_setup_timer;
 };
 
@@ -160,15 +166,16 @@ du_connection_manager::handle_new_du_connection(std::unique_ptr<f1ap_message_not
 
   // We dispatch the task to allocate a DU processor and "attach" it to the notifier.
   while (!cu_cp_exec.execute([this, shared_ctxt, sender_notifier = std::move(f1ap_tx_pdu_notifier)]() mutable {
-    // Create a new DU processor.
-    cu_cp_du_index_t du_index = dus.add_du(std::move(sender_notifier));
+    // Create a new DU processor, which takes ownership of the Tx notifier.
+    f1ap_message_notifier& tx_notifier = *sender_notifier;
+    cu_cp_du_index_t       du_index    = dus.add_du(std::move(sender_notifier));
     if (du_index == cu_cp_du_index_t::invalid) {
       logger.warning("Rejecting new DU connection. Cause: Failed to create a new DU");
       return;
     }
 
     // Register the allocated DU processor index in the DU connection context.
-    shared_ctxt->connect_du(du_index);
+    shared_ctxt->connect_du(du_index, tx_notifier);
 
     if (!du_connections.insert(std::make_pair(du_index, std::move(shared_ctxt))).second) {
       logger.error("Failed to store new DU connection {}", du_index);

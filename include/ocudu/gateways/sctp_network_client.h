@@ -18,6 +18,11 @@ public:
   /// Forward a SDU.
   /// \return True if the SDU was successfully forwarded, false otherwise.
   virtual bool on_new_sdu(byte_buffer pdu) = 0;
+
+  /// \brief Aborts the SCTP association, instead of waiting for the peer to complete a graceful shutdown.
+  ///
+  /// Notifiers that do not send to an SCTP association ignore the request.
+  virtual void abort_association() {}
 };
 
 class sctp_network_gateway_info

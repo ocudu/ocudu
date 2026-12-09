@@ -11,6 +11,7 @@
 #include "ocudu/asn1/e1ap/e1ap_pdu_contents.h"
 #include "ocudu/e1ap/common/e1ap_common.h"
 #include "ocudu/e1ap/common/e1ap_message.h"
+#include <atomic>
 
 using namespace ocudu;
 using namespace ocucp;
@@ -29,6 +30,8 @@ public:
 
   bool connected() const { return tx_pdu_notifier != nullptr; }
 
+  bool connection_aborted() const override { return aborted.load(std::memory_order_relaxed); }
+
   bool request_cu_cp_connection() override
   {
     class sink_e1ap_message_notifier : public e1ap_message_notifier
@@ -36,6 +39,7 @@ public:
     public:
       sink_e1ap_message_notifier(synchronized_mock_cu_up& cu_up_) : cu_up(cu_up_) {}
       void on_new_message(const e1ap_message& msg) override { cu_up.handle_rx_pdu(msg); }
+      void abort_connection() override { cu_up.aborted.store(true, std::memory_order_relaxed); }
 
     private:
       synchronized_mock_cu_up& cu_up;
@@ -83,6 +87,8 @@ private:
       parent.handle_rx_pdu(msg);
     }
 
+    void abort_connection() override { parent.aborted.store(true, std::memory_order_relaxed); }
+
   private:
     synchronized_mock_cu_up& parent;
   };
@@ -98,6 +104,9 @@ private:
 
   // Notifier used by the CU-UP to send PDUs to the CU-CP.
   std::unique_ptr<e1ap_message_notifier> tx_pdu_notifier;
+
+  // Set when the CU-CP aborts the connection.
+  std::atomic<bool> aborted{false};
 };
 
 } // namespace

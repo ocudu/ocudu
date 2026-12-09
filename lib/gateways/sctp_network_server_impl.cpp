@@ -32,7 +32,7 @@ public:
   {
   }
 
-  ~sctp_send_notifier() override { close(); }
+  ~sctp_send_notifier() override { close(SCTP_EOF); }
 
   bool on_new_sdu(byte_buffer sdu) override
   {
@@ -67,27 +67,35 @@ public:
     }
 
     if (bytes_sent <= 0) {
-      close();
+      close(SCTP_EOF);
       return false;
     }
 
     return true;
   }
 
+  void abort_association() override { close(SCTP_ABORT); }
+
 private:
-  void close()
+  /// \brief Closes the association, with a graceful shutdown (SCTP_EOF) or an abort (SCTP_ABORT).
+  ///
+  /// With an abort, the association ends at once and the server gets SCTP_COMM_LOST, even if the client does not
+  /// respond. A graceful shutdown ends only when the client completes it, or when the SCTP retransmissions give up.
+  void close(uint16_t snd_flags)
   {
     if (assoc_shutdown_flag->load(std::memory_order_relaxed)) {
       // Already closed.
       return;
     }
 
-    // Send EOF to SCTP client.
+    const char* close_type = snd_flags == SCTP_ABORT ? "ABORT" : "EOF";
+
+    // Send EOF or ABORT to SCTP client.
     transport_layer_address::native_type dest_addr = client_addr.native();
     struct sctp_sndinfo                  sndinfo{};
     sndinfo.snd_sid   = stream_no;
     sndinfo.snd_ppid  = htonl(ppid);
-    sndinfo.snd_flags = SCTP_EOF;
+    sndinfo.snd_flags = snd_flags;
 
     char control[CMSG_SPACE(sizeof(sndinfo))];
 
@@ -116,13 +124,16 @@ private:
     ssize_t bytes_sent = sendmsg(fd, &msg, MSG_NOSIGNAL);
 
     if (bytes_sent == -1) {
-      // Failed to send EOF.
+      // Failed to send EOF or ABORT.
       // Note: It may happen when the sender notifier is removed just before the SCTP shutdown event is handled in
       // the server recv thread.
-      logger.info(
-          "{} assoc={}: Couldn't send EOF during shut down (errno=\"{}\")", if_name, assoc_id, ::strerror(errno));
+      logger.info("{} assoc={}: Couldn't send {} during shut down (errno=\"{}\")",
+                  if_name,
+                  assoc_id,
+                  close_type,
+                  ::strerror(errno));
     } else {
-      logger.debug("{} assoc={}: Sent EOF to SCTP client and closed SCTP association", if_name, assoc_id);
+      logger.debug("{} assoc={}: Sent {} to SCTP client and closed SCTP association", if_name, assoc_id, close_type);
     }
 
     // Signal sender closed the channel.

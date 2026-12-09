@@ -304,6 +304,31 @@ TEST_F(sctp_network_server_test, when_association_handler_closes_connection_then
   trigger_broker();
 }
 
+TEST_F(sctp_network_server_test, when_association_handler_aborts_connection_then_association_is_removed)
+{
+  server = create_sctp_network_server(server_cfg);
+  ASSERT_TRUE(server->listen());
+  ASSERT_TRUE(connect_client());
+  int assoc_fd = broker.get_last_registered_fd();
+  // Client receives SCTP COMM UP
+  auto result = client.receive();
+
+  // Server-side association handler aborts the association.
+  assoc_factory.association_senders.back()->abort_association();
+
+  // Ensure the client sees the association aborted, without a graceful shutdown.
+  result = client.receive();
+  ASSERT_TRUE(result.has_value());
+  ASSERT_TRUE(result->has_notification());
+  ASSERT_EQ(result->sctp_notification(), SCTP_ASSOC_CHANGE);
+  ASSERT_EQ(result->sctp_assoc_change().sac_state, SCTP_COMM_LOST);
+
+  // The server removes the association without waiting for the client.
+  ASSERT_FALSE(assoc_factory.association_destroyed);
+  trigger_broker(assoc_fd); // SCTP_COMM_LOST
+  ASSERT_TRUE(assoc_factory.association_destroyed);
+}
+
 TEST_F(sctp_network_server_test, when_multiple_clients_connect_then_multiple_association_handlers_are_created)
 {
   server = create_sctp_network_server(server_cfg);

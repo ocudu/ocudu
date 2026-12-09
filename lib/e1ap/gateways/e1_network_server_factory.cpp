@@ -47,6 +47,8 @@ public:
     sctp_sender->on_new_sdu(std::move(tx_sdu));
   }
 
+  void abort_connection() override { sctp_sender->abort_association(); }
+
 private:
   std::unique_ptr<sctp_association_sdu_notifier> sctp_sender;
   dlt_pcap&                                      pcap_writer;

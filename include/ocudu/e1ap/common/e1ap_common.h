@@ -35,6 +35,11 @@ public:
 
   /// This callback is invoked on each received E1AP message.
   virtual void on_new_message(const e1ap_message& msg) = 0;
+
+  /// \brief Aborts the connection to the peer, without waiting for the peer to agree to close it.
+  ///
+  /// Notifiers whose transport cannot abort a connection ignore the request.
+  virtual void abort_connection() {}
 };
 
 } // namespace ocudu
