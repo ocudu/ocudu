@@ -290,10 +290,11 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
 {
   unsigned nof_available_cpus = cpu_architecture_info::get().get_host_nof_available_cpus();
   report_fatal_error_if_not(nof_available_cpus > 0, "Unable to derive the number of available CPUs");
-  // Spare CPUs for other tasks, e.g. processing of packets by the kernel, RU timing, etc.
-  unsigned nof_spare_cpus = std::min(nof_available_cpus, 3U);
-  // Number of CPUs left for the main pool workers after reserving the spare CPUs.
-  unsigned nof_unreserved_cpus = std::max(nof_available_cpus - nof_spare_cpus, 1U);
+  // Number of CPUs left for the main pool workers after reserving up to 3 spare CPUs for other tasks, e.g. processing
+  // of packets by the kernel, RU timing, etc. At least one CPU is always left for the main pool workers.
+  unsigned nof_unreserved_cpus = std::max(nof_available_cpus - std::min(nof_available_cpus, 3U), 1U);
+  // Spare CPUs actually reserved for other tasks.
+  unsigned nof_spare_cpus = nof_available_cpus - nof_unreserved_cpus;
 
   const os_sched_affinity_bitmask& main_pool_mask = worker_cfg.main_pool_affinity_cfg.mask;
 
@@ -350,11 +351,13 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
   if (main_pool_mask.any()) {
     unsigned nof_mask_cpus = main_pool_mask.count();
     if (nof_workers > nof_mask_cpus) {
-      ocudulog::fetch_basic_logger("CONFIG").warning(
-          "Reducing the automatic number of main pool threads (i.e., {}) to the number of CPUs in the main thread pool "
-          "affinity mask (i.e., {}).",
-          nof_workers,
-          nof_mask_cpus);
+      std::string reduction_message =
+          fmt::format("Reducing the automatic number of main pool threads (i.e., {}) to the number of CPUs "
+                      "in the main thread pool affinity mask (i.e., {}).",
+                      nof_workers,
+                      nof_mask_cpus);
+      ocudulog::fetch_basic_logger("CONFIG").info("{}", reduction_message);
+      fmt::print("{}\n", reduction_message);
       return nof_mask_cpus;
     }
     return nof_workers;
@@ -362,13 +365,20 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
 
   // Otherwise, reserve the spare CPUs for other tasks.
   if (nof_workers > nof_unreserved_cpus) {
-    ocudulog::fetch_basic_logger("CONFIG").warning(
-        "Reducing the automatic number of main pool threads from {} to {}, as {} of the {} available CPUs are "
-        "reserved for other tasks.",
-        nof_workers,
-        nof_unreserved_cpus,
-        nof_spare_cpus,
-        nof_available_cpus);
+    std::string reduction_message =
+        (nof_spare_cpus == 0)
+            ? fmt::format("Reducing the automatic number of main pool threads from {} to {}, the number of available "
+                          "CPUs.",
+                          nof_workers,
+                          nof_unreserved_cpus)
+            : fmt::format("Reducing the automatic number of main pool threads from {} to {}, as {} of the {} "
+                          "available CPUs are reserved for other tasks.",
+                          nof_workers,
+                          nof_unreserved_cpus,
+                          nof_spare_cpus,
+                          nof_available_cpus);
+    ocudulog::fetch_basic_logger("CONFIG").info("{}", reduction_message);
+    fmt::print("{}\n", reduction_message);
     return nof_unreserved_cpus;
   }
 
