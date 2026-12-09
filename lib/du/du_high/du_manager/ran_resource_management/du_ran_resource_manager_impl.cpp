@@ -304,74 +304,46 @@ du_ran_resource_manager_impl::update_context(du_ue_index_t                      
   du_ue_resource_config&         ue_mcg = u.cg_cfg;
   du_ue_resource_update_response resp;
 
-  // > Deallocate resources for previously configured cells that have now been removed or changed.
-  if (ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX) and
-      ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.cell_index != pcell_idx) {
-    // >> PCell changed. The new cell needs to have room for the UE context, and it is checked before any resource is
-    // released, so that the UE is left untouched if the update cannot proceed.
-    if (cell_ue_ctxts[pcell_idx].full()) {
-      resp.procedure_error = make_unexpected(fmt::format("No UE contexts left in cell={}", pcell_idx));
-      return resp;
-    }
-
-    // >> Deallocate PCell resources.
-    move_ue_ctxt_count(u, pcell_idx);
-    deallocate_cell_resources(ue_index, SERVING_PCELL_IDX);
-  }
-  for (serv_cell_index_t scell_idx : upd_req.scells_to_rem) {
-    // >> SCells to be removed. Deallocate them.
-    deallocate_cell_resources(ue_index, scell_idx);
-  }
-  for (const f1ap_scell_to_setup& scell : upd_req.scells_to_setup) {
-    // >> If SCells to be modified changed DU Cell Index.
-    if (ue_mcg.cell_group.cells.contains(scell.serv_cell_index) and
-        ue_mcg.cell_group.cells.at(scell.serv_cell_index).serv_cell_cfg.cell_index != scell.cell_index) {
-      deallocate_cell_resources(ue_index, scell.serv_cell_index);
-    }
+  // > The checks that can reject the update run before any resource is released, so that the UE is left untouched if
+  // the update cannot proceed.
+  const bool pcell_changed = ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX) and
+                             ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.cell_index != pcell_idx;
+  if (pcell_changed and cell_ue_ctxts[pcell_idx].full()) {
+    resp.procedure_error = make_unexpected(fmt::format("No UE contexts left in cell={}", pcell_idx));
+    return resp;
   }
 
-  // > Allocate resources for new or modified cells.
-  bool pcell_newly_allocated = false;
-  if (not ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX) or
-      ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.cell_index != pcell_idx) {
-    // >> PCell changed. Allocate new PCell resources.
-    const error_type<std::string> outcome = allocate_cell_resources(ue_index, pcell_idx, SERVING_PCELL_IDX);
-    if (not outcome.has_value()) {
-      resp.procedure_error = outcome;
-      return resp;
-    }
-    pcell_newly_allocated = true;
-  }
-  for (const f1ap_scell_to_setup& sc : upd_req.scells_to_setup) {
-    // >> SCells Added/Modified. Allocate new SCell resources.
-    if (not allocate_cell_resources(ue_index, sc.cell_index, sc.serv_cell_index).has_value()) {
-      resp.failed_scells.push_back(sc.serv_cell_index);
-    }
-  }
-
-  // > Process UE NR capabilities and update UE dedicated configuration only if test mode is not configured.
+  // >> Decode the UE NR capabilities only if test mode is not configured. They are kept aside until the update
+  // succeeds.
+  ue_capability_manager new_ue_caps = u.ue_cap_manager;
   if (not test_cfg.test_ue.has_value() or test_cfg.test_ue->rnti == rnti_t::INVALID_RNTI) {
     if (reestablished_ue_caps != nullptr) {
-      u.ue_cap_manager.update(*reestablished_ue_caps);
+      new_ue_caps.update(*reestablished_ue_caps);
     }
     if (not upd_req.ue_cap_rat_list.empty()) {
-      if (not u.ue_cap_manager.update(upd_req.ue_cap_rat_list)) {
+      if (not new_ue_caps.update(upd_req.ue_cap_rat_list)) {
         resp.procedure_error = make_unexpected(std::string{"Invalid UE capability container"});
         return resp;
       }
     } else if (not upd_req.ho_prep_info.empty()) {
-      if (not u.ue_cap_manager.update_from_ho_prep_info(upd_req.ho_prep_info)) {
+      if (not new_ue_caps.update_from_ho_prep_info(upd_req.ho_prep_info)) {
         resp.procedure_error = make_unexpected(std::string{"Invalid handover capability container"});
         return resp;
       }
     }
   }
 
-  // Update measGaps based on the UE measConfig, location measurements and supportedGapPatterns UE capabilities.
-  const ue_capability_summary* ue_caps_summary =
-      u.ue_cap_manager.summary().has_value() ? &*u.ue_cap_manager.summary() : nullptr;
+  // >> RedCap admission, with a single serving cell once the update is applied.
+  const ue_capability_summary* ue_caps_summary = new_ue_caps.summary().has_value() ? &*new_ue_caps.summary() : nullptr;
   if (ue_caps_summary != nullptr and ue_caps_summary->is_redcap) {
-    if (not supports_redcap_admission(cell_cfg_list[pcell_idx]) or ue_mcg.cell_group.cells.size() != 1) {
+    const bool keeps_scells =
+        std::any_of(ue_mcg.cell_group.cells.begin(), ue_mcg.cell_group.cells.end(), [&upd_req](const auto& cell) {
+          return cell.first != SERVING_PCELL_IDX and
+                 std::find(upd_req.scells_to_rem.begin(), upd_req.scells_to_rem.end(), cell.first) ==
+                     upd_req.scells_to_rem.end();
+        });
+    if (not supports_redcap_admission(cell_cfg_list[pcell_idx]) or keeps_scells or
+        not upd_req.scells_to_setup.empty()) {
       resp.procedure_error = make_unexpected(std::string{"Unsupported RedCap cell configuration"});
       return resp;
     }
@@ -388,9 +360,84 @@ du_ran_resource_manager_impl::update_context(du_ue_index_t                      
       return resp;
     }
   }
+
+  // > Allocate the PCell resources before any other resource changes. A UE creation that moves the PCell releases the
+  // old PCell first, and its failure deletes the UE.
+  bool pcell_newly_allocated = false;
+  if (pcell_changed) {
+    move_ue_ctxt_count(u, pcell_idx);
+    deallocate_cell_resources(ue_index, SERVING_PCELL_IDX);
+  }
+  if (not ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX)) {
+    const error_type<std::string> outcome = allocate_cell_resources(ue_index, pcell_idx, SERVING_PCELL_IDX);
+    if (not outcome.has_value()) {
+      resp.procedure_error = outcome;
+      return resp;
+    }
+    pcell_newly_allocated = true;
+  }
+
+  // > Allocate the Configured Grant resources of a UE that gets its first DRB, before the bearers change. DRBs restored
+  // by a reestablishment count too. A DRB setup that fails later leaves the UE without DRBs, and the CG is then
+  // released below.
+  bool cg_newly_allocated = false;
+  if (ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX) and
+      not ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value()) {
+    auto keeps_drb = [&upd_req](const du_ue_drb_config& drb) {
+      return std::find(upd_req.drbs_to_rem.begin(), upd_req.drbs_to_rem.end(), drb.drb_id) == upd_req.drbs_to_rem.end();
+    };
+    const bool keeps_drbs =
+        std::any_of(ue_mcg.drbs.begin(), ue_mcg.drbs.end(), keeps_drb) or
+        (reestablished_context != nullptr and
+         std::any_of(reestablished_context->drbs.begin(), reestablished_context->drbs.end(), keeps_drb));
+    if (keeps_drbs or not upd_req.drbs_to_setup.empty()) {
+      // NOTE: build_ue_cg_config returns true if allocation is successful or if the Configured grant resource
+      // allocation was not requested (i.e., not set in by the user).
+      if (not cg_res_mng->build_ue_cg_config(ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX))) {
+        if (pcell_newly_allocated) {
+          deallocate_cell_resources(ue_index, SERVING_PCELL_IDX);
+        }
+        resp.procedure_error =
+            make_unexpected(fmt::format("Unable to allocate CG resources for ue={} at cell={}", ue_index, pcell_idx));
+        return resp;
+      }
+      cg_newly_allocated = ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value();
+    }
+  }
+
+  // > Update measGaps based on the UE measConfig, location measurements and supportedGapPatterns UE capabilities. The
+  // gap only depends on the PCell, so a failure undoes only the PCell and CG allocations above.
   if (not meas_cfg_mng.update(ue_mcg, upd_req.meas_cfg, upd_req.location_meas_info, ue_caps_summary)) {
+    if (cg_newly_allocated) {
+      cg_res_mng->reset_ue_cg_config(ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX));
+    }
+    if (pcell_newly_allocated) {
+      deallocate_cell_resources(ue_index, SERVING_PCELL_IDX);
+    }
     resp.procedure_error = make_unexpected(std::string{"Unable to configure a measurement gap for the PRS"});
     return resp;
+  }
+
+  // > Release the resources of the SCells that are removed or that changed cell, and allocate the new SCells. An SCell
+  // that cannot be allocated is reported as failed, without failing the update.
+  for (serv_cell_index_t scell_idx : upd_req.scells_to_rem) {
+    deallocate_cell_resources(ue_index, scell_idx);
+  }
+  for (const f1ap_scell_to_setup& scell : upd_req.scells_to_setup) {
+    if (ue_mcg.cell_group.cells.contains(scell.serv_cell_index) and
+        ue_mcg.cell_group.cells.at(scell.serv_cell_index).serv_cell_cfg.cell_index != scell.cell_index) {
+      deallocate_cell_resources(ue_index, scell.serv_cell_index);
+    }
+  }
+  for (const f1ap_scell_to_setup& sc : upd_req.scells_to_setup) {
+    if (not allocate_cell_resources(ue_index, sc.cell_index, sc.serv_cell_index).has_value()) {
+      resp.failed_scells.push_back(sc.serv_cell_index);
+    }
+  }
+
+  // > Store the decoded UE NR capabilities.
+  if (new_ue_caps.summary().has_value()) {
+    u.ue_cap_manager.update(*new_ue_caps.summary());
   }
 
   if (u.ue_cap_manager.summary().has_value()) {
@@ -418,43 +465,13 @@ du_ran_resource_manager_impl::update_context(du_ue_index_t                      
   resp.failed_drbs.insert(
       resp.failed_drbs.end(), bearer_resp.drbs_failed_to_mod.begin(), bearer_resp.drbs_failed_to_mod.end());
 
-  // > Allocate or deallocate Configured Grant resources based on DRB presence.
-  if (ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX)) {
-    const bool has_drbs      = not ue_mcg.drbs.empty();
-    const bool cg_was_active = ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value();
-    if (has_drbs and not cg_was_active) {
-      // NOTE: cg_res_mng.build_ue_cg_config returns true if allocation is successful or if the Configured grant
-      // resource allocation was not requested (i.e., not set in by the user).
-      if (not cg_res_mng->build_ue_cg_config(ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX))) {
-        // NOTE: This is ONLY IF CG allocation was requested and failed.
-        // Deallocate previously allocated resources on PCell.
-        if (pcell_newly_allocated) {
-          deallocate_cell_resources(ue_index, SERVING_PCELL_IDX);
-        }
-        // Deallocate previously allocated resources on SCells (that didn't fail).
-        for (const f1ap_scell_to_setup& sc : upd_req.scells_to_setup) {
-          if (std::find(resp.failed_scells.begin(), resp.failed_scells.end(), sc.serv_cell_index) ==
-              resp.failed_scells.end()) {
-            deallocate_cell_resources(ue_index, sc.serv_cell_index);
-          }
-        }
-        resp.procedure_error =
-            make_unexpected(fmt::format("Unable to allocate CG resources for ue={} at cell={}", ue_index, pcell_idx));
-      }
-      // After this point, allocation succeeded (either CG resources were allocated or allocation was skipped due to CG
-      // config not requested).
-      else if (ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value()) {
-        // CG was actually allocated; if CG was not requested, the DU res. manager does not enter this else-if block.
-        resp.cs_rnti_requested = true;
-      }
-      // NOTE: no-op for case with CG config not requested.
-    }
-    // The UE keeps its CG config, so it keeps needing its CS-RNTI; otherwise the MAC would release it.
-    else if (has_drbs and cg_was_active) {
+  // > The CG resources were allocated above. A UE with a CG config needs its CS-RNTI, otherwise the MAC would release
+  // it, and a UE left without DRBs returns its CG resources.
+  if (ue_mcg.cell_group.cells.contains(SERVING_PCELL_IDX) and
+      ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value()) {
+    if (not ue_mcg.drbs.empty()) {
       resp.cs_rnti_requested = true;
-    }
-    // Remove old CG config when DRBs are removed.
-    else if (not has_drbs and cg_was_active) {
+    } else {
       cg_res_mng->reset_ue_cg_config(ue_mcg.cell_group.cells.at(SERVING_PCELL_IDX));
     }
   }

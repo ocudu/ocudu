@@ -192,8 +192,8 @@ void f1ap_du_impl::handle_ue_context_setup_request(const asn1::f1ap::ue_context_
 
   // Schedule UE Context Setup Procedure.
   du_mng.get_ue_handler(du_ue_index)
-      .schedule_async_task(
-          launch_async<f1ap_du_ue_context_setup_procedure>(msg, ues, du_mng, du_ue_index, ctxt, *tx_pdu_notifier));
+      .schedule_async_task(launch_async<f1ap_du_ue_context_setup_procedure>(
+          msg, ues, du_mng, du_ue_index, ctxt, *tx_pdu_notifier, *this));
 }
 
 void f1ap_du_impl::handle_ue_context_release_command(const asn1::f1ap::ue_context_release_cmd_s& msg)
@@ -238,7 +238,7 @@ void f1ap_du_impl::handle_ue_context_modification_request(const asn1::f1ap::ue_c
   }
 
   du_mng.get_ue_handler(ue->context.ue_index)
-      .schedule_async_task(launch_async<f1ap_du_ue_context_modification_procedure>(msg, *ue, ctxt));
+      .schedule_async_task(launch_async<f1ap_du_ue_context_modification_procedure>(msg, *ue, ctxt, *this));
 }
 
 void f1ap_du_impl::handle_dl_rrc_message_transfer(const asn1::f1ap::dl_rrc_msg_transfer_s& msg)
@@ -352,6 +352,8 @@ void f1ap_du_impl::handle_ue_context_release_request(const f1ap_ue_context_relea
     rel_req->cause.set_radio_network().value =
         (request.cause == cause_type::rlf_rlc ? cause_radio_network_opts::rl_fail_rlc
                                               : cause_radio_network_opts::rl_fail_others);
+  } else if (request.cause == cause_type::ue_config_failure) {
+    rel_req->cause.set_radio_network().value = cause_radio_network_opts::unspecified;
   } else {
     rel_req->cause.set_radio_network().value = cause_radio_network_opts::cell_not_available;
   }

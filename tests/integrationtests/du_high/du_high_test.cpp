@@ -1010,9 +1010,12 @@ TEST_F(du_high_invalid_cg_tester, when_scheduler_rejects_the_cg_config_then_ue_c
   this->du_hi->get_f1ap_pdu_handler().handle_message(msg);
 
   // The scheduler rejects the UE reconfiguration, so the DU must report a failure rather than a DRB it never schedules.
-  ASSERT_TRUE(run_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); }));
-  const f1ap_message& resp = cu_notifier.f1ap_ul_msgs.rbegin()->second;
+  // The DU bearers were already changed, so the DU then requests the UE release (TS 38.473 section 8.3.2).
+  ASSERT_TRUE(run_until([this]() { return cu_notifier.f1ap_ul_msgs.size() >= 2; }));
+  const f1ap_message& resp = cu_notifier.f1ap_ul_msgs.begin()->second;
   ASSERT_EQ(resp.pdu.type().value, asn1::f1ap::f1ap_pdu_c::types_opts::unsuccessful_outcome);
   ASSERT_EQ(resp.pdu.unsuccessful_outcome().value.type().value,
             asn1::f1ap::f1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::ue_context_setup_fail);
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(std::next(cu_notifier.f1ap_ul_msgs.begin())->second,
+                                                                *u.du_ue_id));
 }

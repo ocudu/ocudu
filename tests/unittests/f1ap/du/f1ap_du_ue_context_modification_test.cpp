@@ -105,6 +105,44 @@ TEST_F(f1ap_du_ue_context_modification_test, invalid_sp_cell_plmn_returns_modifi
   EXPECT_EQ(cause.radio_network().value, cause_radio_network_opts::cell_not_available);
 }
 
+TEST_F(f1ap_du_ue_context_modification_test, when_partly_applied_update_fails_then_release_is_requested_after_failure)
+{
+  f1ap_message msg =
+      test_helpers::generate_ue_context_modification_request(gnb_du_ue_f1ap_id_t{0}, gnb_cu_ue_f1ap_id_t{0});
+  f1ap_du_cfg_handler.next_ue_context_update_response.result              = false;
+  f1ap_du_cfg_handler.next_ue_context_update_response.ue_release_required = true;
+  f1c_gw.clear_tx_pdus();
+
+  f1ap->handle_message(msg);
+
+  // The failure goes first, so the CU-CP closes the modification before it handles the release request.
+  std::optional<f1ap_message> fail = f1c_gw.pop_tx_pdu();
+  ASSERT_TRUE(fail.has_value());
+  ASSERT_EQ(fail->pdu.type().value, f1ap_pdu_c::types_opts::unsuccessful_outcome);
+  EXPECT_EQ(fail->pdu.unsuccessful_outcome().value.type().value,
+            f1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::ue_context_mod_fail);
+  std::optional<f1ap_message> rel_req = f1c_gw.pop_tx_pdu();
+  ASSERT_TRUE(rel_req.has_value());
+  ASSERT_EQ(rel_req->pdu.type().value, f1ap_pdu_c::types_opts::init_msg);
+  ASSERT_EQ(rel_req->pdu.init_msg().value.type().value,
+            f1ap_elem_procs_o::init_msg_c::types_opts::ue_context_release_request);
+  EXPECT_EQ(rel_req->pdu.init_msg().value.ue_context_release_request()->cause.radio_network().value,
+            asn1::f1ap::cause_radio_network_opts::unspecified);
+}
+
+TEST_F(f1ap_du_ue_context_modification_test, when_update_fails_without_changes_then_no_release_is_requested)
+{
+  f1ap_message msg =
+      test_helpers::generate_ue_context_modification_request(gnb_du_ue_f1ap_id_t{0}, gnb_cu_ue_f1ap_id_t{0});
+  f1ap_du_cfg_handler.next_ue_context_update_response.result = false;
+  f1c_gw.clear_tx_pdus();
+
+  f1ap->handle_message(msg);
+
+  ASSERT_TRUE(f1c_gw.pop_tx_pdu().has_value());
+  EXPECT_FALSE(f1c_gw.pop_tx_pdu().has_value());
+}
+
 TEST_F(f1ap_du_ue_context_modification_test, when_f1ap_receives_request_then_f1ap_notifies_du_of_ue_context_update)
 {
   start_procedure({drb_id_t::drb1});

@@ -51,8 +51,9 @@ void ue_configuration_procedure::operator()(coro_context<async_task<f1ap_ue_cont
     CORO_EARLY_RETURN(request.gnb_du_cfg_query ? make_ue_config_query_response() : make_empty_ue_config_response());
   }
 
-  if (not handle_conditional_mobility_request()) {
-    proc_logger.log_proc_failure("Failed to process conditional mobility information");
+  // > A failure reported to the CU means that none of the requested modifications was performed (TS 38.473 section
+  // 8.3.4.3), so the request is checked before the UE is changed.
+  if (not validate_request()) {
     CORO_EARLY_RETURN(make_ue_config_failure());
   }
 
@@ -60,9 +61,14 @@ void ue_configuration_procedure::operator()(coro_context<async_task<f1ap_ue_cont
   ue_res_cfg_resp = ue->resources.update(
       ue->pcell_index, request, ue->reestablished_cfg_pending.get(), ue->reestablished_ue_caps_summary.get());
   if (ue_res_cfg_resp.failed()) {
-    proc_logger.log_proc_failure("Failed to allocate DU UE resources");
+    proc_logger.log_proc_failure("Failed to allocate DU UE resources. Cause: {}",
+                                 ue_res_cfg_resp.procedure_error.error());
     CORO_EARLY_RETURN(make_ue_config_failure());
   }
+
+  // > The CHO state changes only once the resource update, the last step that can fail without releasing the UE,
+  // succeeded.
+  handle_conditional_mobility_request();
 
   // > Stop traffic in the DRBs that need to be removed.
   CORO_AWAIT(stop_drbs_to_rem());
@@ -86,9 +92,15 @@ void ue_configuration_procedure::operator()(coro_context<async_task<f1ap_ue_cont
   // > Destroy old DU UE bearers that are now detached from remaining layers.
   clear_old_ue_context();
 
+  if (not mac_res.result) {
+    proc_logger.log_proc_failure("Failed to reconfigure the UE in the MAC");
+    // The UE bearers no longer match the configuration the UE has, so the UE context is released.
+    CORO_EARLY_RETURN(make_ue_config_failure(/*ue_release_required=*/true));
+  }
+
   proc_logger.log_proc_completed();
 
-  CORO_RETURN(mac_res.result ? make_ue_config_response() : make_ue_config_failure());
+  CORO_RETURN(make_ue_config_response());
 }
 
 async_task<void> ue_configuration_procedure::stop_drbs_to_rem()
@@ -401,35 +413,11 @@ f1ap_ue_context_update_response ue_configuration_procedure::make_ue_config_respo
 
   // Include RRC ReconfigWithSync if HandoverPreparationInformation is included.
   if (not request.ho_prep_info.empty()) {
-    if (not request.spcell_id.has_value()) {
-      proc_logger.log_proc_failure("Failed to handle HandoverPreparation IE. Cause: No Spcell ID provided");
-      return make_ue_config_failure();
-    }
-    auto target_cell_idx = cell_mng.get_cell_index(*request.spcell_id);
-    if (target_cell_idx == INVALID_DU_CELL_INDEX) {
-      proc_logger.log_proc_failure("Failed to handle HandoverPreparation IE. Cause: No Spcell ID {}:{} found",
-                                   request.spcell_id->plmn_id,
-                                   request.spcell_id->nci);
-      return make_ue_config_failure();
-    }
-
-    // Parse HandoverPreparationInformation.
-    asn1::rrc_nr::ho_prep_info_s ho_prep_info;
-    {
-      asn1::cbit_ref      bref{request.ho_prep_info};
-      asn1::OCUDUASN_CODE code = asn1::unpack(ho_prep_info, bref);
-      if (code != asn1::OCUDUASN_SUCCESS) {
-        proc_logger.log_proc_failure("Failed to unpack HandoverPreparation IE");
-        return make_ue_config_failure();
-      }
-    }
-    const du_cell_config& target_cell_cfg               = cell_mng.get_cell_cfg(target_cell_idx);
-    asn1_cell_group.sp_cell_cfg.recfg_with_sync_present = calculate_reconfig_with_sync_diff(
-        asn1_cell_group.sp_cell_cfg.recfg_with_sync, target_cell_cfg, ue->resources.value(), ho_prep_info, ue->rnti);
-    if (not asn1_cell_group.sp_cell_cfg.recfg_with_sync_present) {
-      proc_logger.log_proc_failure("Failed to calculate ReconfigWithSync");
-      return make_ue_config_failure();
-    }
+    // validate_request() checked the target cell.
+    const du_cell_config& target_cell_cfg = cell_mng.get_cell_cfg(cell_mng.get_cell_index(*request.spcell_id));
+    asn1_cell_group.sp_cell_cfg.recfg_with_sync_present = true;
+    calculate_reconfig_with_sync_diff(
+        asn1_cell_group.sp_cell_cfg.recfg_with_sync, target_cell_cfg, ue->resources.value(), ue->rnti);
     // Set the RLC bearers to reestablish for HO. With full configuration, the UE releases its RLC bearers and needs
     // their complete configuration (TS 38.331 section 5.3.5.11).
     if (not resp.full_config_present) {
@@ -512,10 +500,11 @@ f1ap_ue_context_update_response ue_configuration_procedure::make_ue_config_query
   return resp;
 }
 
-f1ap_ue_context_update_response ue_configuration_procedure::make_ue_config_failure()
+f1ap_ue_context_update_response ue_configuration_procedure::make_ue_config_failure(bool ue_release_required)
 {
   f1ap_ue_context_update_response resp;
-  resp.result = false;
+  resp.result              = false;
+  resp.ue_release_required = ue_release_required;
   return resp;
 }
 
@@ -549,15 +538,35 @@ bool ue_configuration_procedure::changed_detected() const
          !request.ue_cap_rat_list.empty() || !request.meas_cfg.empty() || !request.location_meas_info.empty();
 }
 
-bool ue_configuration_procedure::handle_conditional_mobility_request()
+bool ue_configuration_procedure::validate_request()
 {
-  const bool inter_du_cho_present = request.cho_trigger.has_value();
-  if (!inter_du_cho_present) {
+  if (request.ho_prep_info.empty()) {
     return true;
   }
-
-  ue->cond_mobility.set_success_access_required();
+  if (not request.spcell_id.has_value()) {
+    proc_logger.log_proc_failure("Failed to handle HandoverPreparation IE. Cause: No Spcell ID provided");
+    return false;
+  }
+  if (cell_mng.get_cell_index(*request.spcell_id) == INVALID_DU_CELL_INDEX) {
+    proc_logger.log_proc_failure("Failed to handle HandoverPreparation IE. Cause: No Spcell ID {}:{} found",
+                                 request.spcell_id->plmn_id,
+                                 request.spcell_id->nci);
+    return false;
+  }
+  asn1::rrc_nr::ho_prep_info_s ho_prep_info;
+  asn1::cbit_ref               bref{request.ho_prep_info};
+  if (asn1::unpack(ho_prep_info, bref) != asn1::OCUDUASN_SUCCESS) {
+    proc_logger.log_proc_failure("Failed to unpack HandoverPreparation IE");
+    return false;
+  }
   return true;
+}
+
+void ue_configuration_procedure::handle_conditional_mobility_request()
+{
+  if (request.cho_trigger.has_value()) {
+    ue->cond_mobility.set_success_access_required();
+  }
 }
 
 void ue_configuration_procedure::handle_rrc_reconfiguration_complete_ind()

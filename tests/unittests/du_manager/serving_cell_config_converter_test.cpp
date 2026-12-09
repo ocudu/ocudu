@@ -1566,11 +1566,8 @@ TEST(serving_cell_config_converter_test, handover_to_an_ntn_cell_carries_the_ntn
   target_cell.ran.ntn_params->ntn_cfg.k_mac                 = std::chrono::milliseconds{4};
 
   asn1::rrc_nr::recfg_with_sync_s recfg_with_sync;
-  ASSERT_TRUE(odu::calculate_reconfig_with_sync_diff(recfg_with_sync,
-                                                     target_cell,
-                                                     make_initial_du_ue_resource_config(),
-                                                     asn1::rrc_nr::ho_prep_info_s{},
-                                                     to_rnti(0x4601)));
+  odu::calculate_reconfig_with_sync_diff(
+      recfg_with_sync, target_cell, make_initial_du_ue_resource_config(), to_rnti(0x4601));
 
   // TS 38.331, ServingCellConfigCommon: the UE learns the NTN-Config of the target cell from the handover command,
   // since it cannot read SIB19 of the target cell before accessing it.
@@ -1589,11 +1586,8 @@ TEST(serving_cell_config_converter_test, handover_to_a_terrestrial_cell_carries_
   const odu::du_cell_config target_cell = config_helpers::make_default_du_cell_config();
 
   asn1::rrc_nr::recfg_with_sync_s recfg_with_sync;
-  ASSERT_TRUE(odu::calculate_reconfig_with_sync_diff(recfg_with_sync,
-                                                     target_cell,
-                                                     make_initial_du_ue_resource_config(),
-                                                     asn1::rrc_nr::ho_prep_info_s{},
-                                                     to_rnti(0x4601)));
+  odu::calculate_reconfig_with_sync_diff(
+      recfg_with_sync, target_cell, make_initial_du_ue_resource_config(), to_rnti(0x4601));
 
   ASSERT_TRUE(recfg_with_sync.sp_cell_cfg_common_present);
   ASSERT_FALSE(recfg_with_sync.sp_cell_cfg_common.ntn_cfg_r17.is_present());

@@ -711,3 +711,77 @@ TEST_F(ue_config_tester, when_meas_cfg_present_without_drbs_then_procedure_is_no
   ASSERT_TRUE(proc.ready());
   ASSERT_TRUE(proc.get().result);
 }
+
+TEST_F(ue_config_tester, when_handover_target_cell_is_unknown_then_ue_is_left_unchanged)
+{
+  f1ap_ue_context_update_request req =
+      create_f1ap_ue_context_update_request(test_ue->ue_index, {srb_id_t::srb2}, {drb_id_t::drb1});
+  req.spcell_id      = this->params.ran.cells[0].nr_cgi;
+  req.spcell_id->nci = nr_cell_identity::create(req.spcell_id->nci.value() + 1).value();
+  req.ho_prep_info   = test_helpers::create_ho_prep_info();
+  start_procedure(req);
+
+  // A failure means that none of the requested modifications was performed (TS 38.473 section 8.3.4.3).
+  ASSERT_TRUE(proc.ready());
+  ASSERT_FALSE(proc.get().result);
+  ASSERT_FALSE(this->mac.last_ue_reconf_msg.has_value());
+  ASSERT_FALSE(this->f1ap.last_ue_config.has_value());
+  ASSERT_TRUE(test_ue->bearers.drbs().empty());
+  ASSERT_FALSE(this->f1ap.last_ue_release_req.has_value());
+}
+
+TEST_F(ue_config_tester, when_resource_update_fails_then_ue_is_not_released)
+{
+  this->cell_res_alloc.next_config_resp.procedure_error = make_unexpected(std::string{"test"});
+  f1ap_ue_context_update_request req =
+      create_f1ap_ue_context_update_request(test_ue->ue_index, {srb_id_t::srb2}, {drb_id_t::drb1});
+  start_procedure(req);
+
+  ASSERT_TRUE(proc.ready());
+  ASSERT_FALSE(proc.get().result);
+  ASSERT_FALSE(this->mac.last_ue_reconf_msg.has_value());
+  ASSERT_FALSE(proc.get().ue_release_required);
+  ASSERT_FALSE(this->f1ap.last_ue_release_req.has_value());
+}
+
+TEST_F(ue_config_tester, when_mac_fails_to_reconfigure_ue_then_ue_release_is_required)
+{
+  f1ap_ue_context_update_request req =
+      create_f1ap_ue_context_update_request(test_ue->ue_index, {srb_id_t::srb2}, {drb_id_t::drb1});
+  start_procedure(req);
+  ASSERT_TRUE(this->mac.last_ue_reconf_msg.has_value());
+  ASSERT_FALSE(proc.ready());
+
+  mac_finishes_ue_config(test_ue->ue_index, false);
+
+  // The bearers already changed, so the F1AP requests the UE release once it has sent the failure.
+  ASSERT_TRUE(proc.ready());
+  ASSERT_FALSE(proc.get().result);
+  ASSERT_TRUE(proc.get().ue_release_required);
+  ASSERT_FALSE(this->f1ap.last_ue_release_req.has_value());
+}
+
+TEST_F(ue_config_tester, when_cho_request_fails_then_access_success_is_not_required)
+{
+  this->cell_res_alloc.next_config_resp.procedure_error = make_unexpected(std::string{"test"});
+  f1ap_ue_context_update_request req = create_f1ap_ue_context_update_request(test_ue->ue_index, {}, {drb_id_t::drb1});
+  req.cho_trigger                    = f1ap_cho_trigger::cho_initiation;
+  start_procedure(req);
+
+  // A failure means that none of the requested modifications was performed (TS 38.473 section 8.3.4.3).
+  ASSERT_TRUE(proc.ready());
+  ASSERT_FALSE(proc.get().result);
+  ASSERT_FALSE(test_ue->cond_mobility.is_success_access_required());
+}
+
+TEST_F(ue_config_tester, when_cho_request_succeeds_then_access_success_is_required)
+{
+  f1ap_ue_context_update_request req = create_f1ap_ue_context_update_request(test_ue->ue_index, {}, {drb_id_t::drb1});
+  req.cho_trigger                    = f1ap_cho_trigger::cho_initiation;
+  start_procedure(req);
+  mac_finishes_ue_config(test_ue->ue_index, true);
+
+  ASSERT_TRUE(proc.ready());
+  ASSERT_TRUE(proc.get().result);
+  ASSERT_TRUE(test_ue->cond_mobility.is_success_access_required());
+}

@@ -3545,11 +3545,10 @@ static ssb_mtc_s make_ssb_mtc(const du_cell_config& du_cell_cfg)
   return ret;
 }
 
-bool ocudu::odu::calculate_reconfig_with_sync_diff(asn1::rrc_nr::recfg_with_sync_s&    out,
-                                                   const du_cell_config&               du_cell_cfg,
-                                                   const du_ue_resource_config&        dest,
-                                                   const asn1::rrc_nr::ho_prep_info_s& ho_prep_info,
-                                                   rnti_t                              rnti)
+void ocudu::odu::calculate_reconfig_with_sync_diff(asn1::rrc_nr::recfg_with_sync_s& out,
+                                                   const du_cell_config&            du_cell_cfg,
+                                                   const du_ue_resource_config&     dest,
+                                                   rnti_t                           rnti)
 {
   out.sp_cell_cfg_common_present = true;
 
@@ -3659,8 +3658,6 @@ bool ocudu::odu::calculate_reconfig_with_sync_diff(asn1::rrc_nr::recfg_with_sync
     *ntn_cfg_r17      = make_asn1_rrc_cell_ntn_cfg(ntn.ntn_cfg);
   }
   // TODO
-
-  return true;
 }
 
 static gap_cfg_s make_gap_cfg(const meas_gap_config& cfg)

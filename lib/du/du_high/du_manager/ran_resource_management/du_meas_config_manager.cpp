@@ -271,6 +271,8 @@ bool du_meas_config_manager::update(du_ue_resource_config&       ue_cfg,
 {
   const supported_meas_gap_patterns supported_patterns =
       ue_caps != nullptr ? ue_caps->supported_meas_gaps : supported_meas_gap_patterns{};
+  // A failed update leaves the UE configuration unchanged.
+  const std::optional<meas_gap_config> prev_ssb_meas_gap = ue_cfg.ssb_meas_gap;
 
   if (not meas_cfg.empty()) {
     update_ssb_meas_gap(ue_cfg, meas_cfg, supported_patterns);
@@ -284,7 +286,11 @@ bool du_meas_config_manager::update(du_ue_resource_config&       ue_cfg,
   if (location_meas_info.empty()) {
     return true;
   }
-  return update_location_meas(ue_cfg, location_meas_info, supported_patterns);
+  if (not update_location_meas(ue_cfg, location_meas_info, supported_patterns)) {
+    ue_cfg.ssb_meas_gap = prev_ssb_meas_gap;
+    return false;
+  }
+  return true;
 }
 
 void du_meas_config_manager::update_ssb_meas_gap(du_ue_resource_config&             ue_cfg,

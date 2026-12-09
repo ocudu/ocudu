@@ -102,11 +102,14 @@ struct f1ap_ue_context_update_response {
   byte_buffer          cell_group_cfg;
   byte_buffer          meas_gap_cfg;
   bool                 full_config_present = false;
+  /// Set when the update failed after the UE configuration was partly applied. The gNB-DU then requests the UE release
+  /// with a UE Context Release Request (TS 38.473 section 8.3.2) once the failure is sent.
+  bool ue_release_required = false;
 };
 
 /// \brief Request Command for F1AP UE CONTEXT Release Request.
 struct f1ap_ue_context_release_request {
-  enum class cause_type { rlf_mac, rlf_rlc, other };
+  enum class cause_type : uint8_t { rlf_mac, rlf_rlc, ue_config_failure, other };
 
   du_ue_index_t ue_index;
   cause_type    cause;

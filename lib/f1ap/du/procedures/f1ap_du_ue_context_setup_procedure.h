@@ -8,6 +8,7 @@
 #include "../f1ap_du_context.h"
 #include "../ue_context/f1ap_du_ue.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
+#include "ocudu/f1ap/du/f1ap_du.h"
 
 namespace ocudu::odu {
 
@@ -23,7 +24,8 @@ public:
                                      f1ap_du_configurator&                         du_mng_,
                                      du_ue_index_t                                 ue_index_,
                                      const f1ap_du_context&                        ctxt_,
-                                     f1ap_message_notifier&                        tx_pdu_notifier_);
+                                     f1ap_message_notifier&                        tx_pdu_notifier_,
+                                     f1ap_ue_context_manager&                      f1ap_ue_ctxt_mng_);
 
   /// Validates the SpCell and establishes the UE context while the CU-CP association remains valid.
   void operator()(coro_context<async_task<void>>& ctx);
@@ -60,6 +62,7 @@ private:
   f1ap_du_ue_manager&                          ue_mng;
   f1ap_du_configurator&                        du_mng;
   f1ap_message_notifier&                       tx_pdu_notifier;
+  f1ap_ue_context_manager&                     f1ap_ue_ctxt_mng;
   const du_ue_index_t                          ue_index;
   ocudulog::basic_logger&                      logger;
 

@@ -45,11 +45,13 @@ f1ap_du_ue_context_setup_procedure::f1ap_du_ue_context_setup_procedure(
     f1ap_du_configurator&                         du_mng_,
     du_ue_index_t                                 ue_index_,
     const f1ap_du_context&                        ctxt_,
-    f1ap_message_notifier&                        tx_pdu_notifier_) :
+    f1ap_message_notifier&                        tx_pdu_notifier_,
+    f1ap_ue_context_manager&                      f1ap_ue_ctxt_mng_) :
   msg(msg_),
   ue_mng(ue_mng_),
   du_mng(du_mng_),
   tx_pdu_notifier(tx_pdu_notifier_),
+  f1ap_ue_ctxt_mng(f1ap_ue_ctxt_mng_),
   ue_index(ue_index_),
   logger(ocudulog::fetch_basic_logger("DU-F1")),
   du_ctxt(ctxt_),
@@ -205,6 +207,12 @@ async_task<void> f1ap_du_ue_context_setup_procedure::handle_procedure_failure()
   send_ue_context_setup_failure();
 
   if (not du_ue_create_response.has_value() or not du_ue_create_response->result) {
+    if (du_ue_cfg_response.ue_release_required) {
+      // The existing UE was partly reconfigured, so the gNB-DU requests its release (UE Context Release Request,
+      // TS 38.473 section 8.3.2).
+      f1ap_ue_ctxt_mng.handle_ue_context_release_request(
+          f1ap_ue_context_release_request{ue_index, f1ap_ue_context_release_request::cause_type::ue_config_failure});
+    }
     return launch_no_op_task();
   }
 

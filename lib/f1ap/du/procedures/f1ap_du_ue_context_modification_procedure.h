@@ -8,6 +8,7 @@
 #include "../ue_context/f1ap_du_ue.h"
 #include "ocudu/asn1/f1ap/f1ap.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
+#include "ocudu/f1ap/du/f1ap_du.h"
 
 namespace ocudu {
 namespace odu {
@@ -19,7 +20,8 @@ class f1ap_du_ue_context_modification_procedure
 public:
   f1ap_du_ue_context_modification_procedure(const asn1::f1ap::ue_context_mod_request_s& msg,
                                             f1ap_du_ue&                                 ue_,
-                                            const f1ap_du_context&                      ctxt_);
+                                            const f1ap_du_context&                      ctxt_,
+                                            f1ap_ue_context_manager&                    f1ap_ue_ctxt_mng_);
 
   /// Applies a UE context modification or reports a failure when the request is invalid.
   void operator()(coro_context<async_task<void>>& ctx);
@@ -42,6 +44,7 @@ private:
   const asn1::f1ap::ue_context_mod_request_s req;
   f1ap_du_ue&                                ue;
   const f1ap_du_context&                     du_ctxt;
+  f1ap_ue_context_manager&                   f1ap_ue_ctxt_mng;
   f1ap_ue_context_update_request             du_request;
 
   f1ap_ue_context_update_response du_response;

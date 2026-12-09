@@ -31,7 +31,9 @@ public:
 
 private:
   bool changed_detected() const;
-  bool handle_conditional_mobility_request();
+  /// Checks the parts of the request that the UE resource update does not check, before any change to the UE.
+  bool validate_request();
+  void handle_conditional_mobility_request();
   // Stop activity in DRBs that need to be replaced.
   async_task<void> stop_drbs_to_rem();
   // Update DU UE bearers. This stage includes the creation/modification/removal of SRBs/DRBs, creation of RLC
@@ -46,7 +48,7 @@ private:
   f1ap_ue_context_update_response        make_ue_config_response();
   f1ap_ue_context_update_response        make_ue_config_query_response() const;
   static f1ap_ue_context_update_response make_empty_ue_config_response();
-  static f1ap_ue_context_update_response make_ue_config_failure();
+  static f1ap_ue_context_update_response make_ue_config_failure(bool ue_release_required = false);
   /// Sets reestablishRLC for the RLC bearers that the source configures, or for all RLC bearers without the source.
   static void set_rlc_bearers_to_reestablish(asn1::rrc_nr::cell_group_cfg_s&                      cell_group,
                                              const std::optional<asn1::rrc_nr::cell_group_cfg_s>& src_cell_group);

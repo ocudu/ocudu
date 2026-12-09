@@ -20,8 +20,9 @@ using namespace asn1::f1ap;
 f1ap_du_ue_context_modification_procedure::f1ap_du_ue_context_modification_procedure(
     const asn1::f1ap::ue_context_mod_request_s& msg,
     f1ap_du_ue&                                 ue_,
-    const f1ap_du_context&                      ctxt_) :
-  req(msg), ue(ue_), du_ctxt(ctxt_), logger(ocudulog::fetch_basic_logger("DU-F1"))
+    const f1ap_du_context&                      ctxt_,
+    f1ap_ue_context_manager&                    f1ap_ue_ctxt_mng_) :
+  req(msg), ue(ue_), du_ctxt(ctxt_), f1ap_ue_ctxt_mng(f1ap_ue_ctxt_mng_), logger(ocudulog::fetch_basic_logger("DU-F1"))
 {
 }
 
@@ -81,6 +82,12 @@ void f1ap_du_ue_context_modification_procedure::operator()(coro_context<async_ta
     send_ue_context_modification_response();
   } else {
     send_ue_context_modification_failure();
+    if (du_response.ue_release_required) {
+      // The UE was partly reconfigured, so the gNB-DU requests its release (UE Context Release Request, TS 38.473
+      // section 8.3.2).
+      f1ap_ue_ctxt_mng.handle_ue_context_release_request(f1ap_ue_context_release_request{
+          ue.context.ue_index, f1ap_ue_context_release_request::cause_type::ue_config_failure});
+    }
   }
 
   CORO_RETURN();

@@ -1224,6 +1224,80 @@ TEST(du_ran_resource_manager_cg_cs_rnti_test, cs_rnti_is_requested_as_long_as_th
   }
 }
 
+/// A UE that reestablishes gets its old DRBs back without a DRB setup, so it must get a CG and its CS-RNTI too.
+TEST(du_ran_resource_manager_cg_cs_rnti_test, reestablished_drbs_get_a_cg)
+{
+  for (const cg_builder_params::cg_type cg_type :
+       {cg_builder_params::cg_type::type1, cg_builder_params::cg_type::type2}) {
+    std::vector<du_cell_config> cells(1, config_helpers::make_default_du_cell_config());
+    cells[0].ran.init_bwp.cg_cfg                          = cg_builder_params{.type = cg_type};
+    std::unique_ptr<du_ran_resource_manager_impl> res_mng = make_res_mng(cells);
+
+    // The old UE context, with a DRB.
+    const du_ue_index_t old_idx = to_du_ue_index(0);
+    auto                old_res = res_mng->create_ue_resource_configurator(old_idx, to_du_cell_index(0), true);
+    ASSERT_TRUE(old_res.has_value());
+    ASSERT_FALSE(old_res->update(to_du_cell_index(0), make_drb_setup_req(old_idx, drb_id_t::drb1)).failed());
+    const du_ue_resource_config old_cfg = old_res->value();
+
+    // The new UE context restores the DRB, without any DRB to set up.
+    const du_ue_index_t new_idx = to_du_ue_index(1);
+    auto                new_res = res_mng->create_ue_resource_configurator(new_idx, to_du_cell_index(0), true);
+    ASSERT_TRUE(new_res.has_value());
+    f1ap_ue_context_update_request req;
+    req.ue_index    = new_idx;
+    const auto resp = new_res->update(to_du_cell_index(0), req, &old_cfg);
+    ASSERT_FALSE(resp.failed());
+    ASSERT_TRUE(new_res.value()->drbs.contains(drb_id_t::drb1));
+    EXPECT_TRUE(new_res.value()->cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value());
+    EXPECT_TRUE(resp.cs_rnti_requested);
+  }
+}
+
+/// When the cell has no CG resources left, the DRB setup of a UE fails before the UE is changed (TS 38.473 section
+/// 8.3.4.3), and a UE that releases its CG makes room for the next one.
+TEST(du_ran_resource_manager_cg_test, drb_setup_fails_without_changing_the_ue_when_cg_resources_run_out)
+{
+  for (const cg_builder_params::cg_type cg_type :
+       {cg_builder_params::cg_type::type1, cg_builder_params::cg_type::type2}) {
+    std::vector<du_cell_config> cells(1, config_helpers::make_default_du_cell_config());
+    cells[0].ran.init_bwp.cg_cfg = cg_builder_params{.periodicity = cg_periodicity::sl10, .type = cg_type};
+    std::unique_ptr<du_ran_resource_manager_impl> res_mng = make_res_mng(cells);
+
+    // Fill the cell with CG UEs until a DRB setup fails.
+    std::vector<ue_ran_resource_configurator> ues;
+    std::optional<size_t>                     failed_ue;
+    for (unsigned i = 0; i != 79 and not failed_ue.has_value(); ++i) {
+      const du_ue_index_t ue_idx = to_du_ue_index(i);
+      auto                result = res_mng->create_ue_resource_configurator(ue_idx, to_du_cell_index(0), true);
+      ASSERT_TRUE(result.has_value());
+      ues.push_back(std::move(result.value()));
+      const auto resp = ues.back().update(to_du_cell_index(0), make_drb_setup_req(ue_idx, drb_id_t::drb1));
+      if (resp.failed()) {
+        failed_ue = ues.size() - 1;
+      }
+    }
+    ASSERT_TRUE(failed_ue.has_value()) << "the cell never ran out of CG resources";
+    ASSERT_GT(*failed_ue, 0U);
+
+    // The UE whose DRB setup failed is left unchanged.
+    ue_ran_resource_configurator& ue_res = ues[*failed_ue];
+    EXPECT_TRUE(ue_res->drbs.empty());
+    EXPECT_FALSE(ue_res->cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value());
+
+    // Releasing the DRB of the first UE returns its CG resources, so the DRB setup now succeeds.
+    f1ap_ue_context_update_request rem_req;
+    rem_req.ue_index    = to_du_ue_index(0);
+    rem_req.drbs_to_rem = {drb_id_t::drb1};
+    ASSERT_FALSE(ues[0].update(to_du_cell_index(0), rem_req).failed());
+    const auto resp =
+        ue_res.update(to_du_cell_index(0), make_drb_setup_req(to_du_ue_index(*failed_ue), drb_id_t::drb1));
+    ASSERT_FALSE(resp.failed());
+    EXPECT_TRUE(ue_res->cell_group.cells.at(SERVING_PCELL_IDX).rrm.cg.has_value());
+    EXPECT_TRUE(resp.cs_rnti_requested);
+  }
+}
+
 TEST_P(du_ran_resource_manager_tester, redcap_rlc_policy_uses_rlc_capability_and_preserves_cu_pdcp_selection)
 {
   cell_cfg_list[0].redcap.enabled = true;
@@ -1268,6 +1342,31 @@ TEST_P(du_ran_resource_manager_tester, redcap_admission_rejects_disabled_and_bar
     ue_capability_summary caps;
     caps.is_redcap = true;
     EXPECT_TRUE(ue->update(to_du_cell_index(0), srb1_creation_req(index), nullptr, &caps).failed());
+  }
+}
+
+TEST_P(du_ran_resource_manager_tester, redcap_admission_accepts_scell_removal_and_rejects_kept_scell)
+{
+  cell_cfg_list[0].redcap.enabled = true;
+  for (bool remove_scell : {false, true}) {
+    const auto index = to_du_ue_index(remove_scell ? 1 : 0);
+    auto*      ue    = create_ue(index);
+    ASSERT_NE(ue, nullptr);
+    auto scell_req = srb1_creation_req(index);
+    scell_req.scells_to_setup.push_back(f1ap_scell_to_setup{to_serv_cell_index(1), to_du_cell_index(0)});
+    ASSERT_FALSE(ue->update(to_du_cell_index(0), scell_req).failed());
+    ASSERT_EQ(ue->value().cell_group.cells.size(), 2);
+
+    // The RedCap capabilities arrive with or without the removal of the SCell.
+    ue_capability_summary caps;
+    caps.is_redcap = true;
+    f1ap_ue_context_update_request caps_req;
+    caps_req.ue_index = index;
+    if (remove_scell) {
+      caps_req.scells_to_rem.push_back(to_serv_cell_index(1));
+    }
+    EXPECT_EQ(ue->update(to_du_cell_index(0), caps_req, nullptr, &caps).failed(), not remove_scell);
+    EXPECT_EQ(ue->value().cell_group.cells.size(), remove_scell ? 1 : 2);
   }
 }
 
@@ -1381,4 +1480,21 @@ TEST_P(du_ran_resource_manager_tester, when_redcap_capabilities_arrive_on_two_an
   ue_capability_summary capabilities;
   capabilities.is_redcap = true;
   EXPECT_FALSE(ue->update(to_du_cell_index(0), srb1_creation_req(index), nullptr, &capabilities).failed());
+}
+
+TEST_P(du_ran_resource_manager_tester, when_capability_update_fails_then_ue_capabilities_are_left_unchanged)
+{
+  auto  index = to_du_ue_index(0);
+  auto* ue    = create_ue(index);
+  ASSERT_NE(ue, nullptr);
+  ASSERT_FALSE(ue->update(to_du_cell_index(0), srb1_creation_req(index)).failed());
+  ASSERT_FALSE(ue->get_ue_capabilities().has_value());
+
+  // The reestablished capabilities come with an invalid capability container, so the update is rejected as a whole.
+  ue_capability_summary reest_caps;
+  auto                  request = srb1_creation_req(index);
+  request.ue_cap_rat_list       = byte_buffer::create({0xff}).value();
+  auto resp                     = ue->update(to_du_cell_index(0), request, nullptr, &reest_caps);
+  EXPECT_TRUE(resp.failed());
+  EXPECT_FALSE(ue->get_ue_capabilities().has_value());
 }

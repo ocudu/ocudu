@@ -737,6 +737,11 @@ TEST_F(du_meas_config_manager_meas_cfg_with_prs_test, prs_that_do_not_fit_with_t
 {
   // The PRS starts 10ms after the SSB gap for every gap period, too far apart to share a gap.
   EXPECT_FALSE(update_meas_cfg(make_location_meas_info({{80, 10, prs_len::ms3}})));
+
+  // A rejected update leaves the UE configuration unchanged.
+  EXPECT_FALSE(ue_cfg.ssb_meas_gap.has_value());
+  EXPECT_FALSE(ue_cfg.meas_gap.has_value());
+  EXPECT_TRUE(ue_cfg.prs_meas_gaps.empty());
 }
 
 TEST_F(du_meas_config_manager_meas_cfg_with_prs_test, meas_cfg_without_location_meas_info_removes_the_prs)
