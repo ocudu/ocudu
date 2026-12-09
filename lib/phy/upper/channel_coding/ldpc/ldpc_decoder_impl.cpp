@@ -8,8 +8,8 @@
 #include "ocudu/ocuduvec/binary.h"
 #include "ocudu/ocuduvec/circ_shift.h"
 #include "ocudu/ocuduvec/copy.h"
-#include "ocudu/ocuduvec/fill.h"
 #include "ocudu/ocuduvec/zero.h"
+#include "ocudu/support/math/math_utils.h"
 #include "ocudu/support/ocudu_assert.h"
 
 using namespace ocudu;
@@ -43,18 +43,27 @@ static unsigned get_nof_significant_llrs(span<const log_likelihood_ratio> llrs)
   return nof_llrs;
 }
 
+ldpc_decoder_impl::ldpc_decoder_impl(bool cfg_force_decoding, bool cfg_early_stop_syndrome, unsigned simd_size_byte_) :
+  simd_size_byte(simd_size_byte_), force_decoding(cfg_force_decoding), early_stop_syndrome(cfg_early_stop_syndrome)
+{
+  ocudu_assert((scaling_factor > 0) && (scaling_factor < 1), "Scaling factor must be between 0 and 1, not included.");
+  ocudu_assert(
+      (simd_size_byte != 0) && (MAX_NODE_SIZE_BYTE % simd_size_byte == 0), "Invalid SIMD size {}.", simd_size_byte);
+}
+
 void ldpc_decoder_impl::init(const configuration& cfg)
 {
-  uint8_t  pos   = get_lifting_size_position(cfg.lifting_size);
-  unsigned skip  = (cfg.base_graph == ldpc_base_graph_type::BG2) ? NOF_LIFTING_SIZES : 0;
-  current_graph  = &graph_array[skip + pos];
-  bg_N_full      = current_graph->get_nof_BG_var_nodes_full();
-  bg_N_short     = current_graph->get_nof_BG_var_nodes_short();
-  bg_M           = current_graph->get_nof_BG_check_nodes();
-  bg_K           = current_graph->get_nof_BG_info_nodes();
-  bg_N_high_rate = bg_K + 4;
+  uint8_t  pos       = get_lifting_size_position(cfg.lifting_size);
+  unsigned skip      = (cfg.base_graph == ldpc_base_graph_type::BG2) ? NOF_LIFTING_SIZES : 0;
+  current_graph      = &graph_array[skip + pos];
+  unsigned bg_N_full = current_graph->get_nof_BG_var_nodes_full();
+  bg_N_short         = current_graph->get_nof_BG_var_nodes_short();
+  bg_M               = current_graph->get_nof_BG_check_nodes();
+  bg_K               = current_graph->get_nof_BG_info_nodes();
+  bg_N_high_rate     = bg_K + 4;
   ocudu_assert(bg_K == bg_N_full - bg_M, "Invalid bg_K value '{}'", bg_K);
-  lifting_size = static_cast<uint16_t>(cfg.lifting_size);
+  lifting_size   = static_cast<uint16_t>(cfg.lifting_size);
+  node_size_byte = divide_ceil(lifting_size, simd_size_byte) * simd_size_byte;
 
   max_iterations = cfg.max_iterations;
   ocudu_assert(max_iterations > 0, "Max iterations must be different to 0");
@@ -63,8 +72,6 @@ void ldpc_decoder_impl::init(const configuration& cfg)
   ocudu_assert((nof_crc_bits == 16) || (nof_crc_bits == 24), "Invalid number of CRC bits.");
 
   nof_significant_bits = bg_K * lifting_size - cfg.nof_filler_bits;
-
-  specific_init();
 }
 
 std::optional<unsigned> ldpc_decoder_impl::decode(bit_buffer&                      output,
@@ -124,14 +131,7 @@ std::optional<unsigned> ldpc_decoder_impl::decode(bit_buffer&                   
   unsigned nof_layers = codeblock_length / lifting_size - bg_K;
 
   for (unsigned i_iteration = 0; i_iteration != max_iterations; ++i_iteration) {
-    // Run all layers.
-    for (unsigned i_layer = 0; i_layer != nof_layers; ++i_layer) {
-      update_variable_to_check_messages(i_layer);
-
-      update_check_to_variable_messages(i_layer);
-
-      update_soft_bits(i_layer);
-    }
+    run_iteration(nof_layers);
 
     // If a CRC calculator was passed with the configuration parameters.
     if (crc != nullptr) {
@@ -210,124 +210,6 @@ void ldpc_decoder_impl::load_soft_bits(span<const log_likelihood_ratio> llrs, un
     // Zero the remaining soft bits.
     ocuduvec::zero(soft_bits_view.subspan(tail_positions, node_size_byte - lifting_size));
   }
-}
-
-void ldpc_decoder_impl::update_variable_to_check_messages(unsigned check_node)
-{
-  // Retrieve list of variable nodes connected to this check node.
-  const BG_adjacency_row_t& current_var_indices = current_graph->get_adjacency_row(check_node);
-
-  // Iterate all variable nodes connected to this check node.
-  for (BG_adjacency_row_t::const_iterator this_var_index = current_var_indices.cbegin(); *this_var_index != NO_EDGE;
-       ++this_var_index) {
-    // For soft bits, we store all nodes and, then, the node index is given directly by *this_var_index.
-    // For messages, we only store those corresponding to the high-rate region (indices 0 to bg_N_high_rate - 1) and, if
-    // applicable, one single message for the extension region (recall that, from layer 4 onward, each layer is
-    // connected to only one node in the extension region). The high-rate region messages are spanned by
-    // *this_var_index, while the last message is always stored in position bg_N_high_rate.
-    unsigned                         i_node   = std::min(*this_var_index, bg_N_high_rate);
-    span<const log_likelihood_ratio> soft     = get_soft_bits(*this_var_index);
-    span<const log_likelihood_ratio> c2v      = get_check_to_var(check_node, i_node);
-    span<log_likelihood_ratio>       v2c      = get_var_to_check(i_node, 0);
-    span<log_likelihood_ratio>       v2c_copy = get_var_to_check(i_node, lifting_size);
-    if (is_check_to_var_initialized[check_node]) {
-      compute_var_to_check_msgs(v2c, soft, c2v);
-    } else {
-      ocuduvec::copy(v2c, soft);
-    }
-    ocuduvec::copy(v2c_copy, v2c);
-  }
-}
-
-void ldpc_decoder_impl::update_soft_bits(unsigned check_node)
-{
-  const BG_adjacency_row_t& current_var_indices = current_graph->get_adjacency_row(check_node);
-  for (BG_adjacency_row_t::const_iterator this_var_index = current_var_indices.cbegin(); *this_var_index != NO_EDGE;
-       ++this_var_index) {
-    unsigned                         i_node            = std::min(*this_var_index, bg_N_high_rate);
-    span<const log_likelihood_ratio> this_check_to_var = get_check_to_var(check_node, i_node);
-    span<const log_likelihood_ratio> this_var_to_check = get_var_to_check(i_node, 0);
-    span<log_likelihood_ratio>       this_soft_bits    = get_soft_bits(*this_var_index);
-    compute_soft_bits(this_soft_bits, this_var_to_check, this_check_to_var);
-  }
-}
-
-void ldpc_decoder_impl::update_check_to_variable_messages(unsigned check_node)
-{
-  // Buffer to store the minimum (in absolute value) variable-to-check message.
-  std::array<log_likelihood_ratio, MAX_LIFTING_SIZE> min_var_to_check;
-  // Buffer to store the second minimum (in absolute value) variable-to-check message for each base graph check node.
-  std::array<log_likelihood_ratio, MAX_LIFTING_SIZE> second_min_var_to_check;
-  // Buffer to store the index of the minimum-valued variable-to-check message.
-  std::array<uint8_t, MAX_LIFTING_SIZE> min_var_to_check_index;
-  // Buffer to store the sign product of all variable-to-check messages.
-  std::array<uint8_t, MAX_LIFTING_SIZE> sign_prod_var_to_check;
-
-  // Take views of the above buffers.
-  span<log_likelihood_ratio> min_var_to_check_view = span<log_likelihood_ratio>(min_var_to_check).first(node_size_byte);
-  span<log_likelihood_ratio> second_min_var_to_check_view =
-      span<log_likelihood_ratio>(second_min_var_to_check).first(node_size_byte);
-  span<uint8_t> min_var_to_check_index_view = span<uint8_t>(min_var_to_check_index).first(node_size_byte);
-  span<uint8_t> sign_prod_var_to_check_view = span<uint8_t>(sign_prod_var_to_check).first(node_size_byte);
-
-  // Reset temporal buffers.
-  ocuduvec::fill(min_var_to_check_view, LLR_MAX);
-  ocuduvec::fill(second_min_var_to_check_view, LLR_MAX);
-  ocuduvec::zero(min_var_to_check_index_view);
-  // For the optimized implementations, we store 0 if the sign is positive and 1 if the sign is negative. Therefore, the
-  // following is equivalent to setting al signs to +1.
-  ocuduvec::zero(sign_prod_var_to_check_view);
-
-  // Retrieve list of variable nodes connected to this check node.
-  const BG_adjacency_row_t& current_var_indices = current_graph->get_adjacency_row(check_node);
-
-  // Find first NO_EDGE in current_var_indices.
-  const auto* this_var_index_end = std::find(current_var_indices.begin(), current_var_indices.end(), NO_EDGE);
-
-  // For all variable nodes connected to this check node.
-  unsigned var_node = 0;
-  for (const auto* this_var_index_itr = current_var_indices.cbegin(); this_var_index_itr != this_var_index_end;
-       ++this_var_index_itr, ++var_node) {
-    // Rotate the variable node as specified by the base graph.
-    unsigned shift          = current_graph->get_lifted_node(check_node, *this_var_index_itr);
-    unsigned v2c_base_index = std::min(*this_var_index_itr, bg_N_high_rate);
-
-    span<const log_likelihood_ratio> rotated_node = get_var_to_check(v2c_base_index, shift);
-
-    analyze_var_to_check_msgs(min_var_to_check_view,
-                              second_min_var_to_check_view,
-                              min_var_to_check_index_view,
-                              sign_prod_var_to_check_view,
-                              rotated_node,
-                              var_node);
-  }
-
-  // Scale the message to compensate for approximations.
-  scale(min_var_to_check_view, min_var_to_check_view);
-  scale(second_min_var_to_check_view, second_min_var_to_check_view);
-
-  // For all variable nodes connected to this check node.
-  var_node = 0;
-  for (const auto* this_var_index_itr = current_var_indices.cbegin(); this_var_index_itr != this_var_index_end;
-       ++this_var_index_itr, ++var_node) {
-    unsigned shift          = current_graph->get_lifted_node(check_node, *this_var_index_itr);
-    unsigned c2v_base_index = std::min(*this_var_index_itr, bg_N_high_rate);
-
-    span<log_likelihood_ratio>       this_check_to_var = get_check_to_var(check_node, c2v_base_index);
-    span<const log_likelihood_ratio> this_var_to_check = get_var_to_check(c2v_base_index, 0);
-    span<const log_likelihood_ratio> rotated_node      = get_var_to_check(c2v_base_index, shift);
-
-    compute_check_to_var_msgs(this_check_to_var,
-                              this_var_to_check,
-                              rotated_node,
-                              min_var_to_check_view,
-                              second_min_var_to_check_view,
-                              min_var_to_check_index_view,
-                              sign_prod_var_to_check_view,
-                              shift,
-                              var_node);
-  }
-  is_check_to_var_initialized[check_node] = true;
 }
 
 bool ldpc_decoder_impl::get_hard_bits(bit_buffer& out) const

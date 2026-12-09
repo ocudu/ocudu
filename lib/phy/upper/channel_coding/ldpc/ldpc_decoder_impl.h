@@ -4,7 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 /// \file
-/// \brief LDPC decoder declaration - algorithm template.
+/// \brief LDPC decoder declaration - common part of the algorithm.
 
 #pragma once
 
@@ -17,7 +17,11 @@ namespace ldpc {
 constexpr unsigned MAX_BG_K = 22;
 } // namespace ldpc
 
-/// Template LDPC decoder
+/// \brief LDPC decoder - common part of the layered min-sum algorithm.
+///
+/// Holds the decoder state and implements everything but the message-passing iterations: configuration, loading of the
+/// input LLRs, early stopping and hard decisions. A derived class implements \ref run_iteration. This part is compiled
+/// for the instruction set of the build, without the per-file instruction set flags of the SIMD kernels.
 class ldpc_decoder_impl : public ldpc_decoder
 {
 public:
@@ -27,12 +31,18 @@ public:
   /// (of maximum length max_BG_K + 4) and an extra variable node in the extension region.
   static constexpr unsigned MAX_CHECK_NODE_DEGREE = ldpc::MAX_BG_K + 5;
 
-  /// Constructor: configures the force_decoding flag.
-  explicit ldpc_decoder_impl(bool cfg_force_decoding, bool cfg_early_stop_syndrome) :
-    force_decoding(cfg_force_decoding), early_stop_syndrome(cfg_early_stop_syndrome)
-  {
-    ocudu_assert((scaling_factor > 0) && (scaling_factor < 1), "Scaling factor must be between 0 and 1, not included.");
-  }
+  /// Maximum number of bytes of a lifted node, including the padding up to a multiple of the SIMD register size.
+  static constexpr unsigned MAX_NODE_SIZE_BYTE = ldpc::MAX_LIFTING_SIZE;
+
+  /// Alignment of the message and soft-bit buffers, in bytes. It covers the data alignment of every decoder kernel.
+  static constexpr unsigned MAX_DATA_ALIGNMENT = 64;
+
+  /// \brief Constructor: configures the decoder flags and the SIMD register size.
+  ///
+  /// \param[in] cfg_force_decoding      Forces decoding even if there are not enough soft bits at the input.
+  /// \param[in] cfg_early_stop_syndrome Uses the LDPC syndrome as an early stop mechanism.
+  /// \param[in] simd_size_byte_         Number of LLRs processed together by the decoder kernel.
+  ldpc_decoder_impl(bool cfg_force_decoding, bool cfg_early_stop_syndrome, unsigned simd_size_byte_);
 
   // See interface for the documentation.
   std::optional<unsigned> decode(bit_buffer&                      output,
@@ -40,133 +50,55 @@ public:
                                  crc_calculator*                  crc,
                                  const configuration&             cfg) override;
 
+protected:
+  /// \brief Runs one decoding iteration over the first \c nof_layers layers.
+  ///
+  /// For each layer, the implementation updates the variable-to-check messages, the check-to-variable messages and the
+  /// soft bits, in this order.
+  virtual void run_iteration(unsigned nof_layers) = 0;
+
+  /// Lifting size as a natural number (as opposed to an element from ocudu::ldpc::lifting_size_t).
+  uint16_t lifting_size = ldpc::LS2;
+  /// Number of bytes used to store a lifted node.
+  unsigned node_size_byte = 2;
+  /// Scaling factor of the normalized min-sum algorithm.
+  float scaling_factor = 0.8;
+  /// Pointer to the Tanner graph (~ parity check matrix) used by the encoding algorithm.
+  const ldpc_graph_impl* current_graph = nullptr;
+  /// Number of base graph variable nodes in the high-rate region.
+  uint16_t bg_N_high_rate = 26;
+
+  /// Buffer to store the current value of the soft bits.
+  alignas(MAX_DATA_ALIGNMENT)
+      std::array<log_likelihood_ratio, static_cast<size_t>(ldpc::MAX_BG_N_FULL* MAX_NODE_SIZE_BYTE)> soft_bits;
+
+  /// \brief Buffer to store the current value of the variable-to-check messages.
+  ///
+  /// Implementing a layered-based algorithm, we only need to store the variable-to-check messages corresponding
+  /// to the current (base graph) check node.
+  /// \remark The factor 2 stems from the fact that we store two copies of all messages to facilitate their circular
+  ///         shift.
+  alignas(MAX_DATA_ALIGNMENT)
+      std::array<log_likelihood_ratio,
+                 static_cast<size_t>(2 * MAX_CHECK_NODE_DEGREE * MAX_NODE_SIZE_BYTE)> var_to_check = {};
+
+  /// Buffer to store the current value of the check-to-variable messages.
+  alignas(MAX_DATA_ALIGNMENT)
+      std::array<std::array<log_likelihood_ratio, static_cast<size_t>(MAX_CHECK_NODE_DEGREE* MAX_NODE_SIZE_BYTE)>,
+                 ldpc::MAX_BG_M> check_to_var;
+
+  /// Initialization flags of check-to-variable messages: true if initialized.
+  std::array<bool, ldpc::MAX_BG_M> is_check_to_var_initialized;
+
 private:
   /// Initializes the decoder inner variables.
   void init(const configuration& cfg);
-
-  /// Initializes implementation-specific inner variables.
-  virtual void specific_init() = 0;
 
   /// \brief Loads the input log-likelihood ratios into the soft-bit buffers.
   ///
   /// \param[in] llrs     Full LLR input buffer.
   /// \param[in] nof_llrs Number of significant LLRs.
   void load_soft_bits(span<const log_likelihood_ratio> llrs, unsigned nof_llrs);
-
-  /// \brief Updates the messages going from variable nodes to check nodes.
-  /// \param[in] check_node The check node (in the base graph) the messages are directed to.
-  void update_variable_to_check_messages(unsigned check_node);
-
-  /// \brief Updates the messages going from check nodes to variable nodes.
-  /// \param[in] check_node The check node (in the base graph) the messages are coming from.
-  void update_check_to_variable_messages(unsigned check_node);
-
-  /// Gets a view to a node soft bits.
-  span<log_likelihood_ratio> get_soft_bits(unsigned i_node)
-  {
-    return span<log_likelihood_ratio>(soft_bits).subspan(i_node * node_size_byte, node_size_byte);
-  }
-
-  /// Gets a view to the check-to-var message from layer (check node) \c i_layer to variable node \c i_node.
-  span<log_likelihood_ratio> get_check_to_var(unsigned i_layer, unsigned i_node)
-  {
-    return span<log_likelihood_ratio>(check_to_var[i_layer]).subspan(i_node * node_size_byte, node_size_byte);
-  }
-
-  /// Gets a view to the variable-to-check message from variable node \c i_node to the current layer (check node) after
-  /// applying a \c shift.
-  span<log_likelihood_ratio> get_var_to_check(unsigned i_node, unsigned shift)
-  {
-    return span<log_likelihood_ratio>(var_to_check).subspan(2 * i_node * node_size_byte + shift, node_size_byte);
-  }
-
-  // The kernels below take their spans by reference. Passed by value, the spans that do not fit in registers go on the
-  // stack, and some compilers copy each one there with a vector load right after storing its two halves, which stalls
-  // store-to-load forwarding on every call.
-
-  /// \brief Helper function for \ref update_check_to_variable_messages - Analyzes the variable-to-check messages for a
-  /// check node.
-  ///
-  /// Finds the two absolute minimums of all the arriving variable-to-check messages and the product of their signs.
-  /// The function operates on all the messages corresponding to the variable-to-check edges obtained from lifting a
-  /// single variable-to-check edge in the base graph. Therefore, all buffers below have a size equal to the lifting
-  /// size.
-  /// \param[out] min_var_to_check        Buffer to store the value of the absolute minimum variable-to-check message.
-  /// \param[out] second_min_var_to_check Buffer to store the value of the second absolute minimum variable-to-check
-  ///                                     message.
-  /// \param[out] min_var_to_check_index  Buffer to store the index of the absolute minimum variable-to-check message.
-  /// \param[out] sign_prod_var_to_check  Buffer to store the sign of the product of all the messages reaching the check
-  ///                                     node.
-  /// \param[in]  rotated_node            Buffer with the cyclically-shifted version of the considered variable-to-check
-  ///                                     messages.
-  /// \param[in]  var_node                Counting index of the variable node, that is it can only take values between
-  ///                                     zero and the degree of the check node minus one.
-  virtual void analyze_var_to_check_msgs(const span<log_likelihood_ratio>&       min_var_to_check,
-                                         const span<log_likelihood_ratio>&       second_min_var_to_check,
-                                         const span<uint8_t>&                    min_var_to_check_index,
-                                         const span<uint8_t>&                    sign_prod_var_to_check,
-                                         const span<const log_likelihood_ratio>& rotated_node,
-                                         unsigned                                var_node) = 0;
-
-  /// \brief helper function for scaling buffers of log-likelihood ratios.
-  /// \param[out] out Buffer with the output log-likelihood ratios.
-  /// \param[in]  in  Buffer with the input log-likelihood ratios.
-  virtual void scale(span<log_likelihood_ratio> out, span<const log_likelihood_ratio> in) = 0;
-
-  /// \brief Helper function for \ref update_check_to_variable_messages - Computes the new check-to-variable messages.
-  ///
-  /// The function operates on all the messages corresponding to the variable-to-check edges obtained from lifting a
-  /// single variable-to-check edge in the base graph. Therefore, all buffers below have a size equal to the lifting
-  /// size.
-  /// \param[out] this_check_to_var       Buffer to store the check-to-variable messages for the considered check node.
-  /// \param[in]  this_var_to_check       Buffer with the variable-to-check messages for the considered check node.
-  /// \param[in]  rotated_node            Buffer containing a cyclically-shifted version of the variable-to-check
-  ///                                     messages.
-  /// \param[in]  min_var_to_check        Buffer containing the value of the absolute minimum variable-to-check message.
-  /// \param[in]  second_min_var_to_check Buffer containing the value of the second absolute minimum variable-to-check
-  ///                                     message.
-  /// \param[in]  min_var_to_check_index  Buffer containing the index of the absolute minimum variable-to-check message.
-  /// \param[in]  sign_prod_var_to_check  Buffer containing the sign of the product of all the messages reaching the
-  ///                                     check node.
-  /// \param[in]  shift                   Shift applied to the variable-to-check edges when lifting the base graph.
-  /// \param[in]  var_node                Counting index of the variable node, that is it can only take values between
-  ///                                     zero and the degree of the check node minus one.
-  virtual void compute_check_to_var_msgs(const span<log_likelihood_ratio>&       this_check_to_var,
-                                         const span<const log_likelihood_ratio>& this_var_to_check,
-                                         const span<const log_likelihood_ratio>& rotated_node,
-                                         const span<const log_likelihood_ratio>& min_var_to_check,
-                                         const span<const log_likelihood_ratio>& second_min_var_to_check,
-                                         const span<const uint8_t>&              min_var_to_check_index,
-                                         const span<const uint8_t>&              sign_prod_var_to_check,
-                                         unsigned                                shift,
-                                         unsigned                                var_node) = 0;
-
-  /// \brief Updates the soft bits corresponding to the variable nodes connected to the same base graph check node.
-  /// \param[in] check_node The check node (in the base graph) the variables nodes are connected to.
-  void update_soft_bits(unsigned check_node);
-
-  /// \brief Helper function for \ref update_soft_bits().
-  ///
-  /// Updates the soft bits corresponding to one variable node of the base graph (that is, the number of updated soft
-  /// bits is equal to the lifting size).
-  /// \param[out] this_soft_bits     View to the updated soft bits.
-  /// \param[in]  this_var_to_check  View to the input variable-to-check messages.
-  /// \param[in]  this_check_to_var  View to the input check-to-variable messages.
-  virtual void compute_soft_bits(const span<log_likelihood_ratio>&       this_soft_bits,
-                                 const span<const log_likelihood_ratio>& this_var_to_check,
-                                 const span<const log_likelihood_ratio>& this_check_to_var) = 0;
-
-  /// \brief Helper function for \ref update_variable_to_check_messages().
-  ///
-  /// Computes the updated value of the messages between a lifted variable node and a lifted check node (therefore, the
-  /// number of computed messages is equal to the lifting size).
-  /// \param[out] this_var_to_check  Buffer to store the updated variable-to-check messages.
-  /// \param[in]  this_soft_bits     Current soft bits.
-  /// \param[in]  this_check_to_var  Current check-to-variable messages.
-  /// \remark An exception is raised if the size of the three spans is not the same.
-  virtual void compute_var_to_check_msgs(const span<log_likelihood_ratio>&       this_var_to_check,
-                                         const span<const log_likelihood_ratio>& this_soft_bits,
-                                         const span<const log_likelihood_ratio>& this_check_to_var) = 0;
 
   /// \brief Converts soft bits into hard bits and returns the decoded message.
   ///
@@ -179,32 +111,16 @@ private:
   /// zero. False, otherwise.
   bool check_syndrome() const;
 
-protected:
-  /// Number of base graph variable nodes corresponding to information bits.
-  uint16_t bg_K = 22;
-  /// Lifting size as a natural number (as opposed to an element from ocudu::ldpc::lifting_size_t).
-  uint16_t lifting_size = 2;
-  /// Number of bytes used to store a lifted node.
-  unsigned node_size_byte = 2;
-  /// Scaling factor of the normalized min-sum algorithm.
-  float scaling_factor = 0.8;
-
-  /// Buffer to store the current value of the soft bits.
-  std::array<log_likelihood_ratio, static_cast<size_t>(ldpc::MAX_BG_N_FULL* ldpc::MAX_LIFTING_SIZE)> soft_bits;
-
-private:
   /// Soft bits clamp lower bound.
   static constexpr log_likelihood_ratio soft_bits_clamp_low = -64;
   /// Soft bits clamp higher bound.
   static constexpr log_likelihood_ratio soft_bits_clamp_high = 64;
-  /// Pointer to the Tanner graph (~ parity check matrix) used by the encoding algorithm.
-  const ldpc_graph_impl* current_graph = nullptr;
-  /// Total number of base graph variable nodes in the current graph.
-  uint16_t bg_N_full = 68;
+  /// Number of LLRs processed together by the decoder kernel.
+  unsigned simd_size_byte;
+  /// Number of base graph variable nodes corresponding to information bits.
+  uint16_t bg_K = 22;
   /// Number of base graph variable nodes after shortening.
   uint16_t bg_N_short = 66;
-  /// Number of base graph variable nodes in the high-rate region.
-  uint16_t bg_N_high_rate = 26;
   /// Number of base graph check nodes.
   uint16_t bg_M = 46;
   /// \brief Number of used variable nodes.
@@ -222,23 +138,6 @@ private:
   bool force_decoding;
   /// Use the LDPC syndrome as an early stop mechanism. Note the syndrome is ignored if the CRC calculator is provided.
   bool early_stop_syndrome;
-
-  /// \brief Buffer to store the current value of the variable-to-check messages.
-  ///
-  /// Implementing a layered-based algorithm, we only need to store the variable-to-check messages corresponding
-  /// to the current (base graph) check node.
-  /// \remark The factor 2 stems from the fact that we store two copies of all messages to facilitate their circular
-  ///         shift.
-  std::array<log_likelihood_ratio, static_cast<size_t>(2 * MAX_CHECK_NODE_DEGREE * ldpc::MAX_LIFTING_SIZE)>
-      var_to_check = {};
-
-  /// Buffer to store the current value of the check-to-variable messages.
-  std::array<std::array<log_likelihood_ratio, static_cast<size_t>(MAX_CHECK_NODE_DEGREE* ldpc::MAX_LIFTING_SIZE)>,
-             ldpc::MAX_BG_M>
-      check_to_var;
-
-  /// Initialization flags of check-to-variable messages: true if initialized.
-  std::array<bool, ldpc::MAX_BG_M> is_check_to_var_initialized;
 };
 
 } // namespace ocudu

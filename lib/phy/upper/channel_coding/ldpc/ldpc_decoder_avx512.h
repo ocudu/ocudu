@@ -8,53 +8,15 @@
 
 #pragma once
 
-#include "ldpc_decoder_impl.h"
+#include "ocudu/phy/upper/channel_coding/ldpc/ldpc_decoder.h"
+#include <memory>
 
 namespace ocudu {
 
-/// LDPC decoder implementation based on AVX512 intrinsics.
-class ldpc_decoder_avx512 : public ldpc_decoder_impl
-{
-public:
-  /// Constructor: configures the \c force_decoding and \c early_stop_syndrome flags.
-  ldpc_decoder_avx512(bool cfg_force_decoding, bool early_stop_syndrome);
-
-private:
-  // See ldpc_decoder_impl for the documentation.
-  void specific_init() override;
-
-  void compute_soft_bits(const span<log_likelihood_ratio>&       this_soft_bits,
-                         const span<const log_likelihood_ratio>& this_var_to_check,
-                         const span<const log_likelihood_ratio>& this_check_to_var) override;
-
-  void compute_var_to_check_msgs(const span<log_likelihood_ratio>&       this_var_to_check,
-                                 const span<const log_likelihood_ratio>& this_soft_bits,
-                                 const span<const log_likelihood_ratio>& this_check_to_var) override;
-
-  void analyze_var_to_check_msgs(const span<log_likelihood_ratio>&       min_var_to_check,
-                                 const span<log_likelihood_ratio>&       second_min_var_to_check,
-                                 const span<uint8_t>&                    min_var_to_check_index,
-                                 const span<uint8_t>&                    sign_prod_var_to_check,
-                                 const span<const log_likelihood_ratio>& rotated_node,
-                                 unsigned                                var_node) override;
-
-  void scale(span<log_likelihood_ratio> out, span<const log_likelihood_ratio> in) override;
-
-  void compute_check_to_var_msgs(const span<log_likelihood_ratio>&       this_check_to_var,
-                                 const span<const log_likelihood_ratio>& this_var_to_check,
-                                 const span<const log_likelihood_ratio>& rotated_node,
-                                 const span<const log_likelihood_ratio>& min_var_to_check,
-                                 const span<const log_likelihood_ratio>& second_min_var_to_check,
-                                 const span<const uint8_t>&              min_var_to_check_index,
-                                 const span<const uint8_t>&              sign_prod_var_to_check,
-                                 unsigned                                shift,
-                                 unsigned                                var_node) override;
-
-  /// Auxiliary buffer to store the rotated check-to-variable messages.
-  std::vector<log_likelihood_ratio> help_check_to_var;
-
-  /// Number of AVX512 vectors needed to cover a lifted node.
-  unsigned node_size_avx512 = 0;
-};
+/// \brief Creates an LDPC decoder based on AVX512 intrinsics.
+/// \param[in] force_decoding      Forces the decoder to decode even if there are not enough soft bits at the input.
+/// \param[in] early_stop_syndrome Uses the LDPC syndrome as an early stop mechanism.
+/// \remark The CPU must support AVX512F and AVX512BW.
+std::unique_ptr<ldpc_decoder> create_ldpc_decoder_avx512(bool force_decoding, bool early_stop_syndrome);
 
 } // namespace ocudu

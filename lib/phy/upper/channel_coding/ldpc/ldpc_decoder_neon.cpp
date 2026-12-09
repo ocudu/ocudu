@@ -7,220 +7,206 @@
 /// \brief LDPC decoder - definition of the NEON-optimized implementation.
 
 #include "ldpc_decoder_neon.h"
-#include "ldpc_graph_impl.h"
+#include "ldpc_decoder_driver.h"
 #include "neon_support.h"
-#include "ocudu/ocuduvec/circ_shift.h"
-#include "ocudu/ocuduvec/copy.h"
 
 using namespace ocudu;
-using namespace ocudu::ldpc;
 
-// NEON vectors filled with useful constants.
-static __always_inline int8x16_t LLR_MAX_s8()
-{
-  return vdupq_n_s8(LLR_MAX.to_value_type());
-}
+namespace {
 
-static __always_inline int8x16_t LLR_MIN_s8()
-{
-  return vdupq_n_s8(LLR_MIN.to_value_type());
-}
+/// LDPC decoder kernel based on NEON intrinsics. See \ref ldpc_decoder_driver for the documentation.
+struct ldpc_decoder_kernel_neon {
+  /// SIMD register type. See \ref ldpc_decoder_driver for more information.
+  using vector_type = int8x16_t;
+  /// Number of LLRs in a SIMD register. See \ref ldpc_decoder_driver for more information.
+  static constexpr unsigned size = NEON_SIZE_BYTE;
+  /// Alignment of the buffers accessed by the kernel, in bytes. See \ref ldpc_decoder_driver for more information.
+  static constexpr unsigned data_alignment = size;
 
-static __always_inline int8x16_t LLR_INFINITY_s8()
-{
-  return vdupq_n_s8(LLR_INFINITY.to_value_type());
-}
+  /// Loads the register \c i_block of \c buffer. See \ref ldpc_decoder_driver for more information.
+  template <typename T>
+  static __always_inline int8x16_t get_at(const T& buffer, unsigned i_block)
+  {
+    static_assert(is_llr_buffer_v<T>, "The buffer elements must be int8_t or log_likelihood_ratio.");
+    ocudu_assert(
+        (i_block + 1) * size <= buffer.size(), "Register {} exceeds the buffer size {}.", i_block, buffer.size());
+    return vld1q_s8(reinterpret_cast<const int8_t*>(buffer.data() + i_block * size));
+  }
 
-static __always_inline int8x16_t LLR_NEG_INFINITY_s8()
-{
-  return vdupq_n_s8(-LLR_INFINITY.to_value_type());
-}
+  /// Stores \c value in the register \c i_block of \c buffer. See \ref ldpc_decoder_driver for more information.
+  template <typename T>
+  static __always_inline void set_at(T& buffer, unsigned i_block, int8x16_t value)
+  {
+    static_assert(is_llr_buffer_v<T>, "The buffer elements must be int8_t or log_likelihood_ratio.");
+    ocudu_assert(
+        (i_block + 1) * size <= buffer.size(), "Register {} exceeds the buffer size {}.", i_block, buffer.size());
+    vst1q_s8(reinterpret_cast<int8_t*>(buffer.data() + i_block * size), value);
+  }
 
-/// Maximum number of NEON vectors needed to represent a BG node.
-static constexpr unsigned MAX_NODE_SIZE_NEON = divide_ceil(ldpc::MAX_LIFTING_SIZE, NEON_SIZE_BYTE);
+  /// Returns a register with all elements set to zero. See \ref ldpc_decoder_driver for more information.
+  static __always_inline int8x16_t zero() { return vdupq_n_s8(0); }
 
-ldpc_decoder_neon::ldpc_decoder_neon(bool cfg_force_decoding, bool cfg_early_stop_syndrome) :
-  ldpc_decoder_impl(cfg_force_decoding, cfg_early_stop_syndrome), help_check_to_var(MAX_NODE_SIZE_NEON * NEON_SIZE_BYTE)
-{
-}
+  /// Returns a register with all elements set to \c value. See \ref ldpc_decoder_driver for more information.
+  static __always_inline int8x16_t fill(int8_t value) { return vdupq_n_s8(value); }
 
-void ldpc_decoder_neon::specific_init()
-{
-  // Each BG node contains LS bits, which are stored in node_size_neon NEON vectors.
-  node_size_neon = divide_ceil(lifting_size, NEON_SIZE_BYTE);
-  node_size_byte = node_size_neon * NEON_SIZE_BYTE;
-}
+  /// Computes the variable-to-check messages. See \ref ldpc_decoder_driver for more information.
+  static __always_inline int8x16_t var_to_check(int8x16_t soft_s8, int8x16_t c2v_s8)
+  {
+    const int8x16_t llr_max_s8     = vdupq_n_s8(LLR_MAX.to_value_type());
+    const int8x16_t llr_min_s8     = vdupq_n_s8(LLR_MIN.to_value_type());
+    const int8x16_t llr_inf_s8     = vdupq_n_s8(LLR_INFINITY.to_value_type());
+    const int8x16_t llr_neg_inf_s8 = vdupq_n_s8(-LLR_INFINITY.to_value_type());
 
-void ldpc_decoder_neon::compute_var_to_check_msgs(const span<log_likelihood_ratio>&       this_var_to_check,
-                                                  const span<const log_likelihood_ratio>& this_soft_bits,
-                                                  const span<const log_likelihood_ratio>& this_check_to_var)
-{
-  ocudu_ocuduvec_assert_size(this_check_to_var, this_soft_bits);
-  ocudu_ocuduvec_assert_size(this_check_to_var, this_var_to_check);
-
-  // Compute the number of nodes of the lifted graph represented by the spans.
-  unsigned neon_blocks = this_var_to_check.size() / NEON_SIZE_BYTE;
-
-  ocudu_assert(this_var_to_check.size() == neon_blocks * NEON_SIZE_BYTE,
-               "The spans do not correspond to an integer number of AVX2 registers.");
-  neon::neon_span       var_to_check_neon(this_var_to_check, neon_blocks);
-  neon::neon_const_span soft_bits_neon(this_soft_bits, neon_blocks);
-  neon::neon_const_span check_to_var_neon(this_check_to_var, neon_blocks);
-
-  // By definition, the difference between two LLRs saturates at +/- LLR_MAX. Moreover, if either term is infinite, so
-  // is the result, with proper sign.
-  for (unsigned i_block = 0; i_block != neon_blocks; ++i_block) {
-    int8x16_t soft_s8 = soft_bits_neon.get_at(i_block);
-    int8x16_t c2v_s8  = check_to_var_neon.get_at(i_block);
-
+    // By definition, the difference between two LLRs saturates at +/- LLR_MAX. Moreover, if either term is infinite,
+    // so is the result, with proper sign.
     // v2c = (soft - c2v > LLR_MAX) ? LLR_MAX : (soft - c2v)
-    int8x16_t help_sub_s8 = vqsubq_s8(soft_s8, c2v_s8);
-    int8x16_t v2c_s8      = vminq_s8(help_sub_s8, LLR_MAX_s8());
+    int8x16_t v2c_s8 = vminq_s8(vqsubq_s8(soft_s8, c2v_s8), llr_max_s8);
 
     // v2c = (v2c < MIN_LLR) ? MIN_LLR : v2c
-    v2c_s8 = vmaxq_s8(v2c_s8, LLR_MIN_s8());
+    v2c_s8 = vmaxq_s8(v2c_s8, llr_min_s8);
 
     // Ensure that soft = +/- infinity implies v2c = +/- infinity.
     // v2c = (soft < infinity) ? v2c : infinity
-    uint8x16_t mask_u8 = vcgtq_s8(LLR_INFINITY_s8(), soft_s8);
-    v2c_s8             = vbslq_s8(mask_u8, v2c_s8, LLR_INFINITY_s8());
+    uint8x16_t mask_u8 = vcgtq_s8(llr_inf_s8, soft_s8);
+    v2c_s8             = vbslq_s8(mask_u8, v2c_s8, llr_inf_s8);
 
     // v2c = (soft > - infinity) ? v2c : - infinity
-    mask_u8 = vcgtq_s8(soft_s8, LLR_NEG_INFINITY_s8());
-    v2c_s8  = vbslq_s8(mask_u8, v2c_s8, LLR_NEG_INFINITY_s8());
-    var_to_check_neon.set_at(i_block, v2c_s8);
+    mask_u8 = vcgtq_s8(soft_s8, llr_neg_inf_s8);
+    return vbslq_s8(mask_u8, v2c_s8, llr_neg_inf_s8);
   }
-}
 
-void ldpc_decoder_neon::analyze_var_to_check_msgs(const span<log_likelihood_ratio>&       min_var_to_check,
-                                                  const span<log_likelihood_ratio>&       second_min_var_to_check,
-                                                  const span<uint8_t>&                    min_var_to_check_index,
-                                                  const span<uint8_t>&                    sign_prod_var_to_check,
-                                                  const span<const log_likelihood_ratio>& rotated_node,
-                                                  unsigned                                var_node)
-{
-  neon::neon_span       min_var_to_check_neon(min_var_to_check, node_size_neon);
-  neon::neon_span       second_min_var_to_check_neon(second_min_var_to_check, node_size_neon);
-  neon::neon_span       min_var_to_check_index_neon(min_var_to_check_index, node_size_neon);
-  neon::neon_span       sign_prod_var_to_check_neon(sign_prod_var_to_check, node_size_neon);
-  neon::neon_const_span rotated_node_neon(rotated_node, node_size_neon);
-
-  int8x16_t this_var_index_s8 = vdupq_n_s8(static_cast<int8_t>(var_node));
-  // For all NEON registers inside a node...
-  for (unsigned i_block = 0; i_block != node_size_neon; ++i_block) {
+  /// Updates the minimum, second minimum, index of the minimum and sign product of the messages.
+  /// See \ref ldpc_decoder_driver for more information.
+  static __always_inline void analyze(int8x16_t& min_s8,
+                                      int8x16_t& second_min_s8,
+                                      int8x16_t& min_index_s8,
+                                      int8x16_t& sign_prod_s8,
+                                      int8x16_t  v2c_s8,
+                                      int8x16_t  var_index_s8)
+  {
     // Store the sign of the cumulative product of all variable nodes.
-    int8x16_t sign_prod_s8 = sign_prod_var_to_check_neon.get_at(i_block);
-    sign_prod_s8           = veorq_s8(sign_prod_s8, rotated_node_neon.get_at(i_block));
-    sign_prod_var_to_check_neon.set_at(i_block, sign_prod_s8);
+    sign_prod_s8 = veorq_s8(sign_prod_s8, v2c_s8);
 
     // Find the minimum variable-to-check message (in absolute value).
-    int8x16_t  abs_var_to_check_s8 = vabsq_s8(rotated_node_neon.get_at(i_block));
-    int8x16_t  current_min_s8      = min_var_to_check_neon.get_at(i_block);
-    uint8x16_t mask_min_u8         = vcgtq_s8(current_min_s8, abs_var_to_check_s8);
+    int8x16_t  abs_v2c_s8  = vabsq_s8(v2c_s8);
+    uint8x16_t mask_min_u8 = vcgtq_s8(min_s8, abs_v2c_s8);
+
     // The following quantity is needed to find the second-smallest message.
-    int8x16_t help_min_s8 = vbslq_s8(mask_min_u8, current_min_s8, abs_var_to_check_s8);
-    current_min_s8        = vbslq_s8(mask_min_u8, abs_var_to_check_s8, current_min_s8);
-    min_var_to_check_neon.set_at(i_block, current_min_s8);
+    int8x16_t help_min_s8 = vbslq_s8(mask_min_u8, min_s8, abs_v2c_s8);
+    min_s8                = vbslq_s8(mask_min_u8, abs_v2c_s8, min_s8);
 
     // Store the index corresponding to the minimum.
-    int8x16_t min_var_to_check_index_s8 = min_var_to_check_index_neon.get_at(i_block);
-    min_var_to_check_index_s8           = vbslq_s8(mask_min_u8, this_var_index_s8, min_var_to_check_index_s8);
-    min_var_to_check_index_neon.set_at(i_block, min_var_to_check_index_s8);
+    min_index_s8 = vbslq_s8(mask_min_u8, var_index_s8, min_index_s8);
 
     // Find the second-minimum value.
-    int8x16_t current_second_min_s8 = second_min_var_to_check_neon.get_at(i_block);
-    mask_min_u8                     = vcgtq_s8(current_second_min_s8, abs_var_to_check_s8);
-    current_second_min_s8           = vbslq_s8(mask_min_u8, help_min_s8, current_second_min_s8);
-    second_min_var_to_check_neon.set_at(i_block, current_second_min_s8);
+    mask_min_u8   = vcgtq_s8(second_min_s8, abs_v2c_s8);
+    second_min_s8 = vbslq_s8(mask_min_u8, help_min_s8, second_min_s8);
   }
-}
 
-void ldpc_decoder_neon::scale(span<log_likelihood_ratio> out, span<const log_likelihood_ratio> in)
-{
-  neon::neon_const_span in_neon(in, node_size_neon);
-  neon::neon_span       out_neon(out, node_size_neon);
-  for (unsigned i_block = 0; i_block != node_size_neon; ++i_block) {
-    out_neon.set_at(
-        i_block, neon::scale_s8(in_neon.get_at(i_block), scaling_factor, log_likelihood_ratio::max().to_value_type()));
+  /// \brief Scales the finite messages. See \ref ldpc_decoder_driver for more information.
+  ///
+  /// Messages larger than \c LLR_MAX or smaller than \c -LLR_MAX, that is, infinite, are not altered.
+  static __always_inline int8x16_t scale(int8x16_t in_s8, float scaling_factor)
+  {
+    ocudu_assert((scaling_factor > 0) && (scaling_factor <= 1), "Scaling factor out of range.");
+    const int8_t llr_max = LLR_MAX.to_value_type();
+
+    if (scaling_factor >= .9999) {
+      return in_s8;
+    }
+    // Scaling factor to convert from floating-point to integer.
+    static constexpr unsigned float_to_int_scaling = 1U << 8;
+    const int8x16_t           MAX_s8               = vdupq_n_s8(llr_max);
+    const int8x16_t           MIN_s8               = vdupq_n_s8(-llr_max);
+    const uint16x8_t          mask_even_bytes      = vdupq_n_u16(0x00ff);
+    const uint16x8_t          mask_odd_bytes       = vdupq_n_u16(0xff00);
+
+    // Scaling factor times float_to_int_scaling. Note that the upper bound on scaling_factor implies
+    // that (scaling_factor * float_to_int_scaling) can be represented over 8 bits.
+    uint8x8_t    sf_u8               = vdup_n_u8(static_cast<uint8_t>(scaling_factor * float_to_int_scaling));
+    uint8x16x2_t even_odd_deinterlvd = vuzpq_u8(vreinterpretq_u8_s8(in_s8), vreinterpretq_u8_s8(in_s8));
+    // The above instruction results in:
+    // even bytes of input vector placed in interleaved.val[0]
+    // odd bytes of input vector  placed in interleaved.val[1]
+    uint16x8_t p_even_u16 = vmull_u8(vget_low_u8(even_odd_deinterlvd.val[0]), sf_u8);
+    uint16x8_t p_odd_u16  = vmull_u8(vget_low_u8(even_odd_deinterlvd.val[1]), sf_u8);
+    // Shift right MSB byte in every element of p_even_u16, mask it and xor with odd bytes stored in p_odd_u16.
+    p_odd_u16        = vandq_u16(p_odd_u16, mask_odd_bytes);
+    p_even_u16       = vandq_u16(vshrq_n_u16(p_even_u16, 8), mask_even_bytes);
+    int8x16_t result = vreinterpretq_s8_u16(vorrq_u16(p_even_u16, p_odd_u16));
+
+    // Replace values corresponding to "large" inputs with their original values.
+    uint8x16_t mask_u8 = vcgtq_s8(in_s8, MAX_s8);
+    result             = vbslq_s8(mask_u8, in_s8, result);
+    mask_u8            = vcgtq_s8(MIN_s8, in_s8);
+    result             = vbslq_s8(mask_u8, in_s8, result);
+    return result;
   }
-}
 
-void ldpc_decoder_neon::compute_check_to_var_msgs(const span<log_likelihood_ratio>& this_check_to_var,
-                                                  const span<const log_likelihood_ratio>& /*this_var_to_check*/,
-                                                  const span<const log_likelihood_ratio>& rotated_node,
-                                                  const span<const log_likelihood_ratio>& min_var_to_check,
-                                                  const span<const log_likelihood_ratio>& second_min_var_to_check,
-                                                  const span<const uint8_t>&              min_var_to_check_index,
-                                                  const span<const uint8_t>&              sign_prod_var_to_check,
-                                                  unsigned                                shift,
-                                                  unsigned                                var_node)
-{
-  neon::neon_const_span min_var_to_check_neon(min_var_to_check, node_size_neon);
-  neon::neon_const_span second_min_var_to_check_neon(second_min_var_to_check, node_size_neon);
-  neon::neon_const_span min_var_to_check_index_neon(min_var_to_check_index, node_size_neon);
-  neon::neon_const_span sign_prod_var_to_check_neon(sign_prod_var_to_check, node_size_neon);
-  neon::neon_const_span rotated_node_neon(rotated_node, node_size_neon);
-  neon::neon_span       help_check_to_var_neon(help_check_to_var, node_size_neon);
-
-  int8x16_t this_var_index_s8 = vdupq_n_s8(static_cast<int8_t>(var_node));
-  for (unsigned i_block = 0; i_block != node_size_neon; ++i_block) {
+  /// Computes the check-to-variable messages. See \ref ldpc_decoder_driver for more information.
+  static __always_inline int8x16_t check_to_var(int8x16_t v2c_s8,
+                                                int8x16_t min_s8,
+                                                int8x16_t second_min_s8,
+                                                int8x16_t min_index_s8,
+                                                int8x16_t sign_prod_s8,
+                                                int8x16_t var_index_s8)
+  {
     // The check-to-variable message is the minimum of all variable-to-check messages but the current one: that is, if
-    // i_block corresponds to the minimum message, take the second-minimum.
-    uint8x16_t mask_is_min_u8 = vceqq_s8(this_var_index_s8, min_var_to_check_index_neon.get_at(i_block));
-    int8x16_t  check_to_var_s8 =
-        vbslq_s8(mask_is_min_u8, second_min_var_to_check_neon.get_at(i_block), min_var_to_check_neon.get_at(i_block));
+    // the current one is the minimum, take the second-minimum.
+    uint8x16_t mask_is_min_u8 = vceqq_s8(var_index_s8, min_index_s8);
+    int8x16_t  c2v_s8         = vbslq_s8(mask_is_min_u8, second_min_s8, min_s8);
 
     // Sign of the cumulative product of all variable-to-check messages but the current one (same as multiplying the
     // sign of all messages by the sign of the current one).
-    int8x16_t  final_sign_s8 = veorq_s8(rotated_node_neon.get_at(i_block), sign_prod_var_to_check_neon.get_at(i_block));
-    uint8x16_t sign_mask     = vreinterpretq_u8_s8(vshrq_n_s8(final_sign_s8, 7));
+    int8x16_t  final_sign_s8 = veorq_s8(v2c_s8, sign_prod_s8);
+    uint8x16_t sign_mask_u8  = vreinterpretq_u8_s8(vshrq_n_s8(final_sign_s8, 7));
 
     // Assign the sign to the message.
-    int8x16_t check_to_var_neg_s8 = vnegq_s8(check_to_var_s8);
-    help_check_to_var_neon.set_at(i_block, vbslq_s8(sign_mask, check_to_var_neg_s8, check_to_var_s8));
+    return vbslq_s8(sign_mask_u8, vnegq_s8(c2v_s8), c2v_s8);
   }
 
-  // Rotate the message back before storing it.
-  ocuduvec::circ_shift_forward(
-      this_check_to_var.first(lifting_size), span<log_likelihood_ratio>(help_check_to_var).first(lifting_size), shift);
-}
+  /// Computes the soft bits. See \ref ldpc_decoder_driver for more information.
+  static __always_inline int8x16_t soft_bits(int8x16_t v2c_s8, int8x16_t c2v_s8)
+  {
+    const int8x16_t llr_max_s8     = vdupq_n_s8(LLR_MAX.to_value_type());
+    const int8x16_t llr_min_s8     = vdupq_n_s8(LLR_MIN.to_value_type());
+    const int8x16_t llr_inf_s8     = vdupq_n_s8(LLR_INFINITY.to_value_type());
+    const int8x16_t llr_neg_inf_s8 = vdupq_n_s8(-LLR_INFINITY.to_value_type());
 
-void ldpc_decoder_neon::compute_soft_bits(const span<log_likelihood_ratio>&       this_soft_bits,
-                                          const span<const log_likelihood_ratio>& this_var_to_check,
-                                          const span<const log_likelihood_ratio>& this_check_to_var)
-{
-  neon::neon_const_span this_check_to_var_neon(this_check_to_var, node_size_neon);
-  neon::neon_const_span this_var_to_check_neon(this_var_to_check, node_size_neon);
-  neon::neon_span       this_soft_bits_neon(this_soft_bits, node_size_neon);
-
-  for (unsigned i_block = 0; i_block != node_size_neon; ++i_block) {
     // Get a mask of the infinite check-to-var messages.
-    int8x16_t  check_to_var_s8              = this_check_to_var_neon.get_at(i_block);
-    uint8x16_t is_check_plus_infty_mask_u8  = vcgtq_s8(check_to_var_s8, LLR_MAX_s8());
-    uint8x16_t is_check_minus_infty_mask_u8 = vcgtq_s8(LLR_MIN_s8(), check_to_var_s8);
+    uint8x16_t is_check_plus_infty_u8  = vcgtq_s8(c2v_s8, llr_max_s8);
+    uint8x16_t is_check_minus_infty_u8 = vcgtq_s8(llr_min_s8, c2v_s8);
+
     // Get a mask of the infinite var-to_check messages.
-    int8x16_t  var_to_check_s8            = this_var_to_check_neon.get_at(i_block);
-    uint8x16_t is_var_plus_infty_mask_u8  = vcgtq_s8(var_to_check_s8, LLR_MAX_s8());
-    uint8x16_t is_var_minus_infty_mask_u8 = vcgtq_s8(LLR_MIN_s8(), var_to_check_s8);
+    uint8x16_t is_var_plus_infty_u8  = vcgtq_s8(v2c_s8, llr_max_s8);
+    uint8x16_t is_var_minus_infty_u8 = vcgtq_s8(llr_min_s8, v2c_s8);
+
     // Add check-to-variable and variable-to-check messages (note: we use saturated addition).
-    int8x16_t soft_s8 = vqaddq_s8(check_to_var_s8, var_to_check_s8);
+    int8x16_t soft_s8 = vqaddq_s8(c2v_s8, v2c_s8);
 
     // Soft bits are +INFINITY if they are larger than LLR_MAX or if at least one of the addends is (but not if the two
     // addends are both infinity but with opposite signs).
-    uint8x16_t mask_u8        = vcgtq_s8(soft_s8, LLR_MAX_s8());
-    uint8x16_t mask_inputs_u8 = vandq_u8(vmvnq_u8(is_var_minus_infty_mask_u8), is_check_plus_infty_mask_u8);
-    uint8x16_t mask_tmp_u8    = vandq_u8(vmvnq_u8(is_check_minus_infty_mask_u8), is_var_plus_infty_mask_u8);
+    uint8x16_t mask_u8        = vcgtq_s8(soft_s8, llr_max_s8);
+    uint8x16_t mask_inputs_u8 = vbicq_u8(is_check_plus_infty_u8, is_var_minus_infty_u8);
+    uint8x16_t mask_tmp_u8    = vbicq_u8(is_var_plus_infty_u8, is_check_minus_infty_u8);
     mask_inputs_u8            = vorrq_u8(mask_inputs_u8, mask_tmp_u8);
     mask_u8                   = vorrq_u8(mask_u8, mask_inputs_u8);
-    soft_s8                   = vbslq_s8(mask_u8, LLR_INFINITY_s8(), soft_s8);
+    soft_s8                   = vbslq_s8(mask_u8, llr_inf_s8, soft_s8);
 
     // Soft bits are -INFINITY if they are smaller than LLR_MIN or if at least one of the addends is (but not if the two
     // addends are both infinity but with opposite signs).
-    mask_u8        = vcgtq_s8(LLR_MIN_s8(), soft_s8);
-    mask_inputs_u8 = vandq_u8(vmvnq_u8(is_var_plus_infty_mask_u8), is_check_minus_infty_mask_u8);
-    mask_tmp_u8    = vandq_u8(vmvnq_u8(is_check_plus_infty_mask_u8), is_var_minus_infty_mask_u8);
+    mask_u8        = vcgtq_s8(llr_min_s8, soft_s8);
+    mask_inputs_u8 = vbicq_u8(is_check_minus_infty_u8, is_var_plus_infty_u8);
+    mask_tmp_u8    = vbicq_u8(is_var_minus_infty_u8, is_check_plus_infty_u8);
     mask_inputs_u8 = vorrq_u8(mask_inputs_u8, mask_tmp_u8);
     mask_u8        = vorrq_u8(mask_u8, mask_inputs_u8);
-    this_soft_bits_neon.set_at(i_block, vbslq_s8(mask_u8, LLR_NEG_INFINITY_s8(), soft_s8));
+    return vbslq_s8(mask_u8, llr_neg_inf_s8, soft_s8);
   }
+};
+
+} // namespace
+
+std::unique_ptr<ldpc_decoder> ocudu::create_ldpc_decoder_neon(bool force_decoding, bool early_stop_syndrome)
+{
+  return std::make_unique<ldpc_decoder_driver<ldpc_decoder_kernel_neon>>(force_decoding, early_stop_syndrome);
 }

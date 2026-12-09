@@ -4,54 +4,22 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 /// \file
-/// \brief LDPC decoder declaration - generic implementation.
+/// \brief LDPC decoder - declaration of the generic implementation.
 
 #pragma once
 
-#include "ldpc_decoder_impl.h"
+#include "ocudu/phy/upper/channel_coding/ldpc/ldpc_decoder.h"
+#include <memory>
 
 namespace ocudu {
 
-/// Generic LDPC decoder implementation without any optimization.
-class ldpc_decoder_generic : public ldpc_decoder_impl
-{
-public:
-  /// Constructor: configures the \c force_decoding and \c early_stop_syndrome flags.
-  ldpc_decoder_generic(bool cfg_force_decoding, bool cfg_early_stop_syndrome) :
-    ldpc_decoder_impl(cfg_force_decoding, cfg_early_stop_syndrome)
-  {
-  }
-
-private:
-  // See ldpc_decoder_impl for the documentation.
-  void specific_init() override { node_size_byte = lifting_size; }
-
-  void compute_var_to_check_msgs(const span<log_likelihood_ratio>&       this_var_to_check,
-                                 const span<const log_likelihood_ratio>& this_soft_bits,
-                                 const span<const log_likelihood_ratio>& this_check_to_var) override;
-
-  void compute_soft_bits(const span<log_likelihood_ratio>&       this_soft_bits,
-                         const span<const log_likelihood_ratio>& this_var_to_check,
-                         const span<const log_likelihood_ratio>& this_check_to_var) override;
-
-  void analyze_var_to_check_msgs(const span<log_likelihood_ratio>&       min_var_to_check,
-                                 const span<log_likelihood_ratio>&       second_min_var_to_check,
-                                 const span<uint8_t>&                    min_var_to_check_index,
-                                 const span<uint8_t>&                    sign_prod_var_to_check,
-                                 const span<const log_likelihood_ratio>& rotated_node,
-                                 unsigned                                var_node) override;
-
-  void scale(span<log_likelihood_ratio> out, span<const log_likelihood_ratio> in) override;
-
-  void compute_check_to_var_msgs(const span<log_likelihood_ratio>&       this_check_to_var,
-                                 const span<const log_likelihood_ratio>& this_var_to_check,
-                                 const span<const log_likelihood_ratio>& rotated_node,
-                                 const span<const log_likelihood_ratio>& min_var_to_check,
-                                 const span<const log_likelihood_ratio>& second_min_var_to_check,
-                                 const span<const uint8_t>&              min_var_to_check_index,
-                                 const span<const uint8_t>&              sign_prod_var_to_check,
-                                 unsigned                                shift,
-                                 unsigned                                var_node) override;
-};
+/// \brief Creates an LDPC decoder with a scalar kernel, which processes one LLR at a time.
+///
+/// The kernel uses no SIMD intrinsics. The compiler still targets the instruction set of the build, so it may
+/// vectorize the kernel with the extensions that the build enables.
+///
+/// \param[in] force_decoding      Forces the decoder to decode even if there are not enough soft bits at the input.
+/// \param[in] early_stop_syndrome Uses the LDPC syndrome as an early stop mechanism.
+std::unique_ptr<ldpc_decoder> create_ldpc_decoder_generic(bool force_decoding, bool early_stop_syndrome);
 
 } // namespace ocudu

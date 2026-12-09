@@ -8,222 +8,212 @@
 
 #include "ldpc_decoder_avx2.h"
 #include "avx2_support.h"
-#include "ldpc_graph_impl.h"
-#include "ocudu/ocuduvec/circ_shift.h"
-#include "ocudu/ocuduvec/compare.h"
-#include "ocudu/ocuduvec/copy.h"
+#include "ldpc_decoder_driver.h"
 
 using namespace ocudu;
-using namespace ocudu::ldpc;
 
-// AVX2 vectors filled with useful constants.
-static __always_inline __m256i LLR_MAX_epi8()
-{
-  return _mm256_set1_epi8(LLR_MAX.to_value_type());
-}
+namespace {
 
-static __always_inline __m256i LLR_MIN_epi8()
-{
-  return _mm256_set1_epi8(LLR_MIN.to_value_type());
-}
+/// LDPC decoder kernel based on AVX2 intrinsics. See \ref ldpc_decoder_driver for the documentation.
+struct ldpc_decoder_kernel_avx2 {
+  /// SIMD register type. See \ref ldpc_decoder_driver for more information.
+  using vector_type = __m256i;
+  /// Number of LLRs in a SIMD register. See \ref ldpc_decoder_driver for more information.
+  static constexpr unsigned size = AVX2_SIZE_BYTE;
+  /// Alignment of the buffers accessed by the kernel, in bytes. See \ref ldpc_decoder_driver for more information.
+  static constexpr unsigned data_alignment = size;
 
-static __always_inline __m256i LLR_INFINITY_epi8()
-{
-  return _mm256_set1_epi8(LLR_INFINITY.to_value_type());
-}
+  /// Loads the register \c i_block of \c buffer. See \ref ldpc_decoder_driver for more information.
+  template <typename T>
+  static __always_inline __m256i get_at(const T& buffer, unsigned i_block)
+  {
+    static_assert(is_llr_buffer_v<T>, "The buffer elements must be int8_t or log_likelihood_ratio.");
+    ocudu_assert(
+        (i_block + 1) * size <= buffer.size(), "Register {} exceeds the buffer size {}.", i_block, buffer.size());
+    return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(buffer.data() + i_block * size));
+  }
 
-static __always_inline __m256i LLR_NEG_INFINITY_epi8()
-{
-  return _mm256_set1_epi8(-LLR_INFINITY.to_value_type());
-}
+  /// Stores \c value in the register \c i_block of \c buffer. See \ref ldpc_decoder_driver for more information.
+  template <typename T>
+  static __always_inline void set_at(T& buffer, unsigned i_block, __m256i value)
+  {
+    static_assert(is_llr_buffer_v<T>, "The buffer elements must be int8_t or log_likelihood_ratio.");
+    ocudu_assert(
+        (i_block + 1) * size <= buffer.size(), "Register {} exceeds the buffer size {}.", i_block, buffer.size());
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(buffer.data() + i_block * size), value);
+  }
 
-/// Maximum number of AVX2 vectors needed to represent a BG node.
-static constexpr unsigned MAX_NODE_SIZE_AVX2 = divide_ceil(ldpc::MAX_LIFTING_SIZE, AVX2_SIZE_BYTE);
+  /// Returns a register with all elements set to zero. See \ref ldpc_decoder_driver for more information.
+  static __always_inline __m256i zero() { return _mm256_setzero_si256(); }
 
-ldpc_decoder_avx2::ldpc_decoder_avx2(bool cfg_force_decoding, bool cfg_early_stop_syndrome) :
-  ldpc_decoder_impl(cfg_force_decoding, cfg_early_stop_syndrome), help_check_to_var(MAX_NODE_SIZE_AVX2 * AVX2_SIZE_BYTE)
-{
-}
+  /// Returns a register with all elements set to \c value. See \ref ldpc_decoder_driver for more information.
+  static __always_inline __m256i fill(int8_t value) { return _mm256_set1_epi8(value); }
 
-void ldpc_decoder_avx2::specific_init()
-{
-  // Each BG node contains LS bits, which are stored in node_size_avx2 AVX2 vectors.
-  node_size_avx2 = divide_ceil(lifting_size, AVX2_SIZE_BYTE);
-  node_size_byte = node_size_avx2 * AVX2_SIZE_BYTE;
-}
+  /// Computes the variable-to-check messages. See \ref ldpc_decoder_driver for more information.
+  static __always_inline __m256i var_to_check(__m256i soft_epi8, __m256i c2v_epi8)
+  {
+    const __m256i llr_max_epi8     = _mm256_set1_epi8(LLR_MAX.to_value_type());
+    const __m256i llr_min_epi8     = _mm256_set1_epi8(LLR_MIN.to_value_type());
+    const __m256i llr_inf_epi8     = _mm256_set1_epi8(LLR_INFINITY.to_value_type());
+    const __m256i llr_neg_inf_epi8 = _mm256_set1_epi8(-LLR_INFINITY.to_value_type());
 
-void ldpc_decoder_avx2::compute_var_to_check_msgs(const span<log_likelihood_ratio>&       this_var_to_check,
-                                                  const span<const log_likelihood_ratio>& this_soft_bits,
-                                                  const span<const log_likelihood_ratio>& this_check_to_var)
-{
-  ocudu_ocuduvec_assert_size(this_check_to_var, this_soft_bits);
-  ocudu_ocuduvec_assert_size(this_check_to_var, this_var_to_check);
-
-  // Compute the number of nodes of the lifted graph represented by the spans.
-  unsigned avx2_blocks = this_var_to_check.size() / AVX2_SIZE_BYTE;
-
-  ocudu_assert(this_var_to_check.size() == avx2_blocks * AVX2_SIZE_BYTE,
-               "The spans do not correspond to an integer number of AVX2 registers.");
-
-  mm256::avx2_span       var_to_check_avx2(this_var_to_check, avx2_blocks);
-  mm256::avx2_const_span soft_bits_avx2(this_soft_bits, avx2_blocks);
-  mm256::avx2_const_span check_to_var_avx2(this_check_to_var, avx2_blocks);
-
-  // By definition, the difference between two LLRs saturates at +/- LLR_MAX. Moreover, if either term is infinite, so
-  // is the result, with proper sign.
-  for (unsigned i_block = 0; i_block != avx2_blocks; ++i_block) {
-    __m256i soft_epi8 = soft_bits_avx2.get_at(i_block);
-    __m256i c2v_epi8  = check_to_var_avx2.get_at(i_block);
-
+    // By definition, the difference between two LLRs saturates at +/- LLR_MAX. Moreover, if either term is infinite,
+    // so is the result, with proper sign.
     // v2c = (soft - c2v > LLR_MAX) ? LLR_MAX : (soft - c2v)
-    __m256i help_sub_epi8 = _mm256_subs_epi8(soft_epi8, c2v_epi8);
-    __m256i v2c_epi8      = _mm256_min_epi8(help_sub_epi8, LLR_MAX_epi8());
+    __m256i v2c_epi8 = _mm256_min_epi8(_mm256_subs_epi8(soft_epi8, c2v_epi8), llr_max_epi8);
 
     // v2c = (v2c < MIN_LLR) ? MIN_LLR : v2c
-    v2c_epi8 = _mm256_max_epi8(v2c_epi8, LLR_MIN_epi8());
+    v2c_epi8 = _mm256_max_epi8(v2c_epi8, llr_min_epi8);
 
     // Ensure that soft = +/- infinity implies v2c = +/- infinity.
     // v2c = (soft < infinity) ? v2c : infinity
-    __m256i mask_epi8 = _mm256_cmpgt_epi8(LLR_INFINITY_epi8(), soft_epi8);
-    v2c_epi8          = _mm256_blendv_epi8(LLR_INFINITY_epi8(), v2c_epi8, mask_epi8);
+    __m256i mask_epi8 = _mm256_cmpgt_epi8(llr_inf_epi8, soft_epi8);
+    v2c_epi8          = _mm256_blendv_epi8(llr_inf_epi8, v2c_epi8, mask_epi8);
 
     // v2c = (soft > - infinity) ? v2c : - infinity
-    mask_epi8 = _mm256_cmpgt_epi8(soft_epi8, LLR_NEG_INFINITY_epi8());
-    v2c_epi8  = _mm256_blendv_epi8(LLR_NEG_INFINITY_epi8(), v2c_epi8, mask_epi8);
-    var_to_check_avx2.set_at(i_block, v2c_epi8);
+    mask_epi8 = _mm256_cmpgt_epi8(soft_epi8, llr_neg_inf_epi8);
+    return _mm256_blendv_epi8(llr_neg_inf_epi8, v2c_epi8, mask_epi8);
   }
-}
 
-void ldpc_decoder_avx2::analyze_var_to_check_msgs(const span<log_likelihood_ratio>&       min_var_to_check,
-                                                  const span<log_likelihood_ratio>&       second_min_var_to_check,
-                                                  const span<uint8_t>&                    min_var_to_check_index,
-                                                  const span<uint8_t>&                    sign_prod_var_to_check,
-                                                  const span<const log_likelihood_ratio>& rotated_node,
-                                                  unsigned                                var_node)
-{
-  mm256::avx2_span       min_var_to_check_avx2(min_var_to_check, node_size_avx2);
-  mm256::avx2_span       second_min_var_to_check_avx2(second_min_var_to_check, node_size_avx2);
-  mm256::avx2_span       min_var_to_check_index_avx2(min_var_to_check_index, node_size_avx2);
-  mm256::avx2_span       sign_prod_var_to_check_avx2(sign_prod_var_to_check, node_size_avx2);
-  mm256::avx2_const_span rotated_node_avx2(rotated_node, node_size_avx2);
-
-  __m256i this_var_index_epi8 = _mm256_set1_epi8(static_cast<int8_t>(var_node));
-  // For all AVX2 registers inside a node...
-  for (unsigned i_block = 0; i_block != node_size_avx2; ++i_block) {
+  /// Updates the minimum, second minimum, index of the minimum and sign product of the messages.
+  /// See \ref ldpc_decoder_driver for more information.
+  static __always_inline void analyze(__m256i& min_epi8,
+                                      __m256i& second_min_epi8,
+                                      __m256i& min_index_epi8,
+                                      __m256i& sign_prod_epi8,
+                                      __m256i  v2c_epi8,
+                                      __m256i  var_index_epi8)
+  {
     // Store the sign of the cumulative product of all variable nodes.
-    __m256i sign_prod_epi8 = sign_prod_var_to_check_avx2.get_at(i_block);
-    sign_prod_epi8         = _mm256_xor_si256(sign_prod_epi8, rotated_node_avx2.get_at(i_block));
-    sign_prod_var_to_check_avx2.set_at(i_block, sign_prod_epi8);
+    sign_prod_epi8 = _mm256_xor_si256(sign_prod_epi8, v2c_epi8);
 
     // Find the minimum variable-to-check message (in absolute value).
-    __m256i abs_var_to_check_epi8 = _mm256_abs_epi8(rotated_node_avx2.get_at(i_block));
-    __m256i current_min_epi8      = min_var_to_check_avx2.get_at(i_block);
-    __m256i mask_min_epi8         = _mm256_cmpgt_epi8(current_min_epi8, abs_var_to_check_epi8);
+    __m256i abs_v2c_epi8  = _mm256_abs_epi8(v2c_epi8);
+    __m256i mask_min_epi8 = _mm256_cmpgt_epi8(min_epi8, abs_v2c_epi8);
+
     // The following quantity is needed to find the second-smallest message.
-    __m256i help_min_epi8 = _mm256_blendv_epi8(abs_var_to_check_epi8, current_min_epi8, mask_min_epi8);
-    current_min_epi8      = _mm256_blendv_epi8(current_min_epi8, abs_var_to_check_epi8, mask_min_epi8);
-    min_var_to_check_avx2.set_at(i_block, current_min_epi8);
+    __m256i help_min_epi8 = _mm256_blendv_epi8(abs_v2c_epi8, min_epi8, mask_min_epi8);
+    min_epi8              = _mm256_blendv_epi8(min_epi8, abs_v2c_epi8, mask_min_epi8);
 
     // Store the index corresponding to the minimum.
-    __m256i min_var_to_check_index_epi8 = min_var_to_check_index_avx2.get_at(i_block);
-    min_var_to_check_index_epi8 = _mm256_blendv_epi8(min_var_to_check_index_epi8, this_var_index_epi8, mask_min_epi8);
-    min_var_to_check_index_avx2.set_at(i_block, min_var_to_check_index_epi8);
+    min_index_epi8 = _mm256_blendv_epi8(min_index_epi8, var_index_epi8, mask_min_epi8);
 
     // Find the second-minimum value.
-    __m256i current_second_min_epi8 = second_min_var_to_check_avx2.get_at(i_block);
-    mask_min_epi8                   = _mm256_cmpgt_epi8(current_second_min_epi8, abs_var_to_check_epi8);
-    current_second_min_epi8         = _mm256_blendv_epi8(current_second_min_epi8, help_min_epi8, mask_min_epi8);
-    second_min_var_to_check_avx2.set_at(i_block, current_second_min_epi8);
+    mask_min_epi8   = _mm256_cmpgt_epi8(second_min_epi8, abs_v2c_epi8);
+    second_min_epi8 = _mm256_blendv_epi8(second_min_epi8, help_min_epi8, mask_min_epi8);
   }
-}
 
-void ldpc_decoder_avx2::scale(span<ocudu::log_likelihood_ratio> out, span<const ocudu::log_likelihood_ratio> in)
-{
-  mm256::avx2_const_span in_avx2(in, node_size_avx2);
-  mm256::avx2_span       out_avx2(out, node_size_avx2);
-  for (unsigned i_block = 0; i_block != node_size_avx2; ++i_block) {
-    out_avx2.set_at(
-        i_block,
-        mm256::scale_epi8(in_avx2.get_at(i_block), scaling_factor, log_likelihood_ratio::max().to_value_type()));
+  /// \brief Scales the finite messages. See \ref ldpc_decoder_driver for more information.
+  ///
+  /// Messages larger than \c LLR_MAX or smaller than \c -LLR_MAX, that is, infinite, are not altered.
+  static __always_inline __m256i scale(__m256i in_epi8, float scaling_factor)
+  {
+    ocudu_assert((scaling_factor > 0) && (scaling_factor <= 1), "Scaling factor out of range.");
+    const int8_t llr_max = LLR_MAX.to_value_type();
+
+    if (scaling_factor >= .9999) {
+      return in_epi8;
+    }
+
+    const __m256i mask_even_epi8 = _mm256_set1_epi16(0x00ff);
+    // Scaling factor to convert from floating-point to integer.
+    static constexpr unsigned float_to_int_scaling = 1U << 16;
+    const __m256i             MAX_epi8             = _mm256_set1_epi8(llr_max);
+    const __m256i             MIN_epi8             = _mm256_set1_epi8(-llr_max);
+
+    // Create a register filled with copies of the scaling factor times float_to_int_scaling. Note that the upper bound
+    // on scaling_factor implies that (scaling_factor * float_to_int_scaling) can be represented over 16 bits.
+    __m256i sf_epi16 = _mm256_set1_epi16(static_cast<uint16_t>(scaling_factor * float_to_int_scaling));
+    // Even bytes in in_epi8, alternated with a zero-valued byte.
+    __m256i even_epi16 = _mm256_and_si256(in_epi8, mask_even_epi8);
+    // Odd bytes in in_epi8, moved to the even positions and alternated with a zero-valued byte.
+    __m256i odd_epi16 = _mm256_srli_epi16(in_epi8, 8);
+
+    // This is equivalent to multiply each byte by scaling_factor: indeed, we multiply each byte by (scaling_factor *
+    // float_to_int_scaling), store the result in over 32 bit and pick only the 16 most significant bits (i.e., we
+    // divide by float_to_int_scaling).
+    __m256i p_even_epi16 = _mm256_mulhi_epu16(even_epi16, sf_epi16);
+    __m256i p_odd_epi16  = _mm256_mulhi_epu16(odd_epi16, sf_epi16);
+
+    // Move the odd bits back to their original positions.
+    p_odd_epi16 = _mm256_slli_epi16(p_odd_epi16, 8);
+
+    // Combine even and odd bits. Note that the "odd" bytes of p_even_epi16 are equal to 0 (the result of multiplying
+    // a byte by a 16-bit value will occupy at most 24 of the 32 bits).
+    __m256i product_epi8 = _mm256_xor_si256(p_even_epi16, p_odd_epi16);
+
+    // Replace values corresponding to "large" inputs with their original values.
+    __m256i mask_epi8 = _mm256_cmpgt_epi8(in_epi8, MAX_epi8);
+    product_epi8      = _mm256_blendv_epi8(product_epi8, in_epi8, mask_epi8);
+    mask_epi8         = _mm256_cmpgt_epi8(MIN_epi8, in_epi8);
+    product_epi8      = _mm256_blendv_epi8(product_epi8, in_epi8, mask_epi8);
+    return product_epi8;
   }
-}
 
-void ldpc_decoder_avx2::compute_check_to_var_msgs(const span<log_likelihood_ratio>& this_check_to_var,
-                                                  const span<const log_likelihood_ratio>& /*this_var_to_check*/,
-                                                  const span<const log_likelihood_ratio>& rotated_node,
-                                                  const span<const log_likelihood_ratio>& min_var_to_check,
-                                                  const span<const log_likelihood_ratio>& second_min_var_to_check,
-                                                  const span<const uint8_t>&              min_var_to_check_index,
-                                                  const span<const uint8_t>&              sign_prod_var_to_check,
-                                                  unsigned                                shift,
-                                                  unsigned                                var_node)
-{
-  mm256::avx2_const_span min_var_to_check_avx2(min_var_to_check, node_size_avx2);
-  mm256::avx2_const_span second_min_var_to_check_avx2(second_min_var_to_check, node_size_avx2);
-  mm256::avx2_const_span min_var_to_check_index_avx2(min_var_to_check_index, node_size_avx2);
-  mm256::avx2_const_span sign_prod_var_to_check_avx2(sign_prod_var_to_check, node_size_avx2);
-  mm256::avx2_const_span rotated_node_avx2(rotated_node, node_size_avx2);
-  mm256::avx2_span       help_check_to_var_avx2(help_check_to_var, node_size_avx2);
-
-  __m256i this_var_index_epi8 = _mm256_set1_epi8(static_cast<int8_t>(var_node));
-  for (unsigned i_block = 0; i_block != node_size_avx2; ++i_block) {
+  /// Computes the check-to-variable messages. See \ref ldpc_decoder_driver for more information.
+  static __always_inline __m256i check_to_var(__m256i v2c_epi8,
+                                              __m256i min_epi8,
+                                              __m256i second_min_epi8,
+                                              __m256i min_index_epi8,
+                                              __m256i sign_prod_epi8,
+                                              __m256i var_index_epi8)
+  {
     // The check-to-variable message is the minimum of all variable-to-check messages but the current one: that is, if
-    // i_block corresponds to the minimum message, take the second-minimum.
-    __m256i mask_is_min_epi8  = _mm256_cmpeq_epi8(this_var_index_epi8, min_var_to_check_index_avx2.get_at(i_block));
-    __m256i check_to_var_epi8 = _mm256_blendv_epi8(
-        min_var_to_check_avx2.get_at(i_block), second_min_var_to_check_avx2.get_at(i_block), mask_is_min_epi8);
+    // the current one is the minimum, take the second-minimum.
+    __m256i mask_is_min_epi8 = _mm256_cmpeq_epi8(var_index_epi8, min_index_epi8);
+    __m256i c2v_epi8         = _mm256_blendv_epi8(min_epi8, second_min_epi8, mask_is_min_epi8);
 
     // Sign of the cumulative product of all variable-to-check messages but the current one (same as multiplying the
     // sign of all messages by the sign of the current one).
-    __m256i final_sign_epi8 =
-        _mm256_xor_si256(rotated_node_avx2.get_at(i_block), sign_prod_var_to_check_avx2.get_at(i_block));
+    __m256i final_sign_epi8 = _mm256_xor_si256(v2c_epi8, sign_prod_epi8);
 
     // Assign the sign to the message.
-    __m256i help_epi8 = _mm256_sign_epi8(check_to_var_epi8, final_sign_epi8);
-    help_check_to_var_avx2.set_at(i_block, _mm256_blendv_epi8(check_to_var_epi8, help_epi8, final_sign_epi8));
+    __m256i help_epi8 = _mm256_sign_epi8(c2v_epi8, final_sign_epi8);
+    return _mm256_blendv_epi8(c2v_epi8, help_epi8, final_sign_epi8);
   }
 
-  // Rotate the message back before storing it.
-  ocuduvec::circ_shift_forward(
-      this_check_to_var.first(lifting_size), span<log_likelihood_ratio>(help_check_to_var).first(lifting_size), shift);
-}
+  /// Computes the soft bits. See \ref ldpc_decoder_driver for more information.
+  static __always_inline __m256i soft_bits(__m256i v2c_epi8, __m256i c2v_epi8)
+  {
+    const __m256i llr_max_epi8     = _mm256_set1_epi8(LLR_MAX.to_value_type());
+    const __m256i llr_min_epi8     = _mm256_set1_epi8(LLR_MIN.to_value_type());
+    const __m256i llr_inf_epi8     = _mm256_set1_epi8(LLR_INFINITY.to_value_type());
+    const __m256i llr_neg_inf_epi8 = _mm256_set1_epi8(-LLR_INFINITY.to_value_type());
 
-void ldpc_decoder_avx2::compute_soft_bits(const span<log_likelihood_ratio>&       this_soft_bits,
-                                          const span<const log_likelihood_ratio>& this_var_to_check,
-                                          const span<const log_likelihood_ratio>& this_check_to_var)
-{
-  mm256::avx2_const_span this_check_to_var_avx2(this_check_to_var, node_size_avx2);
-  mm256::avx2_const_span this_var_to_check_avx2(this_var_to_check, node_size_avx2);
-  mm256::avx2_span       this_soft_bits_avx2(this_soft_bits, node_size_avx2);
-
-  for (unsigned i_block = 0; i_block != node_size_avx2; ++i_block) {
     // Get a mask of the infinite check-to-var messages.
-    __m256i check_to_var_epi8         = this_check_to_var_avx2.get_at(i_block);
-    __m256i is_check_plus_infty_epi8  = _mm256_cmpgt_epi8(check_to_var_epi8, LLR_MAX_epi8());
-    __m256i is_check_minus_infty_epi8 = _mm256_cmpgt_epi8(LLR_MIN_epi8(), check_to_var_epi8);
+    __m256i is_check_plus_infty_epi8  = _mm256_cmpgt_epi8(c2v_epi8, llr_max_epi8);
+    __m256i is_check_minus_infty_epi8 = _mm256_cmpgt_epi8(llr_min_epi8, c2v_epi8);
+
     // Get a mask of the infinite var-to_check messages.
-    __m256i var_to_check_epi8       = this_var_to_check_avx2.get_at(i_block);
-    __m256i is_var_plus_infty_epi8  = _mm256_cmpgt_epi8(var_to_check_epi8, LLR_MAX_epi8());
-    __m256i is_var_minus_infty_epi8 = _mm256_cmpgt_epi8(LLR_MIN_epi8(), var_to_check_epi8);
+    __m256i is_var_plus_infty_epi8  = _mm256_cmpgt_epi8(v2c_epi8, llr_max_epi8);
+    __m256i is_var_minus_infty_epi8 = _mm256_cmpgt_epi8(llr_min_epi8, v2c_epi8);
+
     // Add check-to-variable and variable-to-check messages.
-    __m256i soft_epi8 = _mm256_adds_epi8(check_to_var_epi8, this_var_to_check_avx2.get_at(i_block));
+    __m256i soft_epi8 = _mm256_adds_epi8(c2v_epi8, v2c_epi8);
 
     // Soft bits are +INFINITY if they are larger than LLR_MAX or if at least one of the addends is (but not if the
     // two addends are both infinity but with opposite signs).
-    __m256i mask_epi8        = _mm256_cmpgt_epi8(soft_epi8, LLR_MAX_epi8());
+    __m256i mask_epi8        = _mm256_cmpgt_epi8(soft_epi8, llr_max_epi8);
     __m256i mask_inputs_epi8 = _mm256_andnot_si256(is_var_minus_infty_epi8, is_check_plus_infty_epi8);
     __m256i mask_tmp_epi8    = _mm256_andnot_si256(is_check_minus_infty_epi8, is_var_plus_infty_epi8);
     mask_inputs_epi8         = _mm256_or_si256(mask_inputs_epi8, mask_tmp_epi8);
     mask_epi8                = _mm256_or_si256(mask_epi8, mask_inputs_epi8);
-    soft_epi8                = _mm256_blendv_epi8(soft_epi8, LLR_INFINITY_epi8(), mask_epi8);
+    soft_epi8                = _mm256_blendv_epi8(soft_epi8, llr_inf_epi8, mask_epi8);
 
     // Soft bits are -INFINITY if they are smaller than LLR_MIN or if at least one of the addends is (but not if the
     // two addends are both infinity but with opposite signs).
-    mask_epi8        = _mm256_cmpgt_epi8(LLR_MIN_epi8(), soft_epi8);
+    mask_epi8        = _mm256_cmpgt_epi8(llr_min_epi8, soft_epi8);
     mask_inputs_epi8 = _mm256_andnot_si256(is_var_plus_infty_epi8, is_check_minus_infty_epi8);
     mask_tmp_epi8    = _mm256_andnot_si256(is_check_plus_infty_epi8, is_var_minus_infty_epi8);
     mask_inputs_epi8 = _mm256_or_si256(mask_inputs_epi8, mask_tmp_epi8);
     mask_epi8        = _mm256_or_si256(mask_epi8, mask_inputs_epi8);
-    this_soft_bits_avx2.set_at(i_block, _mm256_blendv_epi8(soft_epi8, LLR_NEG_INFINITY_epi8(), mask_epi8));
+    return _mm256_blendv_epi8(soft_epi8, llr_neg_inf_epi8, mask_epi8);
   }
+};
+
+} // namespace
+
+std::unique_ptr<ldpc_decoder> ocudu::create_ldpc_decoder_avx2(bool force_decoding, bool early_stop_syndrome)
+{
+  return std::make_unique<ldpc_decoder_driver<ldpc_decoder_kernel_avx2>>(force_decoding, early_stop_syndrome);
 }
