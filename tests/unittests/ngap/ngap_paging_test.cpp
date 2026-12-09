@@ -9,6 +9,8 @@
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
 #include "ocudu/ran/five_g_s_tmsi.h"
 #include <gtest/gtest.h>
+#include <optional>
+#include <ostream>
 
 using namespace ocudu;
 using namespace ocucp;
@@ -26,12 +28,16 @@ class ngap_paging_test : public ngap_test
 protected:
   bool was_minimal_conversion_successful() const
   {
-    if (!std::holds_alternative<five_g_s_tmsi_t>(cu_cp_notifier.last_paging_msg.ue_paging_id)) {
+    if (!cu_cp_notifier.last_paging_msg.has_value()) {
+      return false;
+    }
+
+    if (!std::holds_alternative<five_g_s_tmsi_t>(cu_cp_notifier.last_paging_msg->ue_paging_id)) {
       test_logger.error("UE Paging ID type mismatch");
       return false;
     }
 
-    five_g_s_tmsi_t ue_paging_id = std::get<five_g_s_tmsi_t>(cu_cp_notifier.last_paging_msg.ue_paging_id);
+    five_g_s_tmsi_t ue_paging_id = std::get<five_g_s_tmsi_t>(cu_cp_notifier.last_paging_msg->ue_paging_id);
 
     // Check UE paging id.
     if (ue_paging_id.get_amf_set_id() != AMF_SET_ID) {
@@ -48,11 +54,11 @@ protected:
     }
 
     // Check TAI list for paging.
-    if (cu_cp_notifier.last_paging_msg.tai_list_for_paging.size() != 1) {
+    if (cu_cp_notifier.last_paging_msg->tai_list_for_paging.size() != 1) {
       return false;
     }
 
-    const cu_cp_tai_list_for_paging_item& paging_item = cu_cp_notifier.last_paging_msg.tai_list_for_paging.front();
+    const cu_cp_tai_list_for_paging_item& paging_item = cu_cp_notifier.last_paging_msg->tai_list_for_paging.front();
     if (paging_item.tai.plmn_id != plmn_identity::test_value()) {
       test_logger.error("PLMN mismatch {} != 00f110", paging_item.tai.plmn_id);
       return false;
@@ -72,68 +78,68 @@ protected:
     }
 
     // Check paging DRX.
-    if (!cu_cp_notifier.last_paging_msg.paging_drx.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->paging_drx.has_value()) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.paging_drx.value() != 64) {
-      test_logger.error("Paging DRX mismatch {} != {}", cu_cp_notifier.last_paging_msg.paging_drx, 64);
+    if (cu_cp_notifier.last_paging_msg->paging_drx.value() != 64) {
+      test_logger.error("Paging DRX mismatch {} != {}", cu_cp_notifier.last_paging_msg->paging_drx, 64);
       return false;
     }
 
     // Check paging prio.
-    if (!cu_cp_notifier.last_paging_msg.paging_prio.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->paging_prio.has_value()) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.paging_prio.value() != 5) {
-      test_logger.error("Paging prio mismatch {} != {}", cu_cp_notifier.last_paging_msg.paging_prio.value(), 5);
+    if (cu_cp_notifier.last_paging_msg->paging_prio.value() != 5) {
+      test_logger.error("Paging prio mismatch {} != {}", cu_cp_notifier.last_paging_msg->paging_prio.value(), 5);
       return false;
     }
 
     // Check UE radio cap for paging.
-    if (!cu_cp_notifier.last_paging_msg.ue_radio_cap_for_paging.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->ue_radio_cap_for_paging.has_value()) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.ue_radio_cap_for_paging.value().ue_radio_cap_for_paging_of_nr !=
+    if (cu_cp_notifier.last_paging_msg->ue_radio_cap_for_paging.value().ue_radio_cap_for_paging_of_nr !=
         make_byte_buffer("deadbeef").value()) {
       test_logger.error("UE radio cap for paging mismatch {} != {}",
-                        cu_cp_notifier.last_paging_msg.ue_radio_cap_for_paging.value().ue_radio_cap_for_paging_of_nr,
+                        cu_cp_notifier.last_paging_msg->ue_radio_cap_for_paging.value().ue_radio_cap_for_paging_of_nr,
                         make_byte_buffer("deadbeef").value());
       return false;
     }
 
     // Check paging origin.
-    if (!cu_cp_notifier.last_paging_msg.paging_origin.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->paging_origin.has_value()) {
       return false;
     }
-    if (!cu_cp_notifier.last_paging_msg.paging_origin.value()) {
+    if (!cu_cp_notifier.last_paging_msg->paging_origin.value()) {
       test_logger.error("Paging origin mismatch");
       return false;
     }
 
     // Check assist data for paging.
-    if (!cu_cp_notifier.last_paging_msg.assist_data_for_paging.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->assist_data_for_paging.has_value()) {
       return false;
     }
 
-    if (!cu_cp_notifier.last_paging_msg.paging_edrx_info.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->paging_edrx_info.has_value()) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.paging_edrx_info->nr_paging_edrx_cycle != 0.5) {
+    if (cu_cp_notifier.last_paging_msg->paging_edrx_info->nr_paging_edrx_cycle != 0.5) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.paging_edrx_info->nr_paging_time_window != 1) {
+    if (cu_cp_notifier.last_paging_msg->paging_edrx_info->nr_paging_time_window != 1) {
       return false;
     }
 
-    if (!cu_cp_notifier.last_paging_msg.assist_data_for_paging.value().assist_data_for_recommended_cells.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->assist_data_for_paging.value().assist_data_for_recommended_cells.has_value()) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+    if (cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
             .assist_data_for_recommended_cells.value()
             .recommended_cells_for_paging.recommended_cell_list.size() != 1) {
       return false;
     }
-    const cu_cp_recommended_cell_item& cell_item = cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+    const cu_cp_recommended_cell_item& cell_item = cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
                                                        .assist_data_for_recommended_cells.value()
                                                        .recommended_cells_for_paging.recommended_cell_list.front();
     if (cell_item.ngran_cgi.plmn_id != plmn_identity::test_value()) {
@@ -150,39 +156,39 @@ protected:
       return false;
     }
 
-    if (!cu_cp_notifier.last_paging_msg.assist_data_for_paging.value().paging_attempt_info.has_value()) {
+    if (!cu_cp_notifier.last_paging_msg->assist_data_for_paging.value().paging_attempt_info.has_value()) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+    if (cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
             .paging_attempt_info.value()
             .paging_attempt_count != 3) {
       test_logger.error("Paging attempt count mismatch {} != {}",
-                        cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+                        cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
                             .paging_attempt_info.value()
                             .paging_attempt_count,
                         3);
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+    if (cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
             .paging_attempt_info.value()
             .intended_nof_paging_attempts != 4) {
       test_logger.error("Intended nof paging attempts mismatch {} != {}",
-                        cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+                        cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
                             .paging_attempt_info.value()
                             .intended_nof_paging_attempts,
                         4);
       return false;
     }
-    if (!cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+    if (!cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
              .paging_attempt_info.value()
              .next_paging_area_scope.has_value()) {
       return false;
     }
-    if (cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+    if (cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
             .paging_attempt_info.value()
             .next_paging_area_scope.value() != "changed") {
       test_logger.error("Next paging area mismatch {} != changed",
-                        cu_cp_notifier.last_paging_msg.assist_data_for_paging.value()
+                        cu_cp_notifier.last_paging_msg->assist_data_for_paging.value()
                             .paging_attempt_info.value()
                             .next_paging_area_scope.value());
       return false;
@@ -300,8 +306,106 @@ TEST_F(ngap_paging_test,
   ngap->handle_message(paging_msg);
 
   // Check that the paging message has been forwarded without the E-UTRA cell.
-  ASSERT_TRUE(cu_cp_notifier.last_paging_msg.assist_data_for_paging.has_value());
-  ASSERT_TRUE(cu_cp_notifier.last_paging_msg.assist_data_for_paging->assist_data_for_recommended_cells.has_value());
-  ASSERT_TRUE(cu_cp_notifier.last_paging_msg.assist_data_for_paging->assist_data_for_recommended_cells
+  ASSERT_TRUE(cu_cp_notifier.last_paging_msg.has_value());
+  ASSERT_TRUE(cu_cp_notifier.last_paging_msg->assist_data_for_paging.has_value());
+  ASSERT_TRUE(cu_cp_notifier.last_paging_msg->assist_data_for_paging->assist_data_for_recommended_cells.has_value());
+  ASSERT_TRUE(cu_cp_notifier.last_paging_msg->assist_data_for_paging->assist_data_for_recommended_cells
                   ->recommended_cells_for_paging.recommended_cell_list.empty());
 }
+
+struct ngap_edrx_paging_case {
+  asn1::ngap::nr_paging_e_drx_cycle_e cycle;
+  asn1::ngap::nr_paging_time_win_e    ptw;
+};
+
+static std::string format_ngap_edrx_paging_case(const ngap_edrx_paging_case& tc)
+{
+  const char* ptw_str = tc.ptw.value == asn1::ngap::nr_paging_time_win_opts::nulltype ? "absent" : tc.ptw.to_string();
+  return fmt::format("{}_{}", tc.cycle.to_string(), ptw_str);
+}
+
+void PrintTo(const ngap_edrx_paging_case& tc, std::ostream* os)
+{
+  *os << format_ngap_edrx_paging_case(tc);
+}
+
+static std::string ngap_edrx_paging_case_name(const ::testing::TestParamInfo<ngap_edrx_paging_case>& info)
+{
+  return format_ngap_edrx_paging_case(info.param);
+}
+
+class ngap_invalid_edrx_paging_test : public ngap_paging_test,
+                                      public ::testing::WithParamInterface<ngap_edrx_paging_case>
+{};
+
+TEST_P(ngap_invalid_edrx_paging_test, when_long_edrx_cycle_has_absent_ptw_then_paging_is_discarded)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BAS-16-1-a");
+
+  const auto   tc                     = GetParam();
+  ngap_message paging_msg             = generate_valid_minimal_paging_message();
+  auto&        paging                 = paging_msg.pdu.init_msg().value.paging();
+  paging->nr_paginge_drx_info_present = true;
+  auto& edrx                          = paging->nr_paginge_drx_info;
+  edrx.nr_paging_e_drx_cycle.value    = tc.cycle.value;
+  edrx.nr_paging_time_win_present     = tc.ptw.value != asn1::ngap::nr_paging_time_win_opts::nulltype;
+  edrx.nr_paging_time_win.value       = tc.ptw.value;
+
+  ngap->handle_message(paging_msg);
+
+  EXPECT_FALSE(cu_cp_notifier.last_paging_msg.has_value());
+  ASSERT_EQ(n2_gw.last_ngap_msgs.size(), 1U);
+  EXPECT_TRUE(was_error_indication_sent());
+  EXPECT_EQ(ngap->handle_ngap_metrics_report_request().metrics.nof_discarded_cn_initiated_paging_requests, 1U);
+}
+
+INSTANTIATE_TEST_SUITE_P(invalid_edrx_ptw,
+                         ngap_invalid_edrx_paging_test,
+                         ::testing::Values(ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf2,
+                                                                 asn1::ngap::nr_paging_time_win_opts::nulltype},
+                                           ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf4,
+                                                                 asn1::ngap::nr_paging_time_win_opts::nulltype}),
+                         ngap_edrx_paging_case_name);
+
+class ngap_valid_edrx_paging_test : public ngap_paging_test, public ::testing::WithParamInterface<ngap_edrx_paging_case>
+{};
+
+TEST_P(ngap_valid_edrx_paging_test, when_edrx_paging_ptw_is_valid_then_paging_is_forwarded)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BAS-16-1-a");
+
+  const auto   tc                     = GetParam();
+  ngap_message paging_msg             = generate_valid_minimal_paging_message();
+  auto&        paging                 = paging_msg.pdu.init_msg().value.paging();
+  paging->nr_paginge_drx_info_present = true;
+  auto& edrx                          = paging->nr_paginge_drx_info;
+  edrx.nr_paging_e_drx_cycle.value    = tc.cycle.value;
+  edrx.nr_paging_time_win_present     = tc.ptw.value != asn1::ngap::nr_paging_time_win_opts::nulltype;
+  edrx.nr_paging_time_win.value       = tc.ptw.value;
+
+  ngap->handle_message(paging_msg);
+
+  ASSERT_TRUE(cu_cp_notifier.last_paging_msg.has_value());
+  const auto& edrx_info = cu_cp_notifier.last_paging_msg->paging_edrx_info;
+  ASSERT_TRUE(edrx_info.has_value());
+  EXPECT_FLOAT_EQ(edrx_info->nr_paging_edrx_cycle, tc.cycle.to_number());
+  const std::optional<uint8_t> expected_ptw =
+      edrx.nr_paging_time_win_present ? std::optional<uint8_t>{tc.ptw.to_number()} : std::nullopt;
+  EXPECT_EQ(edrx_info->nr_paging_time_window, expected_ptw);
+  EXPECT_TRUE(n2_gw.last_ngap_msgs.empty());
+  EXPECT_EQ(ngap->handle_ngap_metrics_report_request().metrics.nof_discarded_cn_initiated_paging_requests, 0U);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    valid_edrx_ptw,
+    ngap_valid_edrx_paging_test,
+    ::testing::Values(
+        ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf1,
+                              asn1::ngap::nr_paging_time_win_opts::nulltype},
+        ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf2, asn1::ngap::nr_paging_time_win_opts::s15},
+        ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf2, asn1::ngap::nr_paging_time_win_opts::s16},
+        ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf2, asn1::ngap::nr_paging_time_win_opts::s17},
+        ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf2, asn1::ngap::nr_paging_time_win_opts::s32},
+        ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf4, asn1::ngap::nr_paging_time_win_opts::s31},
+        ngap_edrx_paging_case{asn1::ngap::nr_paging_e_drx_cycle_opts::hf4, asn1::ngap::nr_paging_time_win_opts::s32}),
+    ngap_edrx_paging_case_name);

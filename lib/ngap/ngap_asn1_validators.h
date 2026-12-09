@@ -9,6 +9,8 @@
 #include "ocudu/asn1/asn1_dispatch.h"
 #include "ocudu/asn1/ngap/ngap_ies.h"
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
+#include "ocudu/ran/pcch/paging_helper.h"
+#include <optional>
 #include <string>
 
 namespace ocudu::ocucp {
@@ -75,6 +77,19 @@ static inline error_type<std::string> validate_paging(const asn1::ngap::paging_s
 
   if (paging->tai_list_for_paging.size() == 0) {
     return make_unexpected("TAI list for paging is empty");
+  }
+
+  if (paging->nr_paginge_drx_info_present) {
+    const auto&        edrx_info = paging->nr_paginge_drx_info;
+    const radio_frames cycle_idle =
+        paging_helper::edrx_cycle_to_radio_frames(edrx_info.nr_paging_e_drx_cycle.to_number());
+    const std::optional<radio_frames> ptw_len =
+        edrx_info.nr_paging_time_win_present ? std::optional<radio_frames>{paging_helper::edrx_ptw_to_radio_frames(
+                                                   edrx_info.nr_paging_time_win.to_number())}
+                                             : std::nullopt;
+    if (not paging_helper::is_edrx_ptw_valid(cycle_idle, ptw_len)) {
+      return make_unexpected("A paging time window is required for eDRX cycles longer than 1 hyperframe");
+    }
   }
 
   return {};
