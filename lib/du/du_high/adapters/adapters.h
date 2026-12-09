@@ -32,6 +32,11 @@ public:
     du_mng->handle_crnti_ce_indication(msg);
   }
 
+  void on_cfra_access_detected(const ul_cfra_access_indication_message& msg) override
+  {
+    du_mng->handle_cfra_access_indication(msg);
+  }
+
   void on_new_metrics_report(const mac_metric_report& report) override
   {
     metrics_handler->aggregate_mac_metrics_report(report);

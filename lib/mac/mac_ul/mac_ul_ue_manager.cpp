@@ -24,6 +24,7 @@ bool mac_ul_ue_manager::add_ue(const mac_ue_create_request& request)
     return false;
   }
   ue_db.emplace(request.ue_index, request.ue_index, request.crnti);
+  ue_db[request.ue_index].cfra_access_pending = request.cfra_preamble_index.has_value();
 
   // > Add UE Bearers
   if (not addmod_bearers(request.ue_index, request.bearers)) {

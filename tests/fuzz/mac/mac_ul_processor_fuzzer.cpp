@@ -99,6 +99,7 @@ class fuzz_ccch_notifier : public mac_ul_ccch_notifier
 public:
   void on_ul_ccch_msg_received(const ul_ccch_indication_message& msg) override { last_ccch_ind = msg; }
   void on_crnti_ce_received(const ul_crnti_ce_indication_message& /*msg*/) override {}
+  void on_cfra_access_detected(const ul_cfra_access_indication_message& /*msg*/) override {}
 
   std::optional<ul_ccch_indication_message> last_ccch_ind;
 };

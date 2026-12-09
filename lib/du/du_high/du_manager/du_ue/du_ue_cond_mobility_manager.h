@@ -12,17 +12,17 @@ namespace odu {
 class du_ue_cond_mobility_manager
 {
 public:
-  /// \brief Mark that an Access Success is expected for this UE upon C-RNTI CE reception.
+  /// Marks that an Access Success is expected for this UE upon its access to the cell.
   void set_success_access_required();
 
   /// \brief Indicates whether Access Success is currently expected for this UE.
   bool is_success_access_required() const;
 
-  /// \brief Handle a C-RNTI CE indication.
+  /// \brief Handles the access of the UE to the cell, detected by a C-RNTI CE or by the first UL PDU after a CFRA.
   ///
   /// Returns true and clears the flag if an Access Success was pending for this UE.
   /// Returns false without modifying state if no Access Success was expected.
-  bool handle_crnti_ce_indication();
+  bool handle_access_detected();
 
 private:
   bool success_access_required = false;

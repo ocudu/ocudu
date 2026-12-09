@@ -159,6 +159,14 @@ bool pdu_rx_handler::handle_rx_subpdus(const decoded_mac_rx_pdu& ctx)
 {
   mac_ul_ue_context* ue = ue_manager.find_ue(ctx.ue_index);
 
+  // The UE only transmits on its C-RNTI once it has received the RAR of its CFRA, as per TS 38.321, Section 5.1.4.
+  // The PDU proves the access even if some of its subPDUs are later discarded. Notifying before the SDUs queues the
+  // Access Success ahead of the RRCReconfigurationComplete on the DU control executor, as per TS 38.401, 8.2.1.3.
+  if (ue != nullptr and ue->cfra_access_pending) {
+    ue->cfra_access_pending = false;
+    ccch_notifier.on_cfra_access_detected({ctx.cell_index_rx, ctx.ue_index});
+  }
+
   // Process SDUs and MAC CEs that are not C-RNTI MAC CE.
   for (const mac_ul_sch_subpdu& subpdu : ctx.decoded_subpdus) {
     const bool ret = subpdu.lcid().is_sdu() ? handle_sdu(ctx, subpdu, ue) : handle_mac_ce(ctx, subpdu);
@@ -532,27 +540,29 @@ bool pdu_rx_handler::handle_crnti_ce(const decoded_mac_rx_pdu& ctx, const mac_ul
   // > Dispatch continuation of subPDU handling to execution context of previous C-RNTI.
   task_executor& ue_exec = ue_exec_mapper.mac_ul_pdu_executor(new_ctx.ue_index);
   if (not ue_exec.execute([this, new_ctx = std::move(new_ctx)]() {
-        if (ue_manager.find_ue(new_ctx.ue_index) == nullptr) {
+        mac_ul_ue_context* ue = ue_manager.find_ue(new_ctx.ue_index);
+        if (ue == nullptr) {
           logger.warning(
               "{}: Discarding PDU. Cause: UE with C-RNTI in C-RNTI CE has been deleted while the CE was being handled",
               create_prefix(new_ctx));
           return;
         }
-
-        // >> Handle remaining subPDUs using old C-RNTI.
-        if (not handle_rx_subpdus(new_ctx)) {
-          return;
-        }
-
-        // >> Notify scheduler of received C-RNTI CE.
-        sched.handle_crnti_ce_indication(new_ctx.ue_index, new_ctx.cell_index_rx);
-
-        // >> Notify about reception of the C-RNTI CE to trigger Access Success notification.
+        // >> Notify about reception of the C-RNTI CE to trigger Access Success notification. Notifying before the SDUs
+        // queues the Access Success ahead of the RRCReconfigurationComplete on the DU control executor, as per
+        // TS 38.401, 8.2.1.3. This notification also reports the access of a CFRA UE.
+        ue->cfra_access_pending = false;
         ccch_notifier.on_crnti_ce_received({new_ctx.cell_index_rx, new_ctx.ue_index});
 
-        // >> In case no positive BSR was provided, we force a positive BSR in the scheduler to complete the RA
+        // >> Notify scheduler of received C-RNTI CE, so that it completes the contention resolution of the reported
+        // access even if the remaining subPDUs are discarded.
+        sched.handle_crnti_ce_indication(new_ctx.ue_index, new_ctx.cell_index_rx);
+
+        // >> Handle remaining subPDUs using old C-RNTI.
+        const bool subpdus_handled = handle_rx_subpdus(new_ctx);
+
+        // >> In case no positive BSR reached the scheduler, we force a positive BSR in the scheduler to complete the RA
         // procedure, as per TS 38.321, Section 5.1.5.
-        if (not contains_positive_bsr(new_ctx.decoded_subpdus)) {
+        if (not subpdus_handled or not contains_positive_bsr(new_ctx.decoded_subpdus)) {
           sched.handle_ul_sched_command(
               mac_ul_scheduling_command{new_ctx.cell_index_rx, new_ctx.slot_rx, new_ctx.ue_index, new_ctx.pdu_rx.rnti});
         }

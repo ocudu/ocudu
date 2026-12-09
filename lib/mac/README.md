@@ -39,7 +39,8 @@ Configuration and UE lifecycle events, driven by the DU manager:
   `mac_ue_configurator` (`handle_ue_create_request`/`..._reconfiguration_request`/ `..._delete_request`, returned as
   `async_task`s).
 - **UL-CCCH / contention resolution** — `mac_ul_ccch_notifier` (`on_ul_ccch_msg_received`, `on_crnti_ce_received`)
-  reports a received Msg3 to the upper layers, triggering UE creation in the DU.
+  reports a received Msg3 to the upper layers, triggering UE creation in the DU. `on_cfra_access_detected` reports the
+  first UL PDU of a UE that accessed the cell with a CFRA.
 
 ### RLC interface
 

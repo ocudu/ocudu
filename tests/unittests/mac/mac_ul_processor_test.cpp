@@ -126,7 +126,7 @@ struct test_bench {
   rnti_t allocate_tc_rnti() { return rnti_mng.allocate(); }
 
   // Add a UE to the RNTI table and UE context repository.
-  void add_ue(rnti_t rnti, du_ue_index_t du_ue_idx)
+  void add_ue(rnti_t rnti, du_ue_index_t du_ue_idx, std::optional<unsigned> cfra_preamble_index = std::nullopt)
   {
     ocudu_assert(not rnti_mng.has_rnti(rnti), "rnti={} already exists", rnti);
     ocudu_assert(not test_ues.contains(du_ue_idx), "ueId={} already exists", rnti);
@@ -135,7 +135,9 @@ struct test_bench {
     test_ues[du_ue_idx].rnti     = rnti;
     test_ues[du_ue_idx].ue_index = du_ue_idx;
     test_ues[du_ue_idx].add_bearer(LCID_SRB1);
-    async_task<bool>         t = mac_ul.add_ue(test_ues[du_ue_idx].make_ue_create_request());
+    mac_ue_create_request req  = test_ues[du_ue_idx].make_ue_create_request();
+    req.cfra_preamble_index    = cfra_preamble_index;
+    async_task<bool>         t = mac_ul.add_ue(req);
     lazy_task_launcher<bool> launcher(t);
     ocudu_assert(t.ready(), "UE addition should have completed");
   }
@@ -189,6 +191,13 @@ struct test_bench {
 
   // Call the dummy DU notifier to ensure no UL CCCH indication was forwarded.
   bool verify_no_ul_ccch_msg() { return du_mng_notifier.verify_no_ul_ccch_msg(); }
+
+  // Last C-RNTI CE and CFRA access indications forwarded to the DU.
+  std::optional<ul_crnti_ce_indication_message>&    last_crnti_ce_ind() { return du_mng_notifier.last_crnti_ce_ind; }
+  std::optional<ul_cfra_access_indication_message>& last_cfra_access_ind()
+  {
+    return du_mng_notifier.last_cfra_access_ind;
+  }
 
   // Last UL CCCH indication forwarded to the DU, including any decoded MAC CEs deferred until UE creation.
   const std::optional<ul_ccch_indication_message>& last_ul_ccch_msg() const { return du_mng_notifier.last_ccch_ind; }
@@ -477,6 +486,112 @@ TEST(mac_ul_processor, decode_crnti_ce)
 
   // Test if notification sent to Scheduler has been received and it is correct.
   ASSERT_TRUE(t_bench.verify_sched_req_notification(to_du_ue_index(1)));
+}
+
+TEST(mac_ul_processor, when_cfra_ue_sends_its_first_pdu_then_its_access_is_notified_once)
+{
+  const rnti_t          ue_rnti  = to_rnti(0x4601);
+  const du_ue_index_t   ue_idx   = to_du_ue_index(1U);
+  const du_cell_index_t cell_idx = to_du_cell_index(1U);
+  test_bench            t_bench(cell_idx);
+  t_bench.add_ue(ue_rnti, ue_idx, 63);
+
+  // R/LCID MAC subheader | MAC CE Short BSR.
+  t_bench.send_rx_indication_msg(
+      create_rx_data_indication(cell_idx, ue_rnti, byte_buffer::create({0x3d, 0x59}).value()));
+  ASSERT_TRUE(t_bench.last_cfra_access_ind().has_value());
+  ASSERT_EQ(t_bench.last_cfra_access_ind()->ue_index, ue_idx);
+  ASSERT_EQ(t_bench.last_cfra_access_ind()->cell_index, cell_idx);
+
+  t_bench.last_cfra_access_ind().reset();
+  t_bench.send_rx_indication_msg(
+      create_rx_data_indication(cell_idx, ue_rnti, byte_buffer::create({0x3d, 0x59}).value()));
+  ASSERT_FALSE(t_bench.last_cfra_access_ind().has_value());
+}
+
+TEST(mac_ul_processor, when_first_pdu_of_cfra_ue_has_an_unknown_lcid_then_its_access_is_notified)
+{
+  const rnti_t          ue_rnti  = to_rnti(0x4601);
+  const du_cell_index_t cell_idx = to_du_cell_index(1U);
+  test_bench            t_bench(cell_idx);
+  t_bench.add_ue(ue_rnti, to_du_ue_index(1U), 63);
+
+  // R/F/LCID/L MAC subheader for LCID 4, which the UE does not have | 2-byte SDU.
+  t_bench.send_rx_indication_msg(
+      create_rx_data_indication(cell_idx, ue_rnti, byte_buffer::create({0x04, 0x02, 0xaa, 0xbb}).value()));
+  ASSERT_TRUE(t_bench.last_cfra_access_ind().has_value());
+}
+
+TEST(mac_ul_processor, when_ue_without_cfra_sends_a_pdu_then_no_cfra_access_is_notified)
+{
+  const rnti_t          ue_rnti  = to_rnti(0x4601);
+  const du_cell_index_t cell_idx = to_du_cell_index(1U);
+  test_bench            t_bench(ue_rnti, to_du_ue_index(1U), cell_idx);
+
+  // R/LCID MAC subheader | MAC CE Short BSR.
+  t_bench.send_rx_indication_msg(
+      create_rx_data_indication(cell_idx, ue_rnti, byte_buffer::create({0x3d, 0x59}).value()));
+  ASSERT_FALSE(t_bench.last_cfra_access_ind().has_value());
+}
+
+TEST(mac_ul_processor, when_cfra_ue_sends_a_crnti_ce_then_no_cfra_access_is_notified)
+{
+  const rnti_t          ue_rnti  = to_rnti(0x4601);
+  const du_cell_index_t cell_idx = to_du_cell_index(1U);
+  test_bench            t_bench(cell_idx);
+  t_bench.add_ue(ue_rnti, to_du_ue_index(1U), 63);
+  const rnti_t tc_rnti = t_bench.allocate_tc_rnti();
+
+  // R/LCID MAC subheader | MAC CE C-RNTI.
+  t_bench.send_rx_indication_msg(
+      create_rx_data_indication(cell_idx, tc_rnti, byte_buffer::create({0x3a, 0x46, 0x01}).value()));
+  ASSERT_TRUE(t_bench.last_crnti_ce_ind().has_value());
+  ASSERT_FALSE(t_bench.last_cfra_access_ind().has_value());
+
+  // R/LCID MAC subheader | MAC CE Short BSR.
+  t_bench.send_rx_indication_msg(
+      create_rx_data_indication(cell_idx, ue_rnti, byte_buffer::create({0x3d, 0x59}).value()));
+  ASSERT_FALSE(t_bench.last_cfra_access_ind().has_value());
+}
+
+TEST(mac_ul_processor, when_crnti_ce_pdu_of_cfra_ue_has_an_unknown_lcid_then_its_access_is_notified_once)
+{
+  const rnti_t          ue_rnti  = to_rnti(0x4601);
+  const du_ue_index_t   ue_idx   = to_du_ue_index(1U);
+  const du_cell_index_t cell_idx = to_du_cell_index(1U);
+  test_bench            t_bench(cell_idx);
+  t_bench.add_ue(ue_rnti, ue_idx, 63);
+  const rnti_t tc_rnti = t_bench.allocate_tc_rnti();
+
+  // R/LCID MAC subheader | MAC CE C-RNTI | R/F/LCID/L MAC subheader for LCID 4, which the UE does not have | SDU.
+  t_bench.send_rx_indication_msg(create_rx_data_indication(
+      cell_idx, tc_rnti, byte_buffer::create({0x3a, 0x46, 0x01, 0x04, 0x02, 0xaa, 0xbb}).value()));
+  ASSERT_TRUE(t_bench.last_crnti_ce_ind().has_value());
+  ASSERT_EQ(t_bench.last_crnti_ce_ind()->ue_index, ue_idx);
+  ASSERT_EQ(t_bench.last_crnti_ce_ind()->cell_index, cell_idx);
+  ASSERT_FALSE(t_bench.last_cfra_access_ind().has_value());
+
+  // R/LCID MAC subheader | MAC CE Short BSR.
+  t_bench.send_rx_indication_msg(
+      create_rx_data_indication(cell_idx, ue_rnti, byte_buffer::create({0x3d, 0x59}).value()));
+  ASSERT_FALSE(t_bench.last_cfra_access_ind().has_value());
+}
+
+TEST(mac_ul_processor, when_crnti_ce_pdu_is_discarded_then_contention_resolution_is_still_completed)
+{
+  const du_ue_index_t   ue_idx   = to_du_ue_index(1U);
+  const du_cell_index_t cell_idx = to_du_cell_index(1U);
+  test_bench            t_bench(to_rnti(0x4601), ue_idx, cell_idx);
+  const rnti_t          tc_rnti = t_bench.allocate_tc_rnti();
+
+  // R/LCID MAC subheader | MAC CE C-RNTI | R/F/LCID/L MAC subheader for LCID 4, which the UE does not have | SDU |
+  // R/LCID MAC subheader | MAC CE Short BSR with a positive buffer size, which is never handled.
+  t_bench.send_rx_indication_msg(create_rx_data_indication(
+      cell_idx, tc_rnti, byte_buffer::create({0x3a, 0x46, 0x01, 0x04, 0x02, 0xaa, 0xbb, 0x3d, 0x59}).value()));
+  ASSERT_TRUE(t_bench.last_crnti_ce_ind().has_value());
+  ASSERT_EQ(t_bench.sched_ce_notifier().last_crnti_ce, ue_idx);
+  ASSERT_TRUE(t_bench.verify_no_bsr_notification());
+  ASSERT_TRUE(t_bench.verify_sched_req_notification(ue_idx));
 }
 
 // Test UL MAC processing of RX indication message with MAC PDU for multiple subPDUs (MAC CE C-RNTI, MAC CE Short BSR).

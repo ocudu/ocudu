@@ -29,6 +29,9 @@ public:
   /// Flag to indicate that a UE RRC configuration is pending.
   bool rrc_config_pending = false;
 
+  /// Set when the UE was created with a CFRA preamble and no UL PDU has been received from it yet.
+  bool cfra_access_pending = false;
+
   /// List of UL PDU notification endpoints associated to UE's logical channels.
   slotted_vector<mac_sdu_rx_notifier*> ul_bearers;
 };

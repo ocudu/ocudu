@@ -37,6 +37,7 @@ public:
   du_manager_mac_event_handler& get_mac_event_handler() override { return *this; }
   void                          handle_ul_ccch_indication(const ul_ccch_indication_message& msg) override;
   void                          handle_crnti_ce_indication(const ul_crnti_ce_indication_message& msg) override;
+  void                          handle_cfra_access_indication(const ul_cfra_access_indication_message& msg) override;
 
   // Task scheduling interface.
   du_manager_f1ap_event_handler& get_f1ap_event_handler() override { return *this; }
@@ -89,6 +90,9 @@ public:
   ocudu_ntn::ntn_configuration_manager* get_ntn_configuration_manager() override { return ntn_config_manager.get(); }
 
 private:
+  /// Sends an F1 Access Success if the UE reached a prepared conditional handover target.
+  void handle_ue_access(du_cell_index_t cell_index, du_ue_index_t ue_index, const char* trigger);
+
   // DU manager configuration that will be visible to all running procedures
   du_manager_params       params;
   ocudulog::basic_logger& logger;

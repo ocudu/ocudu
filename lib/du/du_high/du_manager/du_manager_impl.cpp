@@ -81,26 +81,34 @@ void du_manager_impl::handle_ul_ccch_indication(const ul_ccch_indication_message
 
 void du_manager_impl::handle_crnti_ce_indication(const ul_crnti_ce_indication_message& msg)
 {
-  if (not params.services.du_mng_exec.execute([this, msg]() {
-        du_ue* ue = ue_mng.find_ue(msg.ue_index);
-        if (ue == nullptr || !cell_mng.has_cell(msg.cell_index)) {
+  handle_ue_access(msg.cell_index, msg.ue_index, "C-RNTI CE");
+}
+
+void du_manager_impl::handle_cfra_access_indication(const ul_cfra_access_indication_message& msg)
+{
+  handle_ue_access(msg.cell_index, msg.ue_index, "CFRA access");
+}
+
+void du_manager_impl::handle_ue_access(du_cell_index_t cell_index, du_ue_index_t ue_index, const char* trigger)
+{
+  if (not params.services.du_mng_exec.execute([this, cell_index, ue_index, trigger]() {
+        du_ue* ue = ue_mng.find_ue(ue_index);
+        if (ue == nullptr || !cell_mng.has_cell(cell_index)) {
           return;
         }
 
-        const bool reached_prepared_target = ue->cond_mobility.handle_crnti_ce_indication();
+        const bool reached_prepared_target = ue->cond_mobility.handle_access_detected();
         if (not reached_prepared_target) {
-          logger.debug("ue={} cell={}: C-RNTI CE received but no Access Success is expected. Ignoring.",
-                       msg.ue_index,
-                       msg.cell_index);
+          logger.debug(
+              "ue={} cell={}: {} received but no Access Success is expected. Ignoring.", ue_index, cell_index, trigger);
           return;
         }
 
-        const auto target_cgi = cell_mng.get_cell_cfg(msg.cell_index).nr_cgi;
-        params.f1ap.ue_mng.handle_access_success({msg.ue_index, target_cgi});
+        const auto target_cgi = cell_mng.get_cell_cfg(cell_index).nr_cgi;
+        params.f1ap.ue_mng.handle_access_success({ue_index, target_cgi});
       })) {
-    logger.warning("cell={} ue={}: Discarding C-RNTI CE indication. Cause: DU manager task queue is full",
-                   msg.cell_index,
-                   msg.ue_index);
+    logger.warning(
+        "cell={} ue={}: Discarding {} indication. Cause: DU manager task queue is full", cell_index, ue_index, trigger);
   }
 }
 

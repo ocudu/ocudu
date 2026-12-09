@@ -411,6 +411,76 @@ TEST_F(du_high_tester, when_ue_context_setup_received_for_inexistent_ue_then_ue_
   ASSERT_TRUE(resp->c_rnti_present);
 }
 
+class du_high_cfra_tester : public du_high_env_simulator, public testing::Test
+{
+protected:
+  du_high_cfra_tester() :
+    du_high_env_simulator([]() {
+      du_high_configuration du_cfg = create_du_high_configuration();
+      du_cfg.ran.cells[0].ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->nof_cb_preambles_per_ssb = 60;
+      return du_cfg;
+    }())
+  {
+  }
+
+  /// Creates a handover target UE with a CFRA preamble and returns its C-RNTI.
+  rnti_t setup_ho_target_ue(bool is_cho)
+  {
+    cu_notifier.f1ap_ul_msgs.clear();
+    f1ap_message msg = test_helpers::generate_ue_context_setup_request(
+        int_to_gnb_cu_ue_f1ap_id(0),
+        std::nullopt,
+        0,
+        {drb_id_t::drb1},
+        {plmn_identity::test_value(), nr_cell_identity::create(0).value()});
+    if (is_cho) {
+      auto& req                                            = msg.pdu.init_msg().value.ue_context_setup_request();
+      req->conditional_inter_du_mob_info_present           = true;
+      req->conditional_inter_du_mob_info.cho_trigger.value = ch_otrigger_inter_du_opts::cho_initiation;
+    }
+    du_hi->get_f1ap_pdu_handler().handle_message(msg);
+    report_fatal_error_if_not(run_until([this]() { return not cu_notifier.f1ap_ul_msgs.empty(); }),
+                              "No UE Context Setup Response");
+    const auto& resp = cu_notifier.f1ap_ul_msgs.rbegin()->second.pdu.successful_outcome().value.ue_context_setup_resp();
+    report_fatal_error_if_not(resp->c_rnti_present, "No C-RNTI in UE Context Setup Response");
+    const rnti_t crnti = to_rnti(resp->c_rnti);
+    cu_notifier.f1ap_ul_msgs.clear();
+    return crnti;
+  }
+
+  /// Delivers a UL PDU with a Short BSR from the UE on its C-RNTI.
+  void send_ul_pdu(rnti_t rnti)
+  {
+    mac_rx_data_indication rx_ind{.sl_rx = next_slot.without_hyper_sfn(), .cell_index = to_du_cell_index(0)};
+    rx_ind.pdus.push_back(mac_rx_pdu{.rnti = rnti, .harq_id = 0, .pdu = byte_buffer::create({0x3d, 0x59}).value()});
+    du_hi->get_pdu_handler().handle_rx_data_indication(rx_ind);
+  }
+
+  bool access_success_sent() const
+  {
+    return std::any_of(cu_notifier.f1ap_ul_msgs.begin(), cu_notifier.f1ap_ul_msgs.end(), [](const auto& m) {
+      return m.second.pdu.type().value == f1ap_pdu_c::types_opts::init_msg and
+             m.second.pdu.init_msg().value.type().value == f1ap_elem_procs_o::init_msg_c::types_opts::access_success;
+    });
+  }
+};
+
+TEST_F(du_high_cfra_tester, when_cho_target_ue_sends_its_first_ul_pdu_then_access_success_is_sent)
+{
+  const rnti_t rnti = setup_ho_target_ue(true);
+
+  send_ul_pdu(rnti);
+  ASSERT_TRUE(run_until([this]() { return access_success_sent(); }));
+}
+
+TEST_F(du_high_cfra_tester, when_ho_target_ue_sends_its_first_ul_pdu_then_no_access_success_is_sent)
+{
+  const rnti_t rnti = setup_ho_target_ue(false);
+
+  send_ul_pdu(rnti);
+  ASSERT_FALSE(run_until([this]() { return access_success_sent(); }, 100));
+}
+
 TEST_F(du_high_tester, when_ue_context_modification_with_rem_drbs_is_received_then_drbs_are_removed)
 {
   // Create UE.

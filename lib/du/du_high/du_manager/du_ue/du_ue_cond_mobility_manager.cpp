@@ -18,7 +18,7 @@ bool du_ue_cond_mobility_manager::is_success_access_required() const
   return success_access_required;
 }
 
-bool du_ue_cond_mobility_manager::handle_crnti_ce_indication()
+bool du_ue_cond_mobility_manager::handle_access_detected()
 {
   if (!success_access_required) {
     return false;
