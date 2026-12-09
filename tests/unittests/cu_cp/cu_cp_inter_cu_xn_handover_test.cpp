@@ -780,3 +780,26 @@ TEST_F(cu_cp_inter_cu_xn_handover_test, when_target_allocated_fwd_tunnels_then_t
   ASSERT_TRUE(send_path_switch_request_ack_and_await_ue_context_modification_request());
   ASSERT_TRUE(send_ue_context_modification_response_empty(cu_ue_id, du_ue_id));
 }
+
+// TS 38.423 section 8.2.3: a CHO candidate cancelled by the source releases its bearer context and UE context.
+TEST_F(cu_cp_inter_cu_xn_handover_test, when_cho_candidate_is_cancelled_then_its_bearer_context_is_released)
+{
+  ASSERT_TRUE(send_handover_request_and_await_bearer_context_setup_request(source_local_xnap_ue_id,
+                                                                           {.conditional_handover = true}));
+  ASSERT_TRUE(send_bearer_context_setup_response_and_await_ue_context_setup_request());
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_bearer_context_modification_request());
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_handover_request_ack());
+
+  // The source cancels the candidate, e.g. because the UE accessed another one.
+  get_xnc_cu_cp(xnc_peer_idx)
+      .push_tx_pdu(generate_handover_cancel(
+          source_local_xnap_ue_id,
+          source_peer_xnap_ue_id,
+          nr_cell_global_id_t{plmn_identity::test_value(), nr_cell_identity::create({411, 22}, 0).value()}));
+
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_release_command(e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_release_complete(cu_cp_e1ap_id, cu_up_e1ap_id));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+}
