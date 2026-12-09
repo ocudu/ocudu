@@ -47,12 +47,16 @@ bool dynamic_o_du_application_unit_impl::are_metrics_enabled() const
     return ru->metrics_cfg.enable_ru_metrics;
   }
 
+  if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&odu_low->ru_cfg)) {
+    return plugin_cfg->get().get_ru_config().enable_ru_metrics;
+  }
+
   return false;
 }
 
 void dynamic_o_du_application_unit_impl::on_configuration_parameters_autoderivation(CLI::App& app)
 {
-  autoderive_dynamic_o_du_parameters_after_parsing(app, unit_cfg);
+  autoderive_dynamic_o_du_parameters_after_parsing(app, unit_cfg, *plugin);
 }
 
 bool dynamic_o_du_application_unit_impl::on_configuration_validation() const
@@ -60,8 +64,11 @@ bool dynamic_o_du_application_unit_impl::on_configuration_validation() const
   return validate_dynamic_o_du_unit_config(unit_cfg);
 }
 
-dynamic_o_du_application_unit_impl::dynamic_o_du_application_unit_impl(std::string_view app_name)
+dynamic_o_du_application_unit_impl::dynamic_o_du_application_unit_impl(std::string_view app_name) :
+  plugin(create_ru_plugin())
 {
+  ocudu_assert(plugin, "Invalid Radio Unit plugin.");
+
   unit_cfg.odu_high_cfg.du_high_cfg.config.pcaps.f1ap.filename = fmt::format("/tmp/{}_f1ap.pcap", app_name);
   unit_cfg.odu_high_cfg.du_high_cfg.config.pcaps.f1u.filename  = fmt::format("/tmp/{}_f1u.pcap", app_name);
   unit_cfg.odu_high_cfg.du_high_cfg.config.pcaps.rlc.filename  = fmt::format("/tmp/{}_rlc.pcap", app_name);
@@ -71,7 +78,7 @@ dynamic_o_du_application_unit_impl::dynamic_o_du_application_unit_impl(std::stri
 
 void dynamic_o_du_application_unit_impl::on_parsing_configuration_registration(CLI::App& app)
 {
-  configure_cli11_with_dynamic_o_du_unit_config_schema(app, unit_cfg);
+  configure_cli11_with_dynamic_o_du_unit_config_schema(app, unit_cfg, *plugin);
 }
 
 o_du_unit dynamic_o_du_application_unit_impl::create_flexible_o_du_unit(const o_du_unit_dependencies& dependencies)

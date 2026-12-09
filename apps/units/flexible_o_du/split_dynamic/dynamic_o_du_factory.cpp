@@ -14,9 +14,12 @@
 
 using namespace ocudu;
 
-static flexible_o_du_unit_config::ru_config
-generate_ru_config(const std::variant<ru_sdr_unit_config, ru_ofh_unit_parsed_config, ru_dummy_unit_config>& ru_cfg)
+static flexible_o_du_unit_config::ru_config generate_ru_config(const decltype(dynamic_o_du_low::ru_cfg)& ru_cfg)
 {
+  if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&ru_cfg)) {
+    return plugin_cfg->get().get_ru_config();
+  }
+
   if (const auto* ru = std::get_if<ru_sdr_unit_config>(&ru_cfg)) {
     return flexible_o_du_unit_config::ru_config{.config            = ru->metrics_cfg.metrics_cfg,
                                                 .enable_ru_metrics = ru->metrics_cfg.enable_ru_metrics,
@@ -75,6 +78,10 @@ dynamic_o_du_factory::create_radio_unit(const flexible_o_du_ru_config&       ru_
 
   if (const auto* cfg = std::get_if<ru_sdr_unit_config>(&ru_cfg)) {
     return create_sdr_radio_unit(*cfg, ru_config, ru_dependencies);
+  }
+
+  if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&ru_cfg)) {
+    return plugin_cfg->get().create_radio_unit(ru_config, ru_dependencies);
   }
 
   return create_dummy_radio_unit(std::get<ru_dummy_unit_config>(ru_cfg), ru_config, ru_dependencies);

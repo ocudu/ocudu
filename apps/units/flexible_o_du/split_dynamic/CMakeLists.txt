@@ -16,6 +16,7 @@ add_library(ocudu_flexible_o_du_split_dynamic STATIC ${SOURCES})
 target_include_directories(ocudu_flexible_o_du_split_dynamic PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(ocudu_flexible_o_du_split_dynamic
         ocudu_ru_dummy
+        ocudu_ru_plugin
         ocudu_split_8_app_unit_helpers
         ocudu_split_7_2_app_unit_helpers
         ocudu_flexible_o_du_helpers)

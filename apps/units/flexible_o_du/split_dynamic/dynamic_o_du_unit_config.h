@@ -10,6 +10,8 @@
 #include "apps/units/flexible_o_du/split_7_2/helpers/ru_ofh_config.h"
 #include "apps/units/flexible_o_du/split_8/helpers/ru_sdr_config.h"
 #include "apps/units/flexible_o_du/split_helpers/fapi_dummy/fapi_dummy_unit_config.h"
+#include "apps/units/flexible_o_du/split_helpers/ru_plugin.h"
+#include <functional>
 #include <variant>
 
 namespace ocudu {
@@ -57,8 +59,13 @@ struct ru_dummy_unit_config {
 struct dynamic_o_du_low {
   /// DU low configuration.
   du_low_unit_config du_low_cfg;
-  /// Radio Unit configuration.
-  std::variant<ru_sdr_unit_config, ru_ofh_unit_parsed_config, ru_dummy_unit_config> ru_cfg = {ru_sdr_unit_config{}};
+  /// Radio Unit configuration. The configuration of the Radio Unit plugin belongs to the plugin, which must outlive
+  /// this one.
+  std::variant<ru_sdr_unit_config,
+               ru_ofh_unit_parsed_config,
+               ru_dummy_unit_config,
+               std::reference_wrapper<ru_plugin_unit_config>>
+      ru_cfg = {ru_sdr_unit_config{}};
 };
 
 /// Dynamic O-RAN DU unit configuration.

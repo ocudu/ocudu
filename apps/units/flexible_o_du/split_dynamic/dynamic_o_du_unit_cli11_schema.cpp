@@ -110,12 +110,15 @@ static void configure_cli11_metrics_args(CLI::App& app, ru_dummy_unit_metrics_co
   add_option(*layers_subcmd, "--enable_ru", config.enable_ru_metrics, "Enable Radio Unit metrics");
 }
 
-void ocudu::configure_cli11_with_dynamic_o_du_unit_config_schema(CLI::App& app, dynamic_o_du_unit_config& parsed_cfg)
+void ocudu::configure_cli11_with_dynamic_o_du_unit_config_schema(CLI::App&                 app,
+                                                                 dynamic_o_du_unit_config& parsed_cfg,
+                                                                 ru_plugin&                plugin)
 {
   configure_cli11_with_o_du_high_config_schema(app, parsed_cfg.odu_high_cfg);
   configure_cli11_with_du_low_config_schema(app, du_low_parsed_cfg);
   configure_cli11_with_ru_ofh_config_schema(app, ofh_cfg);
   configure_cli11_with_ru_sdr_config_schema(app, sdr_cfg);
+  plugin.on_parsing_configuration_registration(app);
 
   CLI::App* ru_dummy_subcmd = add_subcommand(app, "ru_dummy", "Dummy Radio Unit configuration")->configurable();
   configure_cli11_ru_dummy_args(*ru_dummy_subcmd, dummy_cfg);
@@ -135,30 +138,34 @@ void ocudu::configure_cli11_with_dynamic_o_du_unit_config_schema(CLI::App& app, 
   configure_cli11_expert_execution_args(*expert_subcmd, dummy_cfg);
 }
 
-static void manage_ru(CLI::App& app, dynamic_o_du_low& parsed_cfg)
+static void manage_ru(CLI::App& app, dynamic_o_du_low& parsed_cfg, ru_plugin& plugin)
 {
   // Manage the RU optionals
-  auto     ofh_subcmd        = app.get_subcommand("ru_ofh");
-  auto     sdr_subcmd        = app.get_subcommand("ru_sdr");
-  auto     dummy_subcmd      = app.get_subcommand("ru_dummy");
-  unsigned nof_ofh_entries   = ofh_subcmd->count_all();
-  unsigned nof_sdr_entries   = sdr_subcmd->count_all();
-  unsigned nof_dummy_entries = dummy_subcmd->count_all();
+  auto     ofh_subcmd         = app.get_subcommand("ru_ofh");
+  auto     sdr_subcmd         = app.get_subcommand("ru_sdr");
+  auto     dummy_subcmd       = app.get_subcommand("ru_dummy");
+  auto     plugin_subcmd      = app.get_subcommand(std::string(plugin.get_section_name()));
+  unsigned nof_ofh_entries    = ofh_subcmd->count_all();
+  unsigned nof_sdr_entries    = sdr_subcmd->count_all();
+  unsigned nof_dummy_entries  = dummy_subcmd->count_all();
+  unsigned nof_plugin_entries = plugin_subcmd->count_all();
 
   // Count the number of RU types.
   unsigned nof_ru_types = (nof_ofh_entries != 0) ? 1 : 0;
   nof_ru_types += (nof_sdr_entries != 0) ? 1 : 0;
   nof_ru_types += (nof_dummy_entries != 0) ? 1 : 0;
+  nof_ru_types += (nof_plugin_entries != 0) ? 1 : 0;
 
   if (nof_ru_types > 1) {
-    ocudu_terminate("Radio Unit configuration allows either a SDR, Open Fronthaul, or Dummy configuration, but not "
-                    "different types of them at the same time");
+    ocudu_terminate("Radio Unit configuration allows either a SDR, Open Fronthaul, Dummy or plugin configuration, but "
+                    "not different types of them at the same time");
   }
 
   if (nof_ofh_entries != 0) {
     parsed_cfg.ru_cfg = ofh_cfg;
     sdr_subcmd->disabled();
     dummy_subcmd->disabled();
+    plugin_subcmd->disabled();
 
     return;
   }
@@ -167,6 +174,16 @@ static void manage_ru(CLI::App& app, dynamic_o_du_low& parsed_cfg)
     parsed_cfg.ru_cfg = sdr_cfg;
     ofh_subcmd->disabled();
     dummy_subcmd->disabled();
+    plugin_subcmd->disabled();
+
+    return;
+  }
+
+  if (nof_plugin_entries != 0) {
+    parsed_cfg.ru_cfg = std::ref(plugin.get_unit_config());
+    ofh_subcmd->disabled();
+    sdr_subcmd->disabled();
+    dummy_subcmd->disabled();
 
     return;
   }
@@ -174,16 +191,18 @@ static void manage_ru(CLI::App& app, dynamic_o_du_low& parsed_cfg)
   parsed_cfg.ru_cfg = dummy_cfg;
   sdr_subcmd->disabled();
   ofh_subcmd->disabled();
+  plugin_subcmd->disabled();
 }
 
 /// Sets the FAPI dummy as the O-DU low, warning about the ignored sections.
-static void manage_fapi_dummy(CLI::App& app, dynamic_o_du_unit_config& parsed_cfg)
+static void manage_fapi_dummy(CLI::App& app, dynamic_o_du_unit_config& parsed_cfg, const ru_plugin& plugin)
 {
   parsed_cfg.odu_low_cfg = fapi_dummy_parsed_cfg;
 
   // The sections that configure the PHY or the Radio Unit, which the FAPI dummy replaces.
-  for (const char* section : {"ru_ofh", "ru_sdr", "ru_dummy", "expert_phy", "hal", "power_calibration"}) {
-    const CLI::App* subcmd = app.get_subcommand_no_throw(section);
+  for (std::string_view section : std::initializer_list<std::string_view>{
+           "ru_ofh", "ru_sdr", "ru_dummy", plugin.get_section_name(), "expert_phy", "hal", "power_calibration"}) {
+    const CLI::App* subcmd = app.get_subcommand_no_throw(std::string(section));
     if (subcmd != nullptr && subcmd->count_all() != 0) {
       fmt::println("Warning: the parameters of the '{}' section will be ignored, since the FAPI dummy replaces the PHY "
                    "and the Radio Unit",
@@ -207,10 +226,16 @@ static bool get_is_rt_mode_enabled(const dynamic_o_du_unit_config& parsed_cfg)
     return true;
   }
 
+  if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&ru_cfg)) {
+    return plugin_cfg->get().is_realtime();
+  }
+
   return std::get<ru_sdr_unit_config>(ru_cfg).device_driver != "zmq";
 }
 
-void ocudu::autoderive_dynamic_o_du_parameters_after_parsing(CLI::App& app, dynamic_o_du_unit_config& parsed_cfg)
+void ocudu::autoderive_dynamic_o_du_parameters_after_parsing(CLI::App&                 app,
+                                                             dynamic_o_du_unit_config& parsed_cfg,
+                                                             ru_plugin&                plugin)
 {
   const unsigned nof_cells = parsed_cfg.odu_high_cfg.du_high_cfg.config.cells_cfg.size();
   // Auto derive SDR parameters.
@@ -218,10 +243,13 @@ void ocudu::autoderive_dynamic_o_du_parameters_after_parsing(CLI::App& app, dyna
 
   // Set the parsed O-DU low.
   if (app.get_subcommand("fapi_dummy")->count_all() != 0) {
-    manage_fapi_dummy(app, parsed_cfg);
+    manage_fapi_dummy(app, parsed_cfg, plugin);
   } else {
     dynamic_o_du_low odu_low{.du_low_cfg = du_low_parsed_cfg};
-    manage_ru(app, odu_low);
+    manage_ru(app, odu_low, plugin);
+    if (auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&odu_low.ru_cfg)) {
+      plugin_cfg->get().autoderive_parameters_after_parsing(app, nof_cells);
+    }
     if (auto* dummy = std::get_if<ru_dummy_unit_config>(&odu_low.ru_cfg)) {
       if (dummy->cell_affinities.size() < nof_cells) {
         dummy->cell_affinities.resize(nof_cells);

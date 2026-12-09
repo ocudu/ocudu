@@ -47,7 +47,9 @@ public:
   void fill_worker_manager_config(worker_manager_config& config) override;
 
 private:
-  dynamic_o_du_unit_config unit_cfg;
+  /// Radio Unit plugin. It is declared before the configuration, which can refer to it.
+  std::unique_ptr<ru_plugin> plugin;
+  dynamic_o_du_unit_config   unit_cfg;
 };
 
 } // namespace ocudu

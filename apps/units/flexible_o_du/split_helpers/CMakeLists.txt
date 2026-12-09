@@ -13,6 +13,9 @@ set(SOURCES
         flexible_o_du_metrics_aggregator.cpp
         ntn_ru_doppler_adapter.cpp)
 
+add_library(ocudu_ru_plugin STATIC ru_plugin_stub.cpp)
+target_include_directories(ocudu_ru_plugin PRIVATE ${CMAKE_SOURCE_DIR})
+
 add_library(ocudu_flexible_o_du_helpers STATIC ${SOURCES})
 target_include_directories(ocudu_flexible_o_du_helpers PRIVATE ${CMAKE_SOURCE_DIR})
 target_link_libraries(ocudu_flexible_o_du_helpers

@@ -82,5 +82,7 @@ void ocudu::fill_dynamic_o_du_unit_config_in_yaml_schema(YAML::Node& node, const
     fill_ru_ofh_config_in_yaml_schema(node, ru_ofh->config);
   } else if (const auto* ru_sdr = std::get_if<ru_sdr_unit_config>(&odu_low.ru_cfg)) {
     fill_ru_sdr_config_in_yaml_schema(node, *ru_sdr);
+  } else if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&odu_low.ru_cfg)) {
+    plugin_cfg->get().fill_yaml_schema(node);
   }
 }

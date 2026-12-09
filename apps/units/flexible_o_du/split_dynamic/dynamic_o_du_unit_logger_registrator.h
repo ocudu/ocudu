@@ -29,6 +29,8 @@ inline void register_dynamic_o_du_loggers(const dynamic_o_du_unit_config& config
     register_ru_sdr_logs(ru_sdr->loggers);
   } else if (const auto* ru_ofh = std::get_if<ru_ofh_unit_parsed_config>(&odu_low->ru_cfg)) {
     register_ru_ofh_loggers(ru_ofh->config.loggers);
+  } else if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&odu_low->ru_cfg)) {
+    plugin_cfg->get().register_loggers();
   }
 }
 

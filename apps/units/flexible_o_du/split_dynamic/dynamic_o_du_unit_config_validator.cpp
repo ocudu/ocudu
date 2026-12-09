@@ -144,6 +144,10 @@ bool ocudu::validate_dynamic_o_du_unit_config(const dynamic_o_du_unit_config& co
     return validate_ru_ofh_config(ru_ofh->config, ru_ofh_dependencies);
   }
 
+  if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&odu_low.ru_cfg)) {
+    return plugin_cfg->get().validate(config.odu_high_cfg.du_high_cfg.config);
+  }
+
   if (auto* ru_sdr = std::get_if<ru_sdr_unit_config>(&odu_low.ru_cfg)) {
     auto ru_sdr_dependencies = get_ru_sdr_validation_dependencies(config.odu_high_cfg.du_high_cfg.config);
     return validate_ru_sdr_config(*ru_sdr, ru_sdr_dependencies);

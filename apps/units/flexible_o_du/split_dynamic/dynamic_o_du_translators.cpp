@@ -93,6 +93,8 @@ void ocudu::fill_dynamic_du_worker_manager_config(worker_manager_config&        
   if (std::holds_alternative<ru_sdr_unit_config>(odu_low.ru_cfg)) {
     const auto& driver      = std::get<ru_sdr_unit_config>(odu_low.ru_cfg).device_driver;
     is_blocking_mode_enable = (driver == "zmq");
+  } else if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&odu_low.ru_cfg)) {
+    is_blocking_mode_enable = !plugin_cfg->get().is_realtime();
   }
   fill_o_du_high_worker_manager_config(config, unit_cfg.odu_high_cfg, is_blocking_mode_enable);
   std::vector<du_low_cell_config> cell_params;
@@ -117,5 +119,7 @@ void ocudu::fill_dynamic_du_worker_manager_config(worker_manager_config&        
     fill_ofh_worker_manager_config(config, ru_ofh->config);
   } else if (const auto* ru_dummy = std::get_if<ru_dummy_unit_config>(&odu_low.ru_cfg)) {
     fill_dummy_worker_manager_config(config, *ru_dummy);
+  } else if (const auto* plugin_cfg = std::get_if<std::reference_wrapper<ru_plugin_unit_config>>(&odu_low.ru_cfg)) {
+    plugin_cfg->get().fill_worker_manager_config(config);
   }
 }
