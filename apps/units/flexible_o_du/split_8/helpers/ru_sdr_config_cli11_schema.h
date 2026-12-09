@@ -6,15 +6,26 @@
 #pragma once
 
 #include "CLI/CLI11.hpp"
+#include <string_view>
 
 namespace ocudu {
 
 struct ru_sdr_unit_config;
 
-/// Configures the given CLI11 application with the SDR RU configuration schema.
-void configure_cli11_with_ru_sdr_config_schema(CLI::App& app, ru_sdr_unit_config& parsed_cfg);
+/// \brief Configures the given CLI11 application with the SDR RU configuration schema.
+///
+/// The SDR Radio Unit parameters are registered in the section with the given name. The logging, expert execution,
+/// metrics and tracing parameters are registered in their common sections.
+void configure_cli11_with_ru_sdr_config_schema(CLI::App&           app,
+                                               ru_sdr_unit_config& parsed_cfg,
+                                               std::string_view    section_name = "ru_sdr");
 
-/// Auto derive SDR Radio Unit parameters after the parsing.
-void autoderive_ru_sdr_parameters_after_parsing(CLI::App& app, ru_sdr_unit_config& parsed_cfg, unsigned nof_cells);
+/// \brief Auto derive SDR Radio Unit parameters after the parsing.
+///
+/// The SDR Radio Unit parameters are read from the section with the given name.
+void autoderive_ru_sdr_parameters_after_parsing(CLI::App&           app,
+                                                ru_sdr_unit_config& parsed_cfg,
+                                                unsigned            nof_cells,
+                                                std::string_view    section_name = "ru_sdr");
 
 } // namespace ocudu

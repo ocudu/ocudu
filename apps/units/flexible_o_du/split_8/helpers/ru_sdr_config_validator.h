@@ -11,8 +11,11 @@
 #include "ocudu/ran/prach/prach_format_type.h"
 #include "ocudu/ran/prach/prach_preamble_information.h"
 #include "ocudu/ran/subcarrier_spacing.h"
+#include <vector>
 
 namespace ocudu {
+
+struct du_high_unit_config;
 
 /// SDR cell configuration for validation.
 struct ru_sdr_cell_validation_config {
@@ -34,5 +37,8 @@ struct ru_sdr_cell_validation_config {
 
 /// Validates the given SDR Radio Unit configuration. Returns true on success, false otherwise.
 bool validate_ru_sdr_config(const ru_sdr_unit_config& config, span<const ru_sdr_cell_validation_config> cell_config);
+
+/// Generates the cell configurations to validate an SDR Radio Unit configuration from the given DU high configuration.
+std::vector<ru_sdr_cell_validation_config> get_ru_sdr_validation_dependencies(const du_high_unit_config& config);
 
 } // namespace ocudu

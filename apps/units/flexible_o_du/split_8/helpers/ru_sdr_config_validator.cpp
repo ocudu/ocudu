@@ -4,11 +4,14 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "ru_sdr_config_validator.h"
+#include "apps/units/flexible_o_du/o_du_high/du_high/du_high_config.h"
 #include "ru_sdr_config_helpers.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/adt/interval.h"
 #include "ocudu/radio/radio_constants.h"
+#include "ocudu/ran/band_helper.h"
 #include "ocudu/ran/phy_time_unit.h"
+#include "ocudu/ran/prach/prach_configuration.h"
 #include "ocudu/support/string_parsing_utils.h"
 #include <chrono>
 #include <sstream>
@@ -276,4 +279,33 @@ bool ocudu::validate_ru_sdr_config(const ru_sdr_unit_config&                 con
   }
 
   return true;
+}
+
+std::vector<ru_sdr_cell_validation_config> ocudu::get_ru_sdr_validation_dependencies(const du_high_unit_config& config)
+{
+  std::vector<ru_sdr_cell_validation_config> out_cfg(config.cells_cfg.size());
+
+  for (unsigned i = 0, e = config.cells_cfg.size(); i != e; ++i) {
+    ru_sdr_cell_validation_config&       out_cell = out_cfg[i];
+    const du_high_unit_base_cell_config& in_cell  = config.cells_cfg[i].cell;
+
+    frequency_range freq_range = band_helper::get_freq_range(in_cell.band.value());
+    duplex_mode     dplx_mode  = band_helper::get_duplex_mode(in_cell.band.value());
+
+    // Validates the sampling rate is compatible with the PRACH sequence.
+    out_cell.common_scs = in_cell.common_scs;
+    prach_configuration prach_info =
+        prach_configuration_get(freq_range, dplx_mode, in_cell.prach_cfg.prach_config_index.value());
+    out_cell.prach_format   = prach_info.format;
+    out_cell.channel_bw_mhz = in_cell.channel_bw_mhz;
+    out_cell.dplx_mode      = dplx_mode;
+    out_cell.preamble_info =
+        is_long_preamble(prach_info.format)
+            ? get_prach_preamble_long_info(prach_info.format)
+            : get_prach_preamble_short_info(prach_info.format, to_ra_subcarrier_spacing(in_cell.common_scs), false);
+    out_cell.nof_antennas_dl = in_cell.nof_antennas_dl;
+    out_cell.nof_antennas_ul = in_cell.nof_antennas_ul;
+  }
+
+  return out_cfg;
 }

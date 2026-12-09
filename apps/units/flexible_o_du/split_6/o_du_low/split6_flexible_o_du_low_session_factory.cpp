@@ -264,7 +264,7 @@ get_ru_ofh_validation_dependencies(const fapi::cell_configuration& config)
 }
 
 static std::vector<ru_sdr_cell_validation_config>
-get_ru_sdr_validation_dependencies(const fapi::cell_configuration& config)
+get_ru_sdr_validation_dependencies_from_fapi(const fapi::cell_configuration& config)
 {
   std::vector<ru_sdr_cell_validation_config> out_cfg(split6_du_low::NOF_CELLS_SUPPORTED);
 
@@ -319,7 +319,7 @@ split6_flexible_o_du_low_session_factory::create_radio_unit(split6_flexible_o_du
 
   if (const auto* cfg = std::get_if<ru_sdr_unit_config>(&ru_cfg)) {
     ru_sdr_unit_config updated_srate_config = *cfg;
-    auto               ru_sdr_dependencies  = get_ru_sdr_validation_dependencies(config);
+    auto               ru_sdr_dependencies  = get_ru_sdr_validation_dependencies_from_fapi(config);
 
     // Derive the sampling rate from the cell configuration unless the user configured it.
     if (unit_config.derive_sdr_srate) {

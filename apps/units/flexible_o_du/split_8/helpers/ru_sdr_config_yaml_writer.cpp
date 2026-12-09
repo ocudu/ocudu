@@ -117,10 +117,12 @@ static void fill_ru_sdr_metrics_section(YAML::Node node, const ru_sdr_unit_metri
   layers_node["enable_ru"] = config.enable_ru_metrics;
 }
 
-void ocudu::fill_ru_sdr_config_in_yaml_schema(YAML::Node& node, const ru_sdr_unit_config& config)
+void ocudu::fill_ru_sdr_config_in_yaml_schema(YAML::Node&               node,
+                                              const ru_sdr_unit_config& config,
+                                              std::string_view          section_name)
 {
   fill_ru_sdr_metrics_section(node, config.metrics_cfg);
   fill_ru_sdr_log_section(node["log"], config.loggers);
   fill_ru_sdr_expert_execution_section(node["expert_execution"], config.expert_execution_cfg);
-  fill_ru_sdr_section(node["ru_sdr"], config);
+  fill_ru_sdr_section(node[std::string(section_name)], config);
 }

@@ -5,13 +5,19 @@
 
 #pragma once
 
+#include <string_view>
 #include <yaml-cpp/yaml.h>
 
 namespace ocudu {
 
 struct ru_sdr_unit_config;
 
-/// Fills the given node with the SDR RU configuration values.
-void fill_ru_sdr_config_in_yaml_schema(YAML::Node& node, const ru_sdr_unit_config& config);
+/// \brief Fills the given node with the SDR RU configuration values.
+///
+/// The SDR Radio Unit parameters are written in the section with the given name. The logging, expert execution,
+/// metrics and tracing parameters are written in their common sections.
+void fill_ru_sdr_config_in_yaml_schema(YAML::Node&               node,
+                                       const ru_sdr_unit_config& config,
+                                       std::string_view          section_name = "ru_sdr");
 
 } // namespace ocudu

@@ -261,10 +261,13 @@ static void configure_cli11_trace_args(CLI::App& app, ru_sdr_unit_tracer_config&
       ->capture_default_str();
 }
 
-void ocudu::configure_cli11_with_ru_sdr_config_schema(CLI::App& app, ocudu::ru_sdr_unit_config& parsed_cfg)
+void ocudu::configure_cli11_with_ru_sdr_config_schema(CLI::App&                  app,
+                                                      ocudu::ru_sdr_unit_config& parsed_cfg,
+                                                      std::string_view           section_name)
 {
   /// RU SDR section.
-  CLI::App* ru_sdr_subcmd = add_subcommand(app, "ru_sdr", "SDR Radio Unit configuration")->configurable();
+  CLI::App* ru_sdr_subcmd =
+      add_subcommand(app, std::string(section_name), "SDR Radio Unit configuration")->configurable();
   configure_cli11_ru_sdr_args(*ru_sdr_subcmd, parsed_cfg);
 
   // Loggers section.
@@ -287,7 +290,8 @@ void ocudu::configure_cli11_with_ru_sdr_config_schema(CLI::App& app, ocudu::ru_s
 
 void ocudu::autoderive_ru_sdr_parameters_after_parsing(CLI::App&           app,
                                                        ru_sdr_unit_config& parsed_cfg,
-                                                       unsigned            nof_cells)
+                                                       unsigned            nof_cells,
+                                                       std::string_view    section_name)
 {
   if (parsed_cfg.expert_execution_cfg.cell_affinities.size() < nof_cells) {
     parsed_cfg.expert_execution_cfg.cell_affinities.resize(nof_cells);
@@ -302,7 +306,7 @@ void ocudu::autoderive_ru_sdr_parameters_after_parsing(CLI::App&           app,
   if (parsed_cfg.device_driver == "zmq" || parsed_cfg.device_driver == "difi") {
     // Default TX/RX gains to 0 dB for ZMQ if not explicitly configured. The non-zero defaults are tuned for USRP
     // hardware and cause clipping with ZMQ.
-    CLI::App* ru_sdr_subcmd = app.get_subcommand("ru_sdr");
+    CLI::App* ru_sdr_subcmd = app.get_subcommand(std::string(section_name));
     if (ru_sdr_subcmd->get_option("--tx_gain")->count() == 0) {
       parsed_cfg.tx_gain_dB = 0.0;
     }
