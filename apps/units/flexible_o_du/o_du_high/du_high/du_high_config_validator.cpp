@@ -19,6 +19,7 @@
 #include "ocudu/ran/pucch/pucch_mapping.h"
 #include "ocudu/ran/pusch/pusch_constants.h"
 #include "ocudu/ran/rb_id.h"
+#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/ran/ssb/ssb_mapping.h"
 #include "ocudu/ran/transform_precoding/transform_precoding_helpers.h"
 #include "ocudu/rlc/rlc_config.h"
@@ -1205,6 +1206,36 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
                  config.nof_symbols,
                  config.max_nof_symbols_per_slot);
       return false;
+    }
+  }
+
+  if (config.srs_type_enabled == "periodic") {
+    // A fully-UL slot hosts SRS resources in its last max_nof_sym_per_slot symbols; a special slot in its UL symbols,
+    // up to the last 6 symbols of the slot (TS 38.211, Section 6.4.1.4.1).
+    static constexpr unsigned max_srs_symbols_per_slot = 6;
+    unsigned                  max_nof_srs_symbols      = config.max_nof_symbols_per_slot;
+    if (tdd_cfg.has_value()) {
+      max_nof_srs_symbols =
+          std::max(max_nof_srs_symbols, std::min(tdd_cfg->pattern1.nof_ul_symbols, max_srs_symbols_per_slot));
+      if (tdd_cfg->pattern2.has_value()) {
+        max_nof_srs_symbols =
+            std::max(max_nof_srs_symbols, std::min(tdd_cfg->pattern2->nof_ul_symbols, max_srs_symbols_per_slot));
+      }
+    }
+    const unsigned max_nof_srs_res_per_slot = (max_nof_srs_symbols / config.nof_symbols) * config.tx_comb *
+                                              config.cyclic_shift_reuse_factor * config.sequence_id_reuse_factor;
+    if (max_nof_srs_res_per_slot > MAX_SRS_PDUS_PER_SLOT) {
+      fmt::print("Warning: the SRS parameters (srs.tx_comb={}, srs.cyclic_shift_reuse={}, srs.sequence_id_reuse={}, "
+                 "srs.max_nof_sym_per_slot={}, srs.nof_sym_per_resource={}) allow up to {} SRS resources in a slot, "
+                 "but only {} periodic SRS resources can be scheduled per slot. The resources beyond that are not "
+                 "used, so the cell serves fewer UEs than these parameters suggest.\n",
+                 config.tx_comb,
+                 config.cyclic_shift_reuse_factor,
+                 config.sequence_id_reuse_factor,
+                 config.max_nof_symbols_per_slot,
+                 config.nof_symbols,
+                 max_nof_srs_res_per_slot,
+                 MAX_SRS_PDUS_PER_SLOT);
     }
   }
 

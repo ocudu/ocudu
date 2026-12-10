@@ -345,3 +345,53 @@ INSTANTIATE_TEST_SUITE_P(cg_type,
                          [](const ::testing::TestParamInfo<bool>& param_info) {
                            return param_info.param ? "type2" : "type1";
                          });
+
+// A periodic SRS configuration whose reuse factors offer more resources per slot than the scheduler can place is
+// accepted, as the resource manager caps them, but the operator is warned that the extra resources are not used.
+class du_high_srs_config_test : public ::testing::Test
+{
+protected:
+  du_high_srs_config_test() : app("du_high config validator test")
+  {
+    configure_cli11_with_du_high_config_schema(app, parsed_cfg);
+    app.parse("");
+    autoderive_du_high_parameters_after_parsing(parsed_cfg.config);
+    srs_cfg().srs_type_enabled = "periodic";
+  }
+
+  du_high_unit_srs_config& srs_cfg() { return parsed_cfg.config.cells_cfg.front().cell.srs_cfg; }
+
+  // Validates the configuration and returns what the validator printed.
+  std::string validate_and_capture_output(bool& is_valid) const
+  {
+    ::testing::internal::CaptureStdout();
+    is_valid = validate_du_high_config(parsed_cfg.config);
+    return ::testing::internal::GetCapturedStdout();
+  }
+
+  CLI::App              app;
+  du_high_parsed_config parsed_cfg;
+};
+
+TEST_F(du_high_srs_config_test, default_periodic_srs_configuration_is_valid_without_warning)
+{
+  bool              is_valid = false;
+  const std::string output   = validate_and_capture_output(is_valid);
+  ASSERT_TRUE(is_valid);
+  ASSERT_EQ(output.find("SRS resources in a slot"), std::string::npos) << output;
+}
+
+TEST_F(du_high_srs_config_test, srs_reuse_factors_beyond_the_slot_capacity_are_valid_with_a_warning)
+{
+  // 2 symbol intervals x TX comb 4 x sequence ID reuse 10 = 80 SRS resources per slot.
+  srs_cfg().tx_comb                  = 4;
+  srs_cfg().max_nof_symbols_per_slot = 2;
+  srs_cfg().nof_symbols              = 1;
+  srs_cfg().sequence_id_reuse_factor = 10;
+
+  bool              is_valid = false;
+  const std::string output   = validate_and_capture_output(is_valid);
+  ASSERT_TRUE(is_valid);
+  ASSERT_NE(output.find("Warning: the SRS parameters"), std::string::npos) << output;
+  ASSERT_NE(output.find("allow up to 80 SRS resources in a slot"), std::string::npos) << output;
+}
