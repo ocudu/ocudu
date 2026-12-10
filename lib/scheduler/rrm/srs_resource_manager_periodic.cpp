@@ -7,6 +7,7 @@
 #include "srs_resource_generator.h"
 #include "srs_resource_manager_helpers.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/scheduler/config/pucch_guardbands.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
 
@@ -117,7 +118,15 @@ void srs_resource_manager_periodic::add_cell(du_cell_index_t cell_idx, const ran
       continue;
     }
 
+    // The scheduler holds the periodic SRS PDUs of a slot in a list of MAX_SRS_PDUS_PER_SLOT entries, so an offset
+    // cannot host more resources than that. The cell list is ordered from the last symbol interval of the slot
+    // backwards, hence the resources kept are the ones the allocation policy prefers.
+    unsigned nof_offset_res = 0;
     for (auto& res : cell_ctx.cell_srs_res_list) {
+      if (nof_offset_res == MAX_SRS_PDUS_PER_SLOT) {
+        break;
+      }
+
       // Handle TDD and FDD configurations separately, as we treat partially-UL slots differently from
       // fully-UL slots.
       if (is_partially_ul_slot(offset, cell_ctx.tdd_ul_dl_cfg_common)) {
@@ -138,6 +147,7 @@ void srs_resource_manager_periodic::add_cell(du_cell_index_t cell_idx, const ran
         continue;
       }
       cell_ctx.srs_res_offset_free_list.emplace_back(res.cell_res_id, offset);
+      ++nof_offset_res;
     }
   }
 

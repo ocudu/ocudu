@@ -12,6 +12,7 @@
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
 #include "tests/test_doubles/utils/test_rng.h"
 #include "tests/unittests/scheduler/test_utils/scheduler_test_suite.h"
+#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include "ocudu/scheduler/sched_consts.h"
@@ -184,13 +185,24 @@ public:
   ocudulog::basic_logger& test_logger = ocudulog::fetch_basic_logger("TEST");
 
   // Class methods.
-  void add_ue(srs_periodicity srs_period, du_ue_index_t ue_index = to_du_ue_index(0), rnti_t crnti = to_rnti(0x4601))
+  void add_ue(srs_periodicity         srs_period,
+              du_ue_index_t           ue_index   = to_du_ue_index(0),
+              rnti_t                  crnti      = to_rnti(0x4601),
+              std::optional<uint16_t> srs_offset = std::nullopt)
   {
     sched_ue_creation_request_message ue_req = create_sched_ue_creation_request_for_srs_cfg(
         cfg_mng.get_default_ue_config_request(),
         srs_period,
         cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs.length(),
         cell_cfg.params.tdd_cfg);
+    if (srs_offset.has_value()) {
+      ue_req.cfg.cells.value()
+          .front()
+          .ded->serv_cell_cfg.ul_config.value()
+          .init_ul_bwp.srs_cfg.value()
+          .srs_res_list.front()
+          .periodicity_and_offset->offset = srs_offset.value();
+    }
     ue_req.ue_index = ue_index;
     ue_req.crnti    = crnti;
     ue_ded_cfgs.emplace_back(cfg_mng.add_ue(ue_req));
@@ -335,6 +347,48 @@ TEST_F(srs_scheduler_ntn_kmac_test, periodic_srs_uses_dl_time_slot_and_removal_c
     }
     slot_indication(++current_sl_tx);
   }
+}
+
+/// Fixture with more UEs than the SRS PDUs a slot can hold, all with a periodic SRS resource at the same offset.
+class srs_scheduler_full_slot_test : public ::testing::Test, public srs_sched_test_bench
+{
+protected:
+  static constexpr auto     PERIOD     = srs_periodicity::sl10;
+  static constexpr uint16_t SRS_OFFSET = 0;
+  static constexpr unsigned NOF_UES    = MAX_SRS_PDUS_PER_SLOT + 1;
+
+  srs_scheduler_full_slot_test() : srs_sched_test_bench({false, PERIOD}) {}
+
+  static rnti_t ue_rnti(unsigned ue_idx) { return to_rnti(0x4601 + ue_idx); }
+};
+
+/// Verifies that the SRS scheduler discards the periodic SRS resources that exceed the SRS PDUs of a slot, instead of
+/// writing past the end of the per-slot list, and keeps scheduling the resources registered first.
+TEST_F(srs_scheduler_full_slot_test, srs_resources_beyond_slot_capacity_are_discarded)
+{
+  for (unsigned i = 0; i != NOF_UES; ++i) {
+    add_ue(PERIOD, to_du_ue_index(i), ue_rnti(i), SRS_OFFSET);
+  }
+
+  const unsigned period_slots      = static_cast<unsigned>(PERIOD);
+  bool           observed_srs_slot = false;
+  for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    if (sl_cnt >= SCHEDULER_MAX_K2) {
+      const auto& srss = res_grid[0].result_reader().ul().srss();
+      if (current_sl_tx.count() % period_slots == SRS_OFFSET) {
+        ASSERT_EQ(srss.size(), MAX_SRS_PDUS_PER_SLOT);
+        for (const srs_info& pdu : srss) {
+          ASSERT_NE(pdu.crnti, ue_rnti(NOF_UES - 1)) << "the resource beyond the slot capacity was scheduled";
+        }
+        observed_srs_slot = true;
+      } else {
+        ASSERT_TRUE(srss.empty());
+      }
+    }
+    slot_indication(++current_sl_tx);
+  }
+  ASSERT_TRUE(observed_srs_slot);
 }
 
 /// Fixture for a periodic SRS occasion in an NTN cell configured with a cell-specific K-offset and no k_mac. The UE

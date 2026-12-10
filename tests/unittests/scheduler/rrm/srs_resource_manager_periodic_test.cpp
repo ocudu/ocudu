@@ -10,6 +10,7 @@
 #include "tests/test_doubles/utils/test_rng.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/du/du_cell_config_helpers.h"
+#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/ran/srs/srs_configuration_helpers.h"
 #include "ocudu/scheduler/config/pucch_guardbands.h"
@@ -220,6 +221,13 @@ protected:
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
   }
 
+  srs_resource_manager_periodic_base_tester(const cell_config_builder_params& params_,
+                                            const ran_cell_config&            cell_cfg) :
+    params(params_), cell_cfg_list({cell_cfg}), srs_params(cell_cfg_list[0].init_bwp.srs_cfg)
+  {
+    srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
+  }
+
   std::optional<ue_cell_config> add_ue(du_ue_index_t ue_idx)
   {
     if (ue_idx >= MAX_NOF_DU_UES) {
@@ -338,6 +346,15 @@ TEST_P(srs_resource_manager_periodic_tester, ue_are_assigned_orthogonal_srs_reso
                              [&res_params](const srs_res_params& res) { return res.collides(res_params); }));
 
     used_srs_resources.push_back(res_params);
+  }
+
+  // > No offset hosts more SRS resources than the scheduler can place in a slot.
+  for (const srs_res_params& res : used_srs_resources) {
+    const auto nof_offset_res =
+        std::count_if(used_srs_resources.begin(), used_srs_resources.end(), [&res](const srs_res_params& other) {
+          return other.offset == res.offset;
+        });
+    ASSERT_LE(static_cast<size_t>(nof_offset_res), MAX_SRS_PDUS_PER_SLOT);
   }
 
   // Erase a random UE and attempt.
@@ -528,6 +545,18 @@ protected:
   // This vector keeps track of the number of SRS resources per symbol interval for each offset.
   std::vector<res_per_slot_tracker> srs_res_tracker;
 
+  // Number of SRS resources that the symbol interval of index \c interval_idx can host. The SRS resource manager fills
+  // the symbol intervals of an offset from the end of the slot, up to MAX_SRS_PDUS_PER_SLOT resources per offset.
+  unsigned interval_capacity(unsigned interval_idx) const
+  {
+    constexpr auto max_res_per_offset         = static_cast<unsigned>(MAX_SRS_PDUS_PER_SLOT);
+    const unsigned nof_res_in_lower_intervals = interval_idx * nof_srs_res_per_symb_interval;
+    if (nof_res_in_lower_intervals >= max_res_per_offset) {
+      return 0;
+    }
+    return std::min(nof_srs_res_per_symb_interval, max_res_per_offset - nof_res_in_lower_intervals);
+  }
+
   // Save the SRS resource allocation in the tracker.
   void track_srs_res_alloc(const srs_config::srs_resource& srs_res)
   {
@@ -546,10 +575,11 @@ protected:
       if (not is_partially_ul_slot(n, params.tdd_ul_dl_cfg_common.value())) {
         continue;
       }
-      if (std::any_of(srs_res_tracker[n].res_per_symb_interval.begin(),
-                      srs_res_tracker[n].res_per_symb_interval.end(),
-                      [this](unsigned cnt) { return cnt < nof_srs_res_per_symb_interval; })) {
-        return true;
+      const auto& res_per_symb_interval = srs_res_tracker[n].res_per_symb_interval;
+      for (unsigned i = 0; i != res_per_symb_interval.size(); ++i) {
+        if (res_per_symb_interval[i] < interval_capacity(i)) {
+          return true;
+        }
       }
     }
     return false;
@@ -569,10 +599,10 @@ protected:
                                                        is_partially_ul_slot(n, params.tdd_ul_dl_cfg_common.value()))) {
         continue;
       }
-      if (std::any_of(srs_res_tracker[n].res_per_symb_interval.begin(),
-                      srs_res_tracker[n].res_per_symb_interval.begin() + interval_idx,
-                      [this](unsigned cnt) { return cnt < nof_srs_res_per_symb_interval; })) {
-        return false;
+      for (unsigned i = 0; i != interval_idx; ++i) {
+        if (srs_res_tracker[n].res_per_symb_interval[i] < interval_capacity(i)) {
+          return false;
+        }
       }
     }
     return true;
@@ -595,7 +625,7 @@ protected:
       ocudu_assert(interval_idx < srs_res_tracker[n].res_per_symb_interval.size(),
                    "Interval index exceeds the size of the vector");
       if (srs_res_tracker[n].res_per_symb_interval[interval_idx] > 0U and
-          srs_res_tracker[n].res_per_symb_interval[interval_idx] < nof_srs_res_per_symb_interval) {
+          srs_res_tracker[n].res_per_symb_interval[interval_idx] < interval_capacity(interval_idx)) {
         return true;
       }
     }
@@ -655,5 +685,101 @@ INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_for_different_ul_symbols,
                                            srs_params{.nof_ul_symbols_p1 = 6U},
                                            srs_params{.nof_ul_symbols_p1 = 7U}),
                          [](const testing::TestParamInfo<srs_params>& params_item) {
+                           return fmt::format("{}", params_item.param);
+                         });
+
+/////////     Test the cap of SRS resources per offset      /////////
+
+namespace {
+
+struct srs_offset_cap_params {
+  // If set, it's a TDD cell and the parameters indicates the number of UL symbols in the flexible slot.
+  std::optional<unsigned> nof_ul_symbols_p1;
+  unsigned                sequence_id_reuse_factor;
+};
+
+std::ostream& operator<<(std::ostream& out, const srs_offset_cap_params& params)
+{
+  if (params.nof_ul_symbols_p1.has_value()) {
+    out << fmt::format(
+        "TDD_nof_ul_symbols_p1_{}_seq_id_reuse_{}", params.nof_ul_symbols_p1.value(), params.sequence_id_reuse_factor);
+  } else {
+    out << fmt::format("FDD_seq_id_reuse_{}", params.sequence_id_reuse_factor);
+  }
+  return out;
+}
+
+} // namespace
+
+template <>
+struct fmt::formatter<srs_offset_cap_params> : ostream_formatter {};
+
+static cell_config_builder_params make_offset_cap_cell_cfg_params(const srs_offset_cap_params& cap_params)
+{
+  return make_cell_cfg_params(srs_params{.nof_ul_symbols_p1 = cap_params.nof_ul_symbols_p1});
+}
+
+// Cell configuration whose SRS reuse factors offer more resources per offset than the scheduler can place in a slot.
+static ran_cell_config make_srs_offset_cap_cell_config(const cell_config_builder_params& params,
+                                                       const srs_offset_cap_params&      cap_params)
+{
+  ran_cell_config cell_cfg = config_helpers::make_default_du_cell_config(params).ran;
+  auto&           srs_cfg  = cell_cfg.init_bwp.srs_cfg;
+
+  srs_cfg.srs_type_enabled          = srs_type::periodic;
+  srs_cfg.tx_comb                   = tx_comb_size::n4;
+  srs_cfg.max_nof_symbols           = 2U;
+  srs_cfg.nof_symbols               = srs_nof_symbols::n1;
+  srs_cfg.cyclic_shift_reuse_factor = nof_cyclic_shifts::no_cyclic_shift;
+  srs_cfg.sequence_id_reuse_factor  = cap_params.sequence_id_reuse_factor;
+  srs_cfg.srs_period_prohib_time    = srs_periodicity::sl10;
+
+  return cell_cfg;
+}
+
+class srs_resource_manager_periodic_offset_cap_tester : public ::testing::TestWithParam<srs_offset_cap_params>,
+                                                        public srs_resource_manager_periodic_base_tester
+{
+protected:
+  srs_resource_manager_periodic_offset_cap_tester() :
+    srs_resource_manager_periodic_base_tester(
+        make_offset_cap_cell_cfg_params(GetParam()),
+        make_srs_offset_cap_cell_config(make_offset_cap_cell_cfg_params(GetParam()), GetParam()))
+  {
+  }
+};
+
+TEST_P(srs_resource_manager_periodic_offset_cap_tester, no_offset_hosts_more_srs_resources_than_a_slot_can_schedule)
+{
+  const unsigned nof_free_res = srs_res_mng.get_nof_srs_free_res_offsets(to_du_cell_index(0));
+
+  std::vector<unsigned> nof_res_per_offset(static_cast<unsigned>(srs_params.srs_period_prohib_time), 0U);
+  for (unsigned i = 0; i != MAX_NOF_DU_UES; ++i) {
+    std::optional<ue_cell_config> ue = add_ue(to_du_ue_index(i));
+    if (not ue.has_value()) {
+      break;
+    }
+    const auto& srs_res = ue.value().serv_cell_cfg.ul_config->init_ul_bwp.srs_cfg->srs_res_list.front();
+    ++nof_res_per_offset[srs_res.periodicity_and_offset->offset];
+  }
+
+  // The number of UEs the cell can serve matches what the resource manager advertised.
+  ASSERT_EQ(ues.size(), nof_free_res);
+  // Every offset that hosts SRS resources is filled up to, and not beyond, the SRS PDUs of a slot.
+  for (unsigned offset = 0; offset != nof_res_per_offset.size(); ++offset) {
+    if (nof_res_per_offset[offset] != 0) {
+      ASSERT_EQ(nof_res_per_offset[offset], MAX_SRS_PDUS_PER_SLOT) << fmt::format("offset={}", offset);
+    }
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_offset_cap,
+                         srs_resource_manager_periodic_offset_cap_tester,
+                         ::testing::Values(srs_offset_cap_params{std::nullopt, 10U},
+                                           srs_offset_cap_params{std::nullopt, 30U},
+                                           srs_offset_cap_params{0U, 10U},
+                                           srs_offset_cap_params{4U, 10U},
+                                           srs_offset_cap_params{4U, 30U}),
+                         [](const testing::TestParamInfo<srs_offset_cap_params>& params_item) {
                            return fmt::format("{}", params_item.param);
                          });

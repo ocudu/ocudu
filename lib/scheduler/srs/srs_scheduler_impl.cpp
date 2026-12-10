@@ -480,15 +480,22 @@ void srs_scheduler_impl::add_resource(rnti_t                 crnti,
       return r.rnti == crnti and r.srs_res_id == res_id;
     });
 
-    if (it == slot_wheel.end()) {
-      // New UE-SRS resource: create a new element in the list of SRS opportunities.
-      slot_wheel.push_back(periodic_srs_info{crnti, res_id});
-    } else {
+    if (it != slot_wheel.end()) {
       logger.error("rnti={}: SRS resource id={} with period={} and offset={} already exists in the SRS slot wheel",
                    crnti,
                    fmt::underlying(res_id),
                    fmt::underlying(res_period),
                    res_offset);
+    } else if (slot_wheel.full()) {
+      // The SRS resource manager caps the resources of an offset to the size of this list, so this is not expected.
+      logger.error("rnti={}: SRS resource id={} with period={} and offset={} discarded. Cause: SRS slot wheel is full",
+                   crnti,
+                   fmt::underlying(res_id),
+                   fmt::underlying(res_period),
+                   res_offset);
+    } else {
+      // New UE-SRS resource: create a new element in the list of SRS opportunities.
+      slot_wheel.push_back(periodic_srs_info{crnti, res_id});
     }
   }
 }
