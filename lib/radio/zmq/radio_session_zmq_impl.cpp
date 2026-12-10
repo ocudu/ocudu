@@ -33,8 +33,8 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
   }
 
   // Select whether the transmit and receive sockets bind or connect from the device arguments.
-  expected<radio_zmq_connection, std::string> tx_connection = parse_radio_zmq_tx_connection(config.args);
-  expected<radio_zmq_connection, std::string> rx_connection = parse_radio_zmq_rx_connection(config.args);
+  expected<radio_zmq_connection_mode, std::string> tx_connection = parse_radio_zmq_tx_connection(config.args);
+  expected<radio_zmq_connection_mode, std::string> rx_connection = parse_radio_zmq_rx_connection(config.args);
   if (!tx_connection.has_value() || !rx_connection.has_value()) {
     const std::string& error = tx_connection.has_value() ? rx_connection.error() : tx_connection.error();
     // A session created without the configuration validator only reports that it failed, so print the reason too.

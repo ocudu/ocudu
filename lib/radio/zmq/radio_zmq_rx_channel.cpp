@@ -85,12 +85,12 @@ bool radio_zmq_rx_channel::open_socket()
 
   // Bind or connect the socket.
   switch (description.connection) {
-    case radio_zmq_connection::bind:
+    case radio_zmq_connection_mode::bind:
       if (!radio_zmq_bind_socket(sock, description.address, logger, "receiver")) {
         return false;
       }
       break;
-    case radio_zmq_connection::connect:
+    case radio_zmq_connection_mode::connect:
       if (!radio_zmq_connect_socket(sock, description.address, logger, "receiver")) {
         return false;
       }

@@ -4,7 +4,7 @@
 
 #pragma once
 
-#include "radio_zmq_connection.h"
+#include "radio_zmq_connection_parser.h"
 #include "radio_zmq_tx_channel_fsm.h"
 #include "ocudu/adt/blocking_queue.h"
 #include "ocudu/adt/complex.h"
@@ -57,7 +57,7 @@ public:
     /// Indicates the socket type.
     int socket_type;
     /// Indicates whether the socket binds or connects.
-    radio_zmq_connection connection = radio_zmq_connection::bind;
+    radio_zmq_connection_mode connection = radio_zmq_connection_mode::bind;
     /// Indicates the address to bind or connect.
     std::string address;
     /// Stream identifier.

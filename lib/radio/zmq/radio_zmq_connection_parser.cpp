@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
-#include "radio_zmq_connection.h"
+#include "radio_zmq_connection_parser.h"
 #include "fmt/format.h"
 #include <sstream>
 
@@ -27,11 +27,13 @@ static std::string trim(const std::string& str)
 }
 
 /// Extracts the connection selected by the given key, or returns the default connection if the key is absent.
-static expected<radio_zmq_connection, std::string>
-parse_radio_zmq_connection(const std::string& device_args, const char* key, radio_zmq_connection default_connection)
+static expected<radio_zmq_connection_mode, std::string>
+parse_radio_zmq_connection(const std::string&        device_args,
+                           const char*               key,
+                           radio_zmq_connection_mode default_connection)
 {
-  bool                 found  = false;
-  radio_zmq_connection parsed = default_connection;
+  bool                      found  = false;
+  radio_zmq_connection_mode parsed = default_connection;
 
   std::stringstream ss(device_args);
   std::string       item;
@@ -48,9 +50,9 @@ parse_radio_zmq_connection(const std::string& device_args, const char* key, radi
 
     std::string value = trim(item.substr(eq + 1));
     if (value == "bind") {
-      parsed = radio_zmq_connection::bind;
+      parsed = radio_zmq_connection_mode::bind;
     } else if (value == "connect") {
-      parsed = radio_zmq_connection::connect;
+      parsed = radio_zmq_connection_mode::connect;
     } else {
       return make_unexpected(
           fmt::format("Invalid value '{}' for the device argument '{}'. Valid values are: bind, connect.", value, key));
@@ -60,12 +62,12 @@ parse_radio_zmq_connection(const std::string& device_args, const char* key, radi
   return parsed;
 }
 
-expected<radio_zmq_connection, std::string> ocudu::parse_radio_zmq_tx_connection(const std::string& device_args)
+expected<radio_zmq_connection_mode, std::string> ocudu::parse_radio_zmq_tx_connection(const std::string& device_args)
 {
-  return parse_radio_zmq_connection(device_args, ZMQ_TX_CONNECTION_ARG_KEY, radio_zmq_connection::bind);
+  return parse_radio_zmq_connection(device_args, ZMQ_TX_CONNECTION_ARG_KEY, radio_zmq_connection_mode::bind);
 }
 
-expected<radio_zmq_connection, std::string> ocudu::parse_radio_zmq_rx_connection(const std::string& device_args)
+expected<radio_zmq_connection_mode, std::string> ocudu::parse_radio_zmq_rx_connection(const std::string& device_args)
 {
-  return parse_radio_zmq_connection(device_args, ZMQ_RX_CONNECTION_ARG_KEY, radio_zmq_connection::connect);
+  return parse_radio_zmq_connection(device_args, ZMQ_RX_CONNECTION_ARG_KEY, radio_zmq_connection_mode::connect);
 }

@@ -45,12 +45,12 @@ radio_zmq_tx_channel::radio_zmq_tx_channel(void*                      zmq_contex
 
   // Bind or connect the socket.
   switch (config.connection) {
-    case radio_zmq_connection::bind:
+    case radio_zmq_connection_mode::bind:
       if (!radio_zmq_bind_socket(sock, config.address, logger, "transmitter")) {
         return;
       }
       break;
-    case radio_zmq_connection::connect:
+    case radio_zmq_connection_mode::connect:
       if (!radio_zmq_connect_socket(sock, config.address, logger, "transmitter")) {
         return;
       }

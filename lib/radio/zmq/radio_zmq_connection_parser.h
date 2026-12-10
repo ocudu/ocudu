@@ -11,10 +11,10 @@ namespace ocudu {
 
 /// \brief Selects whether a ZeroMQ radio socket binds its address or connects to it.
 ///
-/// The socket types do not depend on the connection. The transmitter stays \c ZMQ_REP and the receiver stays
+/// The socket types do not depend on the mode. The transmitter stays \c ZMQ_REP and the receiver stays
 /// \c ZMQ_REQ, so the request/response lockstep is the same for every combination. Only \c zmq_bind and \c zmq_connect
 /// change. The values are the ones of the GNU Radio ZeroMQ blocks.
-enum class radio_zmq_connection {
+enum class radio_zmq_connection_mode {
   /// The socket binds its address and waits for the peer to connect.
   bind,
   /// The socket connects to the address of the peer.
@@ -24,15 +24,15 @@ enum class radio_zmq_connection {
 /// \brief Extracts the connection of the transmit sockets from a comma separated device argument string.
 ///
 /// \param[in] device_args Device arguments, for example "tx_connection=connect,rx_connection=bind".
-/// \return The value of the \c tx_connection key, \c radio_zmq_connection::bind if the key is absent, or a human
+/// \return The value of the \c tx_connection key, \c radio_zmq_connection_mode::bind if the key is absent, or a human
 /// readable error if the value is invalid or the key is set more than once.
-expected<radio_zmq_connection, std::string> parse_radio_zmq_tx_connection(const std::string& device_args);
+expected<radio_zmq_connection_mode, std::string> parse_radio_zmq_tx_connection(const std::string& device_args);
 
 /// \brief Extracts the connection of the receive sockets from a comma separated device argument string.
 ///
 /// \param[in] device_args Device arguments, for example "tx_connection=connect,rx_connection=bind".
-/// \return The value of the \c rx_connection key, \c radio_zmq_connection::connect if the key is absent, or a human
-/// readable error if the value is invalid or the key is set more than once.
-expected<radio_zmq_connection, std::string> parse_radio_zmq_rx_connection(const std::string& device_args);
+/// \return The value of the \c rx_connection key, \c radio_zmq_connection_mode::connect if the key is absent, or a
+/// human readable error if the value is invalid or the key is set more than once.
+expected<radio_zmq_connection_mode, std::string> parse_radio_zmq_rx_connection(const std::string& device_args);
 
 } // namespace ocudu

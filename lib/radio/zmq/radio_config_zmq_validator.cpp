@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 #include "radio_config_zmq_validator.h"
-#include "radio_zmq_connection.h"
+#include "radio_zmq_connection_parser.h"
 #include "ocudu/adt/interval.h"
 #include "ocudu/support/string_parsing_utils.h"
 #include "fmt/base.h"
@@ -63,7 +63,7 @@ static bool is_valid_tcp_port(std::string_view port)
 }
 
 /// Checks every field of a socket address for the transports that a ZMQ radio socket can use.
-static bool validate_channel_address(const std::string& address, radio_zmq_connection connection)
+static bool validate_channel_address(const std::string& address, radio_zmq_connection_mode connection)
 {
   static constexpr std::string_view transport_separator = "://";
 
@@ -75,7 +75,7 @@ static bool validate_channel_address(const std::string& address, radio_zmq_conne
   }
   std::string_view transport = address_view.substr(0, transport_end);
   std::string_view endpoint  = address_view.substr(transport_end + transport_separator.size());
-  bool             connects  = (connection == radio_zmq_connection::connect);
+  bool             connects  = (connection == radio_zmq_connection_mode::connect);
 
   if (transport == "ipc") {
     if (endpoint.empty()) {
@@ -126,7 +126,7 @@ static bool validate_channel_address(const std::string& address, radio_zmq_conne
   return true;
 }
 
-static bool validate_channel(const radio_configuration::channel& channel, radio_zmq_connection connection)
+static bool validate_channel(const radio_configuration::channel& channel, radio_zmq_connection_mode connection)
 {
   if (!validate_lo_freq(channel.freq)) {
     return false;
@@ -149,7 +149,7 @@ static bool validate_channel(const radio_configuration::channel& channel, radio_
   return true;
 }
 
-static bool validate_stream(const radio_configuration::stream& stream, radio_zmq_connection connection)
+static bool validate_stream(const radio_configuration::stream& stream, radio_zmq_connection_mode connection)
 {
   if (stream.channels.empty()) {
     fmt::print("Streams must contain at least one channel.\n");
@@ -201,13 +201,13 @@ bool radio_config_zmq_config_validator::is_configuration_valid(const radio_confi
     return false;
   }
 
-  expected<radio_zmq_connection, std::string> tx_connection = parse_radio_zmq_tx_connection(config.args);
+  expected<radio_zmq_connection_mode, std::string> tx_connection = parse_radio_zmq_tx_connection(config.args);
   if (!tx_connection.has_value()) {
     fmt::print("{}\n", tx_connection.error());
     return false;
   }
 
-  expected<radio_zmq_connection, std::string> rx_connection = parse_radio_zmq_rx_connection(config.args);
+  expected<radio_zmq_connection_mode, std::string> rx_connection = parse_radio_zmq_rx_connection(config.args);
   if (!rx_connection.has_value()) {
     fmt::print("{}\n", rx_connection.error());
     return false;
