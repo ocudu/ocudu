@@ -224,7 +224,7 @@ o_cu_cp_unit ocudu::build_o_cu_cp(const o_cu_cp_unit_config& unit_cfg, const o_c
                                      .e2_metric_connector = std::move(e2_metric_connectors),
                                      .cu_cp               = ocucp::create_o_cu_cp(o_cu_cp_cfg, ocu_dependencies)});
 
-  // Connect each Xn-C gateway to O-CU-CP and start listening for new Xn-C connection requests.
+  // Connect each Xn-C gateway to O-CU-CP. The CU-CP starts listening for Xn-C connections once its XNAPs exist.
   for (auto& gw : xnc_gws) {
     gw->attach_cu_cp(ocucp.unit->get_cu_cp().get_xnc_handler());
   }

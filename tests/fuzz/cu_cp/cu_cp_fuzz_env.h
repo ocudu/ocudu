@@ -197,6 +197,7 @@ public:
     return launch_no_op_task(true);
   }
   void                    attach_cu_cp(cu_cp_xnc_handler& handler) override { xnc_handler = &handler; }
+  bool                    listen() override { return true; }
   void                    stop() override {}
   std::optional<uint16_t> get_listen_port() const override { return std::nullopt; }
 

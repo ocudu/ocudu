@@ -26,6 +26,10 @@ public:
   /// Attach a CU-CP handler to the Xn-C connection server.
   virtual void attach_cu_cp(cu_cp_xnc_handler& xnc_handler_) = 0;
 
+  /// Starts accepting Xn-C connections from peers.
+  /// \return true on success, false otherwise.
+  virtual bool listen() = 0;
+
   /// Stop the Xn-C connection gateway.
   virtual void stop() = 0;
 

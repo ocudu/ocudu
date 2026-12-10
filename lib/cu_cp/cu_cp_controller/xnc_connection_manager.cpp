@@ -126,6 +126,18 @@ void xnc_connection_manager::start(const xnap_configuration& xnap_cfg_)
 {
   xnap_cfg = xnap_cfg_;
 
+  // Listen only once every peer has an XNAP. An inbound association without an XNAP gets rejected, and the peer then
+  // fails to send its XN Setup Request.
+  for (auto* gateway : xnc_gws) {
+    if (!gateway) {
+      continue;
+    }
+
+    if (!gateway->listen()) {
+      report_fatal_error("Failed to start listening for Xn-C connections");
+    }
+  }
+
   if (xnap_cfg.no_connection_init) {
     logger.info("XNAP no_connection_init mode: skipping outbound connections, accepting inbound only");
     return;
@@ -351,6 +363,8 @@ void xnc_connection_manager::reconnect_peer(xnc_peer_index_t                    
         // Establish SCTP association via the XnAP gateway assigned to this peer.
         CORO_AWAIT_VALUE(connect_result, xnc_gw->connect_to_peer(peer_addrs));
         if (!connect_result) {
+          // The peer may still be starting and not yet accepting Xn-C connections. Keep retrying.
+          reconnect_peer(xnc_idx, peer_addrs, xnc_gw);
           CORO_EARLY_RETURN();
         }
 

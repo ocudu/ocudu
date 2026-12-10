@@ -111,17 +111,23 @@ public:
 
   void stop() override { sctp_server->stop(); }
 
-  void attach_cu_cp(ocucp::cu_cp_xnc_handler& xnc_handler_) override
+  void attach_cu_cp(ocucp::cu_cp_xnc_handler& xnc_handler_) override { xnc_handler = &xnc_handler_; }
+
+  bool listen() override
   {
-    xnc_handler = &xnc_handler_;
+    ocudu_assert(xnc_handler, "CU-CP must be attached before listening for Xn-C connections");
 
     // Start listening for new CU-CP SCTP connections.
-    bool result = sctp_server->listen();
-    report_error_if_not(result, "Failed to start SCTP server.\n");
+    if (!sctp_server->listen()) {
+      return false;
+    }
+
     fmt::print("{}: Listening for new connections on bind addresses {}, port {}...\n",
                params.sctp.if_name,
                fmt::join(params.sctp.bind_addresses, ","),
                params.sctp.bind_port);
+
+    return true;
   }
 
   async_task<bool> connect_to_peer(std::vector<transport_layer_address> peer_addrs) override
