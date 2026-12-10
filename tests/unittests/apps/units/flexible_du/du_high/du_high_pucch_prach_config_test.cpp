@@ -14,6 +14,8 @@
 #include "ocudu/ran/prach/prach_configuration.h"
 #include "ocudu/ran/prach/prach_frequency_mapping.h"
 #include "ocudu/ran/prach/prach_preamble_information.h"
+#include "ocudu/ran/pucch/pucch_configuration.h"
+#include "ocudu/ran/pucch/pucch_info.h"
 #include "ocudu/scheduler/config/pucch_resource_generator.h"
 #include "ocudu/support/config_parsers.h"
 #include <gtest/gtest.h>
@@ -110,6 +112,59 @@ INSTANTIATE_TEST_SUITE_P(narrow_and_wide_bandwidths,
                                            carrier_params{41, 520002, 15, 10},
                                            carrier_params{3, 368500, 15, 5},
                                            carrier_params{3, 368500, 15, 20}));
+
+class du_high_pucch_f3_srs_config_test : public ::testing::TestWithParam<std::string>
+{};
+
+TEST_P(du_high_pucch_f3_srs_config_test, pucch_f3_rbs_fit_the_payload_in_the_symbols_left_by_the_srs)
+{
+  constexpr unsigned        f3_max_payload_bits = 40;
+  const du_high_unit_config cfg                 = parse_config(fmt::format(R"(
+cell_cfg:
+  dl_arfcn: 650000
+  band: 78
+  channel_bandwidth_MHz: 100
+  common_scs: 30
+  pci: 1
+  pucch:
+    formats: f1_and_f3
+    f3_max_payload: {}
+    f3_max_code_rate: dot08
+  srs:
+    type_enabled: {}
+    max_nof_sym_per_slot: 4
+)",
+                                                           f3_max_payload_bits,
+                                                           GetParam()));
+  ASSERT_TRUE(validate_du_high_config(cfg));
+
+  const std::vector<odu::du_cell_config> cells = generate_du_cell_config(cfg);
+  ASSERT_EQ(cells.size(), 1);
+  const pucch_resource_builder_params& pucch_cfg = cells.front().ran.init_bwp.pucch.resources;
+  ASSERT_TRUE(std::holds_alternative<pucch_f3_params>(pucch_cfg.f2_or_f3_or_f4_params));
+  const auto& f3_params = std::get<pucch_f3_params>(pucch_cfg.f2_or_f3_or_f4_params);
+
+  // The PUCCH takes the symbols of the slot that the SRS leaves free.
+  const unsigned nof_srs_symbols = cfg.cells_cfg.front().cell.srs_cfg.max_nof_symbols_per_slot;
+  const unsigned expected_nof_pucch_symbols =
+      NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - (GetParam() == "disabled" ? 0U : nof_srs_symbols);
+  ASSERT_EQ(pucch_cfg.max_nof_symbols.value(), expected_nof_pucch_symbols);
+  const auto f3_nof_rbs = [&](unsigned nof_symbols) {
+    return get_pucch_format3_max_nof_prbs(f3_max_payload_bits,
+                                          nof_symbols,
+                                          to_float(f3_params.max_code_rate),
+                                          false,
+                                          f3_params.additional_dmrs,
+                                          f3_params.pi2_bpsk);
+  };
+  // The payload needs a different number of RBs with and without the SRS symbols, so the test detects a mismatch.
+  ASSERT_NE(f3_nof_rbs(NOF_OFDM_SYM_PER_SLOT_NORMAL_CP), f3_nof_rbs(NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - nof_srs_symbols));
+  EXPECT_EQ(f3_params.max_nof_rbs.value(), f3_nof_rbs(expected_nof_pucch_symbols));
+}
+
+INSTANTIATE_TEST_SUITE_P(srs_types,
+                         du_high_pucch_f3_srs_config_test,
+                         ::testing::Values("disabled", "periodic", "aperiodic"));
 
 TEST_P(du_high_prach_guardband_config_test, auto_derived_prach_and_guardbands_do_not_overlap_pucch)
 {

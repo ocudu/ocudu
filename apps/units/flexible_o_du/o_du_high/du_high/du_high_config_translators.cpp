@@ -1239,7 +1239,7 @@ std::vector<odu::du_cell_config> ocudu::generate_du_cell_config(const du_high_un
         // The number of symbols per PUCCH resource is not exposed to the DU user interface; for PUCCH F3, we use all
         // symbols available for PUCCH within a slot.
         const unsigned max_nof_srs_symbols =
-            cell.cell.srs_cfg.srs_type_enabled == "periodic" or cell.cell.srs_cfg.srs_type_enabled != "aperiodic"
+            cell.cell.srs_cfg.srs_type_enabled == "periodic" or cell.cell.srs_cfg.srs_type_enabled == "aperiodic"
                 ? cell.cell.srs_cfg.max_nof_symbols_per_slot
                 : 0U;
         const unsigned max_nof_pucch_symbols = NOF_OFDM_SYM_PER_SLOT_NORMAL_CP - max_nof_srs_symbols;
