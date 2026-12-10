@@ -479,6 +479,44 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_srs_resources_
   ASSERT_GT(nof_pos_pdus, 0U);
 }
 
+/// Verifies that a positioning measurement for a UE of another cell with periodic and non-periodic SRS resources
+/// schedules the periodic one, and that stopping it removes that resource and skips the non-periodic one.
+TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_non_periodic_srs_resource_is_stopped)
+{
+  srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
+  srs_cfg.srs_res_list.push_back(srs_cfg.srs_res_list.front());
+  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_config::srs_res_id>(1);
+  srs_cfg.srs_res_list.back().periodicity_and_offset.reset();
+
+  constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
+  sched_log_spy.reset_counters();
+  srs_sched.handle_positioning_measurement_request(
+      make_positioning_cell_request(pos_rnti, std::nullopt, to_du_cell_index(0), srs_cfg));
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 0U);
+  ASSERT_EQ(sched_log_spy.get_warning_counter(), 0U);
+
+  unsigned nof_pos_pdus = 0;
+  for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    nof_pos_pdus += nof_srs_pdus(pos_rnti);
+    slot_indication(++current_sl_tx);
+  }
+  ASSERT_GT(nof_pos_pdus, 0U);
+
+  srs_sched.handle_positioning_measurement_stop(pos_rnti);
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 0U);
+  ASSERT_EQ(sched_log_spy.get_warning_counter(), 0U);
+
+  // The slots of the resource grid that were allocated before the stop may still hold the SRS PDU.
+  for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 3; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    if (sl_cnt >= res_grid.ring_size()) {
+      ASSERT_EQ(nof_srs_pdus(pos_rnti), 0U) << "the stopped positioning measurement was scheduled";
+    }
+    slot_indication(++current_sl_tx);
+  }
+}
+
 /// Verifies that a positioning request for a UE of another cell is discarded when its SRS lands on full slots, and
 /// that the SRS of the cell's UEs is still scheduled.
 TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_on_full_slots_is_discarded)

@@ -345,6 +345,10 @@ void srs_scheduler_impl::handle_positioning_measurement_stop(rnti_t pos_rnti)
   if (not it->ue_index.has_value()) {
     // Case of positioning for a neighbor cell UE.
     for (const auto& srs_res : it->srs_to_measure.srs_res_list) {
+      if (not srs_res.periodicity_and_offset.has_value()) {
+        // Only the periodic SRS resources were added to the slot wheel.
+        continue;
+      }
       rem_resource(it->pos_rnti,
                    srs_res.periodicity_and_offset.value().period,
                    srs_res.periodicity_and_offset.value().offset,
