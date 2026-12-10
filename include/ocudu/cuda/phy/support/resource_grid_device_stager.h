@@ -54,6 +54,12 @@ public:
   /// returned by \ref get_grid() must be queued in \c stream which orders that work after the
   /// copy.
   ///
+  /// \remark The block that \ref get_grid() returns is the same one on every call, and this call
+  /// waits only for the copy that it queued itself. Work that still reads the grid of an earlier
+  /// call must therefore be ordered before this one, by queueing this call in the stream that work
+  /// runs in or by making \c stream wait for an event recorded after it. Otherwise the copy
+  /// overwrites a grid that is still being read.
+  ///
   /// \remark A call that gives up leaves the page-locked block in use by the copy that is still
   /// queued. The next call waits for that copy again, within \c wait_timeout, before it writes the
   /// block.
