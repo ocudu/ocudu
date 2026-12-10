@@ -52,7 +52,7 @@ o_du_unit ocudu::create_o_du_split6(const split6_o_du_unit_config&              
         .p7_gateway           = p7_sector_adaptor.get_p7_requests_gateway(),
         .p7_last_req_notifier = p7_sector_adaptor.get_p7_last_request_notifier(),
         .timer_mng            = du_dependencies.timer_ctrl.get_timer_manager(),
-        .fapi_ctrl_executor   = du_dependencies.workers.get_cmd_line_executor(),
+        .fapi_ctrl_executor   = du_dependencies.workers.get_fapi_ctrl_executor(),
         // :TODO: create executor mapper for split 6 and pass correct executor here
         .mac_ctrl_executor = du_dependencies.workers.get_du_high_executor_mapper().du_control_executor(),
         .fapi_logger       = du_dependencies.fapi_logger,

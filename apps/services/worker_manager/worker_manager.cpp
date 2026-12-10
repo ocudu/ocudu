@@ -277,6 +277,12 @@ void worker_manager::create_du_high_executors(const worker_manager_config::du_hi
   cfg.exec_metrics_channel_registry             = exec_metrics_channel_registry;
 
   du_high_exec_mapper = create_du_high_executor_mapper(cfg);
+
+  // FAPI control strand configuration and instantiation.
+  auto fapi_ctrl_strand =
+      make_task_strand_ptr<concurrent_queue_policy::lockfree_mpmc>(non_rt_medium_prio_exec, task_worker_queue_size);
+  fapi_ctrl_exec = fapi_ctrl_strand.get();
+  executor_decorators_exec.push_back(std::move(fapi_ctrl_strand));
 }
 
 /// Makes an estimation of the needed number of workers for the application's main thread pool.

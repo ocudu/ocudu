@@ -232,7 +232,7 @@ o_du_unit flexible_o_du_factory::create_flexible_o_du(const o_du_unit_dependenci
                                     .get_p7_sector_adaptor()
                                     .get_p7_last_request_notifier(),
         .timer_mng          = dependencies.timer_ctrl.get_timer_manager(),
-        .fapi_ctrl_executor = dependencies.workers.get_cmd_line_executor(),
+        .fapi_ctrl_executor = dependencies.workers.get_fapi_ctrl_executor(),
         .mac_ctrl_executor  = dependencies.workers.get_du_high_executor_mapper().du_control_executor(),
         .fapi_logger        = dependencies.fapi_logger,
     };

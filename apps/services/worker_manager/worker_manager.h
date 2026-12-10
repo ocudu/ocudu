@@ -97,6 +97,11 @@ struct worker_manager {
   task_executor& get_cmd_line_executor() const { return *non_rt_medium_prio_exec; }
   task_executor& get_timer_source_executor() const { return *timer_source_exec; }
   task_executor& get_metrics_executor() const { return *metrics_exec; }
+  task_executor& get_fapi_ctrl_executor() const
+  {
+    ocudu_assert(fapi_ctrl_exec != nullptr, "FAPI control executor is not available.");
+    return *fapi_ctrl_exec;
+  }
   task_executor& get_trace_executor() const { return *non_rt_low_prio_exec; }
 
 private:
@@ -122,6 +127,9 @@ private:
 
   /// Serialized Executor used for timer ticking.
   task_executor* timer_source_exec = nullptr;
+
+  /// Serialized executor used for the FAPI control procedures.
+  task_executor* fapi_ctrl_exec = nullptr;
 
   std::unique_ptr<gnb_pcap_executor_mapper> pcap_exec_mapper;
 
