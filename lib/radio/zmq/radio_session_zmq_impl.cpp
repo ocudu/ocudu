@@ -42,11 +42,6 @@ radio_session_zmq_impl::radio_session_zmq_impl(const radio_configuration::radio&
     logger.error("{}", error);
     return;
   }
-  // Log only connections other than the default ones.
-  if ((*tx_connection != radio_zmq_connection::bind) || (*rx_connection != radio_zmq_connection::connect)) {
-    logger.info(
-        "ZMQ transmit sockets {} and receive sockets {}.", to_string(*tx_connection), to_string(*rx_connection));
-  }
 
   unsigned nof_streams = config.tx_streams.size();
 

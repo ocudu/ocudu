@@ -60,17 +60,6 @@ parse_radio_zmq_connection(const std::string& device_args, const char* key, radi
   return parsed;
 }
 
-const char* ocudu::to_string(radio_zmq_connection connection)
-{
-  switch (connection) {
-    case radio_zmq_connection::bind:
-      return "bind";
-    case radio_zmq_connection::connect:
-      return "connect";
-  }
-  return "invalid";
-}
-
 expected<radio_zmq_connection, std::string> ocudu::parse_radio_zmq_tx_connection(const std::string& device_args)
 {
   return parse_radio_zmq_connection(device_args, ZMQ_TX_CONNECTION_ARG_KEY, radio_zmq_connection::bind);

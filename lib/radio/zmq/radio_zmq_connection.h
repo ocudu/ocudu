@@ -21,9 +21,6 @@ enum class radio_zmq_connection {
   connect
 };
 
-/// Returns the name of the connection as written in the device arguments.
-const char* to_string(radio_zmq_connection connection);
-
 /// \brief Extracts the connection of the transmit sockets from a comma separated device argument string.
 ///
 /// \param[in] device_args Device arguments, for example "tx_connection=connect,rx_connection=bind".
