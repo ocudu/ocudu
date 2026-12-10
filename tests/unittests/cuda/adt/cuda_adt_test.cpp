@@ -391,6 +391,26 @@ TEST_F(cuda_adt_test, a_block_whose_byte_count_would_wrap_is_refused)
   EXPECT_EQ(block.value().size_bytes(), 4 * sizeof(element));
 }
 
+TEST_F(cuda_adt_test, a_page_locked_block_whose_byte_count_would_wrap_is_refused)
+{
+  using element = std::uint64_t;
+
+  // The page-locked block asks its allocator for the same product as the device block above, and
+  // wraps it the same way.
+  std::size_t max_size = std::numeric_limits<std::size_t>::max() / sizeof(element);
+  ASSERT_EQ(pinned_vector<element>::max_size(), max_size);
+
+  EXPECT_FALSE(pinned_vector<element>::create(max_size + 1).has_value());
+  // This count wraps to a product of 8 bytes, which an allocator grants.
+  EXPECT_FALSE(pinned_vector<element>::create(max_size + 2).has_value());
+
+  // A block of no elements stays valid and empty.
+  cuda_expected<pinned_vector<element>> empty = pinned_vector<element>::create(0);
+  ASSERT_TRUE(empty.has_value()) << empty.error();
+  EXPECT_TRUE(empty.value().empty());
+  EXPECT_EQ(empty.value().size(), 0);
+}
+
 TEST_F(cuda_adt_test, asynchronous_round_trip_completes_after_synchronization)
 {
   cuda_expected<cuda_stream> stream = cuda_stream::create();
