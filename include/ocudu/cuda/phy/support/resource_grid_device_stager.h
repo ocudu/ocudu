@@ -53,6 +53,10 @@ public:
   /// \remark The call returns before the copy has reached the device. Work that reads the block
   /// returned by \ref get_grid() must be queued in \c stream which orders that work after the
   /// copy.
+  ///
+  /// \remark A call that gives up leaves the page-locked block in use by the copy that is still
+  /// queued. The next call waits for that copy again, within \c wait_timeout, before it writes the
+  /// block.
   cuda_result
   stage(const resource_grid_reader& grid, const cuda_stream& stream, std::chrono::microseconds wait_timeout);
 
@@ -89,6 +93,9 @@ private:
   cuda_event staged;
   /// True once \ref staged has been recorded at least once.
   bool staged_recorded = false;
+  /// True while a copy may still be reading the page-locked block and no event reports when it
+  /// stops, which is what recording \ref staged failing leaves behind.
+  bool drain_pending = false;
   /// Largest number of ports that the blocks have room for.
   unsigned max_nof_ports = 0;
   /// Largest number of OFDM symbols that the blocks have room for.
