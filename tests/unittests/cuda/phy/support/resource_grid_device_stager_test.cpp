@@ -170,6 +170,22 @@ TEST_F(resource_grid_device_stager_test, a_stager_holding_room_to_spare_packs_th
   EXPECT_NEAR(to_cf(device_grid[offset]).imag(), expected.imag(), 0.5F);
 }
 
+TEST_F(resource_grid_device_stager_test, dimensions_whose_product_would_wrap_are_refused)
+{
+  // The dimensions multiply into the number of resource elements the blocks are allocated for. A
+  // product that wraps would allocate blocks smaller than the grid, and a later stage() would
+  // write past them.
+  constexpr unsigned half = 1U << 16;
+  constexpr unsigned full = 1U << 31;
+
+  EXPECT_FALSE(resource_grid_device_stager::create(full, full, full).has_value());
+  EXPECT_FALSE(resource_grid_device_stager::create(half, half, full).has_value());
+  EXPECT_FALSE(resource_grid_device_stager::create(1, full, full).has_value());
+
+  // The dimensions must not be zero either.
+  EXPECT_FALSE(resource_grid_device_stager::create(0, nof_symbols, nof_subcarriers).has_value());
+}
+
 TEST_F(resource_grid_device_stager_test, a_stream_that_does_not_drain_within_the_bound_is_given_up_on)
 {
   cuda_expected<resource_grid_device_stager> stager =

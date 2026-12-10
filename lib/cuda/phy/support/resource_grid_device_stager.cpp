@@ -8,6 +8,7 @@
 #include "ocudu/phy/support/resource_grid_reader.h"
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 using namespace ocudu;
 using namespace ocudu::cuda;
@@ -34,7 +35,16 @@ resource_grid_device_stager::create(unsigned max_nof_ports, unsigned max_nof_sym
     return make_unexpected(std::string("Resource grid device stager creation failed: the dimensions must not be zero"));
   }
 
-  std::size_t nof_re = static_cast<std::size_t>(max_nof_ports) * max_nof_symbols * max_nof_subcarriers;
+  // The 3 dimensions multiply into a number of resource elements, and that product is what the
+  // blocks are allocated for. A product that wraps asks for a block smaller than the grid, so the
+  // dimensions that reach it are the ones whose product holds.
+  std::size_t nof_re = static_cast<std::size_t>(max_nof_ports) * max_nof_symbols;
+  if ((nof_re / max_nof_ports != max_nof_symbols) ||
+      (nof_re > std::numeric_limits<std::size_t>::max() / max_nof_subcarriers)) {
+    return make_unexpected(
+        std::string("Resource grid device stager creation failed: the dimensions do not fit a resource element count"));
+  }
+  nof_re *= max_nof_subcarriers;
 
   cuda_expected<device_vector<cbf16_t>> d_grid = device_vector<cbf16_t>::create(nof_re);
   if (!d_grid.has_value()) {
