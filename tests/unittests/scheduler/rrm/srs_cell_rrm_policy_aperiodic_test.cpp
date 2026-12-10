@@ -12,6 +12,7 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/du/du_cell_config_helpers.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
+#include "ocudu/scheduler/config/pucch_guardbands.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
@@ -225,16 +226,25 @@ protected:
     return std::nullopt;
   }
 
+  // Helper that computes the CRB interval, within the UL BWP, that is free of common PUCCH resources.
+  crb_interval compute_available_crbs_without_common_pucch() const
+  {
+    return ocudu::compute_available_crbs_without_common_pucch(
+        cell_cfg_list[0].ul_cfg_common.init_ul_bwp.generic_params.crbs,
+        cell_cfg_list[0].ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common);
+  }
+
   // Helper that computes the Frequency Shift parameter (see Section 6.4.1.4.3, TS 38.211).
   unsigned compute_freq_shift() const
   {
-    // The function computes the frequency shift so that the SRS resources are placed in the center of the band.
-    const unsigned ul_bw_nof_rbs        = cell_cfg_list[0].ul_cfg_common.init_ul_bwp.generic_params.crbs.length();
-    const std::optional<unsigned> c_srs = srs_res_mng_details::compute_c_srs(ul_bw_nof_rbs);
+    // The function computes the frequency shift so that the SRS resources are placed in the center of the RB
+    // interval available for the SRS (i.e., excluding the common PUCCH resources).
+    const crb_interval            avail_crbs = compute_available_crbs_without_common_pucch();
+    const std::optional<unsigned> c_srs      = srs_res_mng_details::compute_c_srs(avail_crbs.length());
     ocudu_assert(c_srs.has_value(), "C_SRS is required for this unittest");
     const auto srs_cfg = srs_configuration_get(c_srs.value(), 0U);
     ocudu_assert(srs_cfg.has_value(), "SRS config is required for this unittest");
-    return (ul_bw_nof_rbs - srs_cfg.value().m_srs) / 2U;
+    return (avail_crbs.length() - srs_cfg.value().m_srs) / 2U + avail_crbs.start();
   }
 
   cell_config_builder_params   params;
@@ -448,9 +458,9 @@ TEST_P(srs_aperiodic_rrm_policy_param_tester, when_ue_is_added_srs_resources_par
     ASSERT_LT(srs_res.tx_comb.tx_comb_offset, static_cast<unsigned>(srs_res.tx_comb.size));
     ASSERT_LT(srs_res.tx_comb.tx_comb_cyclic_shift, srs_res.tx_comb.size == tx_comb_size::n2 ? 8U : 12U);
 
-    // Verify that C_SRS corresponds to the maximum allowed BW.
+    // Verify that C_SRS corresponds to the maximum BW that does not overlap the common PUCCH resources.
     const std::optional<unsigned> c_srs =
-        srs_res_mng_details::compute_c_srs(cell_cfg_list[0].ul_cfg_common.init_ul_bwp.generic_params.crbs.length());
+        srs_res_mng_details::compute_c_srs(compute_available_crbs_without_common_pucch().length());
     ASSERT_TRUE(c_srs.has_value());
     ASSERT_EQ(srs_res.freq_hop.c_srs, c_srs.value());
     ASSERT_EQ(srs_res.freq_domain_shift, compute_freq_shift());

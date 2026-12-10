@@ -50,14 +50,11 @@ srs_policy_common ocudu::make_srs_policy_common(const ran_cell_config& cell_cfg)
     common.c_srs      = srs_cfg.c_srs.value();
     common.freq_shift = srs_cfg.freq_domain_shift.value();
   } else {
-    const crb_interval& bwp_crbs = cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs;
-    // For periodic SRS, restrict the SRS bandwidth to the RBs in between the 2 common PUCCH resource blocks, so that
-    // the SRS does not starve the common PUCCH resources of RBs. Aperiodic SRS spans the whole UL BWP.
-    const crb_interval srs_avail_crbs =
-        srs_cfg.srs_type_enabled == srs_type::periodic
-            ? compute_available_crbs_without_common_pucch(
-                  bwp_crbs, cell_cfg.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common)
-            : bwp_crbs;
+    // Restrict the SRS bandwidth to the RBs in between the 2 common PUCCH resource blocks, so that the SRS does not
+    // starve the common PUCCH resources of RBs.
+    const crb_interval srs_avail_crbs = compute_available_crbs_without_common_pucch(
+        cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.crbs,
+        cell_cfg.ul_cfg_common.init_ul_bwp.pucch_cfg_common->pucch_resource_common);
     // \c compute_c_srs() picks the C_SRS whose \f$m_{SRS,0}\f$ (i.e., the SRS bandwidth in RBs) is the largest value
     // that still fits within \c srs_avail_crbs.
     const std::optional<unsigned> c_srs = srs_res_mng_details::compute_c_srs(srs_avail_crbs.length());
