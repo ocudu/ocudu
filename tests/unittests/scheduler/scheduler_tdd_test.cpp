@@ -146,7 +146,7 @@ protected:
     cell_rrm = cell_req.rrm;
     pucch_builder.add_cell(to_du_cell_index(0), cell_cfg().params, cell_rrm);
     if (srs_enabled) {
-      srs_builder = create_srs_resource_manager(cell_cfg().params);
+      srs_builder = create_srs_resource_manager();
       srs_builder->add_cell(to_du_cell_index(0), cell_cfg().params);
     }
   }

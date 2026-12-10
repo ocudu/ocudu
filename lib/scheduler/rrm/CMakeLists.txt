@@ -12,8 +12,10 @@ add_library(sched_rrm STATIC
         pucch_resource_manager.cpp
         srs_resource_generator.cpp
         srs_resource_manager_helpers.cpp
-        srs_resource_manager_periodic.cpp
-        srs_resource_manager_aperiodic.cpp
+        srs_cell_rrm_policy.cpp
+        srs_cell_rrm_policy_aperiodic.cpp
+        srs_cell_rrm_policy_periodic.cpp
         srs_resource_manager_factory.cpp
+        srs_resource_manager_impl.cpp
 )
 target_link_libraries(sched_rrm ocudu_ran sched_config)

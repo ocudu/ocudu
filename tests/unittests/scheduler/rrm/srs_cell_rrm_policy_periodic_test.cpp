@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
+#include "lib/scheduler/rrm/srs_cell_rrm_policy_periodic.h"
 #include "lib/scheduler/rrm/srs_resource_manager_helpers.h"
-#include "lib/scheduler/rrm/srs_resource_manager_periodic.h"
+#include "lib/scheduler/rrm/srs_resource_manager_impl.h"
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/scheduler/cell_config_builder_profiles.h"
 #include "tests/test_doubles/utils/test_rng.h"
@@ -206,12 +207,12 @@ make_srs_cell_config(const cell_config_builder_params& params, bool limit_srs_re
   return cell_cfg;
 }
 
-class srs_resource_manager_periodic_base_tester
+class srs_periodic_rrm_policy_base_tester
 {
 protected:
-  explicit srs_resource_manager_periodic_base_tester(const cell_config_builder_params& params_,
-                                                     bool                              test_optimality,
-                                                     bool                              use_max_bw) :
+  explicit srs_periodic_rrm_policy_base_tester(const cell_config_builder_params& params_,
+                                               bool                              test_optimality,
+                                               bool                              use_max_bw) :
     params(params_),
     cell_cfg_list({make_srs_cell_config(params_, test_optimality, use_max_bw)}),
     srs_params(cell_cfg_list[0].init_bwp.srs_cfg)
@@ -219,8 +220,7 @@ protected:
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
   }
 
-  srs_resource_manager_periodic_base_tester(const cell_config_builder_params& params_,
-                                            const ran_cell_config&            cell_cfg) :
+  srs_periodic_rrm_policy_base_tester(const cell_config_builder_params& params_, const ran_cell_config& cell_cfg) :
     params(params_), cell_cfg_list({cell_cfg}), srs_params(cell_cfg_list[0].init_bwp.srs_cfg)
   {
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
@@ -306,21 +306,21 @@ protected:
   std::vector<ran_cell_config> cell_cfg_list;
   // This is a reference to the first element of cell_cfg_list's SRS config.
   const srs_builder_params&                     srs_params;
-  srs_resource_manager_periodic                 srs_res_mng;
+  srs_resource_manager_impl                     srs_res_mng;
   slotted_array<ue_cell_config, MAX_NOF_DU_UES> ues;
 };
 
-class srs_resource_manager_periodic_tester : public srs_resource_manager_periodic_base_tester,
-                                             public ::testing::TestWithParam<srs_params>
+class srs_periodic_rrm_policy_tester : public srs_periodic_rrm_policy_base_tester,
+                                       public ::testing::TestWithParam<srs_params>
 {
 protected:
-  explicit srs_resource_manager_periodic_tester() :
-    srs_resource_manager_periodic_base_tester(make_cell_cfg_params(GetParam()), true, GetParam().use_max_bw)
+  explicit srs_periodic_rrm_policy_tester() :
+    srs_periodic_rrm_policy_base_tester(make_cell_cfg_params(GetParam()), true, GetParam().use_max_bw)
   {
   }
 };
 
-TEST_P(srs_resource_manager_periodic_tester, ue_are_assigned_orthogonal_srs_resources)
+TEST_P(srs_periodic_rrm_policy_tester, ue_are_assigned_orthogonal_srs_resources)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-PHY-16-3", "MVP-FUNC-PHY-16-5", "MVP-FUNC-PHY-16-6");
 
@@ -381,7 +381,7 @@ TEST_P(srs_resource_manager_periodic_tester, ue_are_assigned_orthogonal_srs_reso
                            [&res_params](const srs_res_params& res) { return res.collides(res_params); }));
 }
 
-TEST_P(srs_resource_manager_periodic_tester, srs_resources_parameters_are_valid)
+TEST_P(srs_periodic_rrm_policy_tester, srs_resources_parameters_are_valid)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-PHY-16-3", "MVP-FUNC-PHY-16-5", "MVP-FUNC-PHY-16-6");
 
@@ -454,7 +454,7 @@ TEST_P(srs_resource_manager_periodic_tester, srs_resources_parameters_are_valid)
 }
 
 INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_for_different_ul_symbols,
-                         srs_resource_manager_periodic_tester,
+                         srs_periodic_rrm_policy_tester,
                          ::testing::Values(srs_params{.nof_ul_symbols_p1 = std::nullopt},
                                            srs_params{.nof_ul_symbols_p1 = 0U},
                                            srs_params{.nof_ul_symbols_p1 = 1U},
@@ -479,12 +479,12 @@ INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_for_different_ul_symbols,
 
 /////////     Test the optimality of SRS resource manager policy      /////////
 
-class srs_resource_manager_periodic_tester_optimality : public srs_resource_manager_periodic_base_tester,
-                                                        public ::testing::TestWithParam<srs_params>
+class srs_periodic_rrm_policy_tester_optimality : public srs_periodic_rrm_policy_base_tester,
+                                                  public ::testing::TestWithParam<srs_params>
 {
 protected:
-  explicit srs_resource_manager_periodic_tester_optimality() :
-    srs_resource_manager_periodic_base_tester(make_cell_cfg_params(GetParam()), true, true)
+  explicit srs_periodic_rrm_policy_tester_optimality() :
+    srs_periodic_rrm_policy_base_tester(make_cell_cfg_params(GetParam()), true, true)
   {
     nof_srs_res_per_symb_interval = static_cast<unsigned>(srs_params.tx_comb) *
                                     static_cast<unsigned>(srs_params.cyclic_shift_reuse_factor) *
@@ -631,7 +631,7 @@ protected:
   }
 };
 
-TEST_P(srs_resource_manager_periodic_tester_optimality, srs_are_assigned_according_to_class_policy)
+TEST_P(srs_periodic_rrm_policy_tester_optimality, srs_are_assigned_according_to_class_policy)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-PHY-16-3");
 
@@ -672,7 +672,7 @@ TEST_P(srs_resource_manager_periodic_tester_optimality, srs_are_assigned_accordi
 }
 
 INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_for_different_ul_symbols,
-                         srs_resource_manager_periodic_tester_optimality,
+                         srs_periodic_rrm_policy_tester_optimality,
                          ::testing::Values(srs_params{.nof_ul_symbols_p1 = std::nullopt},
                                            srs_params{.nof_ul_symbols_p1 = 0U},
                                            srs_params{.nof_ul_symbols_p1 = 1U},
@@ -737,19 +737,19 @@ static ran_cell_config make_srs_offset_cap_cell_config(const cell_config_builder
   return cell_cfg;
 }
 
-class srs_resource_manager_periodic_offset_cap_tester : public ::testing::TestWithParam<srs_offset_cap_params>,
-                                                        public srs_resource_manager_periodic_base_tester
+class srs_periodic_rrm_policy_offset_cap_tester : public ::testing::TestWithParam<srs_offset_cap_params>,
+                                                  public srs_periodic_rrm_policy_base_tester
 {
 protected:
-  srs_resource_manager_periodic_offset_cap_tester() :
-    srs_resource_manager_periodic_base_tester(
+  srs_periodic_rrm_policy_offset_cap_tester() :
+    srs_periodic_rrm_policy_base_tester(
         make_offset_cap_cell_cfg_params(GetParam()),
         make_srs_offset_cap_cell_config(make_offset_cap_cell_cfg_params(GetParam()), GetParam()))
   {
   }
 };
 
-TEST_P(srs_resource_manager_periodic_offset_cap_tester, no_offset_hosts_more_srs_resources_than_a_slot_can_schedule)
+TEST_P(srs_periodic_rrm_policy_offset_cap_tester, no_offset_hosts_more_srs_resources_than_a_slot_can_schedule)
 {
   const unsigned nof_free_res = srs_res_mng.get_nof_srs_free_res_offsets(to_du_cell_index(0));
 
@@ -779,7 +779,7 @@ TEST_P(srs_resource_manager_periodic_offset_cap_tester, no_offset_hosts_more_srs
 }
 
 INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_offset_cap,
-                         srs_resource_manager_periodic_offset_cap_tester,
+                         srs_periodic_rrm_policy_offset_cap_tester,
                          // The TDD pattern has 2 fully-UL slots, and a partially-UL slot if it has UL symbols.
                          ::testing::Values(srs_offset_cap_params{std::nullopt, 10U, 10U},
                                            srs_offset_cap_params{std::nullopt, 30U, 10U},

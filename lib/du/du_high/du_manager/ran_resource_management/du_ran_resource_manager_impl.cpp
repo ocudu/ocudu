@@ -81,8 +81,8 @@ du_ran_resource_manager_impl::du_ran_resource_manager_impl(span<const du_cell_co
   pusch_res_mng(cell_cfg_list, test_cfg),
   csi_res_mng(test_cfg.test_ue.has_value() and test_cfg.test_ue->rnti != rnti_t::INVALID_RNTI),
   bearer_res_mng(srbs, qos, logger),
+  srs_res_mng(create_srs_resource_manager()),
   // Extract Type of CG (i.e., Type1 or 2) from the first cell; all cell share the same type.
-  srs_res_mng(create_srs_resource_manager(cell_cfg_list_[0].ran)),
   cg_res_mng(create_configured_grant_rrm(cell_cfg_list_[0].ran)),
   meas_cfg_mng(cell_cfg_list),
   drx_res_mng(cell_cfg_list),

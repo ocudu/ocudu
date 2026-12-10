@@ -4,13 +4,14 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "lib/scheduler/rrm/srs_resource_generator.h"
-#include "lib/scheduler/rrm/srs_resource_manager_aperiodic.h"
 #include "lib/scheduler/rrm/srs_resource_manager_helpers.h"
+#include "lib/scheduler/rrm/srs_resource_manager_impl.h"
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/scheduler/cell_config_builder_profiles.h"
 #include "tests/test_doubles/utils/test_rng.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/du/du_cell_config_helpers.h"
+#include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/config/serving_cell_config_factory.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
@@ -187,10 +188,10 @@ static ran_cell_config make_srs_base_cell_config(const cell_config_builder_param
   return cell_cfg;
 }
 
-class srs_resource_manager_aperiodic_base_tester
+class srs_aperiodic_rrm_policy_base_tester
 {
 protected:
-  explicit srs_resource_manager_aperiodic_base_tester(const cell_config_builder_params& params_) :
+  explicit srs_aperiodic_rrm_policy_base_tester(const cell_config_builder_params& params_) :
     params(params_), cell_cfg_list({make_srs_base_cell_config(params_)}), srs_params(cell_cfg_list[0].init_bwp.srs_cfg)
   {
     srs_res_mng.add_cell(to_du_cell_index(0), cell_cfg_list[0]);
@@ -240,18 +241,18 @@ protected:
   std::vector<ran_cell_config> cell_cfg_list;
   // This is a reference to the first element of cell_cfg_list's SRS config.
   const srs_builder_params&                     srs_params;
-  srs_resource_manager_aperiodic                srs_res_mng;
+  srs_resource_manager_impl                     srs_res_mng;
   unsigned                                      max_nof_cell_srs_res;
   slotted_array<ue_cell_config, MAX_NOF_DU_UES> ues;
   ue_random_generator                           ues_bin;
 };
 
-class srs_resource_manager_aperiodic_tester : public srs_resource_manager_aperiodic_base_tester,
-                                              public ::testing::TestWithParam<srs_params>
+class srs_aperiodic_rrm_policy_tester : public srs_aperiodic_rrm_policy_base_tester,
+                                        public ::testing::TestWithParam<srs_params>
 {
 protected:
-  explicit srs_resource_manager_aperiodic_tester() :
-    srs_resource_manager_aperiodic_base_tester(make_cell_cfg_params(GetParam())), res_counter(max_nof_cell_srs_res, 0U)
+  explicit srs_aperiodic_rrm_policy_tester() :
+    srs_aperiodic_rrm_policy_base_tester(make_cell_cfg_params(GetParam())), res_counter(max_nof_cell_srs_res, 0U)
   {
   }
 
@@ -260,7 +261,7 @@ protected:
   std::vector<unsigned> res_counter;
 };
 
-TEST_P(srs_resource_manager_aperiodic_tester, when_ues_are_added_the_srs_res_with_min_counter_is_assigned)
+TEST_P(srs_aperiodic_rrm_policy_tester, when_ues_are_added_the_srs_res_with_min_counter_is_assigned)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-PHY-16-4");
 
@@ -282,7 +283,7 @@ TEST_P(srs_resource_manager_aperiodic_tester, when_ues_are_added_the_srs_res_wit
   }
 }
 
-TEST_P(srs_resource_manager_aperiodic_tester, when_all_ues_are_removed_all_srs_resources_have_zero_counter)
+TEST_P(srs_aperiodic_rrm_policy_tester, when_all_ues_are_removed_all_srs_resources_have_zero_counter)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-PHY-16-4");
 
@@ -323,8 +324,7 @@ TEST_P(srs_resource_manager_aperiodic_tester, when_all_ues_are_removed_all_srs_r
   ASSERT_TRUE(std::all_of(res_counter.begin(), res_counter.end(), [](const unsigned cnt) { return cnt == 0; }));
 }
 
-TEST_P(srs_resource_manager_aperiodic_tester,
-       when_random_ues_are_removed_and_added_new_ues_are_assign_srs_with_min_counter)
+TEST_P(srs_aperiodic_rrm_policy_tester, when_random_ues_are_removed_and_added_new_ues_are_assign_srs_with_min_counter)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-PHY-16-4");
 
@@ -389,7 +389,7 @@ TEST_P(srs_resource_manager_aperiodic_tester,
 }
 
 INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_for_different_ul_symbols,
-                         srs_resource_manager_aperiodic_tester,
+                         srs_aperiodic_rrm_policy_tester,
                          ::testing::Values(
                              // clang-format off
     // FDD.
@@ -400,20 +400,19 @@ INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_for_different_ul_symbols,
                              // clang-format on
                              ));
 
-class srs_resource_manager_aperiodic_param_tester : public srs_resource_manager_aperiodic_base_tester,
-                                                    public ::testing::TestWithParam<srs_params>
+class srs_aperiodic_rrm_policy_param_tester : public srs_aperiodic_rrm_policy_base_tester,
+                                              public ::testing::TestWithParam<srs_params>
 {
 protected:
-  explicit srs_resource_manager_aperiodic_param_tester() :
-    srs_resource_manager_aperiodic_base_tester(make_cell_cfg_params(GetParam()))
+  explicit srs_aperiodic_rrm_policy_param_tester() :
+    srs_aperiodic_rrm_policy_base_tester(make_cell_cfg_params(GetParam()))
   {
   }
 
   static constexpr unsigned MAX_NOF_DU_UES_TO_TEST = 1024;
 };
 
-TEST_P(srs_resource_manager_aperiodic_param_tester,
-       when_ue_is_added_srs_resources_parameters_and_slot_offsets_are_valid)
+TEST_P(srs_aperiodic_rrm_policy_param_tester, when_ue_is_added_srs_resources_parameters_and_slot_offsets_are_valid)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-PHY-16-4");
 
@@ -471,7 +470,7 @@ TEST_P(srs_resource_manager_aperiodic_param_tester,
 
 INSTANTIATE_TEST_SUITE_P(
     test_srs_res_mng_for_different_ul_symbols,
-    srs_resource_manager_aperiodic_param_tester,
+    srs_aperiodic_rrm_policy_param_tester,
     ::testing::Values(
         // clang-format off
     // FDD
