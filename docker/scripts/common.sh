@@ -46,6 +46,29 @@ install_ubuntu_pkgs() {
     apt-get autoremove -y && apt-get clean && rm -rf /var/lib/apt/lists/*
 }
 
+# Apply the distribution's pending updates to the packages the base image already holds.
+# The base image carries them as of its last rebuild, which can lag security fixes by weeks.
+# Installed packages pinned in PKG_VERSIONS are held, so they keep their configured version.
+update_ubuntu_pkgs() {
+    local -a held=()
+    local pair
+    for pair in $PKG_VERSIONS; do
+        if dpkg-query -W -f='${Status}' "${pair%%=*}" 2>/dev/null | grep -q "install ok installed"; then
+            held+=("${pair%%=*}")
+        fi
+    done
+
+    apt-get update
+    if ((${#held[@]})); then
+        apt-mark hold "${held[@]}"
+    fi
+    apt-get upgrade -y
+    if ((${#held[@]})); then
+        apt-mark unhold "${held[@]}"
+    fi
+    apt-get clean && rm -rf /var/lib/apt/lists/*
+}
+
 install_arch_pkgs() {
     if ((${#@} == 0)); then
         return 0

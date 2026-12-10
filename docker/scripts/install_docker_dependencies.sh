@@ -40,6 +40,8 @@ install_docker_dependencies_debian_ubuntu() {
             ;;
     esac
 
+    update_ubuntu_pkgs
+
     local -a extra_pkgs=()
     if [[ "$mode" == "run" ]]; then
         apt-get update
