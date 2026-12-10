@@ -100,6 +100,11 @@ cuda_result resource_grid_device_stager::stage(const resource_grid_reader& grid,
   // event to report when it stops. The block stays out of use until the stream drains, and this
   // wait is bounded for the reason the wait above is.
   if (drain_pending) {
+    if (stream.native() != drain_stream) {
+      return make_unexpected(
+          std::string("Resource grid device staging failed: another stream still holds the page-locked block"));
+    }
+
     cuda_expected<cuda_wait_outcome> drained = stream.synchronize_for(wait_timeout);
     if (!drained.has_value()) {
       return make_unexpected(drained.error());
@@ -108,6 +113,7 @@ cuda_result resource_grid_device_stager::stage(const resource_grid_reader& grid,
       return make_unexpected(std::string("Resource grid device staging failed: the stream has not drained"));
     }
     drain_pending = false;
+    drain_stream  = nullptr;
   }
 
   std::size_t port_stride = static_cast<std::size_t>(grid_nof_symbols) * grid_nof_subcarriers;
@@ -133,7 +139,10 @@ cuda_result resource_grid_device_stager::stage(const resource_grid_reader& grid,
     // this call waits for the whole stream instead. The wait is bounded because the calling thread
     // carries a deadline, and a wait that gives up leaves the block out of use for the next call.
     cuda_expected<cuda_wait_outcome> drained = stream.synchronize_for(wait_timeout);
-    drain_pending = !drained.has_value() || (drained.value() == cuda_wait_outcome::timed_out);
+    if (!drained.has_value() || (drained.value() == cuda_wait_outcome::timed_out)) {
+      drain_pending = true;
+      drain_stream  = stream.native();
+    }
     return recorded;
   }
 

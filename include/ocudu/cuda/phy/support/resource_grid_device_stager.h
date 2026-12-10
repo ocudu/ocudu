@@ -62,7 +62,8 @@ public:
   ///
   /// \remark A call that gives up leaves the page-locked block in use by the copy that is still
   /// queued. The next call waits for that copy again, within \c wait_timeout, before it writes the
-  /// block.
+  /// block. While that copy is the one of a call whose event was not recorded, only \c stream of
+  /// that call can report when it ends, so a call that arrives with another stream is refused.
   cuda_result
   stage(const resource_grid_reader& grid, const cuda_stream& stream, std::chrono::microseconds wait_timeout);
 
@@ -102,6 +103,9 @@ private:
   /// True while a copy may still be reading the page-locked block and no event reports when it
   /// stops, which is what recording \ref staged failing leaves behind.
   bool drain_pending = false;
+  /// Stream that queued the copy \ref drain_pending stands for, as \c cuda_stream::native()
+  /// reports it, and the only stream that can report when that copy ends.
+  const void* drain_stream = nullptr;
   /// Largest number of ports that the blocks have room for.
   unsigned max_nof_ports = 0;
   /// Largest number of OFDM symbols that the blocks have room for.
