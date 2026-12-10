@@ -1215,7 +1215,10 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
     // A fully-UL slot hosts SRS resources in its last max_nof_sym_per_slot symbols; a special slot in its UL symbols,
     // up to the last 6 symbols of the slot (TS 38.211, Section 6.4.1.4.1).
     static constexpr unsigned max_srs_symbols_per_slot = 6;
-    unsigned                  max_nof_srs_symbols      = config.max_nof_symbols_per_slot;
+    // max_nof_sym_per_slot only applies to fully-UL slots, which a TDD pattern may not have.
+    const bool has_full_ul_slots = not tdd_cfg.has_value() or tdd_cfg->pattern1.nof_ul_slots != 0 or
+                                   (tdd_cfg->pattern2.has_value() and tdd_cfg->pattern2->nof_ul_slots != 0);
+    unsigned max_nof_srs_symbols = has_full_ul_slots ? config.max_nof_symbols_per_slot : 0U;
     if (tdd_cfg.has_value()) {
       max_nof_srs_symbols =
           std::max(max_nof_srs_symbols, std::min(tdd_cfg->pattern1.nof_ul_symbols, max_srs_symbols_per_slot));
