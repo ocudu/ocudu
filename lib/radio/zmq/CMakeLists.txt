@@ -10,7 +10,7 @@ set(SOURCES_ZMQ
         radio_zmq_connection_parser.cpp
         radio_zmq_rx_channel.cpp
         radio_zmq_rx_stream.cpp
-        radio_zmq_socket.cpp
+        radio_zmq_socket_helpers.cpp
         radio_zmq_tx_channel.cpp
         radio_zmq_tx_stream.cpp)
 add_library(ocudu_radio_zmq STATIC ${SOURCES_ZMQ})

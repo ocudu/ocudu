@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
 #include "radio_zmq_rx_channel.h"
-#include "radio_zmq_socket.h"
+#include "radio_zmq_socket_helpers.h"
 #include "ocudu/ocuduvec/zero.h"
 #include "ocudu/support/synchronization/sync_event.h"
 #include <atomic>

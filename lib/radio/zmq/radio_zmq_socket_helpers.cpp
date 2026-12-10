@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: Copyright (C) 2026 OCUDU contributors
 // SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 
-#include "radio_zmq_socket.h"
+#include "radio_zmq_socket_helpers.h"
 #include <cerrno>
 #include <zmq.h>
 
