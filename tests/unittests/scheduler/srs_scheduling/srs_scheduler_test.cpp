@@ -429,6 +429,56 @@ TEST_F(srs_scheduler_full_slot_test, srs_resources_beyond_slot_capacity_are_disc
   ASSERT_TRUE(observed_srs_slot);
 }
 
+/// Verifies that a positioning request for a UE of another cell is discarded when 2 of its periodic SRS resources fall
+/// in the same slot, as it would take more than one of the SRS PDUs kept for these measurements.
+TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_2_srs_resources_in_one_slot_is_discarded)
+{
+  // Same slot every 20 slots: offset 0 with period 10, and offset 10 with period 20.
+  srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
+  srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(srs_periodicity::sl20, 10).srs_res_list.front());
+  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_config::srs_res_id>(1);
+
+  constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
+  sched_log_spy.reset_counters();
+  srs_sched.handle_positioning_measurement_request(
+      make_positioning_cell_request(pos_rnti, std::nullopt, to_du_cell_index(0), srs_cfg));
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 0U);
+  ASSERT_EQ(sched_log_spy.get_warning_counter(), 1U);
+
+  for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    ASSERT_EQ(nof_srs_pdus(pos_rnti), 0U) << "the discarded positioning request was scheduled";
+    slot_indication(++current_sl_tx);
+  }
+}
+
+/// Verifies that a positioning request for a UE of another cell is accepted when its periodic SRS resources fall in
+/// different slots.
+TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_srs_resources_in_different_slots_is_scheduled)
+{
+  // Offset 0 with period 10, and offset 5 with period 20, never share a slot.
+  srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
+  srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(srs_periodicity::sl20, 5).srs_res_list.front());
+  srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_config::srs_res_id>(1);
+
+  constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
+  sched_log_spy.reset_counters();
+  srs_sched.handle_positioning_measurement_request(
+      make_positioning_cell_request(pos_rnti, std::nullopt, to_du_cell_index(0), srs_cfg));
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 0U);
+  ASSERT_EQ(sched_log_spy.get_warning_counter(), 0U);
+
+  unsigned nof_pos_pdus = 0;
+  for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    const unsigned nof_slot_pos_pdus = nof_srs_pdus(pos_rnti);
+    ASSERT_LE(nof_slot_pos_pdus, 1U);
+    nof_pos_pdus += nof_slot_pos_pdus;
+    slot_indication(++current_sl_tx);
+  }
+  ASSERT_GT(nof_pos_pdus, 0U);
+}
+
 /// Verifies that a positioning request for a UE of another cell is discarded when its SRS lands on full slots, and
 /// that the SRS of the cell's UEs is still scheduled.
 TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_on_full_slots_is_discarded)

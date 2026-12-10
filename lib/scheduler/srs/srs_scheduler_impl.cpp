@@ -8,8 +8,33 @@
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/sched_consts.h"
+#include <numeric>
 
 using namespace ocudu;
+
+// Checks if 2 periodic SRS resources of the SRS configuration fall in the same slot.
+static bool has_periodic_srs_resources_in_same_slot(const srs_config& srs_cfg)
+{
+  const auto& res_list = srs_cfg.srs_res_list;
+  for (auto res_it = res_list.begin(); res_it != res_list.end(); ++res_it) {
+    if (not res_it->periodicity_and_offset.has_value()) {
+      continue;
+    }
+    for (auto other_it = std::next(res_it); other_it != res_list.end(); ++other_it) {
+      if (not other_it->periodicity_and_offset.has_value()) {
+        continue;
+      }
+      const auto& res   = res_it->periodicity_and_offset.value();
+      const auto& other = other_it->periodicity_and_offset.value();
+      // Two resources with periods P1, P2 and offsets O1, O2 share a slot if and only if O1 = O2 mod gcd(P1, P2).
+      const unsigned period_gcd = std::gcd(static_cast<unsigned>(res.period), static_cast<unsigned>(other.period));
+      if (res.offset % period_gcd == other.offset % period_gcd) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 // Helper to generate an SRS info PDU for a given SRS resource.
 static srs_info create_srs_pdu(rnti_t                          rnti,
@@ -253,6 +278,15 @@ void srs_scheduler_impl::handle_positioning_measurement_request(
     // It is a positioning measurement for a UE of another cell.
     ocudu_assert(not is_crnti(cell_req.pos_rnti),
                  "UEs of neighbor cells should be represented by RNTIs in the reserved range");
+
+    // The scheduler keeps MAX_SRS_POS_PDUS_PER_SLOT SRS PDUs per slot for these measurements, one per reserved RNTI of
+    // the MAC. A request with 2 periodic SRS resources in the same slot would take the PDUs kept for another request.
+    if (has_periodic_srs_resources_in_same_slot(cell_req.srs_to_measure)) {
+      logger.warning("rnti={}: Positioning measurement request discarded. Cause: More than one periodic SRS resource "
+                     "to measure in the same slot",
+                     cell_req.pos_rnti);
+      return;
+    }
 
     // Add SRS config to slot wheel.
     bool res_added = false;
@@ -510,7 +544,8 @@ bool srs_scheduler_impl::add_resource(rnti_t                 crnti,
       // Not expected: the cell's UEs all use the cell's SRS period, so a slot holds the resources of a single offset,
       // which the SRS resource manager caps at MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT. Positioning
       // measurements of UEs of other cells add at most MAX_SRS_POS_PDUS_PER_SLOT, as the MAC has that many reserved
-      // RNTIs per cell and each request has one periodic SRS resource. If this happens, one of these limits is broken.
+      // RNTIs per cell and each request has at most one periodic SRS resource per slot. If this happens, one of these
+      // limits is broken.
       logger.error("rnti={}: SRS resource id={} with period={} and offset={} discarded. Cause: The SRS slot wheel is "
                    "full at slot index {}",
                    crnti,
