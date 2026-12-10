@@ -19,8 +19,9 @@ std::vector<du_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_config
 
   // Cyclic Shifts values, depending on the TX comb value, as per TS 38.331, \c cyclicShift, \c SRS-Resource,
   // \c SRS-Config.
-  const unsigned        max_cs  = cell_cfg.init_bwp.srs_cfg.tx_comb == ocudu::tx_comb_size::n2 ? 8U : 12U;
-  const unsigned        cs_step = max_cs / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor);
+  const unsigned max_cs = get_srs_max_nof_cyclic_shifts(cell_cfg.init_bwp.srs_cfg.tx_comb);
+  const unsigned cs_step =
+      get_srs_cyclic_shift_step(cell_cfg.init_bwp.srs_cfg.tx_comb, cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor);
   std::vector<unsigned> cs_values;
   for (unsigned cs = 0; cs < max_cs; cs += cs_step) {
     cs_values.push_back(cs);
@@ -31,12 +32,10 @@ std::vector<du_srs_resource> ocudu::generate_cell_srs_list(const ran_cell_config
   // Section 6.4.1.4.2, which is 30.
   // NOTE: Contiguous PCIs will be assigned different (sequence ID % 30) values, which means that their
   // SRS resources will be orthogonal.
-  constexpr unsigned max_seq_id_values = 30U;
-  constexpr unsigned nof_sequence_ids  = 1024;
-  const unsigned     seq_id_step =
-      max_seq_id_values / static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
+  constexpr unsigned    nof_sequence_ids = 1024;
+  const unsigned        seq_id_step      = get_srs_sequence_id_step(cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
   std::vector<unsigned> seq_id_values;
-  for (unsigned seq_id = 0; seq_id < max_seq_id_values; seq_id += seq_id_step) {
+  for (unsigned seq_id = 0; seq_id < SRS_MAX_NOF_ORTHOGONAL_SEQUENCE_IDS; seq_id += seq_id_step) {
     seq_id_values.push_back((static_cast<unsigned>(cell_cfg.pci) + seq_id) % nof_sequence_ids);
   }
 

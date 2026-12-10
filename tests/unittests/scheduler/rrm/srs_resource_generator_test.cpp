@@ -40,14 +40,7 @@ class test_srs_res_list_builder : public ::testing::TestWithParam<srs_cfg_builde
 protected:
   test_srs_res_list_builder()
   {
-    // Validate the input parameters
-    if (GetParam().tx_comb == tx_comb_size::n2) {
-      /// Cyclic shift that we can use with the n2 TX comb size.
-      constexpr std::array<nof_cyclic_shifts, 3> css{
-          nof_cyclic_shifts::no_cyclic_shift, nof_cyclic_shifts::two, nof_cyclic_shifts::four};
-      ocudu_assert(std::find(css.cbegin(), css.cend(), GetParam().cyclic_shift_reuse_factor) != css.end(),
-                   "Cyclic shift reuse factor set is not compatible with the TX comb size");
-    }
+    // Validate the input parameters.
     ocudu_assert(GetParam().max_nof_symbols.value() >= static_cast<unsigned>(GetParam().nof_symbols),
                  "The number of symbols per SRS resource cannot be larger than the maximum number of symbols for the "
                  "entire SRS area");
@@ -86,9 +79,10 @@ protected:
 
   unsigned compute_expected_srs_list_size() const
   {
-    return nof_symbol_intervals * static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.tx_comb) *
-           static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor) *
-           static_cast<unsigned>(cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
+    return nof_symbol_intervals *
+           get_srs_nof_res_per_symbol_interval(cell_cfg.init_bwp.srs_cfg.tx_comb,
+                                               cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor,
+                                               cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
   }
 
   bool check_res_list_elements(span<const du_srs_resource> srs_res_list) const
@@ -200,6 +194,8 @@ INSTANTIATE_TEST_SUITE_P(
         srs_cfg_builder_params{std::nullopt, 4, tx_comb_size::n4, srs_nof_symbols::n2, nof_cyclic_shifts::six, 15},
         srs_cfg_builder_params{std::nullopt, 4, tx_comb_size::n4, srs_nof_symbols::n4, nof_cyclic_shifts::six, 15},
         srs_cfg_builder_params{std::nullopt, 6, tx_comb_size::n4, srs_nof_symbols::n1, nof_cyclic_shifts::twelve, 30},
+        srs_cfg_builder_params{std::nullopt, 2, tx_comb_size::n2, srs_nof_symbols::n1, nof_cyclic_shifts::three, 2},
+        srs_cfg_builder_params{std::nullopt, 1, tx_comb_size::n2, srs_nof_symbols::n1, nof_cyclic_shifts::six, 2},
         // TDD.
         srs_cfg_builder_params{3, 2, tx_comb_size::n4, srs_nof_symbols::n1, nof_cyclic_shifts::no_cyclic_shift,1},
         srs_cfg_builder_params{5, 2, tx_comb_size::n4, srs_nof_symbols::n1, nof_cyclic_shifts::no_cyclic_shift,1},
@@ -212,3 +208,26 @@ INSTANTIATE_TEST_SUITE_P(
     )
     // clang-format on
 );
+
+TEST(srs_res_per_symbol_interval_test, reuse_factors_that_do_not_divide_the_cyclic_shifts_give_more_resources)
+{
+  // TX comb 4 has 12 cyclic shifts, which every reuse factor divides.
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n4, nof_cyclic_shifts::three), 3U);
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n4, nof_cyclic_shifts::six), 6U);
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n4, nof_cyclic_shifts::twelve), 12U);
+  // TX comb 2 has 8 cyclic shifts: a reuse factor of 3 gives a step of 2, hence 4 cyclic shifts, and a reuse factor of
+  // 6 or 12 gives a step of 1, hence 8 cyclic shifts.
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n2, nof_cyclic_shifts::two), 2U);
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n2, nof_cyclic_shifts::three), 4U);
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n2, nof_cyclic_shifts::four), 4U);
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n2, nof_cyclic_shifts::six), 8U);
+  ASSERT_EQ(get_srs_nof_cyclic_shifts(tx_comb_size::n2, nof_cyclic_shifts::twelve), 8U);
+
+  // Every sequence ID reuse factor the gNB accepts divides 30.
+  for (unsigned seq_id_reuse : {1U, 2U, 3U, 5U, 6U, 10U, 15U, 30U}) {
+    ASSERT_EQ(get_srs_nof_sequence_ids(seq_id_reuse), seq_id_reuse);
+  }
+
+  // 2 TX comb offsets x 4 cyclic shifts x 2 sequence IDs.
+  ASSERT_EQ(get_srs_nof_res_per_symbol_interval(tx_comb_size::n2, nof_cyclic_shifts::three, 2), 16U);
+}

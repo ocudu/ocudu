@@ -102,9 +102,9 @@ void srs_resource_manager_periodic::add_cell(du_cell_index_t cell_idx, const ran
   cell_ctx.slot_resource_cnt.assign(srs_period_slots, 0U);
   cell_ctx.srs_res_offset_free_list.reserve(MAX_NOF_CELL_SRS_RES);
   cell_ctx.nof_res_per_symb_interval =
-      static_cast<unsigned>(cell_ctx.cell_cfg.init_bwp.srs_cfg.tx_comb) *
-      static_cast<unsigned>(cell_ctx.cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor) *
-      static_cast<unsigned>(cell_ctx.cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
+      get_srs_nof_res_per_symbol_interval(cell_ctx.cell_cfg.init_bwp.srs_cfg.tx_comb,
+                                          cell_ctx.cell_cfg.init_bwp.srs_cfg.cyclic_shift_reuse_factor,
+                                          cell_ctx.cell_cfg.init_bwp.srs_cfg.sequence_id_reuse_factor);
 
   for (unsigned offset = 0; offset != srs_period_slots; ++offset) {
     // We don't generate more than the maximum number of SRS resources per cell.

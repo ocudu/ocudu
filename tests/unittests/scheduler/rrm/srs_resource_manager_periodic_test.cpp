@@ -168,9 +168,8 @@ make_srs_cell_config(const cell_config_builder_params& params, bool limit_srs_re
     // This is the number of SRS resources per symbol interval. A symbol interval is an interval where the SRS resource
     // can be placed within a slot and its width (or length) is given by the corresponding SRS parameter \c nof_symb in
     // the SRS configuration.
-    const unsigned nof_res_per_symb_interval = srs_cfg.sequence_id_reuse_factor *
-                                               static_cast<unsigned>(srs_cfg.cyclic_shift_reuse_factor) *
-                                               static_cast<unsigned>(srs_cfg.tx_comb);
+    const unsigned nof_res_per_symb_interval = get_srs_nof_res_per_symbol_interval(
+        srs_cfg.tx_comb, srs_cfg.cyclic_shift_reuse_factor, srs_cfg.sequence_id_reuse_factor);
 
     // This "number of symbols intervals" counts all the symbols intervals within the SRS period.
     unsigned nof_symb_intervals = 0;

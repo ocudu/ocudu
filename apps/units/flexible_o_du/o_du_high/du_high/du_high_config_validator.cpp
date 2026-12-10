@@ -23,6 +23,7 @@
 #include "ocudu/ran/ssb/ssb_mapping.h"
 #include "ocudu/ran/transform_precoding/transform_precoding_helpers.h"
 #include "ocudu/rlc/rlc_config.h"
+#include "ocudu/scheduler/config/srs_builder_params.h"
 #include "ocudu/scheduler/rrm/ue_capability_summary.h"
 #include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/scheduler/scheduler_positioning_handler.h"
@@ -1223,8 +1224,13 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
             std::max(max_nof_srs_symbols, std::min(tdd_cfg->pattern2->nof_ul_symbols, max_srs_symbols_per_slot));
       }
     }
-    const unsigned max_nof_srs_res_per_slot = (max_nof_srs_symbols / config.nof_symbols) * config.tx_comb *
-                                              config.cyclic_shift_reuse_factor * config.sequence_id_reuse_factor;
+    // Count the resources of a symbol interval as the scheduler generates them, as a reuse factor that does not divide
+    // the number of cyclic shifts or sequence IDs gives more resources than the factor.
+    const unsigned max_nof_srs_res_per_slot =
+        (max_nof_srs_symbols / config.nof_symbols) *
+        get_srs_nof_res_per_symbol_interval(static_cast<tx_comb_size>(config.tx_comb),
+                                            static_cast<nof_cyclic_shifts>(config.cyclic_shift_reuse_factor),
+                                            config.sequence_id_reuse_factor);
     // The SRS PDUs of a slot that the cell's UEs can use; the rest is kept for positioning UEs of other cells.
     static constexpr unsigned max_nof_ue_srs_pdus_per_slot = MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT;
     if (max_nof_srs_res_per_slot > max_nof_ue_srs_pdus_per_slot) {

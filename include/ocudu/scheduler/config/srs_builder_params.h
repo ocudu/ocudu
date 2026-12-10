@@ -62,4 +62,64 @@ struct srs_builder_params {
   int p0 = -84;
 };
 
+/// Returns the number of cyclic shifts \f$n_{SRS}^{cs,max}\f$ for the given TX comb, as per TS 38.211, Section
+/// 6.4.1.4.2.
+inline unsigned get_srs_max_nof_cyclic_shifts(tx_comb_size tx_comb)
+{
+  return tx_comb == tx_comb_size::n2 ? 8U : 12U;
+}
+
+/// \brief Returns the step between the cyclic shifts that the SRS resources of a cell use.
+///
+/// The cyclic shifts are spread evenly over the \f$n_{SRS}^{cs,max}\f$ values of the TX comb. The step is
+/// \f$n_{SRS}^{cs,max}\f$ divided by the reuse factor, rounded down and at least 1.
+inline unsigned get_srs_cyclic_shift_step(tx_comb_size tx_comb, nof_cyclic_shifts cs_reuse_factor)
+{
+  const unsigned step = get_srs_max_nof_cyclic_shifts(tx_comb) / static_cast<unsigned>(cs_reuse_factor);
+  return step == 0U ? 1U : step;
+}
+
+/// \brief Returns the number of cyclic shifts that the SRS resources of a cell use.
+///
+/// \remark When the reuse factor does not divide \f$n_{SRS}^{cs,max}\f$, there are more cyclic shifts than the reuse
+/// factor, e.g., 4 for TX comb 2 and a reuse factor of 3.
+inline unsigned get_srs_nof_cyclic_shifts(tx_comb_size tx_comb, nof_cyclic_shifts cs_reuse_factor)
+{
+  const unsigned max_cs = get_srs_max_nof_cyclic_shifts(tx_comb);
+  const unsigned step   = get_srs_cyclic_shift_step(tx_comb, cs_reuse_factor);
+  return (max_cs + step - 1U) / step;
+}
+
+/// \brief Number of SRS sequence IDs that give orthogonal sequences, as per TS 38.211, Section 6.4.1.4.2.
+///
+/// The SRS resources of a cell spread their sequence IDs evenly over these values.
+inline constexpr unsigned SRS_MAX_NOF_ORTHOGONAL_SEQUENCE_IDS = 30U;
+
+/// Returns the step between the sequence IDs that the SRS resources of a cell use, at least 1.
+inline unsigned get_srs_sequence_id_step(unsigned seq_id_reuse_factor)
+{
+  const unsigned step = SRS_MAX_NOF_ORTHOGONAL_SEQUENCE_IDS / seq_id_reuse_factor;
+  return step == 0U ? 1U : step;
+}
+
+/// \brief Returns the number of sequence IDs that the SRS resources of a cell use.
+///
+/// \remark When the reuse factor does not divide 30, there are more sequence IDs than the reuse factor.
+inline unsigned get_srs_nof_sequence_ids(unsigned seq_id_reuse_factor)
+{
+  const unsigned step = get_srs_sequence_id_step(seq_id_reuse_factor);
+  return (SRS_MAX_NOF_ORTHOGONAL_SEQUENCE_IDS + step - 1U) / step;
+}
+
+/// \brief Returns the number of SRS resources of a cell in each interval of SRS symbols of a slot.
+///
+/// The resources of an interval differ in TX comb offset, cyclic shift and sequence ID.
+inline unsigned get_srs_nof_res_per_symbol_interval(tx_comb_size      tx_comb,
+                                                    nof_cyclic_shifts cs_reuse_factor,
+                                                    unsigned          seq_id_reuse_factor)
+{
+  return static_cast<unsigned>(tx_comb) * get_srs_nof_cyclic_shifts(tx_comb, cs_reuse_factor) *
+         get_srs_nof_sequence_ids(seq_id_reuse_factor);
+}
+
 } // namespace ocudu

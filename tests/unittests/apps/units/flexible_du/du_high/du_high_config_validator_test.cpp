@@ -415,3 +415,26 @@ TEST_F(du_high_srs_config_test, warning_starts_beyond_the_srs_pdus_of_a_slot_lef
   ASSERT_TRUE(is_valid);
   ASSERT_NE(output.find("allow up to 32 SRS resources in a slot"), std::string::npos) << output;
 }
+
+TEST_F(du_high_srs_config_test, srs_resources_per_slot_count_the_cyclic_shifts_that_tx_comb_2_gives)
+{
+  // With TX comb 2 there are 8 cyclic shifts, so a cyclic shift reuse factor of 3 gives 4 cyclic shifts: 2 symbol
+  // intervals x TX comb 2 x 4 cyclic shifts x sequence ID reuse 2 = 32 SRS resources per slot, not 24.
+  srs_cfg().tx_comb                   = 2;
+  srs_cfg().cyclic_shift_reuse_factor = 3;
+  srs_cfg().sequence_id_reuse_factor  = 2;
+  srs_cfg().max_nof_symbols_per_slot  = 2;
+  srs_cfg().nof_symbols               = 1;
+  bool        is_valid                = false;
+  std::string output                  = validate_and_capture_output(is_valid);
+  ASSERT_TRUE(is_valid);
+  ASSERT_NE(output.find("allow up to 32 SRS resources in a slot"), std::string::npos) << output;
+
+  // A cyclic shift reuse factor of 6 gives 8 cyclic shifts: 1 symbol interval x TX comb 2 x 8 cyclic shifts x sequence
+  // ID reuse 2 = 32 SRS resources per slot, not 24.
+  srs_cfg().cyclic_shift_reuse_factor = 6;
+  srs_cfg().max_nof_symbols_per_slot  = 1;
+  output                              = validate_and_capture_output(is_valid);
+  ASSERT_TRUE(is_valid);
+  ASSERT_NE(output.find("allow up to 32 SRS resources in a slot"), std::string::npos) << output;
+}
