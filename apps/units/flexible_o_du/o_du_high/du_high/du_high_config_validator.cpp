@@ -25,6 +25,7 @@
 #include "ocudu/rlc/rlc_config.h"
 #include "ocudu/scheduler/rrm/ue_capability_summary.h"
 #include "ocudu/scheduler/sched_consts.h"
+#include "ocudu/scheduler/scheduler_positioning_handler.h"
 #include "ocudu/support/math/math_utils.h"
 #include <algorithm>
 #include <cmath>
@@ -1224,18 +1225,20 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
     }
     const unsigned max_nof_srs_res_per_slot = (max_nof_srs_symbols / config.nof_symbols) * config.tx_comb *
                                               config.cyclic_shift_reuse_factor * config.sequence_id_reuse_factor;
-    if (max_nof_srs_res_per_slot > MAX_SRS_PDUS_PER_SLOT) {
+    // The SRS PDUs of a slot that the cell's UEs can use; the rest is kept for positioning UEs of other cells.
+    static constexpr unsigned max_nof_ue_srs_pdus_per_slot = MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT;
+    if (max_nof_srs_res_per_slot > max_nof_ue_srs_pdus_per_slot) {
       fmt::print("Warning: the SRS parameters (srs.tx_comb={}, srs.cyclic_shift_reuse={}, srs.sequence_id_reuse={}, "
                  "srs.max_nof_sym_per_slot={}, srs.nof_sym_per_resource={}) allow up to {} SRS resources in a slot, "
-                 "but only {} periodic SRS resources can be scheduled per slot. The resources beyond that are not "
-                 "used, so the cell serves fewer UEs than these parameters suggest.\n",
+                 "but only {} periodic SRS resources per slot are available to the cell's UEs. The resources beyond "
+                 "that are not used, so the cell serves fewer UEs than these parameters suggest.\n",
                  config.tx_comb,
                  config.cyclic_shift_reuse_factor,
                  config.sequence_id_reuse_factor,
                  config.max_nof_symbols_per_slot,
                  config.nof_symbols,
                  max_nof_srs_res_per_slot,
-                 MAX_SRS_PDUS_PER_SLOT);
+                 max_nof_ue_srs_pdus_per_slot);
     }
   }
 

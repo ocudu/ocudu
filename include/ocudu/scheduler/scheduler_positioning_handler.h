@@ -16,6 +16,14 @@ namespace ocudu {
 /// [Implementation-defined] Maximum number of positioning measurements that run at the same time in a DU and in a cell.
 constexpr unsigned MAX_NOF_CONCURRENT_POSITIONING_MEASUREMENTS = 32;
 
+/// \brief [Implementation-defined] Maximum number of periodic SRS PDUs per slot for the positioning measurements of UEs
+/// that are not served by the cell.
+///
+/// These PDUs are part of the cell's \c MAX_SRS_PDUS_PER_SLOT; the SRS of the UEs that the cell serves use the rest.
+/// Each of these measurements takes one reserved RNTI and measures one SRS resource, so a cell limits them by running
+/// at most this number of them at the same time.
+constexpr unsigned MAX_SRS_POS_PDUS_PER_SLOT = 8;
+
 /// \brief Request for positioning measurements to the scheduler.
 struct positioning_measurement_request {
   struct cell_info {
@@ -59,6 +67,9 @@ public:
   virtual ~scheduler_cell_positioning_handler() = default;
 
   /// \brief  Handles a new positioning measurement request for a specific cell.
+  ///
+  /// A request that the scheduler cannot serve, e.g., because the UE has no SRS configuration, is discarded with a log
+  /// and no answer: the caller ends it with its timeout.
   /// \param req Request containing the SRS resources to measure.
   virtual void handle_positioning_measurement_request(const positioning_measurement_request::cell_info& req) = 0;
 

@@ -124,10 +124,11 @@ void srs_scheduler_impl::add_ue_to_grid(const ue_cell_configuration& ue_cfg, boo
                          "rnti={}: Periodicity and offset not set for SRS resource ID={}",
                          ue_cfg.crnti,
                          fmt::underlying(srs_res->id.ue_res_id));
-      add_resource(ue_cfg.crnti,
-                   srs_res->periodicity_and_offset.value().period,
-                   srs_res->periodicity_and_offset.value().offset,
-                   srs_res->id.ue_res_id);
+      // If the resource cannot be added, add_resource() logs it and the UE has no periodic SRS for this resource.
+      (void)add_resource(ue_cfg.crnti,
+                         srs_res->periodicity_and_offset.value().period,
+                         srs_res->periodicity_and_offset.value().offset,
+                         srs_res->id.ue_res_id);
     }
   }
 
@@ -255,15 +256,32 @@ void srs_scheduler_impl::handle_positioning_measurement_request(
 
     // Add SRS config to slot wheel.
     bool res_added = false;
-    for (const auto& srs_res : cell_req.srs_to_measure.srs_res_list) {
-      if (not srs_res.periodicity_and_offset.has_value()) {
-        // Only periodic SRSs are handled at the moment.
+    for (auto res_it  = cell_req.srs_to_measure.srs_res_list.begin(),
+              res_end = cell_req.srs_to_measure.srs_res_list.end();
+         res_it != res_end;
+         ++res_it) {
+      if (not res_it->periodicity_and_offset.has_value()) {
+        // Only periodic SRSs are handled at the moment in this scheduler.
         continue;
       }
-      add_resource(cell_req.pos_rnti,
-                   srs_res.periodicity_and_offset.value().period,
-                   srs_res.periodicity_and_offset.value().offset,
-                   srs_res.id.ue_res_id);
+      if (not add_resource(cell_req.pos_rnti,
+                           res_it->periodicity_and_offset.value().period,
+                           res_it->periodicity_and_offset.value().offset,
+                           res_it->id.ue_res_id)) {
+        // Remove the resources of this request that were already added, so that the request leaves no trace.
+        for (auto added_it = cell_req.srs_to_measure.srs_res_list.begin(); added_it != res_it; ++added_it) {
+          if (added_it->periodicity_and_offset.has_value()) {
+            rem_resource(cell_req.pos_rnti,
+                         added_it->periodicity_and_offset.value().period,
+                         added_it->periodicity_and_offset.value().offset,
+                         added_it->id.ue_res_id);
+          }
+        }
+        logger.warning("rnti={}: Positioning measurement request discarded. Cause: The SRS to measure does not fit "
+                       "in the SRS slot wheel",
+                       cell_req.pos_rnti);
+        return;
+      }
       res_added = true;
       logger.debug("rnti={}: neighbor cell UE's SRS for positioning added to SRS scheduler", cell_req.pos_rnti);
     }
@@ -462,42 +480,52 @@ bool srs_scheduler_impl::allocate_srs_opportunity(cell_slot_resource_allocator& 
   return true;
 }
 
-void srs_scheduler_impl::add_resource(rnti_t                 crnti,
+bool srs_scheduler_impl::add_resource(rnti_t                 crnti,
                                       srs_periodicity        res_period,
                                       unsigned               res_offset,
                                       srs_config::srs_res_id res_id)
 {
-  // Add UE-SRS resource element for each offset in the periodic SRS slot wheel.
+  // The resource takes one element in each slot of the periodic SRS slot wheel that it maps to.
   auto srs_period = static_cast<unsigned>(res_period);
   // The wheel is indexed by DL slot, the SRS period/offset by UE UL slot.
   const unsigned wheel_start = cell_cfg.ue_ul_to_dl_slot_offset(res_offset, srs_period);
-  for (unsigned wheel_offset = wheel_start, wheel_size = periodic_srs_slot_wheel.size(); wheel_offset < wheel_size;
-       wheel_offset += srs_period) {
-    auto& slot_wheel = periodic_srs_slot_wheel[wheel_offset];
+  const unsigned wheel_size  = periodic_srs_slot_wheel.size();
 
-    // Check if the UE is already in the slot wheel.
-    auto* it = std::find_if(slot_wheel.begin(), slot_wheel.end(), [crnti, res_id](const auto& r) {
-      return r.rnti == crnti and r.srs_res_id == res_id;
-    });
+  // The resource is added to all its slots or to none, so that it is either always or never scheduled. Check all the
+  // slots first.
+  for (unsigned wheel_offset = wheel_start; wheel_offset < wheel_size; wheel_offset += srs_period) {
+    const auto& slot_wheel = periodic_srs_slot_wheel[wheel_offset];
 
-    if (it != slot_wheel.end()) {
+    if (std::any_of(slot_wheel.begin(), slot_wheel.end(), [crnti, res_id](const auto& r) {
+          return r.rnti == crnti and r.srs_res_id == res_id;
+        })) {
       logger.error("rnti={}: SRS resource id={} with period={} and offset={} already exists in the SRS slot wheel",
                    crnti,
                    fmt::underlying(res_id),
                    fmt::underlying(res_period),
                    res_offset);
-    } else if (slot_wheel.full()) {
-      // The SRS resource manager caps the resources of an offset to the size of this list, so this is not expected.
-      logger.error("rnti={}: SRS resource id={} with period={} and offset={} discarded. Cause: SRS slot wheel is full",
+      return false;
+    }
+    if (slot_wheel.full()) {
+      // Not expected: the cell's UEs all use the cell's SRS period, so a slot holds the resources of a single offset,
+      // which the SRS resource manager caps at MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT. Positioning
+      // measurements of UEs of other cells add at most MAX_SRS_POS_PDUS_PER_SLOT, as the MAC has that many reserved
+      // RNTIs per cell and each request has one periodic SRS resource. If this happens, one of these limits is broken.
+      logger.error("rnti={}: SRS resource id={} with period={} and offset={} discarded. Cause: The SRS slot wheel is "
+                   "full at slot index {}",
                    crnti,
                    fmt::underlying(res_id),
                    fmt::underlying(res_period),
-                   res_offset);
-    } else {
-      // New UE-SRS resource: create a new element in the list of SRS opportunities.
-      slot_wheel.push_back(periodic_srs_info{crnti, res_id});
+                   res_offset,
+                   wheel_offset);
+      return false;
     }
   }
+
+  for (unsigned wheel_offset = wheel_start; wheel_offset < wheel_size; wheel_offset += srs_period) {
+    periodic_srs_slot_wheel[wheel_offset].push_back(periodic_srs_info{crnti, res_id});
+  }
+  return true;
 }
 
 void srs_scheduler_impl::rem_resource(rnti_t                 crnti,
@@ -506,33 +534,48 @@ void srs_scheduler_impl::rem_resource(rnti_t                 crnti,
                                       srs_config::srs_res_id res_id)
 {
   // For each offset in the periodic SRS slot wheel. The registration was shifted by k_mac in add_resource().
-  auto           srs_period  = static_cast<unsigned>(res_period);
-  const unsigned wheel_start = cell_cfg.ue_ul_to_dl_slot_offset(res_offset, srs_period);
+  auto           srs_period     = static_cast<unsigned>(res_period);
+  const unsigned wheel_start    = cell_cfg.ue_ul_to_dl_slot_offset(res_offset, srs_period);
+  unsigned       nof_slots      = 0;
+  unsigned       nof_slots_miss = 0;
   for (unsigned wheel_offset = wheel_start, wheel_size = periodic_srs_slot_wheel.size(); wheel_offset < wheel_size;
        wheel_offset += srs_period) {
     auto& slot_wheel = periodic_srs_slot_wheel[wheel_offset];
+    ++nof_slots;
 
     // Check if the UE-SRS resource element is still in the slot wheel.
     auto* it = std::find_if(slot_wheel.begin(), slot_wheel.end(), [crnti, res_id](const auto& r) {
       return r.rnti == crnti and r.srs_res_id == res_id;
     });
 
-    if (it != slot_wheel.end()) {
-      // Move resource to last position and delete it to avoid O(N) removal.
-      if (it != slot_wheel.end() - 1) {
-        auto* last_it = slot_wheel.end() - 1;
-        std::swap(*it, *last_it);
-      }
-      slot_wheel.pop_back();
-
-    } else {
-      logger.error(
-          "rnti={}: no SRS resource id={} with period={} and offset={} found in the SRS slot wheel during UE removal",
-          crnti,
-          fmt::underlying(res_id),
-          fmt::underlying(res_period),
-          res_offset);
+    if (it == slot_wheel.end()) {
+      ++nof_slots_miss;
+      continue;
     }
+
+    // Overwrite the resource with the last element and drop the last one, to avoid an O(N) removal.
+    *it = slot_wheel.back();
+    slot_wheel.pop_back();
+  }
+
+  if (nof_slots_miss == nof_slots) {
+    // The resource was never added, e.g. because add_resource() discarded it.
+    logger.warning("rnti={}: No SRS resource id={} with period={} and offset={} found in the SRS slot wheel during "
+                   "removal",
+                   crnti,
+                   fmt::underlying(res_id),
+                   fmt::underlying(res_period),
+                   res_offset);
+  } else if (nof_slots_miss != 0) {
+    // add_resource() adds a resource to all its slots or to none, so the wheel is inconsistent.
+    logger.error("rnti={}: SRS resource id={} with period={} and offset={} missing from {} of its {} slots in the SRS "
+                 "slot wheel during removal",
+                 crnti,
+                 fmt::underlying(res_id),
+                 fmt::underlying(res_period),
+                 res_offset,
+                 nof_slots_miss,
+                 nof_slots);
   }
 }
 

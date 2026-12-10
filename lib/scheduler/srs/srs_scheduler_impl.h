@@ -64,7 +64,10 @@ private:
 
   void add_ue_to_grid(const ue_cell_configuration& ue_cfg, bool is_reconf);
 
-  void add_resource(rnti_t crnti, srs_periodicity period, unsigned offset, srs_config::srs_res_id res_id);
+  /// Adds a periodic SRS resource to all the slots of the SRS slot wheel that it maps to.
+  /// \return false, and adds the resource to no slot, if one of those slots is full or already has the resource.
+  [[nodiscard]] bool add_resource(rnti_t crnti, srs_periodicity period, unsigned offset, srs_config::srs_res_id res_id);
+
   void rem_resource(rnti_t crnti, srs_periodicity period, unsigned offset, srs_config::srs_res_id res_id);
 
   // Cell configuration.

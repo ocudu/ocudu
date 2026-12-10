@@ -6,10 +6,12 @@
 #pragma once
 
 #include "ocudu/adt/slotted_array.h"
+#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
 #include "ocudu/scheduler/config/serving_cell_config.h"
 #include "ocudu/scheduler/rrm/du_srs_resource.h"
 #include "ocudu/scheduler/rrm/srs_resource_manager.h"
+#include "ocudu/scheduler/scheduler_positioning_handler.h"
 
 namespace ocudu {
 
@@ -20,6 +22,12 @@ namespace ocudu {
 class srs_resource_manager_periodic : public srs_resource_manager
 {
 public:
+  /// \brief Maximum number of SRS resources that the cell's UEs can use in one slot offset.
+  ///
+  /// The scheduler places at most MAX_SRS_PDUS_PER_SLOT periodic SRS PDUs in a slot, and keeps
+  /// MAX_SRS_POS_PDUS_PER_SLOT of them for the positioning measurements of UEs of other cells.
+  static constexpr unsigned max_nof_res_per_offset = MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT;
+
   void add_cell(du_cell_index_t cell_idx, const ran_cell_config& cell_cfg) override;
 
   /// The SRS resources are allocate according to the following policy:

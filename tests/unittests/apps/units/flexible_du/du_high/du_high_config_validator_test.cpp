@@ -395,3 +395,23 @@ TEST_F(du_high_srs_config_test, srs_reuse_factors_beyond_the_slot_capacity_are_v
   ASSERT_NE(output.find("Warning: the SRS parameters"), std::string::npos) << output;
   ASSERT_NE(output.find("allow up to 80 SRS resources in a slot"), std::string::npos) << output;
 }
+
+TEST_F(du_high_srs_config_test, warning_starts_beyond_the_srs_pdus_of_a_slot_left_to_the_cell_ues)
+{
+  // 6 symbol intervals x TX comb 4 = 24 SRS resources per slot, all of them available to the cell's UEs.
+  srs_cfg().tx_comb                  = 4;
+  srs_cfg().max_nof_symbols_per_slot = 6;
+  srs_cfg().nof_symbols              = 1;
+  bool        is_valid               = false;
+  std::string output                 = validate_and_capture_output(is_valid);
+  ASSERT_TRUE(is_valid);
+  ASSERT_EQ(output.find("SRS resources in a slot"), std::string::npos) << output;
+
+  // 4 symbol intervals x TX comb 4 x cyclic shift reuse 2 = 32 SRS resources per slot, more than the cell's UEs can
+  // use, as the slot keeps some SRS PDUs for positioning UEs of other cells.
+  srs_cfg().max_nof_symbols_per_slot  = 4;
+  srs_cfg().cyclic_shift_reuse_factor = 2;
+  output                              = validate_and_capture_output(is_valid);
+  ASSERT_TRUE(is_valid);
+  ASSERT_NE(output.find("allow up to 32 SRS resources in a slot"), std::string::npos) << output;
+}

@@ -92,9 +92,15 @@ private:
   /// Number of SRS indications that a cell can pass to the ctrl execution context before they are handled.
   static constexpr size_t MAX_PENDING_REPORTS_PER_CELL = 4;
 
-  /// Number of reserved RNTIs that a cell uses for positioning measurements of UEs that are not connected to it.
-  static constexpr size_t NOF_DUMMY_RNTIS =
-      static_cast<size_t>(rnti_t::MAX_RESERVED_RNTI) - static_cast<size_t>(rnti_t::MIN_RESERVED_RNTI) + 1;
+  /// \brief Number of reserved RNTIs that a cell uses for positioning measurements of UEs that are not connected to it.
+  ///
+  /// Each of these measurements adds one SRS PDU to the slots of its SRS resource, and the scheduler keeps
+  /// MAX_SRS_POS_PDUS_PER_SLOT SRS PDUs per slot for them. Limiting the reserved RNTIs limits the measurements that run
+  /// at the same time.
+  static constexpr size_t NOF_DUMMY_RNTIS = MAX_SRS_POS_PDUS_PER_SLOT;
+  static_assert(NOF_DUMMY_RNTIS <=
+                    static_cast<size_t>(rnti_t::MAX_RESERVED_RNTI) - static_cast<size_t>(rnti_t::MIN_RESERVED_RNTI) + 1,
+                "Not enough reserved RNTIs for the positioning measurements of UEs of other cells");
 
   /// Reserved RNTI that is free for positioning measurements of UEs that are not connected to the cell.
   struct free_dummy_rnti {
@@ -219,9 +225,9 @@ pos_handler_impl::cell_meas_context::cell_meas_context(pos_handler_impl& parent,
   cell_index(cell_index_), channel(MAX_PENDING_REPORTS_PER_CELL, parent.logger), free_dummy_rnti_list(NOF_DUMMY_RNTIS)
 {
   // Fill free list of dummy RNTIs.
-  for (rnti_t reserved_rnti = rnti_t::MIN_RESERVED_RNTI; reserved_rnti <= rnti_t::MAX_RESERVED_RNTI;
-       reserved_rnti        = to_rnti((unsigned)reserved_rnti + 1U)) {
-    free_dummy_rnti_list.push(free_dummy_rnti{reserved_rnti, std::nullopt});
+  for (unsigned i = 0; i != NOF_DUMMY_RNTIS; ++i) {
+    free_dummy_rnti_list.push(
+        free_dummy_rnti{to_rnti(static_cast<unsigned>(rnti_t::MIN_RESERVED_RNTI) + i), std::nullopt});
   }
 }
 

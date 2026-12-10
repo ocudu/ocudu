@@ -16,10 +16,25 @@
 #include "ocudu/ran/srs/srs_bandwidth_configuration.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include "ocudu/scheduler/sched_consts.h"
+#include "ocudu/support/test_utils.h"
 #include <algorithm>
 #include <gtest/gtest.h>
 
 using namespace ocudu;
+
+// Log spy that counts the error and warning entries of the scheduler.
+static log_sink_spy& sched_log_spy = []() -> log_sink_spy& {
+  if (!ocudulog::install_custom_sink(log_sink_spy::name(),
+                                     std::make_unique<log_sink_spy>(ocudulog::get_default_log_formatter()))) {
+    report_fatal_error("Unable to create logger spy");
+  }
+  auto* spy = static_cast<log_sink_spy*>(ocudulog::find_sink(log_sink_spy::name()));
+  if (spy == nullptr) {
+    report_fatal_error("Unable to create logger spy");
+  }
+  ocudulog::fetch_basic_logger("SCHED", *spy, true);
+  return *spy;
+}();
 
 static unsigned compute_c_srs(unsigned nof_ul_crbs)
 {
@@ -360,15 +375,38 @@ protected:
   srs_scheduler_full_slot_test() : srs_sched_test_bench({false, PERIOD}) {}
 
   static rnti_t ue_rnti(unsigned ue_idx) { return to_rnti(0x4601 + ue_idx); }
+
+  /// SRS configuration of a UE of another cell, with one periodic SRS resource of the given period and offset.
+  srs_config make_neighbor_ue_srs_cfg(srs_periodicity period, uint16_t offset)
+  {
+    sched_ue_creation_request_message req = create_sched_ue_creation_request_for_srs_cfg(
+        cfg_mng.get_default_ue_config_request(),
+        period,
+        cell_cfg.params.ul_cfg_common.init_ul_bwp.generic_params.crbs.length(),
+        cell_cfg.params.tdd_cfg);
+    srs_config srs_cfg = req.cfg.cells.value().front().ded->serv_cell_cfg.ul_config.value().init_ul_bwp.srs_cfg.value();
+    srs_cfg.srs_res_list.front().periodicity_and_offset->offset = offset;
+    return srs_cfg;
+  }
+
+  /// Number of SRS PDUs in the current slot with the given RNTI.
+  unsigned nof_srs_pdus(rnti_t rnti) const
+  {
+    const auto& srss = res_grid[0].result_reader().ul().srss();
+    return std::count_if(srss.begin(), srss.end(), [rnti](const srs_info& pdu) { return pdu.crnti == rnti; });
+  }
 };
 
 /// Verifies that the SRS scheduler discards the periodic SRS resources that exceed the SRS PDUs of a slot, instead of
 /// writing past the end of the per-slot list, and keeps scheduling the resources registered first.
 TEST_F(srs_scheduler_full_slot_test, srs_resources_beyond_slot_capacity_are_discarded)
 {
+  sched_log_spy.reset_counters();
   for (unsigned i = 0; i != NOF_UES; ++i) {
     add_ue(PERIOD, to_du_ue_index(i), ue_rnti(i), SRS_OFFSET);
   }
+  // The discarded resource is reported once, not once per slot of the SRS slot wheel.
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 1U);
 
   const unsigned period_slots      = static_cast<unsigned>(PERIOD);
   bool           observed_srs_slot = false;
@@ -389,6 +427,105 @@ TEST_F(srs_scheduler_full_slot_test, srs_resources_beyond_slot_capacity_are_disc
     slot_indication(++current_sl_tx);
   }
   ASSERT_TRUE(observed_srs_slot);
+}
+
+/// Verifies that a positioning request for a UE of another cell is discarded when its SRS lands on full slots, and
+/// that the SRS of the cell's UEs is still scheduled.
+TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_on_full_slots_is_discarded)
+{
+  for (unsigned i = 0; i != MAX_SRS_PDUS_PER_SLOT; ++i) {
+    add_ue(PERIOD, to_du_ue_index(i), ue_rnti(i), SRS_OFFSET);
+  }
+
+  constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
+  sched_log_spy.reset_counters();
+  srs_sched.handle_positioning_measurement_request(make_positioning_cell_request(
+      pos_rnti, std::nullopt, to_du_cell_index(0), make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET)));
+  // One error for the resource that does not fit, and one warning for the discarded request.
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 1U);
+  ASSERT_EQ(sched_log_spy.get_warning_counter(), 1U);
+
+  const unsigned period_slots = static_cast<unsigned>(PERIOD);
+  for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    if (sl_cnt >= SCHEDULER_MAX_K2 and current_sl_tx.count() % period_slots == SRS_OFFSET) {
+      ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), MAX_SRS_PDUS_PER_SLOT);
+      ASSERT_EQ(nof_srs_pdus(pos_rnti), 0U) << "the discarded positioning request was scheduled";
+    }
+    slot_indication(++current_sl_tx);
+  }
+
+  // Stopping the discarded measurement leaves the SRS of the cell's UEs in place, and finds no measurement to stop.
+  sched_log_spy.reset_counters();
+  srs_sched.handle_positioning_measurement_stop(pos_rnti);
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 0U);
+  ASSERT_EQ(sched_log_spy.get_warning_counter(), 1U);
+  for (unsigned sl_cnt = 0; sl_cnt != period_slots * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    if (current_sl_tx.count() % period_slots == SRS_OFFSET) {
+      ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), MAX_SRS_PDUS_PER_SLOT);
+    }
+    slot_indication(++current_sl_tx);
+  }
+}
+
+/// Verifies that an SRS resource whose slots are full only in some periods is added to none of its slots. A neighbor UE
+/// with twice the period of the cell's UEs fills every other SRS slot of the offset.
+TEST_F(srs_scheduler_full_slot_test, srs_resource_is_not_added_to_its_free_slots_when_others_are_full)
+{
+  constexpr unsigned nof_cell_ues = MAX_SRS_PDUS_PER_SLOT - 1;
+  for (unsigned i = 0; i != nof_cell_ues; ++i) {
+    add_ue(PERIOD, to_du_ue_index(i), ue_rnti(i), SRS_OFFSET);
+  }
+
+  // The neighbor UE fills the slots of the offset in even SRS periods.
+  constexpr rnti_t pos_rnti   = rnti_t::MIN_RESERVED_RNTI;
+  constexpr auto   pos_period = srs_periodicity::sl20;
+  srs_sched.handle_positioning_measurement_request(make_positioning_cell_request(
+      pos_rnti, std::nullopt, to_du_cell_index(0), make_neighbor_ue_srs_cfg(pos_period, SRS_OFFSET)));
+
+  // This UE fits in the slots of odd SRS periods only, so it gets no SRS.
+  const rnti_t last_ue_rnti = ue_rnti(nof_cell_ues);
+  sched_log_spy.reset_counters();
+  add_ue(PERIOD, to_du_ue_index(nof_cell_ues), last_ue_rnti, SRS_OFFSET);
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 1U);
+
+  const unsigned period_slots     = static_cast<unsigned>(PERIOD);
+  const unsigned pos_period_slots = static_cast<unsigned>(pos_period);
+  bool           observed_odd     = false;
+  bool           observed_even    = false;
+  for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    if (sl_cnt >= SCHEDULER_MAX_K2 and current_sl_tx.count() % period_slots == SRS_OFFSET) {
+      ASSERT_EQ(nof_srs_pdus(last_ue_rnti), 0U) << "the SRS resource was added to some of its slots only";
+      if (current_sl_tx.count() % pos_period_slots == SRS_OFFSET) {
+        ASSERT_EQ(nof_srs_pdus(pos_rnti), 1U);
+        ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), MAX_SRS_PDUS_PER_SLOT);
+        observed_even = true;
+      } else {
+        ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), nof_cell_ues);
+        observed_odd = true;
+      }
+    }
+    slot_indication(++current_sl_tx);
+  }
+  ASSERT_TRUE(observed_even);
+  ASSERT_TRUE(observed_odd);
+
+  // Removing the UE whose SRS was discarded leaves the other SRS resources in place, and reports the missing resource
+  // once.
+  sched_log_spy.reset_counters();
+  srs_sched.rem_ue(ues[to_du_ue_index(nof_cell_ues)].get_pcell().cfg());
+  ASSERT_EQ(sched_log_spy.get_error_counter(), 0U);
+  ASSERT_EQ(sched_log_spy.get_warning_counter(), 1U);
+  for (unsigned sl_cnt = 0; sl_cnt != pos_period_slots * 2; ++sl_cnt) {
+    srs_sched.run_slot(res_grid);
+    if (current_sl_tx.count() % period_slots == SRS_OFFSET) {
+      const bool even_period = current_sl_tx.count() % pos_period_slots == SRS_OFFSET;
+      ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), nof_cell_ues + (even_period ? 1U : 0U));
+    }
+    slot_indication(++current_sl_tx);
+  }
 }
 
 /// Fixture for a periodic SRS occasion in an NTN cell configured with a cell-specific K-offset and no k_mac. The UE

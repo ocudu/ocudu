@@ -13,6 +13,7 @@
 #include "ocudu/scheduler/scheduler_positioning_handler.h"
 #include "ocudu/support/async/async_test_utils.h"
 #include "ocudu/support/executors/manual_task_worker.h"
+#include "ocudu/support/math/math_utils.h"
 #include <deque>
 #include <gtest/gtest.h>
 
@@ -90,8 +91,7 @@ mac_srs_indication_message make_multi_ue_srs_ind(span<const std::pair<rnti_t, fl
 }
 
 /// Number of reserved RNTIs that a cell uses for the measurements of neighbor UEs.
-constexpr unsigned nof_reserved_rntis =
-    static_cast<unsigned>(rnti_t::MAX_RESERVED_RNTI) - static_cast<unsigned>(rnti_t::MIN_RESERVED_RNTI) + 1;
+constexpr unsigned nof_reserved_rntis = MAX_SRS_POS_PDUS_PER_SLOT;
 
 mac_positioning_measurement_request make_positioning_request_for_neighbor_ue()
 {
@@ -318,8 +318,9 @@ TEST_F(single_cell_positioning_handler_test,
   // Over a full cycle of the reserved RNTIs, no request is discarded and the first RNTI comes back.
   bool first_rnti_reused = false;
   for (unsigned i = 0; i != nof_reserved_rntis; ++i) {
-    // Let the quarantine of the earliest released RNTIs end. 14 periods of 10 ms exceed the 128 ms quarantine.
-    tick(10);
+    // Let the quarantine of the earliest released RNTIs end. Both runs above released their RNTI at once, so the first
+    // RNTI comes back after nof_reserved_rntis - 1 steps, which together must cover the 128 ms quarantine.
+    tick(divide_ceil(128U, nof_reserved_rntis - 1));
     const size_t nof_reqs     = sched.received_reqs.size();
     auto&        t_i_launcher = launch(req);
     ASSERT_EQ(sched.received_reqs.size(), nof_reqs + 1) << "A reserved RNTI was not released";
