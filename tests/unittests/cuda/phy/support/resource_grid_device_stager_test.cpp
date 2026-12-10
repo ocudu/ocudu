@@ -8,7 +8,9 @@
 #include "ocudu/phy/support/resource_grid.h"
 #include "ocudu/phy/support/support_factories.h"
 #include <array>
+#include <atomic>
 #include <cuda_runtime.h>
+#include <future>
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
@@ -30,6 +32,54 @@ bool has_cuda_device()
   int nof_devices = 0;
   return (cudaGetDeviceCount(&nof_devices) == cudaSuccess) && (nof_devices > 0);
 }
+
+/// \brief Holds a stream until the test lets it go.
+///
+/// The gate is a host function queued in the stream. CUDA runs it when the work queued before it
+/// has finished, and the work queued after it waits until it returns, which is when \ref release()
+/// is called. A test that needs work to stay outstanding while it asserts therefore does not have
+/// to queue enough of it to outlast the assertion.
+class stream_gate
+{
+public:
+  ~stream_gate() { release(); }
+
+  /// Queues the gate in \c stream. Work queued after this call waits for \ref release().
+  bool hold(const cuda_stream& stream)
+  {
+    held = static_cast<cudaStream_t>(stream.native());
+    if (cudaLaunchHostFunc(held, wait_for_release, this) != cudaSuccess) {
+      held = nullptr;
+      return false;
+    }
+    return true;
+  }
+
+  /// \brief Lets the stream go and waits until the gate has returned.
+  ///
+  /// Calling this more than once is allowed, so that a test that fails an assertion still leaves
+  /// the stream running through the destructor.
+  void release()
+  {
+    if (held == nullptr) {
+      return;
+    }
+    if (!let_go.exchange(true)) {
+      opened.set_value();
+    }
+    // The gate reads this object, so it must have returned before this object goes away.
+    static_cast<void>(cudaStreamSynchronize(held));
+    held = nullptr;
+  }
+
+private:
+  static void CUDART_CB wait_for_release(void* data) { static_cast<stream_gate*>(data)->waiter.wait(); }
+
+  std::promise<void>       opened;
+  std::shared_future<void> waiter = opened.get_future();
+  std::atomic<bool>        let_go{false};
+  cudaStream_t             held = nullptr;
+};
 
 /// Returns the resource element a test grid holds at the given position.
 cf_t test_value(unsigned port, unsigned symbol, unsigned subcarrier)
@@ -192,21 +242,13 @@ TEST_F(resource_grid_device_stager_test, a_stream_that_does_not_drain_within_the
       resource_grid_device_stager::create(nof_ports, nof_symbols, nof_subcarriers);
   ASSERT_TRUE(stager.has_value()) << stager.error();
 
-  // Enough queued work that the copy of the first grid cannot have completed a millisecond later.
-  constexpr std::size_t              saturation_elements = 4 * 1024 * 1024;
-  cuda_expected<pinned_vector<char>> source              = pinned_vector<char>::create(saturation_elements);
-  ASSERT_TRUE(source.has_value()) << source.error();
-  cuda_expected<device_vector<char>> destination = device_vector<char>::create(saturation_elements);
-  ASSERT_TRUE(destination.has_value()) << destination.error();
+  // The gate holds the stream for as long as this test needs, so the copy of the first grid stays
+  // outstanding however fast the device is and however long the host is kept from running.
+  stream_gate gate;
+  ASSERT_TRUE(gate.hold(stream));
 
-  for (unsigned repetition = 0; repetition != 256; ++repetition) {
-    ASSERT_TRUE(copy_to_device_async(
-                    destination.value(), span<const char>(source.value().data(), source.value().size()), stream)
-                    .has_value());
-  }
-
-  // The copy of this grid is queued behind that work, so the event recorded after it stays
-  // outstanding for as long as the work takes.
+  // The copy of this grid is queued behind the gate, so the event recorded after it stays
+  // outstanding until the gate is released.
   cuda_result staged = stager.value().stage(grid->get_reader(), stream, wait_timeout);
   ASSERT_TRUE(staged.has_value()) << staged.error();
 
@@ -215,7 +257,8 @@ TEST_F(resource_grid_device_stager_test, a_stream_that_does_not_drain_within_the
   cuda_result given_up = stager.value().stage(grid->get_reader(), stream, std::chrono::microseconds(1000));
   ASSERT_FALSE(given_up.has_value());
 
-  // Once the stream drains the block is free and the stager stages again.
+  // Once the gate lets the stream drain the block is free and the stager stages again.
+  gate.release();
   ASSERT_TRUE(stream.synchronize().has_value());
   cuda_result retried = stager.value().stage(grid->get_reader(), stream, wait_timeout);
   EXPECT_TRUE(retried.has_value()) << retried.error();
