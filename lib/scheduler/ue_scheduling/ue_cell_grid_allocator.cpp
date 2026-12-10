@@ -478,9 +478,10 @@ ue_cell_grid_allocator::set_pdsch_params(dl_grant_info& grant, const vrb_alloc& 
       pdsch_alloc.slot + ue_cell_cfg.cell_cfg_common.ul_delay(last_occasion_offset + k1 + ue_cc.ntn_koffset()));
 
   // Check if is possible to allocate an aperiodic SRS.
-  // NOTE: if the prohibit time is not set, the scheduler doesn't allocate any aperiodic SRS.
+  // NOTE: the scheduler allocates aperiodic SRS only if the cell uses aperiodic SRS.
   unsigned aperiodic_srs_res_trigger = 0U;
-  if (expert_cfg.srs_prohibit_time.has_value() and ss_info.get_dl_dci_format() == dci_dl_format::f1_1) {
+  if (cell_cfg.bwp_res[to_bwp_id(0)].ul().aperiodic_srs_prohibit_time.has_value() and
+      ss_info.get_dl_dci_format() == dci_dl_format::f1_1) {
     const auto [srs_res_trigger, slot_offset] = srs_alloc.allocate_aperiodic_srs(
         cell_alloc, ue_cc.channel_state_manager().last_aperiodic_srs_slot, ue_cell_cfg, ue_cc.ntn_koffset());
     if (srs_res_trigger != 0) {
@@ -1267,9 +1268,10 @@ ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_interva
       pdcch_alloc.slot + cell_cfg.ul_delay(pusch_td_cfg.k2 + ue_cc.ntn_koffset()));
 
   // Check if is possible to allocate an aperiodic SRS.
-  // NOTE: if the prohibit time is not set, the scheduler doesn't allocate any aperiodic SRS.
+  // NOTE: the scheduler allocates aperiodic SRS only if the cell uses aperiodic SRS.
   unsigned aperiodic_srs_res_trigger = 0U;
-  if (expert_cfg.srs_prohibit_time.has_value() and dci_type == dci_ul_rnti_config_type::c_rnti_f0_1) {
+  if (cell_cfg.bwp_res[to_bwp_id(0)].ul().aperiodic_srs_prohibit_time.has_value() and
+      dci_type == dci_ul_rnti_config_type::c_rnti_f0_1) {
     const auto [srs_res_trigger, slot_offset] = srs_alloc.allocate_aperiodic_srs(
         cell_alloc, ue_cc.channel_state_manager().last_aperiodic_srs_slot, ue_cell_cfg, ue_cc.ntn_koffset());
     if (srs_res_trigger != 0) {

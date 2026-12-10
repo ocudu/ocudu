@@ -13,6 +13,7 @@
 #include "ocudu/ran/pucch/pucch_configuration.h"
 #include "ocudu/ran/pucch/pucch_constants.h"
 #include "ocudu/ran/pusch/pusch_time_domain_resource.h"
+#include "ocudu/ran/srs/srs_properties.h"
 #include "ocudu/ran/uci/uci_configuration.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
 #include "ocudu/scheduler/config/ue_bwp_config.h"
@@ -179,10 +180,13 @@ struct cell_ul_bwp_res_config {
   cell_pusch_res_config pusch;
   /// Configured grant of the cell. Absent if the cell has none.
   std::optional<cell_cg_res_config> cg;
+  /// Minimum time between 2 aperiodic SRS of a UE. Present only if the BWP uses aperiodic SRS.
+  std::optional<srs_periodicity> aperiodic_srs_prohibit_time;
 
   bool operator==(const cell_ul_bwp_res_config& other) const
   {
-    return pucch == other.pucch and pusch == other.pusch and cg == other.cg;
+    return pucch == other.pucch and pusch == other.pusch and cg == other.cg and
+           aperiodic_srs_prohibit_time == other.aperiodic_srs_prohibit_time;
   }
 };
 

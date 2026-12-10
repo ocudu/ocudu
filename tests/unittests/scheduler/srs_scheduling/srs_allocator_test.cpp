@@ -86,9 +86,14 @@ template <>
 struct fmt::formatter<srs_params> : ostream_formatter {};
 
 static sched_cell_configuration_request_message
-make_srs_alloc_cell_request(test_helpers::test_sched_config_manager& cfg_mng, unsigned cs_koffset_ms, unsigned k_mac_ms)
+make_srs_alloc_cell_request(test_helpers::test_sched_config_manager& cfg_mng,
+                            srs_periodicity                          srs_prohib_time,
+                            unsigned                                 cs_koffset_ms,
+                            unsigned                                 k_mac_ms)
 {
-  auto req = cfg_mng.get_default_cell_config_request();
+  auto req                                        = cfg_mng.get_default_cell_config_request();
+  req.ran.init_bwp.srs_cfg.srs_type_enabled       = srs_type::aperiodic;
+  req.ran.init_bwp.srs_cfg.srs_period_prohib_time = srs_prohib_time;
   if (cs_koffset_ms != 0 or k_mac_ms != 0) {
     req.ran.ntn_params.emplace();
     if (cs_koffset_ms != 0) {
@@ -105,16 +110,12 @@ class srs_alloc_test_bench
 {
 public:
   srs_alloc_test_bench(const srs_params& params, unsigned cs_koffset_ms = 0, unsigned k_mac_ms = 0) :
-    expert_cfg{[](srs_periodicity srs_prohib_time) {
-      auto cfg                 = config_helpers::make_default_scheduler_expert_config();
-      cfg.ue.srs_prohibit_time = srs_prohib_time;
-      return cfg;
-    }(params.srs_prohib_time)},
+    expert_cfg{config_helpers::make_default_scheduler_expert_config()},
     cfg_mng{cell_config_builder_profiles::create(params.is_tdd ? duplex_mode::TDD : duplex_mode::FDD), expert_cfg},
-    cell_cfg(*cfg_mng.add_cell(make_srs_alloc_cell_request(cfg_mng, cs_koffset_ms, k_mac_ms))),
+    cell_cfg(*cfg_mng.add_cell(make_srs_alloc_cell_request(cfg_mng, params.srs_prohib_time, cs_koffset_ms, k_mac_ms))),
     cell_ues(cell_cfg, nullptr),
     ues(expert_cfg.ue),
-    srs_alloc(cell_cfg, expert_cfg.ue.srs_prohibit_time.value()),
+    srs_alloc(cell_cfg),
     current_sl_tx{to_numerology_value(cell_cfg.params.dl_cfg_common.init_dl_bwp.generic_params.scs), 0}
   {
     ues.register_cell(cell_ues);

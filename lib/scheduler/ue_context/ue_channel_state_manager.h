@@ -119,8 +119,6 @@ private:
   /// \brief Recommended CQI to be used to derive the DL MCS.
   csi_report_wideband_cqi_type wideband_cqi;
 
-  const srs_periodicity srs_prohibit_window;
-
   /// \brief Recommended nof layers based on reports.
   unsigned recommended_dl_layers = 1;
 

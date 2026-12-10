@@ -26,7 +26,7 @@ struct positioning_measurement_request;
 class srs_allocator_impl : public srs_allocator
 {
 public:
-  explicit srs_allocator_impl(const cell_configuration& cell_cfg_, std::optional<srs_periodicity> prohibit_window);
+  explicit srs_allocator_impl(const cell_configuration& cell_cfg_);
 
   void slot_indication(slot_point slot_tx) override;
 

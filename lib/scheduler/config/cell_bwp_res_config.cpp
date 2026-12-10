@@ -94,5 +94,10 @@ cell_bwp_res_config ocudu::make_cell_bwp_res_config(const ran_cell_config& cell_
                   .dmrs_max_len      = rrm_cfg.pdsch.dmrs_max_len,
                   .rbg_sz            = rrm_cfg.pdsch.rbg_sz,
                   .rep_td_alloc_list = rrm_cfg.pdsch.rep_td_alloc_list};
+
+  const srs_builder_params& srs_cfg = cell_cfg.init_bwp.srs_cfg;
+  if (srs_cfg.srs_type_enabled == srs_type::aperiodic) {
+    res.ul.aperiodic_srs_prohibit_time = srs_cfg.srs_period_prohib_time;
+  }
   return res;
 }

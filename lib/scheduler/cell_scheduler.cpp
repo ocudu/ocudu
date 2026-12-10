@@ -29,8 +29,8 @@ cell_scheduler::cell_scheduler(const scheduler_expert_config&                  s
   ue_cell_db(cell_cfg, &metrics),
   ra_sch(cell_cfg, pdcch_sch, pucch_alloc, uci_alloc, ra_ue_repo, ue_cell_db, event_logger, metrics),
   prach_sch(cell_cfg),
-  // The SRS allocator is only used if srs_prohibit_time is set.
-  srs_alloc(cell_cfg, sched_cfg.ue.srs_prohibit_time),
+  // The SRS allocator is only used if the cell uses aperiodic SRS.
+  srs_alloc(cell_cfg),
   srs_sch(cell_cfg, ue_cell_db),
   uci_sch(cell_cfg, uci_alloc, ue_cell_db),
   uci_sel(uci_timeout_fwd,
