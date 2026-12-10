@@ -16,9 +16,8 @@ namespace ocudu {
 /// \param[in] sock    ZMQ socket.
 /// \param[in] address Address to bind, for example "tcp://127.0.0.1:5000".
 /// \param[in] logger  Logger of the channel.
-/// \param[in] kind    Channel kind used in the failure messages, for example "transmitter".
 /// \return True if the socket is bound.
-bool radio_zmq_bind_socket(void* sock, const std::string& address, ocudulog::basic_logger& logger, const char* kind);
+bool radio_zmq_bind_socket(void* sock, const std::string& address, ocudulog::basic_logger& logger);
 
 /// \brief Connects a ZMQ socket.
 ///
@@ -27,8 +26,7 @@ bool radio_zmq_bind_socket(void* sock, const std::string& address, ocudulog::bas
 /// \param[in] sock    ZMQ socket.
 /// \param[in] address Address to connect.
 /// \param[in] logger  Logger of the channel.
-/// \param[in] kind    Channel kind used in the failure message, for example "receiver".
 /// \return True if the socket is connected.
-bool radio_zmq_connect_socket(void* sock, const std::string& address, ocudulog::basic_logger& logger, const char* kind);
+bool radio_zmq_connect_socket(void* sock, const std::string& address, ocudulog::basic_logger& logger);
 
 } // namespace ocudu

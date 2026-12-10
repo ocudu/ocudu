@@ -13,10 +13,7 @@ static constexpr unsigned BIND_MAX_TRIALS = 10;
 /// Sleep time after a bind failure in seconds.
 static constexpr unsigned BIND_FAILURE_SLEEP_SECONDS = 1;
 
-bool ocudu::radio_zmq_bind_socket(void*                   sock,
-                                  const std::string&      address,
-                                  ocudulog::basic_logger& logger,
-                                  const char*             kind)
+bool ocudu::radio_zmq_bind_socket(void* sock, const std::string& address, ocudulog::basic_logger& logger)
 {
   logger.info("Binding to address {}.", address);
   bool     bind_success     = false;
@@ -36,28 +33,24 @@ bool ocudu::radio_zmq_bind_socket(void*                   sock,
       }
 
       // Address already in use error.
-      logger.warning(
-          "Failed to bind {} socket ({}). {}. Trying in 1 seconds.", kind, address, ::zmq_strerror(::zmq_errno()));
+      logger.warning("Failed to bind socket ({}). {}. Trying in 1 seconds.", address, ::zmq_strerror(::zmq_errno()));
       bind_trial_count++;
     }
   }
 
   if (!bind_success) {
-    logger.error("Failed to bind {} socket ({}). {}.", kind, address, ::zmq_strerror(::zmq_errno()));
+    logger.error("Failed to bind socket ({}). {}.", address, ::zmq_strerror(::zmq_errno()));
     return false;
   }
 
   return true;
 }
 
-bool ocudu::radio_zmq_connect_socket(void*                   sock,
-                                     const std::string&      address,
-                                     ocudulog::basic_logger& logger,
-                                     const char*             kind)
+bool ocudu::radio_zmq_connect_socket(void* sock, const std::string& address, ocudulog::basic_logger& logger)
 {
   logger.info("Connecting to address {}.", address);
   if (::zmq_connect(sock, address.c_str()) == -1) {
-    logger.error("Failed to connect {} socket ({}). {}.", kind, address, ::zmq_strerror(::zmq_errno()));
+    logger.error("Failed to connect socket ({}). {}.", address, ::zmq_strerror(::zmq_errno()));
     return false;
   }
 
