@@ -37,6 +37,7 @@ protected:
                                             task_sched,
                                             timers,
                                             timers,
+                                            timer_mng,
                                             f1u_gw,
                                             ngu_session_mngr,
                                             pdcp_if,

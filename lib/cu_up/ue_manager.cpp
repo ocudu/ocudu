@@ -156,6 +156,7 @@ ue_context* ue_manager::add_ue(cu_up_e1_index_t e1_index, const ue_context_cfg& 
                                                                          *ue_task_schedulers[new_idx],
                                                                          ue_dl_timer_factory,
                                                                          ue_ctrl_timer_factory,
+                                                                         timers,
                                                                          f1u_gw,
                                                                          ngu_session_mngr,
                                                                          cu_up_mngr_pdcp_if,
@@ -186,9 +187,7 @@ async_task<void> ue_manager::remove_ue(cu_up_ue_index_t ue_index)
   // Dispatch the stopping and deletion of the UE context to UE-specific ctrl executor
   return launch_async([this, ue_ctxt = std::move(ue_ctxt)](coro_context<async_task<void>>& ctx) mutable {
     CORO_BEGIN(ctx);
-
-    CORO_AWAIT(ue_ctxt->stop(ctrl_executor, timers));
-
+    CORO_AWAIT(ue_ctxt->stop(ctrl_executor));
     CORO_RETURN();
   });
 }

@@ -41,6 +41,7 @@ struct ue_context_dependencies {
   fifo_async_task_scheduler&          task_sched;
   timer_factory                       ue_dl_timer_factory;
   timer_factory                       ue_ctrl_timer_factory;
+  timer_manager&                      timers;
   f1u_cu_up_gateway&                  f1u_gw;
   ngu_session_manager&                ngu_session_mngr;
   cu_up_manager_pdcp_interface&       cu_up_mngr_pdcp_if;
@@ -97,6 +98,7 @@ public:
                             dependencies.ngu_gtpu_pcap,
                             dependencies.xnu_gtpu_pcap,
                         }),
+    timers(dependencies.timers),
     ue_dl_timer_factory(dependencies.ue_dl_timer_factory),
     ue_ctrl_timer_factory(dependencies.ue_ctrl_timer_factory)
   {
@@ -114,9 +116,9 @@ public:
 
   /// Stop UE executors. This routine will switch between executors as required
   /// to stop/wait on events as required. At the end, it will return to the provided control executor.
-  async_task<void> stop(task_executor& ctrl_executor, timer_manager& timers)
+  async_task<void> stop(task_executor& ctrl_executor)
   {
-    return launch_async([this, &ctrl_executor, &timers](coro_context<async_task<void>>& ctx) mutable {
+    return launch_async([this, &ctrl_executor](coro_context<async_task<void>>& ctx) mutable {
       CORO_BEGIN(ctx);
 
       // Switch to UE control executor. Disconnect DRBS.
@@ -226,8 +228,9 @@ private:
   e1ap_interface&          e1ap;
   pdu_session_manager_impl pdu_session_manager;
 
-  timer_factory ue_dl_timer_factory;
-  timer_factory ue_ctrl_timer_factory;
+  timer_manager& timers;
+  timer_factory  ue_dl_timer_factory;
+  timer_factory  ue_ctrl_timer_factory;
 
   // Inactivity related variables.
   unique_timer           ue_inactivity_timer;
