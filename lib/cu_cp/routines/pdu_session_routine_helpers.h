@@ -152,6 +152,26 @@ bool update_setup_list_with_ue_ctxt_setup_response(e1ap_bearer_context_modificat
                                                    const up_config_update&                   next_config,
                                                    const ocudulog::basic_logger&             logger);
 
+/// \brief Checks that the CU-UP lists as failed only PDU sessions that the Bearer Context Setup Request asked it to set
+/// up.
+/// \param[in] request The Bearer Context Setup Request sent to the CU-UP.
+/// \param[in] response The Bearer Context Setup Response received from the CU-UP.
+/// \param[in] logger Reference to the logger.
+/// \return True if every failed PDU session was requested, false otherwise.
+bool validate_failed_lists(const e1ap_bearer_context_setup_request&  request,
+                           const e1ap_bearer_context_setup_response& response,
+                           const ocudulog::basic_logger&             logger);
+
+/// \brief Checks that the CU-UP lists as failed to set up only PDU sessions that the Bearer Context Modification
+/// Request asked it to set up, and as failed to modify only PDU sessions that the request asked it to modify.
+/// \param[in] request The Bearer Context Modification Request sent to the CU-UP.
+/// \param[in] response The Bearer Context Modification Response received from the CU-UP.
+/// \param[in] logger Reference to the logger.
+/// \return True if every failed PDU session was requested, false otherwise.
+bool validate_failed_lists(const e1ap_bearer_context_modification_request&  request,
+                           const e1ap_bearer_context_modification_response& response,
+                           const ocudulog::basic_logger&                    logger);
+
 /// \brief Removes bearers at the CU-UP and then releases DRBs at the DU.
 /// \param[in] bearer_ctxt_mod_request The request that removes the PDU sessions or DRBs at the CU-UP.
 /// \param[in] ue_ctxt_mod_request The request that releases the DRBs at the DU.

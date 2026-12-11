@@ -22,6 +22,7 @@ bool handle_bearer_context_modification_response(
     ngap_pdu_session_resource_modify_response&       response_msg,
     f1ap_ue_context_modification_request&            ue_context_mod_request,
     const ngap_pdu_session_resource_modify_request&  modify_request,
+    const e1ap_bearer_context_modification_request&  bearer_context_modification_request,
     const e1ap_bearer_context_modification_response& bearer_context_modification_response,
     up_config_update&                                next_config,
     ocudulog::basic_logger&                          logger);
@@ -108,11 +109,18 @@ void pdu_session_resource_modification_routine::operator()(
     if (!handle_bearer_context_modification_response(response_msg,
                                                      ue_context_mod_request,
                                                      modify_request,
+                                                     bearer_context_modification_request,
                                                      bearer_context_modification_response,
                                                      next_config,
                                                      logger)) {
       logger.warning("ue={}: \"{}\" failed to modify bearer at CU-UP", modify_request.ue_index, name());
       CORO_EARLY_RETURN(generate_pdu_session_resource_modify_response(false));
+    }
+
+    // Report the PDU sessions that the CU-UP failed to modify if none is left to modify at the DU and the UE.
+    if (next_config.pdu_sessions_to_modify_list.empty()) {
+      logger.info("ue={}: \"{}\" CU-UP failed to modify all PDU sessions", modify_request.ue_index, name());
+      CORO_EARLY_RETURN(generate_pdu_session_resource_modify_response(true));
     }
   }
 
@@ -158,6 +166,7 @@ void pdu_session_resource_modification_routine::operator()(
     if (!handle_bearer_context_modification_response(response_msg,
                                                      ue_context_mod_request,
                                                      modify_request,
+                                                     bearer_context_modification_request,
                                                      bearer_context_modification_response,
                                                      next_config,
                                                      logger)) {
@@ -442,23 +451,24 @@ static bool update_modify_list_with_bearer_ctxt_mod_response(
   return true;
 }
 
-/// \brief Processes the response of a Bearer Context Modification Request.
+/// \brief Processes the PDU sessions that the CU-UP failed to modify.
 /// \param[out] response_msg Reference to the final NGAP response.
-/// \param[out] next_config Const reference to the calculated config update.
-/// \param[in] pdu_session_resource_failed_list Const reference to the failed PDU sessions of the Bearer Context
-/// Modification Response.
-static void update_failed_list_with_bearer_ctxt_mod_response(
-    ngap_pdu_session_resource_modify_response&                                        response_msg,
-    up_config_update&                                                                 next_config,
-    const slotted_id_vector<pdu_session_id_t, e1ap_pdu_session_resource_failed_item>& pdu_session_resource_failed_list)
+/// \param[out] next_config Reference to the calculated config update.
+/// \param[in] pdu_session_resource_failed_to_modify_list Const reference to the PDU sessions that failed to be modified
+/// of the Bearer Context Modification Response.
+static void update_failed_to_modify_list_with_bearer_ctxt_mod_response(
+    ngap_pdu_session_resource_modify_response& response_msg,
+    up_config_update&                          next_config,
+    const slotted_id_vector<pdu_session_id_t, e1ap_pdu_session_resource_failed_item>&
+        pdu_session_resource_failed_to_modify_list)
 {
-  for (const auto& e1ap_item : pdu_session_resource_failed_list) {
+  for (const auto& e1ap_item : pdu_session_resource_failed_to_modify_list) {
     // Remove from next config.
-    next_config.pdu_sessions_to_setup_list.erase(e1ap_item.pdu_session_id);
+    next_config.pdu_sessions_to_modify_list.erase(e1ap_item.pdu_session_id);
     response_msg.pdu_session_res_modify_list.erase(e1ap_item.pdu_session_id);
 
     // Add to list taking cause received from CU-UP.
-    ngap_pdu_session_res_setup_failed_item failed_item;
+    ngap_pdu_session_resource_failed_to_modify_item failed_item;
     failed_item.pdu_session_id              = e1ap_item.pdu_session_id;
     failed_item.unsuccessful_transfer.cause = e1ap_to_ngap_cause(e1ap_item.cause);
     response_msg.pdu_session_res_failed_to_modify_list.emplace(failed_item.pdu_session_id, failed_item);
@@ -470,6 +480,7 @@ bool handle_bearer_context_modification_response(
     ngap_pdu_session_resource_modify_response&       response_msg,
     f1ap_ue_context_modification_request&            ue_context_mod_request,
     const ngap_pdu_session_resource_modify_request&  modify_request,
+    const e1ap_bearer_context_modification_request&  bearer_context_modification_request,
     const e1ap_bearer_context_modification_response& bearer_context_modification_response,
     up_config_update&                                next_config,
     ocudulog::basic_logger&                          logger)
@@ -484,16 +495,15 @@ bool handle_bearer_context_modification_response(
     return false;
   }
 
-  // Traverse failed list. Every PDU session that the CU-UP lists as failed must have been requested by the AMF.
-  for (const auto& e1ap_item : bearer_context_modification_response.pdu_session_resource_failed_list) {
-    if (!modify_request.pdu_session_res_modify_items.contains(e1ap_item.pdu_session_id)) {
-      logger.warning("PduSessionResourceModifyRequest doesn't include modification for failed {}",
-                     e1ap_item.pdu_session_id);
-      return false;
-    }
+  // Check that the failed lists only contain PDU sessions that the request asked the CU-UP to set up or modify. The
+  // request never asks the CU-UP to set up a PDU session, so the failed list must be empty.
+  if (!validate_failed_lists(bearer_context_modification_request, bearer_context_modification_response, logger)) {
+    return false;
   }
-  update_failed_list_with_bearer_ctxt_mod_response(
-      response_msg, next_config, bearer_context_modification_response.pdu_session_resource_failed_list);
+
+  // Traverse failed to modify list.
+  update_failed_to_modify_list_with_bearer_ctxt_mod_response(
+      response_msg, next_config, bearer_context_modification_response.pdu_session_resource_failed_to_modify_list);
 
   return bearer_context_modification_response.success;
 }

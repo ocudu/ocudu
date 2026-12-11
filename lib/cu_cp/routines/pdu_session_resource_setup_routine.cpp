@@ -22,6 +22,7 @@ static bool handle_bearer_context_modification_response(
     f1ap_ue_context_modification_request&            ue_context_mod_request,
     up_config_update&                                next_config,
     const ngap_pdu_session_resource_setup_request&   setup_msg,
+    const e1ap_bearer_context_modification_request&  bearer_context_modification_request,
     const e1ap_bearer_context_modification_response& bearer_context_modification_response,
     up_resource_manager&                             up_resource_mng,
     const static_vector<srb_id_t, MAX_NOF_SRBS>&     setup_srbs,
@@ -33,6 +34,7 @@ static bool
 handle_bearer_context_setup_response(ngap_pdu_session_resource_setup_response&      response_msg,
                                      f1ap_ue_context_modification_request&          ue_context_mod_request,
                                      const ngap_pdu_session_resource_setup_request& setup_msg,
+                                     const e1ap_bearer_context_setup_request&       bearer_context_setup_request,
                                      const e1ap_bearer_context_setup_response&      bearer_context_setup_response,
                                      up_config_update&                              next_config,
                                      up_resource_manager&                           up_resource_mng_,
@@ -132,6 +134,7 @@ void pdu_session_resource_setup_routine::operator()(
     if (!handle_bearer_context_setup_response(response_msg,
                                               ue_context_mod_request,
                                               setup_msg,
+                                              bearer_context_setup_request,
                                               bearer_context_setup_response,
                                               next_config,
                                               up_resource_mng,
@@ -157,6 +160,7 @@ void pdu_session_resource_setup_routine::operator()(
                                                      ue_context_mod_request,
                                                      next_config,
                                                      setup_msg,
+                                                     bearer_context_modification_request,
                                                      bearer_context_modification_response,
                                                      up_resource_mng,
                                                      rrc_ue->get_srbs(),
@@ -227,6 +231,7 @@ void pdu_session_resource_setup_routine::operator()(
                                                      ue_context_mod_request,
                                                      next_config,
                                                      setup_msg,
+                                                     bearer_context_modification_request,
                                                      bearer_context_modification_response,
                                                      up_resource_mng,
                                                      rrc_ue->get_srbs(),
@@ -532,25 +537,6 @@ static void update_failed_list(
   }
 }
 
-/// \brief Checks that every PDU session that the CU-UP lists as failed was requested by the AMF.
-/// \param[in] ngap_setup_list Const reference to the PDU sessions of the original NGAP request.
-/// \param[in] e1ap_failed_list Const reference to a list of failed PDU sessions of the CU-UP.
-/// \param[in] logger Reference to the logger.
-/// \return True if every listed PDU session was requested, false otherwise.
-static bool
-validate_failed_list(const slotted_id_vector<pdu_session_id_t, cu_cp_pdu_session_res_setup_item>&      ngap_setup_list,
-                     const slotted_id_vector<pdu_session_id_t, e1ap_pdu_session_resource_failed_item>& e1ap_failed_list,
-                     const ocudulog::basic_logger&                                                     logger)
-{
-  for (const auto& e1ap_item : e1ap_failed_list) {
-    if (!ngap_setup_list.contains(e1ap_item.pdu_session_id)) {
-      logger.warning("PduSessionResourceSetupRequest doesn't include setup for failed {}", e1ap_item.pdu_session_id);
-      return false;
-    }
-  }
-  return true;
-}
-
 /// \brief Processes the response of a UE Context Modification Request.
 /// \param[in] drb_setup_mod_list Reference to the DRBs originally requested to be setup.
 /// \param[in] ngap_setup_list Const reference to the original NGAP request.
@@ -640,6 +626,7 @@ bool handle_bearer_context_modification_response(
     f1ap_ue_context_modification_request&            ue_context_mod_request,
     up_config_update&                                next_config,
     const ngap_pdu_session_resource_setup_request&   setup_msg,
+    const e1ap_bearer_context_modification_request&  bearer_context_modification_request,
     const e1ap_bearer_context_modification_response& bearer_context_modification_response,
     up_resource_manager&                             up_resource_mng,
     const static_vector<srb_id_t, MAX_NOF_SRBS>&     setup_srbs,
@@ -661,12 +648,12 @@ bool handle_bearer_context_modification_response(
     return false;
   }
 
-  // Traverse failed list.
-  if (!validate_failed_list(setup_msg.pdu_session_res_setup_items,
-                            bearer_context_modification_response.pdu_session_resource_failed_list,
-                            logger)) {
+  // Check that the failed lists only contain PDU sessions that the request asked the CU-UP to set up or modify.
+  if (!validate_failed_lists(bearer_context_modification_request, bearer_context_modification_response, logger)) {
     return false;
   }
+
+  // Traverse failed list.
   update_failed_list(response_msg, next_config, bearer_context_modification_response.pdu_session_resource_failed_list);
 
   // Traverse modified list.
@@ -679,11 +666,6 @@ bool handle_bearer_context_modification_response(
   }
 
   // Traverse failed to modify list.
-  if (!validate_failed_list(setup_msg.pdu_session_res_setup_items,
-                            bearer_context_modification_response.pdu_session_resource_failed_to_modify_list,
-                            logger)) {
-    return false;
-  }
   update_failed_to_modify_list_with_bearer_ctxt_mod_resp(
       response_msg, next_config, bearer_context_modification_response);
 
@@ -694,6 +676,7 @@ bool handle_bearer_context_modification_response(
 bool handle_bearer_context_setup_response(ngap_pdu_session_resource_setup_response&      response_msg,
                                           f1ap_ue_context_modification_request&          ue_context_mod_request,
                                           const ngap_pdu_session_resource_setup_request& setup_msg,
+                                          const e1ap_bearer_context_setup_request&       bearer_context_setup_request,
                                           const e1ap_bearer_context_setup_response&      bearer_context_setup_response,
                                           up_config_update&                              next_config,
                                           up_resource_manager&                           up_resource_mng_,
@@ -717,9 +700,7 @@ bool handle_bearer_context_setup_response(ngap_pdu_session_resource_setup_respon
   }
 
   // Traverse failed list.
-  if (!validate_failed_list(setup_msg.pdu_session_res_setup_items,
-                            bearer_context_setup_response.pdu_session_resource_failed_list,
-                            logger)) {
+  if (!validate_failed_lists(bearer_context_setup_request, bearer_context_setup_response, logger)) {
     return false;
   }
   update_failed_list(response_msg, next_config, bearer_context_setup_response.pdu_session_resource_failed_list);

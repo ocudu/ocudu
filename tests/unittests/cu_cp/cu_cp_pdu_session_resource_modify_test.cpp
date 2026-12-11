@@ -163,6 +163,32 @@ public:
     return true;
   }
 
+  /// Generates a Bearer Context Modification Response in which the CU-UP fails to modify the given PDU session.
+  e1ap_message generate_bearer_context_modification_response_with_failed_to_modify(pdu_session_id_t pdu_session_id)
+  {
+    e1ap_message resp = generate_bearer_context_modification_response(
+        ue_ctx->cu_cp_e1ap_id.value(), ue_ctx->cu_up_e1ap_id.value(), {}, {}, {pdu_session_id});
+    resp.pdu.successful_outcome()
+        .value.bearer_context_mod_resp()
+        ->sys_bearer_context_mod_resp.ng_ran_bearer_context_mod_resp()
+        .pdu_session_res_failed_to_modify_list[0]
+        .cause.set_misc() = asn1::e1ap::cause_misc_opts::hardware_fail;
+    return resp;
+  }
+
+  /// Returns the cause of the first PDU session that failed to be modified in the PDU Session Resource Modify Response.
+  [[nodiscard]] asn1::ngap::cause_c get_first_failed_to_modify_cause() const
+  {
+    const auto& failed_item = ngap_pdu.pdu.successful_outcome()
+                                  .value.pdu_session_res_modify_resp()
+                                  ->pdu_session_res_failed_to_modify_list_mod_res[0];
+    asn1::ngap::pdu_session_res_modify_unsuccessful_transfer_s unsuccessful_transfer;
+    asn1::cbit_ref bref(failed_item.pdu_session_res_modify_unsuccessful_transfer);
+    report_fatal_error_if_not(asn1::unpack(unsuccessful_transfer, bref) == asn1::OCUDUASN_SUCCESS,
+                              "Failed to unpack PDU Session Resource Modify Unsuccessful Transfer");
+    return unsuccessful_transfer.cause;
+  }
+
   [[nodiscard]] bool send_pdu_session_modify_request_and_await_pdu_session_modify_response()
   {
     report_fatal_error_if_not(not this->get_amf().try_pop_rx_pdu(ngap_pdu),
@@ -443,6 +469,68 @@ TEST_F(cu_cp_pdu_session_resource_modify_test, when_second_bearer_ctxt_modificat
 
   // Inject Bearer Context Modification Failure and await PDU Session Resource Modify Response
   ASSERT_TRUE(send_bearer_context_modification_failure_and_await_pdu_session_modify_response());
+}
+
+TEST_F(cu_cp_pdu_session_resource_modify_test,
+       when_cu_up_fails_to_modify_pdu_session_then_it_is_reported_with_cu_up_cause)
+{
+  // Inject PDU Session Resource Modify Request and await Bearer Context Modification Request
+  ASSERT_TRUE(send_pdu_session_modify_request_and_await_bearer_context_modification_request());
+
+  // The CU-UP fails to modify the PDU session.
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_modification_response_with_failed_to_modify(psi));
+
+  // The PDU session is reported as failed to modify with the cause of the CU-UP, without modifying the DU.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  ASSERT_TRUE(is_expected_pdu_session_resource_modify_response({}, {psi}));
+  const asn1::ngap::cause_c cause = get_first_failed_to_modify_cause();
+  ASSERT_EQ(cause.type().value, asn1::ngap::cause_c::types_opts::misc);
+  ASSERT_EQ(cause.misc().value, asn1::ngap::cause_misc_opts::hardware_fail);
+  ASSERT_FALSE(this->get_du(du_idx).try_pop_dl_pdu(f1ap_pdu)) << "No UE Context Modification expected";
+}
+
+TEST_F(cu_cp_pdu_session_resource_modify_test,
+       when_cu_up_fails_to_modify_unrequested_pdu_session_then_pdu_session_modify_fails)
+{
+  // Inject PDU Session Resource Modify Request and await Bearer Context Modification Request
+  ASSERT_TRUE(send_pdu_session_modify_request_and_await_bearer_context_modification_request());
+
+  // The CU-UP lists PSI=2, which the CU-CP did not ask it to modify, as failed to modify.
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_modification_response_with_failed_to_modify(psi2));
+
+  // The modification fails for the requested PDU session only.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  ASSERT_TRUE(is_expected_pdu_session_resource_modify_response({}, {psi}));
+  ASSERT_EQ(get_first_failed_to_modify_cause().type().value, asn1::ngap::cause_c::types_opts::radio_network);
+  ASSERT_FALSE(this->get_du(du_idx).try_pop_dl_pdu(f1ap_pdu)) << "No UE Context Modification expected";
+}
+
+TEST_F(cu_cp_pdu_session_resource_modify_test, when_cu_up_fails_to_set_up_pdu_session_then_pdu_session_modify_fails)
+{
+  // Inject PDU Session Resource Modify Request and await Bearer Context Modification Request
+  ASSERT_TRUE(send_pdu_session_modify_request_and_await_bearer_context_modification_request());
+
+  // The CU-UP lists the PDU session as failed to set up, although the CU-CP only asked it to modify the session.
+  e1ap_message resp = generate_bearer_context_modification_response(
+      ue_ctx->cu_cp_e1ap_id.value(), ue_ctx->cu_up_e1ap_id.value(), {}, {});
+  auto& ng_ran_resp = resp.pdu.successful_outcome()
+                          .value.bearer_context_mod_resp()
+                          ->sys_bearer_context_mod_resp.ng_ran_bearer_context_mod_resp();
+  asn1::e1ap::pdu_session_res_failed_mod_item_s failed_item;
+  failed_item.pdu_session_id                          = to_underlying(psi);
+  failed_item.cause.set_misc()                        = asn1::e1ap::cause_misc_opts::hardware_fail;
+  ng_ran_resp.pdu_session_res_failed_mod_list_present = true;
+  ng_ran_resp.pdu_session_res_failed_mod_list.push_back(failed_item);
+  get_cu_up(cu_up_idx).push_tx_pdu(resp);
+
+  // The modification fails, instead of reporting the cause of the CU-UP.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  ASSERT_TRUE(is_expected_pdu_session_resource_modify_response({}, {psi}));
+  ASSERT_EQ(get_first_failed_to_modify_cause().type().value, asn1::ngap::cause_c::types_opts::radio_network);
+  ASSERT_FALSE(this->get_du(du_idx).try_pop_dl_pdu(f1ap_pdu)) << "No UE Context Modification expected";
 }
 
 TEST_F(cu_cp_pdu_session_resource_modify_test, when_rrc_reconfiguration_fails_then_pdu_session_modify_fails)

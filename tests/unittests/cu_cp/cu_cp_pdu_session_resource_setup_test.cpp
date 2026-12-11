@@ -373,6 +373,34 @@ TEST_F(cu_cp_pdu_session_resource_setup_test,
   ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi2}));
 }
 
+TEST_F(cu_cp_pdu_session_resource_setup_test,
+       when_bearer_context_modification_response_fails_to_modify_session_to_set_up_then_setup_fails)
+{
+  // Setup first PDU session.
+  ASSERT_TRUE(setup_pdu_session(psi, drb_id_t::drb1, qfi));
+
+  // Request setup for PSI=2 and await Bearer Context Modification Request.
+  ASSERT_TRUE(send_pdu_session_resource_setup_request_and_await_bearer_context_modification_request(
+      generate_valid_pdu_session_resource_setup_request_message(
+          ue_ctx->amf_ue_id.value(), ue_ctx->ran_ue_id.value(), {{psi2, {pdu_session_type_t::ipv4, {{qfi2, 9}}}}})));
+
+  // The CU-UP lists PSI=2 as failed to modify, although the CU-CP asked it to set up the session.
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_modification_response(
+      ue_ctx->cu_cp_e1ap_id.value(), ue_ctx->cu_up_e1ap_id.value(), {}, {}, {psi2}));
+
+  // The setup fails with a protocol cause, instead of reporting the cause of the CU-UP.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi2}));
+  const auto& failed_item = ngap_pdu.pdu.successful_outcome()
+                                .value.pdu_session_res_setup_resp()
+                                ->pdu_session_res_failed_to_setup_list_su_res[0];
+  asn1::ngap::pdu_session_res_setup_unsuccessful_transfer_s unsuccessful_transfer;
+  asn1::cbit_ref bref(failed_item.pdu_session_res_setup_unsuccessful_transfer);
+  ASSERT_EQ(asn1::unpack(unsuccessful_transfer, bref), asn1::OCUDUASN_SUCCESS);
+  ASSERT_EQ(unsuccessful_transfer.cause.type().value, asn1::ngap::cause_c::types_opts::protocol);
+}
+
 TEST_F(cu_cp_pdu_session_resource_setup_test, when_ue_context_modification_failure_received_then_setup_fails)
 {
   ngap_message pdu_session_resource_setup_request = generate_valid_pdu_session_resource_setup_request_message(

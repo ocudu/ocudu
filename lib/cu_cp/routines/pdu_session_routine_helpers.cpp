@@ -643,6 +643,52 @@ bool ocudu::ocucp::update_setup_list_with_ue_ctxt_setup_response(
   return true;
 }
 
+/// Checks that every PDU session of a failed list of a Bearer Context Setup/Modification Response is in the
+/// corresponding list of the request.
+template <typename RequestItem>
+static bool
+validate_failed_list(const slotted_id_vector<pdu_session_id_t, RequestItem>&                           requested_list,
+                     const slotted_id_vector<pdu_session_id_t, e1ap_pdu_session_resource_failed_item>& failed_list,
+                     std::string_view                                                                  list_name,
+                     const ocudulog::basic_logger&                                                     logger)
+{
+  for (const auto& failed_item : failed_list) {
+    if (!requested_list.contains(failed_item.pdu_session_id)) {
+      logger.warning("CU-UP lists {} as {}, but it was not requested", failed_item.pdu_session_id, list_name);
+      return false;
+    }
+  }
+  return true;
+}
+
+bool ocudu::ocucp::validate_failed_lists(const e1ap_bearer_context_setup_request&  request,
+                                         const e1ap_bearer_context_setup_response& response,
+                                         const ocudulog::basic_logger&             logger)
+{
+  return validate_failed_list(
+      request.pdu_session_res_to_setup_list, response.pdu_session_resource_failed_list, "failed", logger);
+}
+
+bool ocudu::ocucp::validate_failed_lists(const e1ap_bearer_context_modification_request&  request,
+                                         const e1ap_bearer_context_modification_response& response,
+                                         const ocudulog::basic_logger&                    logger)
+{
+  // A request without the NG-RAN part asks the CU-UP to set up or modify no PDU session.
+  static const e1ap_ng_ran_bearer_context_mod_request no_ng_ran_request;
+  const e1ap_ng_ran_bearer_context_mod_request& ng_ran_request = request.ng_ran_bearer_context_mod_request.has_value()
+                                                                     ? *request.ng_ran_bearer_context_mod_request
+                                                                     : no_ng_ran_request;
+
+  return validate_failed_list(ng_ran_request.pdu_session_res_to_setup_mod_list,
+                              response.pdu_session_resource_failed_list,
+                              "failed",
+                              logger) &&
+         validate_failed_list(ng_ran_request.pdu_session_res_to_modify_list,
+                              response.pdu_session_resource_failed_to_modify_list,
+                              "failed to modify",
+                              logger);
+}
+
 async_task<bool>
 ocudu::ocucp::remove_bearers_at_cu_up_and_du(e1ap_bearer_context_manager&             e1ap_bearer_ctxt_mng,
                                              f1ap_ue_context_manager&                 f1ap_ue_ctxt_mng,
