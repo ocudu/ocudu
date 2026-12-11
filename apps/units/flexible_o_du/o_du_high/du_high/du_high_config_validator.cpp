@@ -1218,15 +1218,16 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
     // max_nof_sym_per_slot only applies to fully-UL slots, which a TDD pattern may not have.
     const bool has_full_ul_slots = not tdd_cfg.has_value() or tdd_cfg->pattern1.nof_ul_slots != 0 or
                                    (tdd_cfg->pattern2.has_value() and tdd_cfg->pattern2->nof_ul_slots != 0);
-    unsigned max_nof_srs_symbols = has_full_ul_slots ? config.max_nof_symbols_per_slot : 0U;
+    const unsigned full_ul_slot_srs_symbols = has_full_ul_slots ? config.max_nof_symbols_per_slot : 0U;
+    unsigned       special_slot_srs_symbols = 0;
     if (tdd_cfg.has_value()) {
-      max_nof_srs_symbols =
-          std::max(max_nof_srs_symbols, std::min(tdd_cfg->pattern1.nof_ul_symbols, max_srs_symbols_per_slot));
+      special_slot_srs_symbols = std::min(tdd_cfg->pattern1.nof_ul_symbols, max_srs_symbols_per_slot);
       if (tdd_cfg->pattern2.has_value()) {
-        max_nof_srs_symbols =
-            std::max(max_nof_srs_symbols, std::min(tdd_cfg->pattern2->nof_ul_symbols, max_srs_symbols_per_slot));
+        special_slot_srs_symbols =
+            std::max(special_slot_srs_symbols, std::min(tdd_cfg->pattern2->nof_ul_symbols, max_srs_symbols_per_slot));
       }
     }
+    const unsigned max_nof_srs_symbols = std::max(full_ul_slot_srs_symbols, special_slot_srs_symbols);
     // Count the resources of a symbol interval as the scheduler generates them, as a reuse factor that does not divide
     // the number of cyclic shifts or sequence IDs gives more resources than the factor.
     const unsigned max_nof_srs_res_per_slot =
@@ -1237,16 +1238,24 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
     // The SRS PDUs of a slot that the cell's UEs can use; the rest is kept for positioning UEs of other cells.
     static constexpr unsigned max_nof_ue_srs_pdus_per_slot = MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT;
     if (max_nof_srs_res_per_slot > max_nof_ue_srs_pdus_per_slot) {
+      // Name the parameter that sets the number of SRS symbols, as lowering another one does not change the count.
+      const char* srs_symbols_source = "srs.max_nof_sym_per_slot";
+      if (special_slot_srs_symbols > full_ul_slot_srs_symbols) {
+        srs_symbols_source = "the UL symbols of the TDD special slot";
+      } else if (special_slot_srs_symbols == full_ul_slot_srs_symbols) {
+        srs_symbols_source = "srs.max_nof_sym_per_slot and the UL symbols of the TDD special slot";
+      }
       fmt::print("Warning: the SRS parameters (srs.tx_comb={}, srs.cyclic_shift_reuse={}, srs.sequence_id_reuse={}, "
-                 "srs.max_nof_sym_per_slot={}, srs.nof_sym_per_resource={}) allow up to {} SRS resources in a slot, "
+                 "srs.nof_sym_per_resource={}) allow up to {} SRS resources in a slot with {} SRS symbols, set by {}, "
                  "but only {} periodic SRS resources per slot are available to the cell's UEs. The resources beyond "
                  "that are not used, so the cell serves fewer UEs than these parameters suggest.\n",
                  config.tx_comb,
                  config.cyclic_shift_reuse_factor,
                  config.sequence_id_reuse_factor,
-                 config.max_nof_symbols_per_slot,
                  config.nof_symbols,
                  max_nof_srs_res_per_slot,
+                 max_nof_srs_symbols,
+                 srs_symbols_source,
                  max_nof_ue_srs_pdus_per_slot);
     }
   }

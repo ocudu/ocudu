@@ -451,6 +451,61 @@ TEST_F(du_high_srs_config_test, srs_symbols_of_fully_ul_slots_are_not_counted_wi
   ASSERT_NE(output.find("allow up to 48 SRS resources in a slot"), std::string::npos) << output;
 }
 
+TEST_F(du_high_srs_config_test, warning_names_the_source_of_the_srs_symbols)
+{
+  // Move the cell to a TDD band and derive again the band-dependent parameters, e.g., the TDD pattern.
+  du_high_unit_base_cell_config& cell = parsed_cfg.config.cells_cfg.front().cell;
+  cell.dl_f_ref_arfcn                 = 520002;
+  cell.band.reset();
+  cell.prach_cfg.prach_config_index.reset();
+  autoderive_du_high_parameters_after_parsing(parsed_cfg.config);
+  ASSERT_TRUE(cell.tdd_ul_dl_cfg.has_value());
+  ASSERT_FALSE(cell.tdd_ul_dl_cfg->pattern2.has_value());
+
+  // DDDSU pattern whose special slot has 4 UL symbols: 4 symbol intervals x TX comb 4 x cyclic shift reuse 2 = 32 SRS
+  // resources per slot, which the special slot sets, as max_nof_sym_per_slot is 2.
+  tdd_ul_dl_pattern_unit_config& pattern = cell.tdd_ul_dl_cfg->pattern1;
+  pattern.dl_ul_period_slots             = 5;
+  pattern.nof_dl_slots                   = 3;
+  pattern.nof_dl_symbols                 = 6;
+  pattern.nof_ul_slots                   = 1;
+  pattern.nof_ul_symbols                 = 4;
+  srs_cfg().tx_comb                      = 4;
+  srs_cfg().cyclic_shift_reuse_factor    = 2;
+  srs_cfg().max_nof_symbols_per_slot     = 2;
+  srs_cfg().nof_symbols                  = 1;
+  bool        is_valid                   = false;
+  std::string output                     = validate_and_capture_output(is_valid);
+  ASSERT_TRUE(is_valid);
+  ASSERT_NE(output.find("allow up to 32 SRS resources in a slot with 4 SRS symbols, set by the UL symbols of the TDD "
+                        "special slot,"),
+            std::string::npos)
+      << output;
+
+  // Lowering max_nof_sym_per_slot does not change the count.
+  srs_cfg().max_nof_symbols_per_slot = 1;
+  output                             = validate_and_capture_output(is_valid);
+  ASSERT_NE(output.find("allow up to 32 SRS resources in a slot with 4 SRS symbols, set by the UL symbols of the TDD "
+                        "special slot,"),
+            std::string::npos)
+      << output;
+
+  // With as many symbols as the special slot, both set the count.
+  srs_cfg().max_nof_symbols_per_slot = 4;
+  output                             = validate_and_capture_output(is_valid);
+  ASSERT_NE(output.find("with 4 SRS symbols, set by srs.max_nof_sym_per_slot and the UL symbols of the TDD special "
+                        "slot,"),
+            std::string::npos)
+      << output;
+
+  // With more symbols than the special slot, max_nof_sym_per_slot sets the count.
+  srs_cfg().max_nof_symbols_per_slot = 6;
+  output                             = validate_and_capture_output(is_valid);
+  ASSERT_NE(output.find("allow up to 48 SRS resources in a slot with 6 SRS symbols, set by srs.max_nof_sym_per_slot,"),
+            std::string::npos)
+      << output;
+}
+
 TEST_F(du_high_srs_config_test, srs_resources_per_slot_count_the_cyclic_shifts_that_tx_comb_2_gives)
 {
   // With TX comb 2 there are 8 cyclic shifts, so a cyclic shift reuse factor of 3 gives 4 cyclic shifts: 2 symbol
