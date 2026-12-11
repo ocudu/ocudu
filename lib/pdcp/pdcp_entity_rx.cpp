@@ -348,8 +348,12 @@ void pdcp_entity_rx::handle_data_pdu(byte_buffer pdu, std::chrono::steady_clock:
   } else if (hdr.sn >= SN(st.rx_deliv) + window_size) {
     uint32_t hfn = HFN(st.rx_deliv);
     if (hfn == 0) {
+      if (cfg.custom.warn_on_drop) {
+        logger.log_warning("Dropping PDU. Cause: SN below RX window, HFN underflow. sn={} {}", hdr.sn, st);
+      } else {
+        logger.log_debug("Dropping PDU. Cause: SN below RX window, HFN underflow. sn={} {}", hdr.sn, st);
+      }
       metrics.add_dropped_pdus(1);
-      logger.log_warning("Discarding PDU. No previous hyperframe. sn={} rx_deliv={}", hdr.sn, st.rx_deliv);
       return;
     }
     rcvd_hfn = hfn - 1;
