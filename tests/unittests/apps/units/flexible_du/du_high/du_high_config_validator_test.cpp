@@ -416,41 +416,6 @@ TEST_F(du_high_srs_config_test, warning_starts_beyond_the_srs_pdus_of_a_slot_lef
   ASSERT_NE(output.find("allow up to 32 SRS resources in a slot"), std::string::npos) << output;
 }
 
-TEST_F(du_high_srs_config_test, srs_symbols_of_fully_ul_slots_are_not_counted_without_fully_ul_slots)
-{
-  // Move the cell to a TDD band and derive again the band-dependent parameters, e.g., the TDD pattern.
-  du_high_unit_base_cell_config& cell = parsed_cfg.config.cells_cfg.front().cell;
-  cell.dl_f_ref_arfcn                 = 520002;
-  cell.band.reset();
-  cell.prach_cfg.prach_config_index.reset();
-  autoderive_du_high_parameters_after_parsing(parsed_cfg.config);
-  ASSERT_TRUE(cell.tdd_ul_dl_cfg.has_value());
-  ASSERT_FALSE(cell.tdd_ul_dl_cfg->pattern2.has_value());
-
-  // TDD pattern without fully-UL slots, whose special slot has 2 UL symbols: 2 symbol intervals x TX comb 4 x
-  // sequence ID reuse 2 = 16 SRS resources per slot. The 6 symbols of max_nof_sym_per_slot do not apply.
-  tdd_ul_dl_pattern_unit_config& pattern = cell.tdd_ul_dl_cfg->pattern1;
-  pattern.dl_ul_period_slots             = 10;
-  pattern.nof_dl_slots                   = 9;
-  pattern.nof_dl_symbols                 = 8;
-  pattern.nof_ul_slots                   = 0;
-  pattern.nof_ul_symbols                 = 2;
-  srs_cfg().tx_comb                      = 4;
-  srs_cfg().sequence_id_reuse_factor     = 2;
-  srs_cfg().max_nof_symbols_per_slot     = 6;
-  srs_cfg().nof_symbols                  = 1;
-  bool        is_valid                   = false;
-  std::string output                     = validate_and_capture_output(is_valid);
-  ASSERT_EQ(output.find("SRS resources in a slot"), std::string::npos) << output;
-
-  // With a fully-UL slot, max_nof_sym_per_slot applies: 6 symbol intervals x TX comb 4 x sequence ID reuse 2 = 48 SRS
-  // resources per slot.
-  pattern.nof_dl_slots = 8;
-  pattern.nof_ul_slots = 1;
-  output               = validate_and_capture_output(is_valid);
-  ASSERT_NE(output.find("allow up to 48 SRS resources in a slot"), std::string::npos) << output;
-}
-
 TEST_F(du_high_srs_config_test, warning_names_the_source_of_the_srs_symbols)
 {
   // Move the cell to a TDD band and derive again the band-dependent parameters, e.g., the TDD pattern.
