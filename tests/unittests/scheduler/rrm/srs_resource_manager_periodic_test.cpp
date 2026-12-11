@@ -694,6 +694,8 @@ struct srs_offset_cap_params {
   // If set, it's a TDD cell and the parameters indicates the number of UL symbols in the flexible slot.
   std::optional<unsigned> nof_ul_symbols_p1;
   unsigned                sequence_id_reuse_factor;
+  // Number of slot offsets of the SRS period that map to fully- or partially-UL slots.
+  unsigned nof_ul_offsets;
 };
 
 std::ostream& operator<<(std::ostream& out, const srs_offset_cap_params& params)
@@ -761,23 +763,29 @@ TEST_P(srs_resource_manager_periodic_offset_cap_tester, no_offset_hosts_more_srs
     ++nof_res_per_offset[srs_res.periodicity_and_offset->offset];
   }
 
+  // Every UL offset offers more SRS resources than the cap, so the cell serves the cap on each UL offset.
+  ASSERT_EQ(nof_free_res, GetParam().nof_ul_offsets * MAX_UE_SRS_PDUS_PER_SLOT);
   // The number of UEs the cell can serve matches what the resource manager advertised.
   ASSERT_EQ(ues.size(), nof_free_res);
   // Every offset that hosts SRS resources is filled up to, and not beyond, the SRS PDUs of a slot for the cell's UEs.
+  unsigned nof_used_offsets = 0;
   for (unsigned offset = 0; offset != nof_res_per_offset.size(); ++offset) {
     if (nof_res_per_offset[offset] != 0) {
       ASSERT_EQ(nof_res_per_offset[offset], MAX_UE_SRS_PDUS_PER_SLOT) << fmt::format("offset={}", offset);
+      ++nof_used_offsets;
     }
   }
+  ASSERT_EQ(nof_used_offsets, GetParam().nof_ul_offsets);
 }
 
 INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_offset_cap,
                          srs_resource_manager_periodic_offset_cap_tester,
-                         ::testing::Values(srs_offset_cap_params{std::nullopt, 10U},
-                                           srs_offset_cap_params{std::nullopt, 30U},
-                                           srs_offset_cap_params{0U, 10U},
-                                           srs_offset_cap_params{4U, 10U},
-                                           srs_offset_cap_params{4U, 30U}),
+                         // The TDD pattern has 2 fully-UL slots, and a partially-UL slot if it has UL symbols.
+                         ::testing::Values(srs_offset_cap_params{std::nullopt, 10U, 10U},
+                                           srs_offset_cap_params{std::nullopt, 30U, 10U},
+                                           srs_offset_cap_params{0U, 10U, 2U},
+                                           srs_offset_cap_params{4U, 10U, 3U},
+                                           srs_offset_cap_params{4U, 30U, 3U}),
                          [](const testing::TestParamInfo<srs_offset_cap_params>& params_item) {
                            return fmt::format("{}", params_item.param);
                          });
