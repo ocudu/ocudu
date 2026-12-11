@@ -93,11 +93,7 @@ private:
   /// Number of SRS indications that a cell can pass to the ctrl execution context before they are handled.
   static constexpr size_t MAX_PENDING_REPORTS_PER_CELL = 4;
 
-  /// \brief Number of reserved RNTIs that a cell uses for positioning measurements of UEs that are not connected to it.
-  ///
-  /// Each of these measurements adds one SRS PDU to the slots of its SRS resource, and the scheduler keeps
-  /// MAX_SRS_POS_PDUS_PER_SLOT SRS PDUs per slot for them. Limiting the reserved RNTIs limits the measurements that run
-  /// at the same time.
+  /// Number of reserved RNTIs that a cell uses for positioning measurements of UEs that are not connected to it.
   static constexpr size_t NOF_DUMMY_RNTIS = MAX_SRS_POS_PDUS_PER_SLOT;
   static_assert(NOF_DUMMY_RNTIS <=
                     static_cast<size_t>(rnti_t::MAX_RESERVED_RNTI) - static_cast<size_t>(rnti_t::MIN_RESERVED_RNTI) + 1,

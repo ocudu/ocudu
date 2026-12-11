@@ -691,7 +691,7 @@ INSTANTIATE_TEST_SUITE_P(test_srs_res_mng_for_different_ul_symbols,
 namespace {
 
 struct srs_offset_cap_params {
-  // If set, it's a TDD cell and the parameters indicates the number of UL symbols in the flexible slot.
+  // Number of UL symbols of the special slot of a TDD cell. Unset for an FDD cell.
   std::optional<unsigned> nof_ul_symbols_p1;
   unsigned                sequence_id_reuse_factor;
   // Number of slot offsets of the SRS period that map to fully- or partially-UL slots.

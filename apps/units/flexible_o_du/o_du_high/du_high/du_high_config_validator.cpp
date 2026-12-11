@@ -1210,8 +1210,8 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
   }
 
   if (config.srs_type_enabled == "periodic") {
-    // A fully-UL slot hosts SRS resources in its last max_nof_sym_per_slot symbols; a special slot in its UL symbols,
-    // up to the last 6 symbols of the slot (TS 38.211, Section 6.4.1.4.1).
+    // A fully-UL slot hosts SRS resources in its last max_nof_sym_per_slot symbols. A special slot hosts them in its UL
+    // symbols, up to the last 6 symbols of the slot, as per TS 38.211, Section 6.4.1.4.1.
     static constexpr unsigned max_srs_symbols_per_slot = 6;
     const unsigned            full_ul_slot_srs_symbols = config.max_nof_symbols_per_slot;
     unsigned                  special_slot_srs_symbols = 0;

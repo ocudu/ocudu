@@ -60,8 +60,7 @@ public:
 
   /// \brief  Handles a new positioning measurement request for a specific cell.
   ///
-  /// A request that the scheduler cannot serve, e.g., because the UE has no SRS configuration, is discarded with a log
-  /// and no answer: the caller ends it with its timeout.
+  /// Discards, with a log and no answer, a request that the scheduler cannot serve.
   /// \param req Request containing the SRS resources to measure.
   virtual void handle_positioning_measurement_request(const positioning_measurement_request::cell_info& req) = 0;
 

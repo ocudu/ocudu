@@ -397,8 +397,8 @@ protected:
   }
 };
 
-/// Verifies that the SRS scheduler discards the periodic SRS resources that exceed the SRS PDUs of a slot, instead of
-/// writing past the end of the per-slot list, and keeps scheduling the resources registered first.
+/// Verifies that the SRS scheduler discards the periodic SRS resources that exceed the SRS PDUs of a slot, and keeps
+/// scheduling the resources registered first.
 TEST_F(srs_scheduler_full_slot_test, srs_resources_beyond_slot_capacity_are_discarded)
 {
   sched_log_spy.reset_counters();

@@ -295,14 +295,14 @@ void srs_scheduler_impl::handle_positioning_measurement_request(
          res_it != res_end;
          ++res_it) {
       if (not res_it->periodicity_and_offset.has_value()) {
-        // Only periodic SRSs are handled at the moment in this scheduler.
+        // The scheduler handles only periodic SRS.
         continue;
       }
       if (not add_resource(cell_req.pos_rnti,
                            res_it->periodicity_and_offset.value().period,
                            res_it->periodicity_and_offset.value().offset,
                            res_it->id.ue_res_id)) {
-        // Remove the resources of this request that were already added, so that the request leaves no trace.
+        // Remove the resources of this request that are already in the slot wheel, so that the request leaves no trace.
         for (auto added_it = cell_req.srs_to_measure.srs_res_list.begin(); added_it != res_it; ++added_it) {
           if (added_it->periodicity_and_offset.has_value()) {
             rem_resource(cell_req.pos_rnti,
@@ -346,7 +346,7 @@ void srs_scheduler_impl::handle_positioning_measurement_stop(rnti_t pos_rnti)
     // Case of positioning for a neighbor cell UE.
     for (const auto& srs_res : it->srs_to_measure.srs_res_list) {
       if (not srs_res.periodicity_and_offset.has_value()) {
-        // Only the periodic SRS resources were added to the slot wheel.
+        // The slot wheel holds only the periodic SRS resources.
         continue;
       }
       rem_resource(it->pos_rnti,
@@ -597,7 +597,7 @@ void srs_scheduler_impl::rem_resource(rnti_t                 crnti,
   }
 
   if (nof_slots_miss == nof_slots) {
-    // The resource was never added, e.g. because add_resource() discarded it.
+    // The slot wheel does not hold the resource, e.g., because add_resource() rejects a resource that does not fit.
     logger.warning("rnti={}: No SRS resource id={} with period={} and offset={} found in the SRS slot wheel during "
                    "removal",
                    crnti,
