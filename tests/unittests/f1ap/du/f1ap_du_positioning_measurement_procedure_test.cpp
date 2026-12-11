@@ -352,3 +352,22 @@ TEST_F(f1ap_du_positioning_measurement_procedure_test, when_the_du_disconnects_t
   this->f1ap_du_cfg_handler.release_measurements();
   ASSERT_FALSE(this->f1c_gw.pop_tx_pdu().has_value()) << "A dropped measurement sent a message to the CU-CP";
 }
+
+TEST_F(f1ap_du_positioning_measurement_procedure_test,
+       when_multiple_srs_carriers_are_received_then_failure_is_sent_to_cu)
+{
+  f1ap_message req =
+      test_helpers::generate_positioning_measurement_request({trp_id_t::min}, lmf_meas_id_t::min, ran_meas_id_t::min);
+
+  auto& carriers = req.pdu.init_msg().value.positioning_meas_request()->srs_cfg.srs_carrier_list;
+  carriers.push_back(carriers[0]);
+  carriers[1].active_ul_bwp.srs_cfg.srs_res_set_list[0].res_set_type.set_choice_ext();
+
+  this->f1ap->handle_message(req);
+
+  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_positioning_meas_request.has_value());
+
+  auto tx_msg = this->f1c_gw.pop_tx_pdu();
+  ASSERT_TRUE(tx_msg.has_value());
+  ASSERT_TRUE(test_helpers::is_valid_f1ap_positioning_measurement_failure(tx_msg.value()));
+}

@@ -141,11 +141,11 @@ bool f1ap_du_positioning_measurement_procedure::validate_request() const
   // TODO: Review this assumption once the F1AP we defined which elements of Positioning measurement request are
   //       mandatory.
   const bool srs_not_configured =
-      msg->srs_cfg.srs_carrier_list.size() == 0U or
+      msg->srs_cfg.srs_carrier_list.size() != 1U or
       msg->srs_cfg.srs_carrier_list[0U].active_ul_bwp.srs_cfg.srs_res_set_list.size() != 1U or
       msg->srs_cfg.srs_carrier_list[0U].active_ul_bwp.srs_cfg.srs_res_list.size() != 1U;
   if (srs_not_configured) {
-    logger.warning("SRS Configuration missing, or configured but with several SRS resources or sets");
+    logger.warning("SRS Configuration missing, or configured with several SRS carriers, resources or sets");
     return false;
   }
 
