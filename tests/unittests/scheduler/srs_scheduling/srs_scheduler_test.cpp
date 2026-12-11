@@ -457,8 +457,10 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_2_srs_resource
 TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_srs_resources_in_different_slots_is_scheduled)
 {
   // Offset 0 with period 10, and offset 5 with period 20, never share a slot.
-  srs_config srs_cfg = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
-  srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(srs_periodicity::sl20, 5).srs_res_list.front());
+  constexpr auto     second_period = srs_periodicity::sl20;
+  constexpr uint16_t second_offset = 5;
+  srs_config         srs_cfg       = make_neighbor_ue_srs_cfg(PERIOD, SRS_OFFSET);
+  srs_cfg.srs_res_list.push_back(make_neighbor_ue_srs_cfg(second_period, second_offset).srs_res_list.front());
   srs_cfg.srs_res_list.back().id.ue_res_id = static_cast<srs_config::srs_res_id>(1);
 
   constexpr rnti_t pos_rnti = rnti_t::MIN_RESERVED_RNTI;
@@ -468,15 +470,24 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_with_srs_resources_
   ASSERT_EQ(sched_log_spy.get_error_counter(), 0U);
   ASSERT_EQ(sched_log_spy.get_warning_counter(), 0U);
 
-  unsigned nof_pos_pdus = 0;
+  // Each resource is scheduled in its own slots, and in no other slot.
+  const unsigned period_slots        = static_cast<unsigned>(PERIOD);
+  const unsigned second_period_slots = static_cast<unsigned>(second_period);
+  bool           observed_first      = false;
+  bool           observed_second     = false;
   for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
     srs_sched.run_slot(res_grid);
-    const unsigned nof_slot_pos_pdus = nof_srs_pdus(pos_rnti);
-    ASSERT_LE(nof_slot_pos_pdus, 1U);
-    nof_pos_pdus += nof_slot_pos_pdus;
+    if (sl_cnt >= SCHEDULER_MAX_K2) {
+      const bool first_slot  = current_sl_tx.count() % period_slots == SRS_OFFSET;
+      const bool second_slot = current_sl_tx.count() % second_period_slots == second_offset;
+      ASSERT_EQ(nof_srs_pdus(pos_rnti), first_slot or second_slot ? 1U : 0U) << fmt::format("slot={}", current_sl_tx);
+      observed_first |= first_slot;
+      observed_second |= second_slot;
+    }
     slot_indication(++current_sl_tx);
   }
-  ASSERT_GT(nof_pos_pdus, 0U);
+  ASSERT_TRUE(observed_first);
+  ASSERT_TRUE(observed_second);
 }
 
 /// Verifies that a positioning measurement for a UE of another cell with periodic and non-periodic SRS resources
