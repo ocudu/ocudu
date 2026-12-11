@@ -19,14 +19,12 @@
 #include "ocudu/ran/pucch/pucch_mapping.h"
 #include "ocudu/ran/pusch/pusch_constants.h"
 #include "ocudu/ran/rb_id.h"
-#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/ran/ssb/ssb_mapping.h"
 #include "ocudu/ran/transform_precoding/transform_precoding_helpers.h"
 #include "ocudu/rlc/rlc_config.h"
 #include "ocudu/scheduler/config/srs_builder_params.h"
 #include "ocudu/scheduler/rrm/ue_capability_summary.h"
 #include "ocudu/scheduler/sched_consts.h"
-#include "ocudu/scheduler/scheduler_positioning_handler.h"
 #include "ocudu/support/math/math_utils.h"
 #include <algorithm>
 #include <cmath>
@@ -1230,9 +1228,7 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
         get_srs_nof_res_per_symbol_interval(static_cast<tx_comb_size>(config.tx_comb),
                                             static_cast<nof_cyclic_shifts>(config.cyclic_shift_reuse_factor),
                                             config.sequence_id_reuse_factor);
-    // The SRS PDUs of a slot that the cell's UEs can use; the rest is kept for positioning UEs of other cells.
-    static constexpr unsigned max_nof_ue_srs_pdus_per_slot = MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT;
-    if (max_nof_srs_res_per_slot > max_nof_ue_srs_pdus_per_slot) {
+    if (max_nof_srs_res_per_slot > MAX_UE_SRS_PDUS_PER_SLOT) {
       // Name the parameter that sets the number of SRS symbols, as lowering another one does not change the count.
       const char* srs_symbols_source = "srs.max_nof_sym_per_slot";
       if (special_slot_srs_symbols > full_ul_slot_srs_symbols) {
@@ -1251,7 +1247,7 @@ static bool validate_srs_cell_unit_config(const du_high_unit_srs_config&        
                  max_nof_srs_res_per_slot,
                  max_nof_srs_symbols,
                  srs_symbols_source,
-                 max_nof_ue_srs_pdus_per_slot);
+                 MAX_UE_SRS_PDUS_PER_SLOT);
     }
   }
 

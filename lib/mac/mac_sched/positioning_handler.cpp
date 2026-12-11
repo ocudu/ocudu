@@ -12,6 +12,7 @@
 #include "ocudu/adt/static_vector.h"
 #include "ocudu/mac/mac_positioning_measurement_handler.h"
 #include "ocudu/ocudulog/ocudulog.h"
+#include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/scheduler/scheduler_positioning_handler.h"
 #include "ocudu/support/async/async_no_op_task.h"
 #include "ocudu/support/async/protocol_transaction_manager.h"
@@ -29,8 +30,8 @@ namespace {
 ///
 /// After a measurement stops, the SRS PDUs of its RNTI stay in the scheduler grid for up to the maximum UL slot
 /// allocation delay, and the PHY reports them up to 80 slots later. A new measurement with the same RNTI would flag
-/// these PDUs or receive their reports, so the value covers both delays at 15 kHz, about 112 slots. With 14 reserved
-/// RNTIs per cell, a cell starts at most 14 measurements of neighbor UEs every 128 ms.
+/// these PDUs or receive their reports, so the value covers both delays at 15 kHz, about 112 slots. A cell has
+/// MAX_SRS_POS_PDUS_PER_SLOT reserved RNTIs, so it starts at most that many measurements of neighbor UEs every 128 ms.
 /// TODO: Cover the larger UL slot allocation delay of NTN cells.
 constexpr std::chrono::milliseconds POS_RNTI_QUARANTINE{128};
 

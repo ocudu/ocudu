@@ -122,7 +122,7 @@ void srs_resource_manager_periodic::add_cell(du_cell_index_t cell_idx, const ran
     // allocation policy prefers.
     unsigned nof_offset_res = 0;
     for (auto& res : cell_ctx.cell_srs_res_list) {
-      if (nof_offset_res == max_nof_res_per_offset) {
+      if (nof_offset_res == MAX_UE_SRS_PDUS_PER_SLOT) {
         break;
       }
 

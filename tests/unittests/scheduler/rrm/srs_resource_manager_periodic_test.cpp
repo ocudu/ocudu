@@ -352,7 +352,7 @@ TEST_P(srs_resource_manager_periodic_tester, ue_are_assigned_orthogonal_srs_reso
         std::count_if(used_srs_resources.begin(), used_srs_resources.end(), [&res](const srs_res_params& other) {
           return other.offset == res.offset;
         });
-    ASSERT_LE(static_cast<unsigned>(nof_offset_res), srs_resource_manager_periodic::max_nof_res_per_offset);
+    ASSERT_LE(static_cast<unsigned>(nof_offset_res), MAX_UE_SRS_PDUS_PER_SLOT);
   }
 
   // Erase a random UE and attempt.
@@ -544,10 +544,10 @@ protected:
   std::vector<res_per_slot_tracker> srs_res_tracker;
 
   // Number of SRS resources that the symbol interval of index \c interval_idx can host. The SRS resource manager fills
-  // the symbol intervals of an offset from the end of the slot, up to max_nof_res_per_offset resources per offset.
+  // the symbol intervals of an offset from the end of the slot, up to MAX_UE_SRS_PDUS_PER_SLOT resources per offset.
   unsigned interval_capacity(unsigned interval_idx) const
   {
-    constexpr unsigned max_res_per_offset         = srs_resource_manager_periodic::max_nof_res_per_offset;
+    constexpr unsigned max_res_per_offset         = MAX_UE_SRS_PDUS_PER_SLOT;
     const unsigned     nof_res_in_lower_intervals = interval_idx * nof_srs_res_per_symb_interval;
     if (nof_res_in_lower_intervals >= max_res_per_offset) {
       return 0;
@@ -766,8 +766,7 @@ TEST_P(srs_resource_manager_periodic_offset_cap_tester, no_offset_hosts_more_srs
   // Every offset that hosts SRS resources is filled up to, and not beyond, the SRS PDUs of a slot for the cell's UEs.
   for (unsigned offset = 0; offset != nof_res_per_offset.size(); ++offset) {
     if (nof_res_per_offset[offset] != 0) {
-      ASSERT_EQ(nof_res_per_offset[offset], srs_resource_manager_periodic::max_nof_res_per_offset)
-          << fmt::format("offset={}", offset);
+      ASSERT_EQ(nof_res_per_offset[offset], MAX_UE_SRS_PDUS_PER_SLOT) << fmt::format("offset={}", offset);
     }
   }
 }

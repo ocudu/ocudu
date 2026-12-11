@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/support/units.h"
 #include <chrono>
 #include <cstddef>
@@ -58,5 +59,16 @@ constexpr unsigned MAX_NOF_PDSCH_TD_RESOURCE_ALLOCATIONS = 16;
 
 /// Number of values a RAN slice ID can take.
 constexpr std::size_t MAX_NOF_RAN_SLICE_IDS = 256;
+
+/// \brief [Implementation-defined] Maximum number of periodic SRS PDUs per slot for the positioning measurements of UEs
+/// that are not served by the cell.
+///
+/// These PDUs are part of the cell's \c MAX_SRS_PDUS_PER_SLOT; the SRS of the UEs that the cell serves use the rest.
+/// Each of these measurements takes one reserved RNTI and measures one SRS resource, so a cell limits them by running
+/// at most this number of them at the same time.
+constexpr unsigned MAX_SRS_POS_PDUS_PER_SLOT = 8;
+
+/// [Implementation-defined] Maximum number of periodic SRS PDUs per slot for the UEs that the cell serves.
+constexpr unsigned MAX_UE_SRS_PDUS_PER_SLOT = MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT;
 
 } // namespace ocudu

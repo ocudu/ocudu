@@ -546,10 +546,9 @@ bool srs_scheduler_impl::add_resource(rnti_t                 crnti,
     }
     if (slot_wheel.full()) {
       // Not expected: the cell's UEs all use the cell's SRS period, so a slot holds the resources of a single offset,
-      // which the SRS resource manager caps at MAX_SRS_PDUS_PER_SLOT - MAX_SRS_POS_PDUS_PER_SLOT. Positioning
-      // measurements of UEs of other cells add at most MAX_SRS_POS_PDUS_PER_SLOT, as the MAC has that many reserved
-      // RNTIs per cell and each request has at most one periodic SRS resource per slot. If this happens, one of these
-      // limits is broken.
+      // which the SRS resource manager caps at MAX_UE_SRS_PDUS_PER_SLOT. Positioning measurements of UEs of other
+      // cells add at most MAX_SRS_POS_PDUS_PER_SLOT, as the MAC has that many reserved RNTIs per cell and each request
+      // has at most one periodic SRS resource per slot. If this happens, one of these limits is broken.
       logger.error("rnti={}: SRS resource id={} with period={} and offset={} discarded. Cause: The SRS slot wheel is "
                    "full at slot index {}",
                    crnti,

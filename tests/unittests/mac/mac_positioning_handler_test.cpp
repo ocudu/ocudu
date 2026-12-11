@@ -10,6 +10,7 @@
 #include "ocudu/adt/span.h"
 #include "ocudu/mac/mac_positioning_measurement_handler.h"
 #include "ocudu/ocudulog/ocudulog.h"
+#include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/scheduler/scheduler_positioning_handler.h"
 #include "ocudu/support/async/async_test_utils.h"
 #include "ocudu/support/executors/manual_task_worker.h"
