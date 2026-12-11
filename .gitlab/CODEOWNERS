@@ -5,27 +5,28 @@
 # One section per area; a section's owners on its header apply to its paths.
 # A file matched in several sections needs approval from each of them.
 # Files matched by no section need no code owner approval.
+# @ocudu/teams/fast-track owns every section, for security and urgent fixes.
 
 # See https://docs.gitlab.com/user/project/codeowners/
 # Forks: replace these upstream users with your own, see .gitlab/README.md.
 
-[General][1] @ismael.gomez1 @andrepuschmann
+[General][1] @ismael.gomez1 @andrepuschmann @ocudu/teams/fast-track
 /README.md
 
-[CI][1] @asaezper @Falkenber9
+[CI][1] @asaezper @Falkenber9 @ocudu/teams/fast-track
 /.gitlab-ci.yml
 /.github/
 /.gitlab/
 !/.gitlab/ci/static/check_dependencies/
 .coderabbit.yaml
 
-[Check dependencies][1] @faluco @AleaLC @jc.gonzalez1
+[Check dependencies][1] @faluco @AleaLC @jc.gonzalez1 @ocudu/teams/fast-track
 /.gitlab/ci/static/check_dependencies/
 
-[Deploy][1] @asaezper @ninjab3s
+[Deploy][1] @asaezper @ninjab3s @ocudu/teams/fast-track
 /docker/
 
-[Shared][1] @faluco @frankist @xarteaga @palvarez @carlo-glab @jonathan-srs @AleaLC
+[Shared][1] @faluco @frankist @xarteaga @palvarez @carlo-glab @jonathan-srs @AleaLC @ocudu/teams/fast-track
 /lib/asn1/
 /include/ocudu/asn1/
 /tests/*/asn1/
@@ -50,18 +51,18 @@
 /tests/*/ran/
 /CMakeLists.txt
 
-[Fronthaul][1] @faluco @AleaLC @sauka @jc.gonzalez1
+[Fronthaul][1] @faluco @AleaLC @sauka @jc.gonzalez1 @ocudu/teams/fast-track
 /lib/ofh/
 /include/ocudu/ofh/
 /tests/*/ofh/
 /lib/ru/ofh/
 /include/ocudu/ru/ofh/
 
-[RU][1] @faluco @AleaLC
+[RU][1] @faluco @AleaLC @ocudu/teams/fast-track
 /lib/ru/
 /include/ocudu/ru/
 
-[PHY][1] @xarteaga @dvdgrgrtt @ddries @joaquim_broquetas
+[PHY][1] @xarteaga @dvdgrgrtt @ddries @joaquim_broquetas @ocudu/teams/fast-track
 /lib/phy/
 /include/ocudu/phy/
 /tests/*/phy/
@@ -69,27 +70,27 @@
 /include/ocudu/ocuduvec/
 /tests/*/ocuduvec/
 
-[HAL][1] @xarteaga @ofontbach
+[HAL][1] @xarteaga @ofontbach @ocudu/teams/fast-track
 /lib/hal/
 /include/ocudu/hal/
 
-[RF][1] @xarteaga @joaquim_broquetas @faluco
+[RF][1] @xarteaga @joaquim_broquetas @faluco @ocudu/teams/fast-track
 /lib/radio/
 /include/ocudu/radio/
 /tests/*/radio/
 /lib/ru/dummy/
 /lib/ru/sdr/
 
-[CUDA][1] @theandre @oshtim @pennybacker
+[CUDA][1] @theandre @oshtim @pennybacker @ocudu/teams/fast-track
 /lib/cuda/
 /include/ocudu/cuda/
 /tests/*/cuda/
 
-[DU-low][1] @faluco @AleaLC @jc.gonzalez1
+[DU-low][1] @faluco @AleaLC @jc.gonzalez1 @ocudu/teams/fast-track
 /lib/du/du_low/
 /include/ocudu/du/du_low/
 
-[FAPI][1] @faluco @AleaLC @sauka @jc.gonzalez1
+[FAPI][1] @faluco @AleaLC @sauka @jc.gonzalez1 @ocudu/teams/fast-track
 /include/ocudu/fapi/
 /include/ocudu/fapi_adaptor/
 /lib/fapi_adaptor/
@@ -97,7 +98,7 @@
 /tests/unittests/fapi_adaptor/
 
 
-[DU-high][1] @frankist @jonathan-srs @carlo-glab
+[DU-high][1] @frankist @jonathan-srs @carlo-glab @ocudu/teams/fast-track
 /lib/scheduler/
 /include/ocudu/scheduler/
 /tests/*/scheduler/
@@ -117,13 +118,13 @@
 !/include/ocudu/f1ap/cu_cp/
 !/tests/unittests/f1ap/cu_cp/
 
-[NTN][1] @yagoda1 @piotr.gawlowicz
+[NTN][1] @yagoda1 @piotr.gawlowicz @ocudu/teams/fast-track
 /lib/ntn/
 /include/ocudu/ntn/
 /tests/*/ntn/
 /tests/integrationtests/du_high/ntn/
 
-[CU-UP][1] @palvarez @Falkenber9 @fabian.eckermann
+[CU-UP][1] @palvarez @Falkenber9 @fabian.eckermann @ocudu/teams/fast-track
 /lib/cu_up/
 /include/ocudu/cu_up/
 /tests/*/cu_up/
@@ -149,7 +150,7 @@
 /include/ocudu/rlc/
 /tests/*/rlc/
 
-[CU-CP][1] @palvarez @Falkenber9 @fabian.eckermann
+[CU-CP][1] @palvarez @Falkenber9 @fabian.eckermann @ocudu/teams/fast-track
 /lib/cu_cp/
 /include/ocudu/cu_cp/
 /tests/*/cu_cp/
@@ -176,11 +177,11 @@
 !/include/ocudu/f1ap/du/
 !/tests/unittests/f1ap/du/
 
-[E2][1] @yagoda1 @piotr.gawlowicz
+[E2][1] @yagoda1 @piotr.gawlowicz @ocudu/teams/fast-track
 /lib/e2/
 /include/ocudu/e2/
 /tests/*/e2/
 /tests/integrationtests/e2ap/
 
-[CODEOWNERS file][1] @ismael.gomez1 @andrepuschmann @frankist @xarteaga @palvarez @faluco @asaezper
+[CODEOWNERS file][1] @ismael.gomez1 @andrepuschmann @frankist @xarteaga @palvarez @faluco @asaezper @ocudu/teams/fast-track
 /.gitlab/CODEOWNERS

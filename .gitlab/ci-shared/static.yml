@@ -181,3 +181,29 @@ dco:
   extends: .dco
   rules:
     - if: $ON_MR_FORK
+
+codeowners-fast-track:
+  extends: .static
+  stage: ci
+  variables:
+    FAST_TRACK_GROUP: "@ocudu/teams/fast-track"
+  rules:
+    - if: $ON_MR && $CI_PROJECT_ROOT_NAMESPACE == "ocudu"
+      changes:
+        paths:
+          - .gitlab/CODEOWNERS
+  script:
+    - |
+      codeowners=.gitlab/CODEOWNERS
+      if [ ! -e "${codeowners}" ]; then
+        echo "No ${codeowners}, nothing to check."
+        exit 0
+      fi
+      # Any line naming owners (section header or path) must include the group.
+      missing=$(grep -nE '^[[:space:]]*[^#[:space:]].*@' "${codeowners}" |
+        grep -vE "[[:space:]]${FAST_TRACK_GROUP}([[:space:]]|$)" || true)
+      if [ -n "${missing}" ]; then
+        echo "${missing}"
+        printf '\033[31mERROR: %s\033[0m\n' "Every ${codeowners} line naming owners must list ${FAST_TRACK_GROUP}"
+        exit 1
+      fi
