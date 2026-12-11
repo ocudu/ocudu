@@ -558,7 +558,8 @@ TEST_F(srs_scheduler_full_slot_test, neighbor_ue_positioning_on_full_slots_is_di
 }
 
 /// Verifies that an SRS resource whose slots are full only in some periods is added to none of its slots. A neighbor UE
-/// with twice the period of the cell's UEs fills every other SRS slot of the offset.
+/// with twice the period of the cell's UEs fills every other SRS slot of the offset, starting from the second one, so
+/// that the first slot of the resource is free and the second is full.
 TEST_F(srs_scheduler_full_slot_test, srs_resource_is_not_added_to_its_free_slots_when_others_are_full)
 {
   constexpr unsigned nof_cell_ues = MAX_SRS_PDUS_PER_SLOT - 1;
@@ -566,13 +567,14 @@ TEST_F(srs_scheduler_full_slot_test, srs_resource_is_not_added_to_its_free_slots
     add_ue(PERIOD, to_du_ue_index(i), ue_rnti(i), SRS_OFFSET);
   }
 
-  // The neighbor UE fills the slots of the offset in even SRS periods.
-  constexpr rnti_t pos_rnti   = rnti_t::MIN_RESERVED_RNTI;
-  constexpr auto   pos_period = srs_periodicity::sl20;
+  // The neighbor UE fills the slots of the offset in odd SRS periods.
+  constexpr rnti_t   pos_rnti   = rnti_t::MIN_RESERVED_RNTI;
+  constexpr auto     pos_period = srs_periodicity::sl20;
+  constexpr uint16_t pos_offset = SRS_OFFSET + static_cast<uint16_t>(PERIOD);
   srs_sched.handle_positioning_measurement_request(make_positioning_cell_request(
-      pos_rnti, std::nullopt, to_du_cell_index(0), make_neighbor_ue_srs_cfg(pos_period, SRS_OFFSET)));
+      pos_rnti, std::nullopt, to_du_cell_index(0), make_neighbor_ue_srs_cfg(pos_period, pos_offset)));
 
-  // This UE fits in the slots of odd SRS periods only, so it gets no SRS.
+  // This UE fits in the slots of even SRS periods only, so it gets no SRS.
   const rnti_t last_ue_rnti = ue_rnti(nof_cell_ues);
   sched_log_spy.reset_counters();
   add_ue(PERIOD, to_du_ue_index(nof_cell_ues), last_ue_rnti, SRS_OFFSET);
@@ -580,25 +582,25 @@ TEST_F(srs_scheduler_full_slot_test, srs_resource_is_not_added_to_its_free_slots
 
   const unsigned period_slots     = static_cast<unsigned>(PERIOD);
   const unsigned pos_period_slots = static_cast<unsigned>(pos_period);
-  bool           observed_odd     = false;
-  bool           observed_even    = false;
+  bool           observed_full    = false;
+  bool           observed_free    = false;
   for (unsigned sl_cnt = 0; sl_cnt != res_grid.ring_size() * 2; ++sl_cnt) {
     srs_sched.run_slot(res_grid);
     if (sl_cnt >= SCHEDULER_MAX_K2 and current_sl_tx.count() % period_slots == SRS_OFFSET) {
       ASSERT_EQ(nof_srs_pdus(last_ue_rnti), 0U) << "the SRS resource was added to some of its slots only";
-      if (current_sl_tx.count() % pos_period_slots == SRS_OFFSET) {
+      if (current_sl_tx.count() % pos_period_slots == pos_offset) {
         ASSERT_EQ(nof_srs_pdus(pos_rnti), 1U);
         ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), MAX_SRS_PDUS_PER_SLOT);
-        observed_even = true;
+        observed_full = true;
       } else {
         ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), nof_cell_ues);
-        observed_odd = true;
+        observed_free = true;
       }
     }
     slot_indication(++current_sl_tx);
   }
-  ASSERT_TRUE(observed_even);
-  ASSERT_TRUE(observed_odd);
+  ASSERT_TRUE(observed_full);
+  ASSERT_TRUE(observed_free);
 
   // Removing the UE whose SRS was discarded leaves the other SRS resources in place, and reports the missing resource
   // once.
@@ -609,8 +611,8 @@ TEST_F(srs_scheduler_full_slot_test, srs_resource_is_not_added_to_its_free_slots
   for (unsigned sl_cnt = 0; sl_cnt != pos_period_slots * 2; ++sl_cnt) {
     srs_sched.run_slot(res_grid);
     if (current_sl_tx.count() % period_slots == SRS_OFFSET) {
-      const bool even_period = current_sl_tx.count() % pos_period_slots == SRS_OFFSET;
-      ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), nof_cell_ues + (even_period ? 1U : 0U));
+      const bool pos_slot = current_sl_tx.count() % pos_period_slots == pos_offset;
+      ASSERT_EQ(res_grid[0].result_reader().ul().srss().size(), nof_cell_ues + (pos_slot ? 1U : 0U));
     }
     slot_indication(++current_sl_tx);
   }
