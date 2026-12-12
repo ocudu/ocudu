@@ -461,3 +461,49 @@ TEST_F(asn1_cause_conversion_test,
     EXPECT_EQ(ngap_to_e1ap_cause(cause), e1ap_cause_t{e1ap_cause_radio_network_t::unspecified}) << value;
   }
 }
+
+TEST_F(asn1_cause_conversion_test, when_ngap_radio_network_cause_is_converted_then_unmapped_values_are_unspecified)
+{
+  using radio_network = asn1::ngap::cause_radio_network_opts;
+
+  asn1::ngap::cause_c input;
+  input.set_radio_network() = radio_network::inconsistent_remote_ue_ngap_id;
+  EXPECT_EQ(ngap_to_f1ap_cause(asn1_to_cause(input)),
+            f1ap_cause_t{f1ap_cause_radio_network_t::amf_initiated_abnormal_release});
+
+  for (auto value : {radio_network::eredcap_ue_not_supported, radio_network::two_rx_xr_ue_not_supported}) {
+    input.set_radio_network() = value;
+    const auto cause          = asn1_to_cause(input);
+    EXPECT_EQ(ngap_to_f1ap_cause(cause), f1ap_cause_t{f1ap_cause_radio_network_t::unspecified}) << value;
+    EXPECT_EQ(ngap_to_e1ap_cause(cause), e1ap_cause_t{e1ap_cause_radio_network_t::unspecified}) << value;
+  }
+}
+
+TEST_F(asn1_cause_conversion_test, when_unmapped_e1ap_radio_network_cause_is_converted_then_ngap_cause_is_unspecified)
+{
+  using radio_network = asn1::e1ap::cause_radio_network_opts;
+
+  asn1::e1ap::cause_c input;
+  for (auto value : {radio_network::scg_activation_deactivation_fail,
+                     radio_network::scg_deactivation_fail_due_to_data_tx,
+                     radio_network::unknown_or_already_allocated_gnb_cu_cp_mbs_e1ap_id,
+                     radio_network::unknown_or_already_allocated_gnb_cu_up_mbs_e1ap_id,
+                     radio_network::unknown_or_inconsistent_pair_of_mbs_e1ap_id,
+                     radio_network::unknown_or_inconsistent_mrb_id}) {
+    input.set_radio_network() = value;
+    const auto cause          = asn1_to_cause(input);
+    EXPECT_EQ(e1ap_to_ngap_cause(cause), ngap_cause_t{ngap_cause_radio_network_t::unspecified}) << value;
+  }
+}
+
+TEST_F(asn1_cause_conversion_test, when_unmapped_f1ap_radio_network_cause_is_converted_then_ngap_cause_is_unspecified)
+{
+  using radio_network = asn1::f1ap::cause_radio_network_opts;
+
+  asn1::f1ap::cause_c input;
+  for (auto value : {radio_network::ltm_cmd_triggered, radio_network::ssb_not_available}) {
+    input.set_radio_network() = value;
+    const auto cause          = asn1_to_cause(input);
+    EXPECT_EQ(f1ap_to_ngap_cause(cause), ngap_cause_t{ngap_cause_radio_network_t::unspecified}) << value;
+  }
+}

@@ -8,46 +8,6 @@
 
 using namespace ocudu;
 
-static constexpr uint8_t e1ap_to_ngap_cause_radio_network[] = {
-    (uint8_t)ngap_cause_radio_network_t::unspecified, // unspecified
-    (uint8_t)ngap_cause_radio_network_t::unspecified, // unknown_or_already_allocated_gnb_cu_cp_ue_e1ap_id
-    (uint8_t)ngap_cause_radio_network_t::unspecified, // unknown_or_already_allocated_gnb_cu_up_ue_e1ap_id
-    (uint8_t)ngap_cause_radio_network_t::unspecified, // unknown_or_inconsistent_pair_of_ue_e1ap_id
-    (uint8_t)ngap_cause_radio_network_t::interaction_with_other_proc, // interaction_with_other_proc
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                 // ppdcp_count_wrap_around
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                 // not_supported_qci_value
-    (uint8_t)ngap_cause_radio_network_t::not_supported_5qi_value,     // not_supported_5qi_value
-    (uint8_t)ngap_cause_radio_network_t::
-        encryption_and_or_integrity_protection_algorithms_not_supported, // encryption_algorithms_not_supported
-    (uint8_t)ngap_cause_radio_network_t::
-        encryption_and_or_integrity_protection_algorithms_not_supported, // integrity_protection_algorithms_not_supported
-    (uint8_t)ngap_cause_radio_network_t::up_integrity_protection_not_possible, // up_integrity_protection_not_possible
-    (uint8_t)ngap_cause_radio_network_t::
-        up_confidentiality_protection_not_possible, // up_confidentiality_protection_not_possible
-    (uint8_t)ngap_cause_radio_network_t::multiple_pdu_session_id_instances, // multiple_pdu_session_id_instances
-    (uint8_t)ngap_cause_radio_network_t::unknown_pdu_session_id,            // unknown_pdu_session_id
-    (uint8_t)ngap_cause_radio_network_t::multiple_qos_flow_id_instances,    // multiple_qos_flow_id_instances
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // unknown_qos_flow_id
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // multiple_drb_id_instances
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // unknown_drb_id
-    (uint8_t)ngap_cause_radio_network_t::invalid_qos_combination,           // invalid_qos_combination
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // proc_cancelled
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // normal_release
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // no_radio_res_available
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // action_desirable_for_radio_reasons
-    (uint8_t)ngap_cause_radio_network_t::res_not_available_for_the_slice,   // res_not_available_for_the_slice
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // pdcp_cfg_not_supported
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // ue_dl_max_ip_data_rate_reason
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // up_integrity_protection_fail
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // release_due_to_pre_emption
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // rsn_not_available_for_the_up
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // npn_not_supported
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // report_characteristic_empty
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // existing_meas_id
-    (uint8_t)ngap_cause_radio_network_t::unspecified,                       // meas_temporarily_not_available
-    (uint8_t)ngap_cause_radio_network_t::unspecified                        // meas_not_supported_for_the_obj
-};
-
 static constexpr uint8_t e1ap_to_ngap_cause_transport[] = {
     (uint8_t)ngap_cause_transport_t::transport_res_unavailable, // transport_res_unavailable
     (uint8_t)ngap_cause_transport_t::unspecified,               // unspecified
@@ -62,10 +22,42 @@ static constexpr uint8_t e1ap_to_ngap_cause_misc[] = {
     (uint8_t)ngap_cause_misc_t::unspecified,                          // unspecified
 };
 
+static ngap_cause_radio_network_t to_ngap(e1ap_cause_radio_network_t cause)
+{
+  using e1ap = e1ap_cause_radio_network_t;
+  using ngap = ngap_cause_radio_network_t;
+
+  switch (cause) {
+    case e1ap::interaction_with_other_proc:
+      return ngap::interaction_with_other_proc;
+    case e1ap::not_supported_5qi_value:
+      return ngap::not_supported_5qi_value;
+    case e1ap::encryption_algorithms_not_supported:
+    case e1ap::integrity_protection_algorithms_not_supported:
+      return ngap::encryption_and_or_integrity_protection_algorithms_not_supported;
+    case e1ap::up_integrity_protection_not_possible:
+      return ngap::up_integrity_protection_not_possible;
+    case e1ap::up_confidentiality_protection_not_possible:
+      return ngap::up_confidentiality_protection_not_possible;
+    case e1ap::multiple_pdu_session_id_instances:
+      return ngap::multiple_pdu_session_id_instances;
+    case e1ap::unknown_pdu_session_id:
+      return ngap::unknown_pdu_session_id;
+    case e1ap::multiple_qos_flow_id_instances:
+      return ngap::multiple_qos_flow_id_instances;
+    case e1ap::invalid_qos_combination:
+      return ngap::invalid_qos_combination;
+    case e1ap::res_not_available_for_the_slice:
+      return ngap::res_not_available_for_the_slice;
+    default:
+      return ngap::unspecified;
+  }
+}
+
 ngap_cause_t ocudu::e1ap_to_ngap_cause(e1ap_cause_t e1ap_cause)
 {
   if (const auto* result = std::get_if<e1ap_cause_radio_network_t>(&e1ap_cause)) {
-    return ngap_cause_radio_network_t(e1ap_to_ngap_cause_radio_network[uint8_t(*result)]);
+    return to_ngap(*result);
   }
   if (const auto* result = std::get_if<e1ap_cause_transport_t>(&e1ap_cause)) {
     return ngap_cause_transport_t(e1ap_to_ngap_cause_transport[uint8_t(*result)]);
