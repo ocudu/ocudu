@@ -82,6 +82,11 @@ static constexpr uint8_t ngap_to_f1ap_cause_misc[] = {
     (uint8_t)cause_misc_t::unspecified, // unspecified
 };
 
+static bool maps_to_normal_release(cause_nas_t cause)
+{
+  return cause == cause_nas_t::normal_release || cause == cause_nas_t::deregister;
+}
+
 f1ap_cause_t ocudu::ngap_to_f1ap_cause(ngap_cause_t ngap_cause)
 {
   if (const auto* result = std::get_if<ngap_cause_radio_network_t>(&ngap_cause)) {
@@ -91,18 +96,10 @@ f1ap_cause_t ocudu::ngap_to_f1ap_cause(ngap_cause_t ngap_cause)
     return f1ap_cause_transport_t(ngap_to_f1ap_cause_transport[uint8_t(*result)]);
   }
   if (const auto* result = std::get_if<cause_nas_t>(&ngap_cause)) {
-    switch (*result) {
-      case cause_nas_t::normal_release:
-        return f1ap_cause_radio_network_t::normal_release;
-      case cause_nas_t::authentication_fail:
-        return f1ap_cause_radio_network_t::unspecified;
-      case cause_nas_t::deregister:
-        return f1ap_cause_radio_network_t::normal_release;
-      case cause_nas_t::unspecified:
-        return f1ap_cause_radio_network_t::unspecified;
-      default:
-        report_fatal_error("Cannot convert cause to F1AP type: {}", ngap_cause);
+    if (maps_to_normal_release(*result)) {
+      return f1ap_cause_radio_network_t::normal_release;
     }
+    return f1ap_cause_radio_network_t::unspecified;
   }
   if (const auto* result = std::get_if<cause_protocol_t>(&ngap_cause)) {
     return *result;
@@ -198,18 +195,10 @@ e1ap_cause_t ocudu::ngap_to_e1ap_cause(ngap_cause_t ngap_cause)
     return e1ap_cause_transport_t(ngap_to_e1ap_cause_transport[uint8_t(*result)]);
   }
   if (const auto* result = std::get_if<cause_nas_t>(&ngap_cause)) {
-    switch (*result) {
-      case cause_nas_t::normal_release:
-        return e1ap_cause_radio_network_t::normal_release;
-      case cause_nas_t::authentication_fail:
-        return e1ap_cause_radio_network_t::unspecified;
-      case cause_nas_t::deregister:
-        return e1ap_cause_radio_network_t::normal_release;
-      case cause_nas_t::unspecified:
-        return e1ap_cause_radio_network_t::unspecified;
-      default:
-        report_fatal_error("Cannot convert cause to E1AP type: {}", ngap_cause);
+    if (maps_to_normal_release(*result)) {
+      return e1ap_cause_radio_network_t::normal_release;
     }
+    return e1ap_cause_radio_network_t::unspecified;
   }
   if (const auto* result = std::get_if<cause_protocol_t>(&ngap_cause)) {
     return *result;

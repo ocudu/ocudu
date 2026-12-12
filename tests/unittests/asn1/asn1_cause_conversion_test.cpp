@@ -436,3 +436,28 @@ TEST_F(asn1_cause_conversion_test, when_common_cause_received_then_conversion_to
   ASSERT_EQ(e1ap_cause.type(), asn1::e1ap::cause_c::types::misc);
   ASSERT_EQ(e1ap_cause.misc().value, asn1::e1ap::cause_misc_opts::unspecified);
 }
+
+TEST_F(asn1_cause_conversion_test,
+       when_ngap_nas_cause_is_converted_then_only_normal_release_and_deregister_map_to_normal_release)
+{
+  using nas = asn1::ngap::cause_nas_opts;
+
+  asn1::ngap::cause_c input;
+  for (auto value : {nas::normal_release, nas::deregister}) {
+    input.set_nas()  = value;
+    const auto cause = asn1_to_cause(input);
+    EXPECT_EQ(ngap_to_f1ap_cause(cause), f1ap_cause_t{f1ap_cause_radio_network_t::normal_release}) << value;
+    EXPECT_EQ(ngap_to_e1ap_cause(cause), e1ap_cause_t{e1ap_cause_radio_network_t::normal_release}) << value;
+  }
+
+  for (auto value : {nas::authentication_fail,
+                     nas::unspecified,
+                     nas::ue_not_in_plmn_serving_area,
+                     nas::mobile_iab_not_authorized,
+                     nas::iab_not_authorized}) {
+    input.set_nas()  = value;
+    const auto cause = asn1_to_cause(input);
+    EXPECT_EQ(ngap_to_f1ap_cause(cause), f1ap_cause_t{f1ap_cause_radio_network_t::unspecified}) << value;
+    EXPECT_EQ(ngap_to_e1ap_cause(cause), e1ap_cause_t{e1ap_cause_radio_network_t::unspecified}) << value;
+  }
+}
