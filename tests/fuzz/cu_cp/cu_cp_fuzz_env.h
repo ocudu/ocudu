@@ -59,10 +59,12 @@
 #include "ocudu/xnap/gateways/xnc_connection_gateway.h"
 #include "ocudu/xnap/xnap_message.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <set>
 #include <string_view>
+#include <thread>
 
 namespace ocudu::ocucp::fuzz {
 
@@ -892,7 +894,19 @@ struct fuzz_state {
   ~fuzz_state()
   {
     // As cu_cp_test_environment does: the peers disconnect from a stopped CU-CP, which is still there to see it.
-    cu_cp_inst->stop();
+    // The clock keeps running while the CU-CP stops, as it does in a deployment. Stopping a CU-CP that still has a UE
+    // runs an NG Reset, which the AMF never acknowledges and only ends when its guard timer expires.
+    std::atomic<bool> stopped{false};
+    std::thread       stopper([this, &stopped]() {
+      cu_cp_inst->stop();
+      stopped = true;
+    });
+    while (not stopped) {
+      // One tick at a time, so that the ticks never fill the queue of the worker the CU-CP dispatches its stop to.
+      worker.push_task_blocking([this]() { timers.tick(); });
+      worker.wait_pending_tasks();
+    }
+    stopper.join();
     du.reset();
     cu_up.reset();
     xnc_peer.disconnect();
