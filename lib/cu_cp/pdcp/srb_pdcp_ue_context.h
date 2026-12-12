@@ -127,6 +127,10 @@ struct srb_pdcp_entry : public rrc_ue_pdcp_notifier {
   pdcp_srb_tx_adapter          pdcp_tx_notifier;
   pdcp_srb_tx_control_adapter  rrc_tx_control_notifier;
   pdcp_srb_rx_adapter          rrc_rx_data_notifier;
+  /// Set once this SRB delivered an SDU with verified integrity. The UE has activated AS security by then and protects
+  /// every later PDU of the SRB, so an SDU without verified integrity can only be one that PDCP accepted unprotected
+  /// before and held in its reordering window.
+  bool rx_integrity_verified = false;
 
   pdcp_tx_result on_new_pdu(byte_buffer pdu) override
   {
@@ -209,6 +213,17 @@ public:
     auto& pdus = std::get<std::vector<rrc_ue_rx_pdu_info>>(rx_result);
     if (rrc_handler != nullptr) {
       for (auto& pdu_info : pdus) {
+        if (pdu_info.integrity_verified) {
+          entry.rx_integrity_verified = true;
+        } else if (entry.rx_integrity_verified) {
+          ocudulog::fetch_basic_logger("PDCP").warning(
+              "ue={} {}: Requesting UE release. Cause: Received SDU without integrity protection after security "
+              "activation",
+              ue_index,
+              srb_id);
+          trigger_release(cause_protocol_t::unspecified);
+          return;
+        }
         rrc_handler->handle_ul_dcch_pdu(srb_id, std::move(pdu_info.rrc_pdu), pdu_info.integrity_verified);
       }
     }

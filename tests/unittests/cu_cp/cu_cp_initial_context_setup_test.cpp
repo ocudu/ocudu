@@ -385,6 +385,34 @@ TEST_F(cu_cp_initial_context_setup_test,
   ASSERT_TRUE(await_initial_context_setup_failure());
 }
 
+TEST_F(cu_cp_initial_context_setup_test,
+       when_pdu_without_integrity_protection_is_held_across_security_activation_then_ue_is_released)
+{
+  // Before the Security Mode Command, SRB1 accepts PDUs with a zero MAC-I. Inject an unprotected UE Capability
+  // Information with a PDCP SN ahead of the next expected one, so that PDCP holds it until the gap is filled.
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+      du_ue_id,
+      ue_ctx->cu_ue_id.value(),
+      srb_id_t::srb1,
+      4,
+      test_helpers::pack_ul_dcch_msg(test_helpers::create_ue_capability_info(2))));
+
+  // Inject Initial Context Setup Request
+  ASSERT_TRUE(send_initial_context_setup_request());
+
+  // Wait for F1AP UE Context Setup Request (containing Security Mode Command) and inject UE Context Setup Response
+  ASSERT_TRUE(send_ue_context_setup_request_and_await_response());
+
+  // Inject Security Mode Complete. PDCP delivers it together with the held PDU.
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ul_rrc_message_transfer(
+      du_ue_id, ue_ctx->cu_ue_id.value(), srb_id_t::srb1, generate_rrc_security_mode_complete_pdu()));
+
+  // The held PDU is not accepted as the answer to the UE Capability Enquiry, and the UE release is requested. The
+  // UE Capability Enquiry is not answered, so the Initial Context Setup fails.
+  ASSERT_FALSE(tick_until(this->get_cu_cp_cfg().rrc.rrc_procedure_guard_time_ms, [&]() { return false; }, false));
+  ASSERT_TRUE(await_initial_context_setup_failure());
+}
+
 TEST_F(cu_cp_initial_context_setup_test, when_security_mode_complete_with_bad_mac_i_then_failure_expected)
 {
   // Inject Initial Context Setup Request
