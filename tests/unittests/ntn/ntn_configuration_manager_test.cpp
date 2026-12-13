@@ -1000,6 +1000,45 @@ TEST_F(ntn_configuration_manager_test, ncells_update_keeps_the_statically_config
   EXPECT_DOUBLE_EQ(info.ref_location->longitude, 45.0);
 }
 
+TEST_F(ntn_configuration_manager_test, ncells_update_keeps_the_ntn_parameters_of_the_neighbour_in_the_sib19)
+{
+  OCUDU_TEST_REQUIREMENTS("CU-NTN-MOB-1");
+
+  // SIB19 counterpart of ncells_update_keeps_the_statically_configured_neighbour_fields, which sees only the
+  // measurement info: a cell produces one of the two. The ntn_config_update command cannot carry the NTN parameters of
+  // a neighbour, so an ncells update must keep the configured ones.
+  ntn_configuration_manager_config cfg   = make_sib19_cell_config(ntn_si_scheduling_info{1, 1, 1});
+  ntn_neighbor_cell_config&        ncell = cfg.cells.front().ncells.emplace_back();
+  ncell.satellite_index                  = 0;
+  ncell.phys_cell_id                     = 7;
+  ncell.k_mac                            = std::chrono::milliseconds{12};
+  ncell.cell_specific_koffset            = std::chrono::milliseconds{40};
+  ncell.ta_report                        = true;
+  ncell.ntn_ul_sync_validity_dur         = 60U;
+  ncell.polarization = ntn_polarization_t{ntn_polarization_t::polarization_type::rhcp, std::nullopt};
+  // SIB19 leaves out a neighbour validity equal to the serving one, which would hide a dropped value.
+  ASSERT_NE(cfg.cells.front().ntn_cfg->ntn_ul_sync_validity_dur, ncell.ntn_ul_sync_validity_dur);
+  create_manager(cfg);
+
+  ntn_config_update_info update;
+  update.cells.push_back(make_cell_update());
+  update.cells.back().ncells.emplace().emplace_back().phys_cell_id = 7;
+  ASSERT_TRUE(manager->handle_ntn_config_update(update).error.empty());
+
+  tick_sib19_at(t0);
+  ASSERT_FALSE(sib19_handler->reqs.empty());
+  const sib19_info& sib19 = sib19_handler->reqs.back().sib19;
+  ASSERT_EQ(sib19.ncells.size(), 1);
+  ASSERT_TRUE(sib19.ncells.front().ntn_cfg.has_value());
+  const ntn_config& ntn_cfg = *sib19.ncells.front().ntn_cfg;
+  EXPECT_EQ(ntn_cfg.k_mac, std::chrono::milliseconds{12});
+  EXPECT_EQ(ntn_cfg.cell_specific_koffset, std::chrono::milliseconds{40});
+  EXPECT_EQ(ntn_cfg.ta_report, true);
+  EXPECT_EQ(ntn_cfg.ntn_ul_sync_validity_dur, 60U);
+  ASSERT_TRUE(ntn_cfg.polarization.has_value());
+  EXPECT_EQ(ntn_cfg.polarization->dl, ntn_polarization_t::polarization_type::rhcp);
+}
+
 TEST_F(ntn_configuration_manager_test, ncells_update_does_not_guess_between_two_indistinguishable_neighbours)
 {
   OCUDU_TEST_REQUIREMENTS("CU-NTN-MOB-1");

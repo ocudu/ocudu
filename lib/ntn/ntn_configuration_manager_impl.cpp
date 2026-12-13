@@ -165,10 +165,15 @@ static void merge_cell_config_update(ntn_cell_config& cfg, const ntn_cell_config
         }
       }
       if (match != nullptr) {
-        nc_cfg.nci                = match->nci;
-        nc_cfg.reference_location = match->reference_location;
-        nc_cfg.use_state_vector   = match->use_state_vector;
-        nc_cfg.has_feeder_link    = match->has_feeder_link;
+        nc_cfg.nci                      = match->nci;
+        nc_cfg.reference_location       = match->reference_location;
+        nc_cfg.use_state_vector         = match->use_state_vector;
+        nc_cfg.has_feeder_link          = match->has_feeder_link;
+        nc_cfg.cell_specific_koffset    = match->cell_specific_koffset;
+        nc_cfg.ntn_ul_sync_validity_dur = match->ntn_ul_sync_validity_dur;
+        nc_cfg.k_mac                    = match->k_mac;
+        nc_cfg.polarization             = match->polarization;
+        nc_cfg.ta_report                = match->ta_report;
       }
       if (ncell.ntn_cfg) {
         nc_cfg.cell_specific_koffset    = ncell.ntn_cfg->cell_specific_koffset;
