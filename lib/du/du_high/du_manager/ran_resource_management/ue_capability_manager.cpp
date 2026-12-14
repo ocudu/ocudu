@@ -208,6 +208,11 @@ static expected<ue_capability_summary, std::string> decode_advanced_ue_nr_caps(u
     }
     --feature_ul_per_cc_id;
 
+    // Skip if the UL feature set per CC identifier does not point to a reported entry.
+    if (ue_cap.feature_sets.feature_sets_ul_per_cc.size() <= feature_ul_per_cc_id) {
+      continue;
+    }
+
     // Extract UL feature set per CC.
     const auto& feature_set_per_cc_ul = ue_cap.feature_sets.feature_sets_ul_per_cc[feature_ul_per_cc_id];
 

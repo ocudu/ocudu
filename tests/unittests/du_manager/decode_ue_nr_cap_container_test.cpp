@@ -503,6 +503,101 @@ TEST(decode_ue_nr_cap_container_type2_codebook_test, absent_type2_codebook_yield
   ASSERT_EQ(*caps, expected_caps);
 }
 
+/// \brief Packs a UE-NR-Capability container advertising band n78 with a single \e FeatureSetUplinkPerCC entry of two
+/// PUSCH layers.
+/// \param[in] ul_per_cc_id Identifier \e FeatureSetUplinkPerCC-Id that the UL feature set refers to.
+/// \param[in] with_ul_per_cc_list Whether \e featureSetsUplinkPerCC is present.
+static byte_buffer pack_ue_cap_with_feature_set_ul_per_cc_id(uint16_t ul_per_cc_id, bool with_ul_per_cc_list = true)
+{
+  using namespace asn1::rrc_nr;
+
+  ue_nr_cap_s ue_cap;
+  ue_cap.access_stratum_release.value                    = access_stratum_release_opts::rel17;
+  ue_cap.pdcp_params.max_num_rohc_context_sessions.value = pdcp_params_s::max_num_rohc_context_sessions_opts::cs2;
+
+  band_nr_s band;
+  band.band_nr = 78;
+  ue_cap.rf_params.supported_band_list_nr.push_back(band);
+
+  band_combination_s band_combination;
+  band_combination.band_list.resize(1);
+  band_combination.band_list[0].set_nr().band_nr = 78;
+  band_combination.feature_set_combination       = 0;
+  ue_cap.rf_params.supported_band_combination_list.push_back(band_combination);
+
+  ue_cap.feature_set_combinations.resize(1);
+  ue_cap.feature_set_combinations[0].resize(1);
+  ue_cap.feature_set_combinations[0][0].resize(1);
+  auto& feature_set     = ue_cap.feature_set_combinations[0][0][0].set_nr();
+  feature_set.dl_set_nr = 1;
+  feature_set.ul_set_nr = 1;
+
+  ue_cap.feature_sets_present = true;
+  ue_cap.feature_sets.feature_sets_ul.resize(1);
+  ue_cap.feature_sets.feature_sets_ul[0].feature_set_list_per_ul_cc.push_back(ul_per_cc_id);
+  if (not with_ul_per_cc_list) {
+    byte_buffer   buf;
+    asn1::bit_ref bref{buf};
+    report_fatal_error_if_not(asn1::pack(bref, ue_cap) == asn1::OCUDUASN_SUCCESS, "Failed to pack UE NR capabilities");
+    return buf;
+  }
+  ue_cap.feature_sets.feature_sets_ul_per_cc.resize(1);
+  feature_set_ul_per_cc_s& ul_per_cc                           = ue_cap.feature_sets.feature_sets_ul_per_cc[0];
+  ul_per_cc.supported_subcarrier_spacing_ul.value              = subcarrier_spacing_opts::khz30;
+  ul_per_cc.supported_bw_ul.set_fr1().value                    = supported_bw_c::fr1_opts::mhz100;
+  ul_per_cc.mimo_cb_pusch_present                              = true;
+  ul_per_cc.mimo_cb_pusch.max_num_mimo_layers_cb_pusch_present = true;
+  ul_per_cc.mimo_cb_pusch.max_num_mimo_layers_cb_pusch.value   = mimo_layers_ul_opts::two_layers;
+
+  byte_buffer   buf;
+  asn1::bit_ref bref{buf};
+  report_fatal_error_if_not(asn1::pack(bref, ue_cap) == asn1::OCUDUASN_SUCCESS, "Failed to pack UE NR capabilities");
+  return buf;
+}
+
+TEST(decode_ue_nr_cap_container_feature_set_test, reported_ul_per_cc_feature_set_is_applied)
+{
+  byte_buffer container = pack_ue_cap_with_feature_set_ul_per_cc_id(1);
+
+  expected<ue_capability_summary, std::string> caps = decode_ue_nr_cap_container(container);
+  ASSERT_TRUE(caps.has_value()) << fmt::format("Failed to decode UE capabilities: {}", caps.error());
+
+  ue_capability_summary                 expected_caps;
+  ue_capability_summary::supported_band band_caps;
+  band_caps.pusch_max_rank = 2;
+  expected_caps.bands.emplace(nr_band::n78, band_caps);
+
+  ASSERT_EQ(*caps, expected_caps);
+}
+
+TEST(decode_ue_nr_cap_container_feature_set_test, ul_per_cc_feature_set_id_without_entry_is_ignored)
+{
+  for (uint16_t ul_per_cc_id : {2, 1024}) {
+    byte_buffer container = pack_ue_cap_with_feature_set_ul_per_cc_id(ul_per_cc_id);
+
+    expected<ue_capability_summary, std::string> caps = decode_ue_nr_cap_container(container);
+    ASSERT_TRUE(caps.has_value()) << fmt::format("Failed to decode UE capabilities: {}", caps.error());
+
+    ue_capability_summary expected_caps;
+    expected_caps.bands.emplace(nr_band::n78, ue_capability_summary::supported_band{});
+
+    ASSERT_EQ(*caps, expected_caps);
+  }
+}
+
+TEST(decode_ue_nr_cap_container_feature_set_test, ul_per_cc_feature_set_id_without_list_is_ignored)
+{
+  byte_buffer container = pack_ue_cap_with_feature_set_ul_per_cc_id(1, false);
+
+  expected<ue_capability_summary, std::string> caps = decode_ue_nr_cap_container(container);
+  ASSERT_TRUE(caps.has_value()) << fmt::format("Failed to decode UE capabilities: {}", caps.error());
+
+  ue_capability_summary expected_caps;
+  expected_caps.bands.emplace(nr_band::n78, ue_capability_summary::supported_band{});
+
+  ASSERT_EQ(*caps, expected_caps);
+}
+
 /// NTN capabilities used to build a UE-NR-Capability container for the NTN band n256.
 struct ntn_caps_builder_params {
   /// Sets \e nonTerrestrialNetwork-r17 and \e ntn-Parameters-r17.
