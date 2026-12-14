@@ -359,9 +359,9 @@ std::optional<full_i_rnti_t> ue_manager::get_full_i_rnti(cu_cp_ue_index_t ue_ind
     return std::nullopt;
   }
 
-  for (const auto it = full_i_rnti_to_ue_index.begin(); it != full_i_rnti_to_ue_index.end();) {
-    if (it->second == ue_index) {
-      return it->first;
+  for (const auto& [full_i_rnti, idx] : full_i_rnti_to_ue_index) {
+    if (idx == ue_index) {
+      return full_i_rnti;
     }
   }
   return std::nullopt;

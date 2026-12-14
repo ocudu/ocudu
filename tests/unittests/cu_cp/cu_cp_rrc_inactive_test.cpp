@@ -1616,6 +1616,35 @@ TEST_F(cu_cp_rrc_inactive_test, when_dl_data_notification_for_inactive_ue_is_rec
       << "Received F1AP Paging at the DU outside the RNA";
 }
 
+TEST_F(cu_cp_rrc_inactive_test, when_dl_data_notification_for_second_inactive_ue_is_received_then_paging_is_sent_to_du)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-BAS-16-1-a");
+
+  // Connect first UE with RRC Inactive support.
+  connect_ue_with_rrc_inactive_support();
+
+  // Inject Inactivity Notification and handle it.
+  ASSERT_TRUE(trigger_rrc_inactive(du_ue_id));
+
+  // Connect second UE with RRC Inactive support.
+  du_ue_id      = du_ue_id_2;
+  crnti         = crnti_2;
+  amf_ue_id     = uint_to_amf_ue_id(1);
+  cu_up_e1ap_id = int_to_gnb_cu_up_ue_e1ap_id(1);
+  connect_ue_with_rrc_inactive_support();
+
+  // Inject Inactivity Notification and handle it.
+  ASSERT_TRUE(trigger_rrc_inactive(du_ue_id));
+
+  // Check metrics for RRC inactive transition.
+  auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.dus[0].rrc_metrics.max_nof_inactive_rrc_connections, 2);
+
+  // Inject E1AP DL Data Notification for the second UE and await F1AP Paging.
+  ASSERT_TRUE(
+      send_e1ap_dl_data_notification_and_await_f1ap_paging(du_idx, ue_ctx->cu_cp_e1ap_id.value(), cu_up_e1ap_id));
+}
+
 TEST_F(
     cu_cp_rrc_inactive_test,
     when_dl_nas_transport_for_inactive_ue_is_received_then_paging_is_sent_to_du_and_after_successful_resume_dl_nas_transport_is_forwarded_to_ue)
