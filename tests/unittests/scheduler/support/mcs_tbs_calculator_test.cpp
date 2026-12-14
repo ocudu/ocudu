@@ -374,6 +374,21 @@ TEST_F(ul_mcs_tbs_prbs_calculator_error, two_bit_harq_ack_and_dc_overhead)
   ASSERT_EQ(test.error(), compute_ul_mcs_tbs_error::two_bit_harq_ack_and_dc_overhead) << to_string(test.error());
 }
 
+TEST_F(ul_mcs_tbs_prbs_calculator_error, dc_overhead_equal_to_ulsch_bits)
+{
+  // The UCI leaves as many rate-matched bits for UL-SCH as bits overlap with the DC.
+  pusch_cfg.nof_csi_part1_bits     = 10;
+  pusch_cfg.max_nof_csi_part2_bits = 10;
+  pusch_cfg.nof_harq_ack_bits      = 0;
+
+  // Run test function.
+  expected<sch_mcs_tbs, compute_ul_mcs_tbs_error> test =
+      compute_ul_mcs_tbs(pusch_cfg, ue_cell_cfg, max_mcs, nof_prbs, contains_dc);
+
+  ASSERT_FALSE(test.has_value());
+  ASSERT_EQ(test.error(), compute_ul_mcs_tbs_error::two_bit_harq_ack_and_dc_overhead) << to_string(test.error());
+}
+
 TEST_F(ul_mcs_tbs_prbs_calculator_error, invalid_ulsch_information)
 {
   pusch_cfg.nof_csi_part1_bits = 8;

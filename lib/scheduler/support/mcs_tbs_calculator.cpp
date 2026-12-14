@@ -150,13 +150,13 @@ static compute_ul_mcs_tbs_error is_pusch_effective_rate_valid(const pusch_config
   // but we consider the same value for UL.
   static constexpr double max_supported_code_rate = 0.95;
 
-  // Make sure the rate-matched bits for two HARQ-ACK feedback bits plus the DC overhead does not exceed the number of
-  // rate-matched bits for UL-SCH.
+  // Make sure the rate-matched bits for two HARQ-ACK feedback bits plus the DC overhead leave at least one rate-matched
+  // bit for UL-SCH. Otherwise, the effective code rate is not defined.
   units::bits nof_harq_dc_overhead = ulsch_info.nof_dc_overlap_bits;
   if (ulsch_info.nof_harq_ack_rvd != 0_bits) {
     nof_harq_dc_overhead += ulsch_info.nof_harq_ack_bits;
   }
-  if (nof_harq_dc_overhead > ulsch_info.nof_ul_sch_bits) {
+  if ((nof_harq_dc_overhead != 0_bits) && (nof_harq_dc_overhead >= ulsch_info.nof_ul_sch_bits)) {
     return compute_ul_mcs_tbs_error::two_bit_harq_ack_and_dc_overhead;
   }
 
