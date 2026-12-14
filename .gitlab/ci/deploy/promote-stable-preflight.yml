@@ -243,6 +243,9 @@ promote-stable:ubuntu:ru-emulator:
 
 .promote-stable-rh:
   extends: .promote-stable
+  rules:
+    - !reference [.rh-gate, rules]
+    - !reference [.promote-stable, rules]
   variables:
     REGISTRY_AUTH_SERVER: docker.io
     REGISTRY_AUTH_USERNAME: ${DOCKERHUB_USERNAME}
@@ -326,6 +329,9 @@ promote-stable:rh:ru-emulator:
 
 .preflight-rh:
   extends: .preflight-stable
+  rules:
+    - !reference [.rh-gate, rules]
+    - !reference [.preflight-stable, rules]
   variables:
     REGISTRY_AUTH_SERVER: docker.io
     REGISTRY_AUTH_USERNAME: ${DOCKERHUB_USERNAME}

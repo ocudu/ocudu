@@ -152,6 +152,16 @@
     - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Nightly/
     - if: $ON_MAIN
 
+# Prepend to the rules of every Red Hat job. They need the non-cloud ocudu-rhel-* runners
+# and Docker Hub credentials, so they only run where RH_DOCKERHUB_REGISTRY_URI is set (not in forks),
+# and never in MRs: the Nightly builds the images, main builds, promotes and preflights them.
+.rh-gate:
+  rules:
+    - if: $RH_DOCKERHUB_REGISTRY_URI == null || $RH_DOCKERHUB_REGISTRY_URI == ""
+      when: never
+    - if: $ON_MR
+      when: never
+
 .matrix-legacy-image:
   parallel:
     matrix:

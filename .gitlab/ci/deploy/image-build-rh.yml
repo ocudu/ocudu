@@ -19,6 +19,9 @@
   tags:
     - ocudu-rhel-${TARGETARCH}
   image: ${OCUDU_REGISTRY_URI}/rh-tool-cli:$RH_TOOL_CLI_VERSION
+  rules:
+    - !reference [.rh-gate, rules]
+    - !reference [.image-build-common, rules]
   variables:
     REGISTRY_URI: ${RH_DOCKERHUB_REGISTRY_URI}
     REGISTRY_AUTH_SERVER: docker.io

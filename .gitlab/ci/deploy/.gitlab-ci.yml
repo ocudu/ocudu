@@ -19,6 +19,21 @@ stages:
   - preflight
 
 ################################################################################
+# rh-tool-cli: only needed by the Red Hat jobs here, so it follows their gate.
+# Its own MR pipeline (trigger rh-tool-cli in the root .gitlab-ci.yml) is unchanged.
+################################################################################
+rh-tool-cli build-and-publish:
+  rules: &rh-tool-cli-rules
+    - !reference [.rh-gate, rules]
+    - if: $ON_WEB
+    - if: $ON_API
+    - if: $ON_MAIN
+    - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Nightly/
+
+rh-tool-cli manifest:
+  rules: *rh-tool-cli-rules
+
+################################################################################
 # Legacy all-binary Ubuntu image (docker-compose / dev builds)
 ################################################################################
 
