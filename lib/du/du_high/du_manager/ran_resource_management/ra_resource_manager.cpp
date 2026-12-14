@@ -5,6 +5,7 @@
 
 #include "ra_resource_manager.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/ran/prach/rach_config_common.h"
 
 using namespace ocudu;
 using namespace odu;
@@ -35,10 +36,14 @@ ra_resource_manager::ra_resource_manager(span<const du_cell_config> cell_cfg_lis
       const auto& rach_common = cfg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common.value();
 
       // Store the preambles used for CFRA.
-      const unsigned nof_cf_preambles = rach_common.total_nof_ra_preambles - rach_common.nof_cb_preambles_per_ssb;
-      cells[i].free_preamble_idx_list.reserve(nof_cf_preambles);
-      for (unsigned j = 0; j != nof_cf_preambles; ++j) {
-        cells[i].free_preamble_idx_list.push_back(rach_common.nof_cb_preambles_per_ssb + j);
+      // Note: The contention-based preambles of 4-step and of 2-step RACH are reserved in the preamble set of each SSB,
+      // so the contention-free preambles do not form one range when 2-step RACH is enabled or when several SSBs share
+      // a RACH occasion.
+      cells[i].free_preamble_idx_list.reserve(rach_common.total_nof_ra_preambles);
+      for (unsigned preamble_id = 0; preamble_id != rach_common.total_nof_ra_preambles; ++preamble_id) {
+        if (ra_helper::is_msg1_cf_preamble(rach_common, preamble_id)) {
+          cells[i].free_preamble_idx_list.push_back(preamble_id);
+        }
       }
 
       // Sort preambles so close ones are far apart in the list.

@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "lib/du/du_high/du_manager/ran_resource_management/du_ran_resource_manager_impl.h"
+#include "lib/du/du_high/du_manager/ran_resource_management/ra_resource_manager.h"
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/rrc/redcap_ue_capability_fixture.h"
 #include "tests/test_doubles/utils/test_rng.h"
@@ -16,6 +17,7 @@
 #include "ocudu/support/math/pow2_utils.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
+#include <set>
 
 using namespace ocudu;
 using namespace odu;
@@ -1497,4 +1499,40 @@ TEST_P(du_ran_resource_manager_tester, when_capability_update_fails_then_ue_capa
   auto resp                     = ue->update(to_du_cell_index(0), request, nullptr, &reest_caps);
   EXPECT_TRUE(resp.failed());
   EXPECT_FALSE(ue->get_ue_capabilities().has_value());
+}
+
+/// The 2-step CB preambles of each SSB lie between its 4-step CB and its contention-free preambles, so CFRA must not
+/// hand out the preambles of one of the CB ranges.
+TEST(ra_resource_manager_test, when_two_step_rach_is_enabled_then_cfra_preambles_are_contention_free)
+{
+  for (ssb_per_rach_occasions nof_ssb_per_ro : {ssb_per_rach_occasions::one, ssb_per_rach_occasions::two}) {
+    du_cell_config cell_cfg                 = config_helpers::make_default_du_cell_config();
+    cell_cfg.ran.init_bwp.rach.cfra_enabled = true;
+    rach_config_common& rach                = cell_cfg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common.value();
+    rach.nof_ssb_per_ro                     = nof_ssb_per_ro;
+    rach.nof_cb_preambles_per_ssb           = 20;
+    rach.two_step_rach_cfg.emplace();
+    rach.two_step_rach_cfg->cb_preambles_per_ssb_per_shared_ro = 4;
+
+    unsigned nof_cf_preambles = 0;
+    for (unsigned preamble_id = 0; preamble_id != rach.total_nof_ra_preambles; ++preamble_id) {
+      nof_cf_preambles += ra_helper::is_msg1_cf_preamble(rach, preamble_id) ? 1 : 0;
+    }
+
+    ra_resource_manager ra_mng(span<const du_cell_config>(&cell_cfg, 1));
+    std::set<unsigned>  allocated;
+    for (unsigned count = 0; count != rach.total_nof_ra_preambles; ++count) {
+      du_ue_resource_config ue_res;
+      ue_res.cell_group.cells.emplace(SERVING_PCELL_IDX,
+                                      config_helpers::make_default_ue_cell_config(cell_cfg.ran, to_du_cell_index(0)));
+      ra_mng.allocate_cfra_resources(ue_res);
+      if (not ue_res.cfra.has_value()) {
+        break;
+      }
+      ASSERT_TRUE(ra_helper::is_msg1_cf_preamble(rach, ue_res.cfra->preamble_id))
+          << fmt::format("CFRA was given the contention-based preamble {}", ue_res.cfra->preamble_id);
+      allocated.insert(ue_res.cfra->preamble_id);
+    }
+    ASSERT_EQ(allocated.size(), nof_cf_preambles) << "Not every contention-free preamble is available to CFRA";
+  }
 }
