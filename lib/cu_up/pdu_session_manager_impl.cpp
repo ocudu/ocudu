@@ -12,6 +12,7 @@
 #include "ocudu/pdcp/pdcp_factory.h"
 #include "ocudu/rohc/rohc_support.h"
 #include "ocudu/sdap/sdap_factory.h"
+#include "ocudu/support/async/async_no_op_task.h"
 #include "ocudu/support/ocudu_assert.h"
 #include "ocudu/support/rate_limiting/token_bucket_config.h"
 #include <utility>
@@ -384,8 +385,8 @@ drb_setup_result pdu_session_manager_impl::handle_drb_to_setup_item(pdu_session&
   security::sec_128_as_config sec_128 = security::truncate_config(security_info);
   auto                        integrity_enabled =
       new_session.security_ind.integrity_protection_ind == integrity_protection_indication_t::not_needed
-                                 ? security::integrity_enabled::off
-                                 : security::integrity_enabled::on;
+          ? security::integrity_enabled::off
+          : security::integrity_enabled::on;
   auto ciphering_enabled =
       new_session.security_ind.confidentiality_protection_ind == confidentiality_protection_indication_t::not_needed
           ? security::ciphering_enabled::off
@@ -866,6 +867,39 @@ void pdu_session_manager_impl::disconnect_all_pdu_sessions()
   }
 }
 
+void pdu_session_manager_impl::disconnect_pdu_sessions(const std::vector<ocudu::pdu_session_id_t>& pdu_sessions_to_rem)
+{
+  logger.log_debug("Disconnecting PDU sessions. nof_ps={}", pdu_sessions_to_rem.size());
+  for (const auto& psi : pdu_sessions_to_rem) {
+    disconnect_pdu_session(psi);
+  }
+}
+
+void pdu_session_manager_impl::disconnect_drbs(const std::map<pdu_session_id_t, std::vector<drb_id_t>>& drbs_to_rem)
+{
+  logger.log_debug("Disconnecting DRBs. nof_ps={}" /*, pdu_sessions_to_rem.size()*/);
+  for (const auto& ps_it : drbs_to_rem) {
+    if (pdu_sessions.find(ps_it.first) == pdu_sessions.end()) {
+      logger.log_warning("Could not find PDU session to remove DRBs from. psi={}", ps_it.first);
+      continue;
+    }
+    pdu_session& ps = *pdu_sessions.at(ps_it.first);
+    for (const auto& drb_id : ps_it.second) {
+      disconnect_drb(ps, drb_id);
+    }
+  }
+}
+
+void pdu_session_manager_impl::disconnect_drb(const pdu_session& ps, drb_id_t drb_id)
+{
+  auto drb_it = ps.drbs.find(drb_id);
+  if (drb_it == ps.drbs.end()) {
+    return;
+  }
+  logger.log_debug("Stopping {} of {} before its removal", drb_id, ps.pdu_session_id);
+  drb_it->second->stop();
+}
+
 void pdu_session_manager_impl::update_security_config(const security::sec_as_config& security_info_)
 {
   logger.log_debug("Updating security config of all PDU sessions");
@@ -988,6 +1022,36 @@ async_task<void> pdu_session_manager_impl::await_crypto_rx_all_pdu_sessions()
     for (; ps_it != pdu_sessions.end(); ++ps_it) {
       CORO_AWAIT(await_crypto_rx_all_drbs(ps_it->second));
     }
+    CORO_RETURN();
+  });
+}
+
+async_task<void>
+pdu_session_manager_impl::await_crypto_rx_pdu_sessions(const std::vector<ocudu::pdu_session_id_t>& pdu_sessions_to_rem)
+{
+  logger.log_debug("Awaiting all RX crypto tasks to finish in UE");
+  auto ps_it = pdu_sessions_to_rem.begin();
+  return launch_async([this, ps_it, &pdu_sessions_to_rem](coro_context<async_task<void>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+
+    for (; ps_it != pdu_sessions_to_rem.end(); ++ps_it) {
+      CORO_AWAIT(await_crypto_rx_pdu_session(*ps_it));
+    }
+    CORO_RETURN();
+  });
+}
+async_task<void> pdu_session_manager_impl::await_crypto_rx_pdu_session(pdu_session_id_t psi)
+{
+  logger.log_debug("Awaiting all RX crypto tasks to finish in PDU session. psi={}", psi);
+
+  if (pdu_sessions.find(psi) == pdu_sessions.end()) {
+    logger.log_warning("PDU Session to wait for does not exist. psi={}", psi);
+    return launch_no_op_task();
+  }
+  std::unique_ptr<pdu_session>& ps_it = pdu_sessions.at(psi);
+  return launch_async([this, &ps_it](coro_context<async_task<void>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+    CORO_AWAIT(await_crypto_rx_all_drbs(ps_it));
     CORO_RETURN();
   });
 }

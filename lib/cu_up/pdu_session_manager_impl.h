@@ -67,7 +67,11 @@ public:
   pdu_session_state_t             get_pdu_session_state() override;
 
   void disconnect_pdu_session(pdu_session_id_t pdu_session_id);
+  void disconnect_pdu_sessions(const std::vector<pdu_session_id_t>& pdu_sessions_to_rem);
   void disconnect_all_pdu_sessions();
+  void disconnect_drbs(const std::map<pdu_session_id_t, std::vector<drb_id_t>>& drbs_to_rem);
+  void disconnect_drb(const pdu_session& ps, drb_id_t drb_id);
+
   void update_security_config(const security::sec_as_config& security_info);
 
   void notify_pdcp_pdu_processing_stopped();
@@ -80,6 +84,8 @@ public:
   void resume();
 
   async_task<void> await_crypto_rx_all_pdu_sessions();
+  async_task<void> await_crypto_rx_pdu_sessions(const std::vector<ocudu::pdu_session_id_t>& pdu_sessions);
+  async_task<void> await_crypto_rx_pdu_session(pdu_session_id_t psi);
   async_task<void> await_crypto_rx_all_drbs(const std::unique_ptr<pdu_session>& pdu_session);
   async_task<void> await_crypto_tx_all_pdu_sessions();
   async_task<void> await_crypto_tx_all_drbs(const std::unique_ptr<pdu_session>& pdu_session);
