@@ -37,6 +37,10 @@ void scheduler_time_rr::save_dl_newtx_grants(pdu_span<dl_msg_alloc> dl_grants)
 
   // Mark the count for the allocated UEs.
   for (const auto& grant : dl_grants) {
+    if (grant.pdsch_cfg.rnti == rnti_t::INVALID_RNTI) {
+      // The grant was cancelled.
+      continue;
+    }
     ue_last_dl_alloc_count[grant.context.ue_index] = dl_alloc_count;
   }
   ++dl_alloc_count;
@@ -50,6 +54,10 @@ void scheduler_time_rr::save_ul_newtx_grants(pdu_span<ul_sched_info> ul_grants)
 
   // Mark the count for the allocated UEs.
   for (const auto& grant : ul_grants) {
+    if (grant.pusch_cfg.rnti == rnti_t::INVALID_RNTI) {
+      // The grant was cancelled.
+      continue;
+    }
     ue_last_ul_alloc_count[grant.context.ue_index] = ul_alloc_count;
   }
   ++ul_alloc_count;

@@ -307,6 +307,49 @@ TEST_P(scheduler_policy_test, scheduler_allocates_more_than_one_ue_in_case_their
   }
 }
 
+TEST_P(scheduler_policy_test, scheduler_ignores_ul_grant_cancelled_because_ul_sch_and_uci_do_not_fit_in_the_rbs_left)
+{
+  // Note: A cancelled grant carries no UE index, so UE index 0 is left unused to detect any attempt to read it.
+  lcg_id_t lcg_id = uint_to_lcg_id(2);
+  ue&      u      = add_ue(make_ue_create_req(to_du_ue_index(1), to_rnti(0x4602), {uint_to_lcid(5)}, lcg_id));
+  ue_cell& ue_cc  = u.get_pcell();
+  // The lowest MCS gives the smallest code block, for which the UCI takes the most REs.
+  ue_cc.channel_state_manager().update_pusch_snr(-20.0F);
+  run_slot();
+
+  // Book HARQ-ACKs in the slot of the next PUSCH and leave a single free RB in it.
+  // Note: Fewer HARQ-ACKs can be booked in the slot of a CSI report, in which case the next slot is tried.
+  const auto&                  init_ul_bwp = cell_cfg.params.ul_cfg_common.init_ul_bwp;
+  const unsigned               k2          = init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list[0].k2;
+  const std::array<uint8_t, 1> k1_list     = {static_cast<uint8_t>(k2 + 1)};
+  ASSERT_TRUE(run_until([&]() {
+    unsigned nof_harq_ack_bits = 0;
+    while (nof_harq_ack_bits != 5 and
+           uci_alloc.alloc_harq_ack(res_grid, ue_cc, 0, k1_list, pucch_repetition_factor::n1).has_value()) {
+      ++nof_harq_ack_bits;
+    }
+    return nof_harq_ack_bits == 5;
+  }));
+  const slot_point   pusch_slot = next_slot + k2;
+  const crb_interval free_crb   = {init_ul_bwp.generic_params.crbs.length() / 2,
+                                   init_ul_bwp.generic_params.crbs.length() / 2 + 1};
+  for (const crb_interval crbs : {crb_interval{init_ul_bwp.generic_params.crbs.start(), free_crb.start()},
+                                  crb_interval{free_crb.stop(), init_ul_bwp.generic_params.crbs.stop()}}) {
+    res_grid[pusch_slot].ul_res_grid.fill(
+        grant_info{init_ul_bwp.generic_params.scs, {0, NOF_OFDM_SYM_PER_SLOT_NORMAL_CP}, crbs});
+  }
+
+  notify_ul_bsr(u.ue_index, lcg_id, 1000);
+  run_slot();
+
+  ASSERT_EQ(find_ue_ul_pdcch(u.crnti, res_grid[0].result_reader().dl()), nullptr);
+  ASSERT_EQ(find_ue_pusch(u.crnti, res_grid[pusch_slot].result_reader().ul().puschs()), nullptr);
+  ASSERT_FALSE(ue_cc.harqs.find_ul_harq_waiting_ack().has_value());
+
+  // The UE is scheduled as soon as there are enough RBs.
+  ASSERT_TRUE(run_until([&]() { return find_ue_ul_pdcch(u.crnti, res_grid[0].result_reader().dl()) != nullptr; }));
+}
+
 TEST_P(scheduler_policy_test, scheduler_allocates_more_than_one_ue_in_case_their_dl_buffer_state_is_low)
 {
   lcg_id_t  lcg_id = uint_to_lcg_id(2);
@@ -868,6 +911,26 @@ TEST_P(scheduler_policy_alloc_bounds_test, scheduler_allocates_pusch_within_conf
   vrb_interval expected_vrb_interval{expected_prb_interval.start(), expected_prb_interval.stop()};
 
   ASSERT_TRUE(this->res_grid[0].result_reader().ul().puschs().back().pusch_cfg.rbs.type1() == expected_vrb_interval);
+}
+
+TEST_P(scheduler_policy_alloc_bounds_test, scheduler_does_not_cancel_puschs_that_do_not_fit_in_configured_boundaries)
+{
+  // Note: UE index 0 is left unused, as a cancelled grant carries it.
+  lcg_id_t  lcg_id = uint_to_lcg_id(2);
+  const ue& u1     = add_ue(make_ue_create_req(to_du_ue_index(1), to_rnti(0x4601), {uint_to_lcid(5)}, lcg_id));
+  const ue& u2     = add_ue(make_ue_create_req(to_du_ue_index(2), to_rnti(0x4602), {uint_to_lcid(5)}, lcg_id));
+
+  // Each buffer is large enough to fill the configured boundaries alone.
+  notify_ul_bsr(u1.ue_index, lcg_id, 2000000);
+  notify_ul_bsr(u2.ue_index, lcg_id, 2000000);
+
+  while (this->res_grid[0].result_reader().ul().puschs().empty()) {
+    run_slot();
+  }
+
+  // Only one UE fits in the configured boundaries, and no grant was left cancelled.
+  ASSERT_EQ(this->res_grid[0].result_reader().ul().puschs().size(), 1);
+  ASSERT_NE(this->res_grid[0].result_reader().ul().puschs().back().pusch_cfg.rnti, rnti_t::INVALID_RNTI);
 }
 
 class scheduler_policy_ra_type0_test : public base_scheduler_policy_test, public ::testing::Test

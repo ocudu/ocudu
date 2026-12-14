@@ -70,10 +70,14 @@ public:
   virtual void
   compute_ue_ul_priorities(slot_point pdcch_slot, slot_point pusch_slot, span<ue_newtx_candidate> ue_candidates) = 0;
 
-  /// Save UE DL newtx grants.
+  /// \brief Saves the UE DL newtx grants.
+  ///
+  /// A grant with \c INVALID_RNTI was cancelled, and has to be ignored.
   virtual void save_dl_newtx_grants(pdu_span<dl_msg_alloc> dl_grants) = 0;
 
-  /// Save UE UL newtx grants.
+  /// \brief Saves the UE UL newtx grants.
+  ///
+  /// A grant with \c INVALID_RNTI was cancelled, and has to be ignored.
   virtual void save_ul_newtx_grants(pdu_span<ul_sched_info> ul_grants) = 0;
 };
 
