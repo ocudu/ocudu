@@ -574,6 +574,53 @@ TEST_P(ue_grid_allocator_default_cfg_test,
       << "The UE would retransmit its previous MAC PDU instead of a new one";
 }
 
+// Stage 1 sizes a newTx so that it carries the UCI of its slot, but stage 2 may be left with fewer RBs than that. If no
+// MCS fits the UL-SCH and the UCI in them, the grant must not be sent: the PUSCH could not be decoded, and the PHY
+// cannot even process it when the UCI leaves no RE for the UL-SCH.
+TEST_P(ue_grid_allocator_default_cfg_test, when_ul_sch_and_uci_do_not_fit_in_the_allocated_rbs_then_newtx_is_cancelled)
+{
+  const ue& u     = add_ue(to_du_ue_index(0), {LCID_MIN_DRB});
+  ue_cell&  ue_cc = ues[u.ue_index].get_pcell();
+  // The lowest MCS gives the smallest code block, for which the UCI takes the most REs.
+  ue_cc.channel_state_manager().update_pusch_snr(-20.0F);
+
+  // Book the HARQ-ACKs in the slot of the PUSCH, and leave a single RB for the grant.
+  static constexpr unsigned nof_harq_ack_bits = 5;
+  bool                      stage2_run        = false;
+  slot_point                pusch_slot;
+  ASSERT_TRUE(run_until(
+      [&]() {
+        if (not cell_cfg.is_dl_enabled(current_slot)) {
+          return;
+        }
+        pusch_slot                           = get_next_ul_slot(current_slot);
+        const std::array<uint8_t, 1> k1_list = {static_cast<uint8_t>(pusch_slot - current_slot)};
+        while (uci_alloc.get_scheduled_pdsch_counter_in_ue_uci(pusch_slot, u.crnti) < nof_harq_ack_bits) {
+          if (not uci_alloc.alloc_harq_ack(res_grid, ue_cc, 0, k1_list, pucch_repetition_factor::n1).has_value()) {
+            return;
+          }
+        }
+        stage2_run =
+            allocate_ul_newtx_grant(pusch_slot, slice_ues[u.ue_index], units::bytes{1000}, 1) == alloc_status::success;
+      },
+      [&]() { return stage2_run; }));
+
+  // The PDCCH and the PUSCH are removed, and the HARQ process is released.
+  ASSERT_EQ(find_ue_ul_pdcch(u.crnti, res_grid[0].result_reader().dl()), nullptr);
+  ASSERT_EQ(find_ue_pusch(u.crnti, res_grid[pusch_slot].result_reader().ul().puschs()), nullptr);
+  ASSERT_FALSE(ue_cc.harqs.find_ul_harq_waiting_ack().has_value());
+
+  // The HARQ-ACKs stay in the PUCCH.
+  const pucch_info* pucch =
+      find_ue_pucch_with_harq_ack(u.crnti, res_grid[pusch_slot].result_reader().ul().pucchs().unsorted());
+  ASSERT_NE(pucch, nullptr);
+  ASSERT_EQ(pucch->uci_bits.harq_ack_nof_bits, nof_harq_ack_bits);
+
+  // No trace of the cancelled grant is left in the result of the PUSCH slot.
+  ASSERT_TRUE(run_until([]() {}, [&]() { return current_slot == pusch_slot; }));
+  ASSERT_TRUE(res_grid[0].result_reader().ul().puschs().empty());
+}
+
 TEST_P(ue_grid_allocator_default_cfg_test, does_not_allocate_pusch_with_all_remaining_rbs_if_its_a_sr_indication)
 {
   sched_ue_creation_request_message ue_creation_req =

@@ -1191,13 +1191,8 @@ ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_interva
     constexpr bool contains_dc = true;
     mcs_tbs_info = compute_ul_mcs_tbs(pusch_cfg, ue_cc.cfg(), grant.cfg.recommended_mcs, vrbs.length(), contains_dc);
 
-    // If there is not MCS-TBS info, it means no MCS exists such that the effective code rate is <= 0.95.
+    // If there is not MCS-TBS info, it means no MCS exists such that the UL-SCH and the UCI fit in the allocated RBs.
     if (not mcs_tbs_info.has_value()) {
-      // We cannot cancel this allocation at this point. So, we will proceed as normal, but set an invalid coderate.
-      mcs_tbs_info.emplace();
-      mcs_tbs_info->mcs = 0;
-      mcs_tbs_info->tbs = compute_ul_tbs_unsafe(pusch_cfg, grant.cfg.recommended_mcs, vrbs.length());
-
       logger.warning(
           "ue={} rnti={}: Failed to allocate PUSCH. Cause: {} with this "
           "configuration: mcs={} vrbs={} symbols={} nof_oh={} tb-sc-field={} layers={} pi2bpsk={} "
@@ -1219,6 +1214,13 @@ ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_interva
           ue_cell_cfg.cell_cfg_common.params.dmrs_typeA_pos == dmrs_typeA_position::pos2 ? "pos2" : "pos3",
           dmrs_config_type::type1,
           static_cast<unsigned>(ue_cell_cfg.cell_cfg_common.bwp_res[to_bwp_id(0)].ul().pusch.dmrs_add_pos));
+
+      // Such a PUSCH could not be decoded, and the PHY cannot even process it if the UCI leaves no RE for the UL-SCH.
+      // Cancel the whole grant here, before the resource grid is filled and any UCI is multiplexed on below.
+      grant.pdcch->ctx.rnti       = rnti_t::INVALID_RNTI;
+      grant.pusch->pusch_cfg.rnti = rnti_t::INVALID_RNTI;
+      grant.h_ul.cancel_unsent_tx();
+      return {};
     }
 
   } else {
