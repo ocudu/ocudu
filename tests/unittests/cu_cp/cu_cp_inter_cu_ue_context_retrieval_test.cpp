@@ -389,6 +389,27 @@ TEST_F(cu_cp_inter_cu_ue_context_retrieval_test,
       << "Reestablishment was accepted although no AMF of the retrieved GUAMI is connected";
 }
 
+TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_context_is_retrieved_twice_then_second_ue_falls_back_to_rrc_setup)
+{
+  ASSERT_TRUE(retrieve_ue_context());
+
+  // The UE sends the same request from another C-RNTI before the first retrieval is confirmed.
+  du_ue_id = int_to_gnb_du_ue_f1ap_id(1);
+  crnti    = to_rnti(0x4603);
+  ue_sends_rrc_reest_request(xnc_peer_served_pci);
+  ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu));
+
+  // The peer still holds the context, so it gives the same answer under a new Old NG-RAN node UE XnAP ID.
+  get_xnc_cu_cp(xnc_peer_idx)
+      .push_tx_pdu(generate_retrieve_ue_context_response(
+          uint_to_local_xnap_ue_id(
+              xnap_pdu.pdu.init_msg().value.retrieve_ue_context_request()->new_ng_ran_node_ue_xnap_id),
+          uint_to_peer_xnap_ue_id(1)));
+
+  ASSERT_FALSE(wait_for_msg4_and_check_reestablishment_accepted())
+      << "Reestablishment was accepted although another UE holds the retrieved AMF UE ID";
+}
+
 TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_no_peer_serves_failure_cell_then_no_retrieval_is_attempted)
 {
   OCUDU_TEST_REQUIREMENTS("CU-GEN-3");

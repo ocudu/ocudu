@@ -193,7 +193,11 @@ public:
     return ues.at(ran_ue_id);
   }
 
-  void update_amf_ue_id(ran_ue_id_t ran_ue_id, amf_ue_id_t amf_ue_id)
+  /// \brief Sets the AMF-UE-ID of a UE.
+  /// \param[in] ran_ue_id The RAN-UE-ID of the UE to update.
+  /// \param[in] amf_ue_id The AMF-UE-ID to set.
+  /// \return False if another UE already holds the AMF-UE-ID, in which case the UE is left unchanged. True otherwise.
+  bool update_amf_ue_id(ran_ue_id_t ran_ue_id, amf_ue_id_t amf_ue_id)
   {
     ocudu_assert(amf_ue_id != amf_ue_id_t::invalid, "Invalid amf_ue={}", amf_ue_id);
     ocudu_assert(ran_ue_id != ran_ue_id_t::invalid, "Invalid ran_ue={}", fmt::underlying(ran_ue_id));
@@ -203,7 +207,15 @@ public:
 
     if (ue.ue_ids.amf_ue_id == amf_ue_id) {
       // If the AMF-UE-ID is already set, we don't want to change it.
-      return;
+      return true;
+    }
+
+    if (amf_ue_id_to_ran_ue_id.find(amf_ue_id) != amf_ue_id_to_ran_ue_id.end()) {
+      // The lookup holds one UE per AMF-UE-ID, so two UEs must not share it.
+      ue.logger.log_warning("Cannot set AMF-UE-NGAP-ID={}. Cause: Already in use by ran_ue={}",
+                            amf_ue_id,
+                            fmt::underlying(amf_ue_id_to_ran_ue_id.at(amf_ue_id)));
+      return false;
     }
 
     if (ue.ue_ids.amf_ue_id == amf_ue_id_t::invalid) {
@@ -221,6 +233,7 @@ public:
     }
 
     ue.logger.set_prefix({ue.ue_ids.ue_index, ran_ue_id, amf_ue_id});
+    return true;
   }
 
   void

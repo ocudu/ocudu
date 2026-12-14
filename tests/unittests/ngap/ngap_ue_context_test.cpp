@@ -100,6 +100,21 @@ TEST_F(ngap_ue_context_test, when_ue_exists_then_removal_succeeds)
   ASSERT_FALSE(ue_ctxt_list.contains(ue_index));
 }
 
+TEST_F(ngap_ue_context_test, when_amf_ue_id_is_in_use_then_no_other_ue_can_take_it)
+{
+  ue_ctxt_list.add_ue(uint_to_ue_index(0), uint_to_ran_ue_id(0), ue_notifier);
+  ue_ctxt_list.add_ue(uint_to_ue_index(1), uint_to_ran_ue_id(1), ue_notifier);
+
+  ASSERT_TRUE(ue_ctxt_list.update_amf_ue_id(uint_to_ran_ue_id(0), amf_ue_id_t::min));
+  ASSERT_FALSE(ue_ctxt_list.update_amf_ue_id(uint_to_ran_ue_id(1), amf_ue_id_t::min));
+  ASSERT_EQ(ue_ctxt_list[uint_to_ran_ue_id(1)].ue_ids.amf_ue_id, amf_ue_id_t::invalid);
+
+  // The removal of the other UE leaves the lookup of the UE that holds the AMF-UE-ID in place.
+  ue_ctxt_list.remove_ue_context(uint_to_ue_index(1));
+  ASSERT_TRUE(ue_ctxt_list.contains(amf_ue_id_t::min));
+  ASSERT_EQ(ue_ctxt_list[amf_ue_id_t::min].ue_ids.ran_ue_id, uint_to_ran_ue_id(0));
+}
+
 TEST_F(ngap_ue_context_test, when_ue_is_added_then_next_ue_id_is_increased)
 {
   cu_cp_ue_index_t ue_index  = generate_random_ue_index();

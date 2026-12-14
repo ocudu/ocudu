@@ -946,6 +946,19 @@ TEST_F(cu_cp_inter_cu_ng_handover_test, when_target_du_uses_full_configuration_t
   ASSERT_TRUE(send_ue_context_modification_response_empty(cu_ue_id, du_ue_id));
 }
 
+TEST_F(cu_cp_inter_cu_ng_handover_test, when_handover_request_carries_an_amf_ue_id_in_use_then_handover_failure_is_sent)
+{
+  // Attach UE.
+  ASSERT_TRUE(attach_ue());
+
+  // Inject Handover Request with the AMF UE ID of the attached UE and await Handover Failure.
+  get_amf().push_tx_pdu(generate_valid_handover_request(amf_ue_id));
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_EQ(ngap_pdu.pdu.type().value, asn1::ngap::ngap_pdu_c::types_opts::unsuccessful_outcome);
+  ASSERT_EQ(ngap_pdu.pdu.unsuccessful_outcome().value.type().value,
+            asn1::ngap::ngap_elem_procs_o::unsuccessful_outcome_c::types_opts::ho_fail);
+}
+
 // A UE that accesses this target through an inter-CU handover applies the AS security configuration signalled in the
 // HandoverCommand, so the security context is active once the handover completed. The AMF may set up further PDU
 // sessions right afterwards (TS 38.413 Section 8.2.1), which the target must admit.

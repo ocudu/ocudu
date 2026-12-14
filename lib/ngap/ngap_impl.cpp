@@ -1526,6 +1526,14 @@ void ngap_impl::handle_handover_request(const asn1::ngap::ho_request_s& msg)
     return;
   }
 
+  // Check whether another context doesn't exist already for the same AMF UE ID.
+  if (ue_ctxt_list.contains(uint_to_amf_ue_id(msg->amf_ue_ngap_id))) {
+    logger.warning("amf_ue={}: Rejecting HandoverRequest. AMF-UE-ID is already in use by another UE context",
+                   msg->amf_ue_ngap_id);
+    send_handover_failure(msg->amf_ue_ngap_id);
+    return;
+  }
+
   logger.info("HandoverRequest - extracted target cell. plmn={}, target cell_id={}",
               ho_request.source_to_target_transparent_container.target_cell_id.plmn_id,
               ho_request.source_to_target_transparent_container.target_cell_id.nci);
@@ -2148,6 +2156,14 @@ ngap_impl::handle_path_switch_request_required(const cu_cp_path_switch_request& 
 
   if (ue_ctxt_list.contains(request.ue_index)) {
     logger.warning("ue={}: Dropping Path Switch Request. UE context already exists", request.ue_index);
+    return launch_no_op_task(failure_response);
+  }
+
+  // The source AMF-UE-ID was reported by the source NG-RAN node, so check that no other UE context holds it already.
+  if (ue_ctxt_list.contains(uint_to_amf_ue_id(request.source_amf_ue_ngap_id))) {
+    logger.warning("ue={} amf_ue={}: Dropping Path Switch Request. AMF-UE-ID is already in use by another UE context",
+                   request.ue_index,
+                   request.source_amf_ue_ngap_id);
     return launch_no_op_task(failure_response);
   }
 

@@ -92,6 +92,12 @@ void ngap_handover_resource_allocation_procedure::operator()(coro_context<async_
 
 bool ngap_handover_resource_allocation_procedure::create_ngap_ue(cu_cp_ue_index_t ue_index)
 {
+  // Another UE context may have taken the AMF-UE-ID while this procedure was suspended.
+  if (ue_ctxt_list.contains(amf_ue_id)) {
+    logger.warning("ue={} amf_ue={}: AMF-UE-ID is already in use by another UE context", ue_index, amf_ue_id);
+    return false;
+  }
+
   // Create NGAP UE.
   // Allocate RAN-UE-ID.
   ran_ue_id_t ran_ue_id = ue_ctxt_list.allocate_ran_ue_id();

@@ -614,6 +614,34 @@ bool cu_cp_impl::bind_retrieved_ue_to_amf(cu_cp_ue_index_t ue_index)
     return false;
   }
 
+  // The peer answers every retrieval of a context until one of them is confirmed by the path switch, so a UE that
+  // requests its context from several C-RNTIs gets it more than once. The AMF UE NGAP ID identifies the UE at the AMF,
+  // so the retrieval fails if another UE of this AMF holds it already, be it in the NGAP or in a retrieved context
+  // that still awaits its path switch.
+  ngap_interface* ngap = ngap_db.find_ngap(amf_index.value());
+  if (ngap == nullptr) {
+    logger.warning("ue={}: Could not bind retrieved UE to amf_index={}. NGAP not found", ue_index, amf_index.value());
+    return false;
+  }
+  const uint64_t   amf_ue_id    = ue->get_context_retrieval_context()->amf_ue_id;
+  cu_cp_ue_index_t holder_index = ngap->get_ue_index(uint_to_amf_ue_id(amf_ue_id));
+  for (cu_cp_ue* other_ue : ue_mng.find_ues(amf_index.value())) {
+    if (other_ue != ue and other_ue->get_context_retrieval_context().has_value() and
+        other_ue->get_context_retrieval_context()->amf_ue_id == amf_ue_id and
+        ngap->get_amf_ue_id(other_ue->get_ue_index()) == amf_ue_id_t::invalid) {
+      holder_index = other_ue->get_ue_index();
+    }
+  }
+  if (holder_index != cu_cp_ue_index_t::invalid) {
+    logger.warning("ue={}: Could not bind retrieved UE to amf_index={}. The retrieved amf_ue={} is already in use by "
+                   "ue={}",
+                   ue_index,
+                   amf_index.value(),
+                   amf_ue_id,
+                   holder_index);
+    return false;
+  }
+
   if (not ue_mng.set_plmn(ue_index, guami.plmn)) {
     return false;
   }

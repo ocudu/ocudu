@@ -200,3 +200,30 @@ TEST_F(ngap_path_switch_procedure_test, when_ue_context_is_removed_then_path_swi
   ASSERT_TRUE(t.ready());
   ASSERT_TRUE(std::holds_alternative<cu_cp_path_switch_request_failure>(t.get()));
 }
+
+/// Test that two UE contexts cannot share the AMF-UE-ID that the source NG-RAN node reported.
+TEST_F(ngap_path_switch_procedure_test, when_source_amf_ue_id_is_in_use_then_path_switch_procedure_fails)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-MOB-3");
+
+  // Test preparation: Create a UE and switch its path.
+  cu_cp_ue_index_t                       ue_index = create_ue();
+  async_task<cu_cp_path_switch_response> t =
+      ngap->handle_path_switch_request_required(generate_path_switch_request(ue_index), guami_t{});
+  lazy_task_launcher<cu_cp_path_switch_response> t_launcher(t);
+  ngap->handle_message(generate_path_switch_request_ack(amf_ue_id_t::min, ran_ue_id_t::min));
+  ASSERT_TRUE(t.ready());
+  ASSERT_TRUE(std::holds_alternative<cu_cp_path_switch_request_ack>(t.get()));
+
+  // Action 1: Launch Path Switch Procedure for another UE with the same source AMF-UE-ID.
+  cu_cp_ue_index_t                       ue_index2 = create_ue();
+  async_task<cu_cp_path_switch_response> t2 =
+      ngap->handle_path_switch_request_required(generate_path_switch_request(ue_index2), guami_t{});
+  lazy_task_launcher<cu_cp_path_switch_response> t2_launcher(t2);
+
+  // Check that path switch procedure failed and that the AMF-UE-ID still identifies the first UE.
+  ASSERT_TRUE(t2.ready());
+  ASSERT_TRUE(std::holds_alternative<cu_cp_path_switch_request_failure>(t2.get()));
+  ASSERT_EQ(ngap->get_amf_ue_id(ue_index2), amf_ue_id_t::invalid);
+  ASSERT_EQ(ngap->get_ue_index(amf_ue_id_t::min), ue_index);
+}

@@ -320,7 +320,8 @@ private:
   bool bind_ue_to_amf(cu_cp_ue_index_t ue_index, cu_cp_amf_index_t amf_index);
 
   /// \brief Binds a UE with a context retrieved from a peer to the AMF that the peer reported.
-  /// \returns False if the CU-CP is not connected to this AMF or to its AMF Set.
+  /// \returns False if the CU-CP is not connected to this AMF or to its AMF Set, or if another UE of this AMF holds the
+  /// retrieved AMF UE NGAP ID already.
   bool bind_retrieved_ue_to_amf(cu_cp_ue_index_t ue_index);
 
   /// \brief Creates a UE in the target cell of a handover.
