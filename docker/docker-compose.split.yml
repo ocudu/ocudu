@@ -38,7 +38,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          'for p in 38462 38472; do ss -l -H -A sctp "sport = :$p" | grep -q . || exit 1; done; exit 0',
+          'for p in 38462 38472; do ss -l -H -A sctp "sport = :$$p" | grep -q . || exit 1; done; exit 0',
         ]
       interval: 3s
       timeout: 1s

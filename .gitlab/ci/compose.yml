@@ -81,6 +81,39 @@ gnb docker compose centos stream10 manual:
       allow_failure: true
     - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Weekly/
 
+# Validates every compose combination documented in docker/README.md without building anything.
+# Fails on warnings too: an unset variable (e.g. an unescaped shell "$x") is only a warning in compose.
+docker compose config:
+  stage: deploy
+  image: docker:29.6.1-cli
+  tags:
+    - ${OCUDU_RUNNER_TAG}-amd64
+  rules:
+    - if: $CI_MERGE_REQUEST_LABELS =~ /ci-no-docker/
+      when: never
+    - if: $ON_MR
+      changes:
+        paths:
+          - docker/.env
+          - docker/docker-compose*.yml
+    - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Weekly/
+  script:
+    - |
+      for files in \
+        "-f docker/docker-compose.yml" \
+        "-f docker/docker-compose.yml -f docker/docker-compose.split.yml" \
+        "-f docker/docker-compose.yml -f docker/docker-compose.ui.yml" \
+        "-f docker/docker-compose.ui.yml" \
+        "-f docker/docker-compose.yml -f docker/docker-compose.split.yml -f docker/docker-compose.ui.yml"; do
+        echo "=== docker compose ${files} config"
+        docker compose ${files} config --quiet 2>&1 | tee compose-config.log
+        if grep -q . compose-config.log; then
+          echo "docker compose ${files} config reported errors or warnings" >&2
+          exit 1
+        fi
+      done
+  needs: []
+
 5gc docker compose:
   extends: .docker compose
   stage: deploy
