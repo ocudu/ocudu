@@ -1122,6 +1122,37 @@ async_task<void> pdu_session_manager_impl::await_crypto_tx_all_pdu_sessions()
   });
 }
 
+async_task<void>
+pdu_session_manager_impl::await_crypto_tx_pdu_sessions(const std::vector<ocudu::pdu_session_id_t>& pdu_sessions_to_rem)
+{
+  logger.log_debug("Awaiting all RX crypto tasks to finish in UE");
+  auto ps_it = pdu_sessions_to_rem.begin();
+  return launch_async([this, ps_it, &pdu_sessions_to_rem](coro_context<async_task<void>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+
+    for (; ps_it != pdu_sessions_to_rem.end(); ++ps_it) {
+      CORO_AWAIT(await_crypto_rx_pdu_session(*ps_it));
+    }
+    CORO_RETURN();
+  });
+}
+
+async_task<void> pdu_session_manager_impl::await_crypto_tx_pdu_session(pdu_session_id_t psi)
+{
+  logger.log_debug("Awaiting all RX crypto tasks to finish in PDU session. psi={}", psi);
+
+  if (pdu_sessions.find(psi) == pdu_sessions.end()) {
+    logger.log_warning("PDU Session to wait for does not exist. psi={}", psi);
+    return launch_no_op_task();
+  }
+  std::unique_ptr<pdu_session>& ps_it = pdu_sessions.at(psi);
+  return launch_async([this, &ps_it](coro_context<async_task<void>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+    CORO_AWAIT(await_crypto_rx_all_drbs(ps_it));
+    CORO_RETURN();
+  });
+}
+
 async_task<void> pdu_session_manager_impl::await_crypto_tx_all_drbs(const std::unique_ptr<pdu_session>& pdu_session)
 {
   logger.log_debug("Awaiting all crypto tasks to finish in PDU session. psi={}", pdu_session->pdu_session_id);
@@ -1132,6 +1163,42 @@ async_task<void> pdu_session_manager_impl::await_crypto_tx_all_drbs(const std::u
       logger.log_debug(
           "Awaiting all crypto tasks to finish in DRB. psi={}, drb_id={}", pdu_session->pdu_session_id, drb_it->first);
       CORO_AWAIT(drb_it->second->pdcp->tx_crypto_awaitable());
+    }
+    CORO_RETURN();
+  });
+}
+
+async_task<void>
+pdu_session_manager_impl::await_crypto_tx_drbs(const std::map<pdu_session_id_t, std::vector<drb_id_t>>& drbs_to_rem)
+{
+  logger.log_debug("Awaiting all RX crypto tasks to finish in PDU sessions. nof_ps={}", drbs_to_rem.size());
+  auto drbs_it = drbs_to_rem.begin();
+  return launch_async([this, &drbs_to_rem, &drbs_it](coro_context<async_task<void>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+    for (; drbs_it != drbs_to_rem.end(); ++drbs_it) {
+      if (pdu_sessions.find(drbs_it->first) == pdu_sessions.end()) {
+        logger.log_warning("PDU Session to wait for does not exist. psi={}", drbs_it->first);
+        continue;
+      }
+      CORO_AWAIT(await_crypto_tx_drbs_in_pdu_session(pdu_sessions.at(drbs_it->first), drbs_it->second));
+    }
+    CORO_RETURN();
+  });
+}
+
+async_task<void>
+pdu_session_manager_impl::await_crypto_tx_drbs_in_pdu_session(const std::unique_ptr<pdu_session>& pdu_session,
+                                                              const std::vector<drb_id_t>&        drbs_to_rem)
+{
+  auto drb_it = drbs_to_rem.begin();
+  return launch_async([drb_it, &pdu_session, this, &drbs_to_rem](coro_context<async_task<void>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+    for (; drb_it != drbs_to_rem.end(); ++drb_it) {
+      if (pdu_session->drbs.find(*drb_it) != pdu_session->drbs.end()) {
+        logger.log_debug(
+            "Awaiting all crypto tasks to finish in DRB. psi={}, drb_id={}", pdu_session->pdu_session_id, *drb_it);
+        CORO_AWAIT(pdu_session->drbs.at(*drb_it)->pdcp->tx_crypto_awaitable());
+      }
     }
     CORO_RETURN();
   });

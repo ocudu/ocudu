@@ -155,8 +155,6 @@ public:
     return launch_async([this, &pdu_sessions_to_rem, &drbs_to_rem](coro_context<async_task<void>>& ctx) mutable {
       CORO_BEGIN(ctx);
 
-      (void)pdu_sessions_to_rem;
-      (void)drbs_to_rem;
       // Stop the bearers to be removed. Nothing to wait for if there are none.
       pdu_session_manager.disconnect_pdu_sessions(pdu_sessions_to_rem);
 
@@ -167,7 +165,8 @@ public:
 
       //// Switch to UE DL executor. Flush pending DL tasks and await pending DL crypto tasks of the stopped bearers.
       CORO_AWAIT(execute_on_blocking(ue_exec_mapper->dl_pdu_executor(), timers));
-      // CORO_AWAIT(pdu_session_manager.await_crypto_tx_stopped_drbs());
+      CORO_AWAIT(pdu_session_manager.await_crypto_tx_pdu_sessions(pdu_sessions_to_rem));
+      CORO_AWAIT(pdu_session_manager.await_crypto_tx_drbs(drbs_to_rem));
 
       // Return to UE control executor.
       CORO_AWAIT(execute_on_blocking(ue_exec_mapper->ctrl_executor(), timers));
