@@ -40,6 +40,25 @@ protected:
 
   const ue_cell_config& pcell_cfg() const { return ue_res->value().cell_group.cells.at(SERVING_PCELL_IDX); }
 
+  /// Runs a UE configuration carrying the given UL-MIMO capabilities for the band of the cell.
+  void update_ue_caps(unsigned pusch_max_rank, uint8_t nof_srs_tx_ports, tx_scheme_codebook_subset coherence)
+  {
+    ue_capability_summary caps;
+    auto&                 band_caps = caps.bands[cell_cfg_list[0].ran.ul_carrier.band];
+    band_caps.pusch_max_rank        = pusch_max_rank;
+    band_caps.nof_srs_tx_ports      = nof_srs_tx_ports;
+    band_caps.pusch_tx_coherence    = coherence;
+
+    f1ap_ue_context_update_request req;
+    req.ue_index = ue_idx;
+    req.srbs_to_setup.push_back(srb_id_t::srb1);
+    const du_ue_resource_update_response resp = ue_res->update(to_du_cell_index(0), req, nullptr, &caps);
+    report_fatal_error_if_not(not resp.failed(), "UE configuration failed");
+  }
+
+  /// Returns the PUSCH codebook subset of the UE.
+  tx_scheme_codebook_subset codebook_subset() const { return pcell_cfg().rrm.pusch.tx_cfg.codebook_subset; }
+
   /// Returns the maximum PUSCH rank of the UE.
   unsigned max_rank() const { return pcell_cfg().rrm.pusch.tx_cfg.max_rank.value(); }
 
@@ -88,6 +107,25 @@ TEST_P(du_pusch_mimo_config_test_mode_tester, the_cell_rank_is_configured_for_a_
   ASSERT_EQ(max_rank(), cell_max_rank);
   // SRS resources have 1, 2 or 4 ports.
   ASSERT_EQ(nof_srs_ports(), cell_max_rank == 3 ? 4 : cell_max_rank);
+}
+
+TEST_P(du_pusch_mimo_config_tester, when_ue_reports_more_layers_than_srs_ports_then_rank_is_limited_to_srs_ports)
+{
+  // The UE reports four PUSCH layers, but a single SRS port.
+  update_ue_caps(4, 1, tx_scheme_codebook_subset::fully_and_partial_and_non_coherent);
+
+  ASSERT_EQ(nof_srs_ports(), 1);
+  ASSERT_EQ(max_rank(), 1);
+}
+
+TEST_P(du_pusch_mimo_config_tester, when_ue_reports_partial_coherence_with_two_srs_ports_then_it_is_non_coherent)
+{
+  // Partial coherence only exists for four ports.
+  update_ue_caps(2, 2, tx_scheme_codebook_subset::partial_and_non_coherent);
+
+  ASSERT_EQ(nof_srs_ports(), 2);
+  ASSERT_EQ(max_rank(), std::min(GetParam(), 2U));
+  ASSERT_EQ(codebook_subset(), tx_scheme_codebook_subset::non_coherent);
 }
 
 INSTANTIATE_TEST_SUITE_P(pusch_max_rank, du_pusch_mimo_config_tester, ::testing::Values(1U, 2U, 4U));

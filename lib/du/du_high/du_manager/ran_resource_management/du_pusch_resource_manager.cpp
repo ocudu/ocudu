@@ -61,8 +61,7 @@ void du_pusch_resource_manager::apply_config(cell_group_config&                 
   ue_pusch_rrm_config& pusch = pcell_cfg.rrm.pusch;
 
   pusch.mcs_table = select_mcs_table(cell_idx, ue_caps);
-  pusch.tx_cfg    = tx_scheme_codebook{.max_rank        = select_max_rank(cell_idx, ue_caps),
-                                       .codebook_subset = select_tx_codebook_subset(cell_idx, ue_caps)};
+  pusch.tx_cfg    = select_tx_cfg(cell_idx, ue_caps);
   set_srs_nof_ports(pcell_cfg, select_srs_nof_ports(cell_idx, ue_caps));
   pusch.nof_harqs           = static_cast<uint8_t>(select_max_nof_harqs(cell_idx, ue_caps));
   pusch.dci_harq_field_size = select_dci_harq_field_size(cell_idx, ue_caps);
@@ -97,6 +96,25 @@ pusch_mcs_table du_pusch_resource_manager::select_mcs_table(du_cell_index_t     
   }
 
   return app_mcs_table;
+}
+
+tx_scheme_codebook du_pusch_resource_manager::select_tx_cfg(du_cell_index_t                             cell_idx,
+                                                            const std::optional<ue_capability_summary>& ue_caps) const
+{
+  tx_scheme_codebook tx_cfg{.max_rank        = select_max_rank(cell_idx, ue_caps),
+                            .codebook_subset = select_tx_codebook_subset(cell_idx, ue_caps)};
+
+  // The UE reports its coherence, its SRS ports and its PUSCH layers separately, so they may not fit together. The
+  // codebook transmission needs at least as many SRS ports as layers, and no partial coherence with two SRS ports
+  // (TS 38.214 section 6.1.1.1).
+  const unsigned nof_srs_ports = select_srs_nof_ports(cell_idx, ue_caps);
+  if (tx_cfg.max_rank.value() > nof_srs_ports) {
+    tx_cfg.max_rank = nof_srs_ports;
+  }
+  if (nof_srs_ports == 2 and tx_cfg.codebook_subset == tx_scheme_codebook_subset::partial_and_non_coherent) {
+    tx_cfg.codebook_subset = tx_scheme_codebook_subset::non_coherent;
+  }
+  return tx_cfg;
 }
 
 tx_scheme_codebook_subset

@@ -36,6 +36,8 @@ private:
   void apply_config(cell_group_config& cell_grp_cfg, const std::optional<ue_capability_summary>& ue_caps);
 
   pusch_mcs_table select_mcs_table(du_cell_index_t cell_idx, const std::optional<ue_capability_summary>& ue_caps) const;
+  /// Selects the PUSCH codebook transmission configuration, consistent with the number of SRS ports of the UE.
+  tx_scheme_codebook select_tx_cfg(du_cell_index_t cell_idx, const std::optional<ue_capability_summary>& ue_caps) const;
   tx_scheme_codebook_subset select_tx_codebook_subset(du_cell_index_t                             cell_idx,
                                                       const std::optional<ue_capability_summary>& ue_caps) const;
   unsigned select_srs_nof_ports(du_cell_index_t cell_idx, const std::optional<ue_capability_summary>& ue_caps) const;
