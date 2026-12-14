@@ -163,6 +163,7 @@ public:
       //// Switch to UE UL executor. Flush pending UL tasks and await pending UL crypto tasks of the stopped bearers.
       CORO_AWAIT(execute_on_blocking(ue_exec_mapper->ul_pdu_executor(), timers));
       CORO_AWAIT(pdu_session_manager.await_crypto_rx_pdu_sessions(pdu_sessions_to_rem));
+      CORO_AWAIT(pdu_session_manager.await_crypto_rx_drbs(drbs_to_rem));
 
       //// Switch to UE DL executor. Flush pending DL tasks and await pending DL crypto tasks of the stopped bearers.
       CORO_AWAIT(execute_on_blocking(ue_exec_mapper->dl_pdu_executor(), timers));

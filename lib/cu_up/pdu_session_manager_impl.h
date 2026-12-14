@@ -86,6 +86,9 @@ public:
   async_task<void> await_crypto_rx_all_pdu_sessions();
   async_task<void> await_crypto_rx_pdu_sessions(const std::vector<ocudu::pdu_session_id_t>& pdu_sessions);
   async_task<void> await_crypto_rx_pdu_session(pdu_session_id_t psi);
+  async_task<void> await_crypto_rx_drbs(const std::map<pdu_session_id_t, std::vector<drb_id_t>>& drbs_to_rem);
+  async_task<void> await_crypto_rx_drbs_in_pdu_session(const std::unique_ptr<pdu_session>& pdu_session,
+                                                       const std::vector<drb_id_t>&        drbs_to_rem);
   async_task<void> await_crypto_rx_all_drbs(const std::unique_ptr<pdu_session>& pdu_session);
   async_task<void> await_crypto_tx_all_pdu_sessions();
   async_task<void> await_crypto_tx_all_drbs(const std::unique_ptr<pdu_session>& pdu_session);
