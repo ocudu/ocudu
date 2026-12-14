@@ -129,6 +129,10 @@ void rrc_reestablishment_procedure::operator()(coro_context<async_task<void>>& c
   if (transaction.has_response() and
       is_ul_dcch_c1_msg(transaction.response(),
                         asn1::rrc_nr::ul_dcch_msg_type_c::c1_c_::types_opts::rrc_reest_complete)) {
+    // Close the transaction, because the UE may be released from here on, which removes the transaction manager of the
+    // RRC UE.
+    transaction = {};
+
     context.state = rrc_state::connected;
 
     // Notify metrics about successful RRC connection reestablishment.

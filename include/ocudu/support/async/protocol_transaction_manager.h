@@ -12,6 +12,7 @@
 #include "ocudu/support/timers.h"
 #include <unordered_map>
 #include <variant>
+#include <vector>
 
 namespace ocudu {
 
@@ -183,18 +184,56 @@ public:
       ocudulog::fetch_basic_logger("ALL").error("Protocol transaction manager destroyed with {} running transactions",
                                                 running_transactions.size());
     }
-    stop();
+    // Tell an ongoing cancel_all() that its manager is gone.
+    if (destroyed_flag != nullptr) {
+      *destroyed_flag = true;
+    }
+    // Cancel what is still pending, also when the destruction happens within a stop() that did not get to it.
+    running = false;
+    cancel_all();
   }
 
-  void stop()
+  /// \brief Cancels the pending transactions with the given cause. Transactions created afterwards are cancelled when
+  /// created.
+  ///
+  /// \remark The owner of the manager may be destroyed during this call. See \c cancel_all().
+  void stop(protocol_transaction_failure cause = protocol_transaction_failure::cancel)
   {
     if (not running) {
       return;
     }
     running = false;
-    while (not running_transactions.empty()) {
-      cancel_transaction(running_transactions.begin()->first);
+    cancel_all(cause);
+  }
+
+  /// \brief Cancels the pending transactions with the given cause. A transaction that already has an outcome keeps it.
+  ///
+  /// \remark A cancellation resumes the coroutine that awaits the transaction within this call. That coroutine may
+  /// release transactions, and may even destroy the owner of the manager, e.g. by removing the UE it belongs to. The
+  /// caller must not access the manager or its owner afterwards, unless it knows that the owner still exists.
+  void cancel_all(protocol_transaction_failure cause = protocol_transaction_failure::cancel)
+  {
+    // The map changes while the coroutines run, so the pending transactions are collected first.
+    std::vector<protocol_transaction_id_t> pending_ids;
+    for (const auto& [transaction_id, transaction] : running_transactions) {
+      if (not transaction.event.is_set()) {
+        pending_ids.push_back(transaction_id);
+      }
     }
+
+    bool  destroyed = false;
+    bool* prev_flag = std::exchange(destroyed_flag, &destroyed);
+    for (protocol_transaction_id_t transaction_id : pending_ids) {
+      cancel_transaction(transaction_id, cause);
+      if (destroyed) {
+        // Pass the news on to an outer cancel_all(), which is also running on a destroyed manager.
+        if (prev_flag != nullptr) {
+          *prev_flag = true;
+        }
+        return;
+      }
+    }
+    destroyed_flag = prev_flag;
   }
 
   /// Creates a new protocol transaction with automatically assigned transaction ID and with a timeout, after which the
@@ -285,6 +324,10 @@ private:
       // No transaction with provided transaction id exists.
       return false;
     }
+    if (it->second.event.is_set()) {
+      // The transaction already has an outcome, which is kept until the transaction is released.
+      return false;
+    }
 
     // Stop running timer, so it doesn't try to overwrite result.
     it->second.timer.stop();
@@ -312,6 +355,9 @@ private:
   timer_factory                   timer_service;
 
   bool running{true};
+
+  /// Set by the innermost ongoing cancel_all() call, so that it learns about the destruction of the manager.
+  bool* destroyed_flag = nullptr;
 
   protocol_transaction_id_t next_transaction_id{0};
 

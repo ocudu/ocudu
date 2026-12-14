@@ -292,8 +292,8 @@ void rrc_ue_impl::stop()
 {
   if (event_mng != nullptr) {
     // Report the stop as a failure. A cancel means that an RRC Reestablishment takes over the UE context.
-    event_mng->cancel_all(protocol_transaction_failure::abnormal);
-    event_mng->transactions.stop();
+    // Note: A cancelled procedure may remove the UE in-line, so nothing of the RRC UE is accessed after this call.
+    event_mng->transactions.stop(protocol_transaction_failure::abnormal);
   }
 }
 

@@ -178,6 +178,33 @@ public:
     return true;
   }
 
+  /// Retrieves the UE context from the peer, completes the reestablishment and sets up the retrieved bearers, up to the
+  /// RRC Reconfiguration sent to the UE.
+  [[nodiscard]] bool retrieve_ue_context_and_send_rrc_reconfiguration()
+  {
+    if (not retrieve_ue_context() or not ue_sends_rrc_reest_complete()) {
+      return false;
+    }
+    if (not this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu)) {
+      return false;
+    }
+    cu_cp_e1ap_id =
+        int_to_gnb_cu_cp_ue_e1ap_id(e1ap_pdu.pdu.init_msg().value.bearer_context_setup_request()->gnb_cu_cp_ue_e1ap_id);
+    get_cu_up(cu_up_idx).push_tx_pdu(ocucp::generate_bearer_context_setup_response(cu_cp_e1ap_id, cu_up_e1ap_id));
+    if (not this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) {
+      return false;
+    }
+    get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_modification_response(du_ue_id, cu_ue_id, crnti));
+    if (not this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu)) {
+      return false;
+    }
+    get_cu_up(cu_up_idx).push_tx_pdu(
+        ocucp::generate_bearer_context_modification_response(cu_cp_e1ap_id, cu_up_e1ap_id));
+    return this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu) and test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu);
+  }
+
+  size_t nof_ues() { return get_cu_cp().get_metrics_handler().request_metrics_report().ues.size(); }
+
   std::optional<byte_buffer> forwarded_capability_context;
 
   xnap_message make_retrieval_response()
@@ -323,6 +350,29 @@ TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_context_is_retrieved_then_
   ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu)) << "No UE Context Release was sent to the peer";
   ASSERT_TRUE(test_helpers::is_pdu_type(xnap_pdu, asn1::xnap::xnap_elem_procs_o::init_msg_c::types::ue_context_release))
       << "Expected a UE Context Release towards the peer";
+}
+
+TEST_F(cu_cp_inter_cu_ue_context_retrieval_test,
+       when_retrieved_ue_does_not_answer_rrc_reconfiguration_then_ue_is_released)
+{
+  ASSERT_TRUE(retrieve_ue_context_and_send_rrc_reconfiguration());
+
+  // The RRC Reconfiguration times out, and the reestablishment releases the UE, which has no NGAP context yet.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu, std::chrono::milliseconds{20000}))
+      << "The UE was not released";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_release_complete(f1ap_pdu));
+
+  ASSERT_TRUE(this->tick_until(std::chrono::milliseconds{100}, [this]() { return nof_ues() == 0; }));
+}
+
+TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_du_is_lost_while_retrieved_ue_is_reconfigured_then_ue_is_removed)
+{
+  ASSERT_TRUE(retrieve_ue_context_and_send_rrc_reconfiguration());
+
+  ASSERT_TRUE(this->drop_du_connection(du_idx));
+
+  ASSERT_TRUE(this->tick_until(std::chrono::milliseconds{100}, [this]() { return nof_ues() == 0; }));
 }
 
 TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_path_is_switched_then_ul_nas_is_sent_to_the_amf)

@@ -731,6 +731,13 @@ void du_processor_impl::handle_du_initiated_ue_context_release_request(const f1a
   }
   rrc_ue->cancel_all_transactions(protocol_transaction_failure::abnormal);
 
+  // A cancelled procedure may have removed the UE in-line.
+  ue = ue_mng.find_du_ue(request.ue_index);
+  if (!ue) {
+    logger.debug("ue={}: Dropping DU initiated UE context release request. UE was removed", request.ue_index);
+    return;
+  }
+
   // A UE executing a CHO looks like a radio link failure to the source DU.
   const auto* rn_cause = std::get_if<f1ap_cause_radio_network_t>(&request.cause);
   if (rn_cause != nullptr and

@@ -200,3 +200,55 @@ TEST_F(
   ASSERT_FALSE(t.get().has_value());
   ASSERT_EQ(t.get().error(), protocol_transaction_failure::timeout);
 }
+
+TEST_F(protocol_transaction_test, when_manager_is_stopped_then_completed_transactions_keep_their_outcome)
+{
+  protocol_transaction<int> tr  = transaction_manager.create_transaction();
+  protocol_transaction<int> tr2 = transaction_manager.create_transaction();
+  ASSERT_TRUE(transaction_manager.set_response(tr.id(), 1));
+
+  // Returns, although the completed transaction is not released.
+  transaction_manager.stop(protocol_transaction_failure::abnormal);
+
+  ASSERT_TRUE(tr.has_response());
+  ASSERT_EQ(tr.response(), 1);
+  ASSERT_TRUE(tr2.aborted());
+  ASSERT_EQ(tr2.failure_cause(), protocol_transaction_failure::abnormal);
+  ASSERT_FALSE(transaction_manager.set_response(tr2.id(), 2)) << "A cancelled transaction got a response";
+}
+
+TEST_F(protocol_transaction_test, when_cancelled_transaction_destroys_manager_then_manager_is_not_accessed)
+{
+  for (bool use_stop : {true, false}) {
+    auto manager =
+        std::make_unique<protocol_transaction_manager<int>>(NOF_TRANSACTIONS, timer_factory{timers, ctrl_worker});
+
+    unsigned nof_cancelled = 0;
+    auto     launch_owner  = [&manager, &nof_cancelled]() {
+      return launch_async([&manager, &nof_cancelled, tr = manager->create_transaction()](
+                              coro_context<eager_async_task<void>>& ctx) mutable {
+        CORO_BEGIN(ctx);
+        CORO_AWAIT(tr);
+        EXPECT_TRUE(tr.aborted());
+        tr.release();
+        // The first owner that is resumed destroys the manager, which cancels the transaction of the other owner.
+        ++nof_cancelled;
+        manager.reset();
+        CORO_RETURN();
+      });
+    };
+    auto t  = launch_owner();
+    auto t2 = launch_owner();
+
+    if (use_stop) {
+      manager->stop();
+    } else {
+      manager->cancel_all();
+    }
+
+    ASSERT_EQ(manager, nullptr);
+    ASSERT_TRUE(t.ready());
+    ASSERT_TRUE(t2.ready());
+    ASSERT_EQ(nof_cancelled, 2);
+  }
+}

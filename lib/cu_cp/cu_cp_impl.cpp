@@ -896,7 +896,8 @@ async_task<bool> cu_cp_impl::handle_ue_context_transfer(cu_cp_ue_index_t ue_inde
     old_ue->get_cho_context()->clear();
   }
 
-  // Cancel all ongoing RRC transactions of the old UE.
+  // Cancel all ongoing RRC transactions of the old UE. A cancelled procedure may remove the old UE in-line, which is
+  // checked below.
   old_ue->get_rrc_ue()->get_rrc_ue_control_message_handler().cancel_all_transactions();
 
   if (ue_mng.find_du_ue(old_ue_index) == nullptr) {

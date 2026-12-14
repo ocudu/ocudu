@@ -15,6 +15,7 @@
 #include "tests/unittests/cu_cp/test_helpers.h"
 #include "tests/unittests/ngap/ngap_test_messages.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/asn1/f1ap/common.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
 #include "ocudu/e1ap/common/e1ap_types.h"
@@ -505,6 +506,23 @@ TEST_F(cu_cp_intra_du_handover_test, when_bearer_context_modification_fails_then
   // STATUS: Target UE should be removed from DU.
   auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
   ASSERT_EQ(report.ues.size(), 1) << "UE should be removed";
+}
+
+TEST_F(cu_cp_intra_du_handover_test,
+       when_f1_removal_request_is_received_while_target_ue_awaits_rrc_reconfiguration_complete_then_ues_are_removed)
+{
+  ASSERT_TRUE(send_rrc_measurement_report_and_await_ue_context_setup_request());
+  ASSERT_TRUE(send_ue_context_setup_response_and_await_ue_context_modification_request());
+  // The target UE now awaits the RRC Reconfiguration Complete.
+  ASSERT_TRUE(send_ue_context_modification_response());
+
+  // Cancelling the transaction of the target UE releases the target UE while its transactions are being cancelled.
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_f1_removal_request(0));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_EQ(f1ap_pdu.pdu.type().value, asn1::f1ap::f1ap_pdu_c::types_opts::successful_outcome);
+  ASSERT_EQ(f1ap_pdu.pdu.successful_outcome().proc_code, ASN1_F1AP_ID_F1_REMOVAL);
+
+  ASSERT_EQ(get_cu_cp().get_metrics_handler().request_metrics_report().ues.size(), 0);
 }
 
 TEST_F(cu_cp_intra_du_handover_test, when_rrc_reconfiguration_fails_then_ho_fails)

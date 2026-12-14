@@ -23,11 +23,10 @@ public:
   static constexpr size_t                   MAX_NOF_TRANSACTIONS = 4; // Two bit RRC transaction id
   protocol_transaction_manager<rrc_outcome> transactions;
 
+  /// Cancels the pending RRC transactions. The RRC UE may be removed during this call.
   void cancel_all(protocol_transaction_failure cause = protocol_transaction_failure::cancel)
   {
-    for (unsigned tid = 0; tid != rrc_ue_event_manager::MAX_NOF_TRANSACTIONS; ++tid) {
-      transactions.cancel_transaction(tid, cause);
-    }
+    transactions.cancel_all(cause);
   }
 
   explicit rrc_ue_event_manager(timer_factory timers) : transactions(MAX_NOF_TRANSACTIONS, timers) {}

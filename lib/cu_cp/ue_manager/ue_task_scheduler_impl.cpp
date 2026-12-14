@@ -85,6 +85,13 @@ void ue_task_scheduler_manager::handle_ue_async_task(cu_cp_ue_index_t ue_index, 
 async_task<bool> ue_task_scheduler_manager::dispatch_and_await_task_completion(cu_cp_ue_index_t ue_index,
                                                                                unique_task      task)
 {
+  if (ue_ctrl_loop.find(ue_index) == ue_ctrl_loop.end()) {
+    logger.debug("ue={}: UE task scheduler not found. UE was already removed", ue_index);
+    return launch_async([](coro_context<async_task<bool>>& ctx) {
+      CORO_BEGIN(ctx);
+      CORO_RETURN(false);
+    });
+  }
   return when_completed_on_task_sched(*ue_ctrl_loop.at(ue_index), std::move(task));
 }
 
