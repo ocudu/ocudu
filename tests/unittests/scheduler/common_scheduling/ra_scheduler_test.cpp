@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <limits>
+#include <set>
 
 using namespace ocudu;
 using namespace cell_config_builder_profiles;
@@ -1403,6 +1404,61 @@ INSTANTIATE_TEST_SUITE_P(two_step_rach_ntn_kmac,
                                                                 .tdd_cfg     = std::nullopt,
                                                                 .ntn_k_mac   = std::chrono::milliseconds{13},
                                                                 .ntn_koffset = std::chrono::milliseconds{9}}));
+
+/// Test fixture for 2-step RACH and CFRA sharing the same RACH occasions.
+///
+/// The 2-step CB preambles (IDs [40, 44)) lie between the 4-step CB (IDs [0, 40)) and the CF (IDs [44, 64)) preambles.
+class ra_scheduler_two_step_rach_with_cfra_test : public ra_scheduler_setup, public ::testing::Test
+{
+public:
+  static constexpr unsigned NOF_CB_PREAMBLES = 40;
+
+  ra_scheduler_two_step_rach_with_cfra_test() :
+    ra_scheduler_setup(make_sched_req(), /*sched_csi=*/false, /*sched_sib1=*/false)
+  {
+    OCUDU_TEST_REQUIREMENTS("MVP-FUNC-RACH-16-2", "DU-GEN-2-a", "DU-GEN-2-b");
+  }
+
+  static sched_cell_configuration_request_message make_sched_req()
+  {
+    auto req = ra_scheduler_two_step_rach_test::make_two_step_rach_req(two_step_test_params{4});
+    req.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->nof_cb_preambles_per_ssb = NOF_CB_PREAMBLES;
+    return req;
+  }
+};
+
+/// The 4-step preambles of an occasion do not form a contiguous range of preamble IDs, so a CF preamble detected
+/// together with 4-step CB and MsgA preambles must still be answered with a RAR rather than handled as a MsgA.
+TEST_F(ra_scheduler_two_step_rach_with_cfra_test, when_cf_preamble_follows_msga_preamble_then_it_is_handled_as_msg1)
+{
+  const unsigned cb_preamble_id = 0, msga_preamble_id = NOF_CB_PREAMBLES, cf_preamble_id = 63;
+  handle_rach_indication(
+      test_helper::create_rach_indication(cell_cfg,
+                                          next_slot_rx(),
+                                          {test_helper::create_preamble(cb_preamble_id, to_rnti(0x4601)),
+                                           test_helper::create_preamble(msga_preamble_id, to_rnti(0x4602)),
+                                           test_helper::create_preamble(cf_preamble_id, to_rnti(0x4603))}));
+
+  std::set<unsigned> msga_pusch_rapids, rar_rapids;
+  for (unsigned slot_count = 0, max_slots = 20; slot_count != max_slots; ++slot_count) {
+    run_slot();
+    for (const ul_sched_info& pusch : res_grid[0].result_reader().ul().puschs()) {
+      if (pusch.context.rapid.has_value()) {
+        msga_pusch_rapids.insert(*pusch.context.rapid);
+      }
+    }
+    for (const rar_information& rar : res_grid[0].result_reader().dl().rar_grants()) {
+      for (const rar_ul_grant& grant : rar.grants) {
+        if (std::holds_alternative<rar_ul_grant::four_step_info>(grant.type)) {
+          rar_rapids.insert(grant.rapid);
+        }
+      }
+    }
+  }
+
+  ASSERT_EQ(msga_pusch_rapids, (std::set<unsigned>{msga_preamble_id}));
+  ASSERT_EQ(rar_rapids, (std::set<unsigned>{cb_preamble_id, cf_preamble_id}));
+}
 
 /// Test fixture for CFRA-specific RA scheduler behaviour.
 ///

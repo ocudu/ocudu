@@ -334,15 +334,19 @@ void ra_scheduler::handle_rach_indication(const rach_indication_message& msg)
     span<const rach_indication_message::preamble> msg1_preambles;
     span<const rach_indication_message::preamble> msga_preambles;
 
+    // Note: Holds a copy of the preambles of the occasion, so that they can be reordered in place without allocating.
+    static_vector<rach_indication_message::preamble, MAX_PREAMBLES_PER_PRACH_OCCASION> preambles;
     if (rach_cfg.two_step_rach_cfg.has_value()) {
-      // Split detected preambles into Msg1 (4-step) and MsgA (2-step) spans. Preambles are assumed to be ordered by
-      // preamble_id, so the two groups form contiguous ranges.
-      const auto msga_begin = std::partition_point(
-          prach_occ.preambles.begin(), prach_occ.preambles.end(), [&](const rach_indication_message::preamble& p) {
+      // Split detected preambles into Msg1 (4-step) and MsgA (2-step) spans.
+      // Note: The MsgA preambles of an SSB lie between its 4-step contention-based and its contention-free preambles,
+      // so the two groups do not form contiguous ranges, even when the preambles are ordered by preamble_id.
+      preambles.assign(prach_occ.preambles.begin(), prach_occ.preambles.end());
+      const auto msga_begin =
+          std::partition(preambles.begin(), preambles.end(), [&rach_cfg](const rach_indication_message::preamble& p) {
             return not ra_helper::is_msga_cb_preamble(rach_cfg, p.preamble_id);
           });
-      msg1_preambles = {prach_occ.preambles.begin(), msga_begin};
-      msga_preambles = {msga_begin, prach_occ.preambles.end()};
+      msg1_preambles = {preambles.begin(), msga_begin};
+      msga_preambles = {msga_begin, preambles.end()};
     } else {
       // All preambles are 4-step RACH preambles.
       msg1_preambles = prach_occ.preambles;
@@ -627,7 +631,7 @@ void ra_scheduler::handle_msga_occasion(const rach_indication_message::occasion&
   pending_msgb_alloc& msgb_req = *msgb_it;
   for (const auto& preamble : preambles) {
     ocudu_sanity_check(ra_helper::is_msga_cb_preamble(rach_cfg, preamble.preamble_id),
-                       "Handling preamble that is not for MsgA. Are preamble IDs sorted in the RACH indication?");
+                       "Handling preamble that is not for MsgA");
     // MsgA preambles are resolved against the first time-domain occasion of the PRACH slot.
     const std::optional<ssb_id_t> ssb_index =
         get_preamble_ssb_index(prach_slot_rx, 0, occ.frequency_index, preamble.preamble_id);
