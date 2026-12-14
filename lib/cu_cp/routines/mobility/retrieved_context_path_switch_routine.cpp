@@ -64,6 +64,10 @@ void retrieved_context_path_switch_routine::operator()(coro_context<async_task<b
     logger.warning("ue={}: Could not release the UE context at the peer", ue_index);
   }
 
+  // The UE is now a UE of this node. A later resume or reestablishment finds its bearers here and must not set them up
+  // again from the retrieved PDU sessions.
+  ue.get_context_retrieval_context().reset();
+
   logger.info("ue={}: \"{}\" finished successfully", ue_index, name());
 
   CORO_RETURN(true);

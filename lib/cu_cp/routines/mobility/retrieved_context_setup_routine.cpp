@@ -52,6 +52,11 @@ void retrieved_context_setup_routine::operator()(coro_context<async_task<rrc_pro
       logger.warning("ue={}: \"{}\" failed. Cause: Invalid forwarded UE capabilities", ue_index, name());
       CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
     }
+    // The peer reported the PDU sessions, so they are checked like those of an AMF request.
+    if (not ue.get_up_resource_manager().validate_request(retrieval_context.pdu_session_res_to_be_setup_list)) {
+      logger.warning("ue={}: \"{}\" failed. Cause: Invalid retrieved PDU sessions", ue_index, name());
+      CORO_EARLY_RETURN(rrc_procedure_outcome::failure);
+    }
     next_config = ue.get_up_resource_manager().calculate_update(
         retrieval_context.pdu_session_res_to_be_setup_list, *capabilities, old_drb_association);
     if (next_config.pdu_sessions_to_setup_list.empty()) {

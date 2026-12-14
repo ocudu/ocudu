@@ -19,6 +19,8 @@
 #include "ocudu/asn1/e1ap/e1ap_pdu_contents.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
+#include "ocudu/asn1/rrc_nr/nr_ue_variables.h"
+#include "ocudu/asn1/rrc_nr/ue_cap.h"
 #include "ocudu/asn1/xnap/xnap_pdu_contents.h"
 #include "ocudu/security/integrity.h"
 #include "ocudu/security/security_asn1_utils.h"
@@ -776,4 +778,183 @@ TEST_F(cu_cp_inter_cu_ue_context_retrieval_resume_test, redcap_retrieved_bearers
   ASSERT_TRUE(wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu));
   ASSERT_TRUE(
       test_helpers::is_pdu_type(xnap_pdu, asn1::xnap::xnap_elem_procs_o::init_msg_c::types::ue_context_release));
+}
+
+TEST_F(cu_cp_inter_cu_ue_context_retrieval_resume_test, when_retrieved_qos_flow_has_unknown_5qi_then_resume_fails)
+{
+  ue_sends_rrc_resume_request(make_peer_i_rnti());
+  ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu));
+
+  // The peer reports a 5QI this node has no configuration for.
+  xnap_message response = make_retrieval_response();
+  response.pdu.successful_outcome()
+      .value.retrieve_ue_context_resp()
+      ->ue_context_info_retr_ue_ctxt_resp.pdu_session_res_to_be_setup_list[0]
+      .qos_flows_to_be_setup_list[0]
+      .qos_flow_level_qos_params.qos_characteristics.non_dyn()
+      .five_qi = 200;
+  get_xnc_cu_cp(xnc_peer_idx).push_tx_pdu(response);
+
+  // The resume fails before any bearer is set up, and the UE is released.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "The UE was not released";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+  ASSERT_FALSE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu, std::chrono::milliseconds{10}))
+      << "Bearers were set up for a QoS flow without configuration";
+}
+
+/// A UE that resumed here with a context retrieved from the peer, and that this node later suspends and resumes like
+/// any UE it serves.
+class cu_cp_retrieved_ue_local_resume_test : public cu_cp_inter_cu_ue_context_retrieval_resume_test
+{
+public:
+  template <typename Asn1Type>
+  static byte_buffer pack(const Asn1Type& msg)
+  {
+    byte_buffer   pdu;
+    asn1::bit_ref bref(pdu);
+    report_fatal_error_if_not(asn1::pack(bref, msg) == asn1::OCUDUASN_SUCCESS, "Failed to pack the ASN.1 message");
+    return pdu;
+  }
+
+  /// The generated Retrieve UE Context Response, with inactiveState in the UE-NR-Capability. Without it, this node
+  /// releases the UE instead of suspending it.
+  xnap_message generate_retrieve_ue_context_response_for_inactive_capable_ue()
+  {
+    xnap_message msg = generate_retrieve_ue_context_response(local_xnap_ue_id, peer_xnap_ue_id);
+    byte_buffer& rrc_context =
+        msg.pdu.successful_outcome().value.retrieve_ue_context_resp()->ue_context_info_retr_ue_ctxt_resp.rrc_context;
+
+    asn1::rrc_nr::ho_prep_info_s ho_prep_info;
+    asn1::cbit_ref               ho_prep_bref(rrc_context);
+    report_fatal_error_if_not(asn1::unpack(ho_prep_info, ho_prep_bref) == asn1::OCUDUASN_SUCCESS,
+                              "Failed to unpack the HandoverPreparationInformation");
+
+    for (auto& ue_cap_rat : ho_prep_info.crit_exts.c1().ho_prep_info().ue_cap_rat_list) {
+      if (ue_cap_rat.rat_type != asn1::rrc_nr::rat_type_opts::nr) {
+        continue;
+      }
+      asn1::rrc_nr::ue_nr_cap_s ue_nr_cap;
+      asn1::cbit_ref            ue_nr_cap_bref(ue_cap_rat.ue_cap_rat_container);
+      report_fatal_error_if_not(asn1::unpack(ue_nr_cap, ue_nr_cap_bref) == asn1::OCUDUASN_SUCCESS,
+                                "Failed to unpack the UE-NR-Capability");
+      ue_nr_cap.non_crit_ext_present                = true;
+      ue_nr_cap.non_crit_ext.inactive_state_present = true;
+      ue_cap_rat.ue_cap_rat_container               = pack(ue_nr_cap);
+    }
+
+    rrc_context = pack(ho_prep_info);
+    return msg;
+  }
+
+  /// Path Switch Request Acknowledge with the Core Network Assistance Information for RRC INACTIVE. Without it, this
+  /// node releases the UE instead of suspending it.
+  ngap_message generate_path_switch_request_ack_with_cn_assist_info(ran_ue_id_t ran_ue_id_)
+  {
+    ngap_message msg = generate_path_switch_request_ack(uint_to_amf_ue_id(peer_reported_amf_ue_id), ran_ue_id_);
+    auto&        ack = msg.pdu.successful_outcome().value.path_switch_request_ack();
+
+    ack->core_network_assist_info_for_inactive_present = true;
+    ack->core_network_assist_info_for_inactive.ue_id_idx_value.set_idx_len10().from_number(0x2a5);
+    ack->core_network_assist_info_for_inactive.periodic_regist_upd_timer.from_number(190);
+    asn1::ngap::tai_list_for_inactive_item_s tai_item;
+    tai_item.tai.plmn_id = plmn_identity::test_value().to_bytes();
+    tai_item.tai.tac.from_number(7);
+    ack->core_network_assist_info_for_inactive.tai_list_for_inactive.push_back(tai_item);
+    return msg;
+  }
+
+  /// The UE resumes with an I-RNTI of the peer. Its context is retrieved over Xn, the path is switched and the peer
+  /// releases its context.
+  [[nodiscard]] bool resume_with_context_retrieved_from_peer()
+  {
+    ue_sends_rrc_resume_request(make_peer_i_rnti());
+    if (not this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu)) {
+      return false;
+    }
+    get_xnc_cu_cp(xnc_peer_idx).push_tx_pdu(generate_retrieve_ue_context_response_for_inactive_capable_ue());
+    if (not setup_bearers_and_await_rrc_resume() or not ue_sends_rrc_resume_complete()) {
+      return false;
+    }
+
+    if (not this->wait_for_ngap_tx_pdu(ngap_pdu) or not test_helpers::is_valid_path_switch_request(ngap_pdu)) {
+      return false;
+    }
+    get_amf().push_tx_pdu(generate_path_switch_request_ack_with_cn_assist_info(
+        uint_to_ran_ue_id(ngap_pdu.pdu.init_msg().value.path_switch_request()->ran_ue_ngap_id)));
+
+    return this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu) and
+           test_helpers::is_pdu_type(xnap_pdu, asn1::xnap::xnap_elem_procs_o::init_msg_c::types::ue_context_release);
+  }
+
+  /// The CU-UP reports the UE inactive and this node suspends it. Returns the Short-I-RNTI of the RRCRelease.
+  std::optional<uint64_t> suspend_ue()
+  {
+    get_cu_up(cu_up_idx).push_tx_pdu(
+        generate_bearer_context_inactivity_notification_with_ue_level(cu_cp_e1ap_id, cu_up_e1ap_id));
+    if (not this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu) or
+        not test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu)) {
+      return std::nullopt;
+    }
+    get_cu_up(cu_up_idx).push_tx_pdu(
+        generate_bearer_context_modification_response(cu_cp_e1ap_id, cu_up_e1ap_id, {}, {}));
+
+    if (not this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu) or
+        not test_helpers::is_valid_ue_context_release_command(f1ap_pdu)) {
+      return std::nullopt;
+    }
+    const byte_buffer packed_rrc_release = test_helpers::extract_dl_dcch_msg(test_helpers::get_rrc_container(f1ap_pdu));
+    if (not test_helpers::is_valid_rrc_release_with_suspend(packed_rrc_release)) {
+      return std::nullopt;
+    }
+    get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_release_complete(cu_ue_id, du_ue_id));
+
+    asn1::cbit_ref              bref{packed_rrc_release};
+    asn1::rrc_nr::dl_dcch_msg_s rrc_release;
+    if (asn1::unpack(rrc_release, bref) != asn1::OCUDUASN_SUCCESS) {
+      return std::nullopt;
+    }
+    return rrc_release.msg.c1().rrc_release().crit_exts.rrc_release().suspend_cfg.short_i_rnti.to_number();
+  }
+
+  /// ResumeMAC-I as the UE computes it with the K_RRCint derived from the retrieved KgNB* (TS 38.331 section 5.3.13.3).
+  std::string make_resume_mac_i(pci_t source_pci, rnti_t source_c_rnti, nr_cell_identity target_nci)
+  {
+    asn1::rrc_nr::var_resume_mac_input_s var_resume_mac_input = {};
+    var_resume_mac_input.source_pci                           = source_pci;
+    var_resume_mac_input.source_c_rnti                        = to_underlying(source_c_rnti);
+    var_resume_mac_input.target_cell_id.from_number(target_nci.value());
+    const byte_buffer packed_input = pack(var_resume_mac_input);
+    byte_buffer_view  input_view   = {packed_input};
+
+    security::sec_mac mac = {};
+    security::security_nia2(mac,
+                            make_retrieved_rrc_as_config().k_128_int.value(),
+                            0xffffffff,
+                            0x1f,
+                            security::security_direction::downlink,
+                            input_view);
+    return fmt::format("{:08b}{:08b}", mac[2], mac[3]);
+  }
+};
+
+TEST_F(cu_cp_retrieved_ue_local_resume_test, when_retrieved_ue_is_suspended_here_then_it_resumes_here)
+{
+  ASSERT_TRUE(resume_with_context_retrieved_from_peer());
+  const std::optional<uint64_t> local_i_rnti = suspend_ue();
+  ASSERT_TRUE(local_i_rnti.has_value()) << "The UE was not suspended";
+  ASSERT_NE(*local_i_rnti, make_peer_i_rnti()) << "The UE was not suspended with an I-RNTI of this node";
+
+  // The UE resumes in the cell it was suspended in.
+  const test_helpers::served_cell_item_info cell;
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+      int_to_gnb_du_ue_f1ap_id(1),
+      to_rnti(0x4603),
+      plmn_identity::test_value(),
+      {},
+      test_helpers::pack_ul_ccch_msg(
+          test_helpers::create_rrc_resume_request(*local_i_rnti, make_resume_mac_i(cell.pci, crnti, cell.nci)))));
+
+  // The context is local, so the UE is resumed like any UE this node suspended, without a new retrieval.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "The UE was not resumed";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_setup_request(f1ap_pdu, true));
 }
