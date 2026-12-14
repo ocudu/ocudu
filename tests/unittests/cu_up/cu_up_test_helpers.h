@@ -75,6 +75,26 @@ private:
   task_executor* test_executor;
 };
 
+/// UE executor mapper with separate UL and DL executors, to observe the tasks that a routine runs in them.
+class dummy_split_ue_executor_mapper : public ocuup::ue_executor_mapper
+{
+public:
+  dummy_split_ue_executor_mapper(task_executor& ctrl_exec_, task_executor& ul_exec_, task_executor& dl_exec_) :
+    ctrl_exec(ctrl_exec_), ul_exec(ul_exec_), dl_exec(dl_exec_)
+  {
+  }
+
+  task_executor& ctrl_executor() override { return ctrl_exec; }
+  task_executor& ul_pdu_executor() override { return ul_exec; }
+  task_executor& dl_pdu_executor() override { return dl_exec; }
+  task_executor& crypto_executor() override { return ctrl_exec; }
+
+private:
+  task_executor& ctrl_exec;
+  task_executor& ul_exec;
+  task_executor& dl_exec;
+};
+
 /// Dummy GTP-U Rx Demux
 class dummy_gtpu_demux_ctrl final : public gtpu_demux_ctrl
 {

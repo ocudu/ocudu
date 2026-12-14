@@ -10,6 +10,7 @@
 #include "tests/unittests/cu_up/cu_up_test_helpers.h"
 #include "ocudu/support/async/async_test_utils.h"
 #include "ocudu/support/executors/inline_task_executor.h"
+#include "ocudu/support/executors/manual_task_worker.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -26,7 +27,8 @@ public:
 protected:
   std::unique_ptr<ue_context> create_ue()
   {
-    std::unique_ptr<ue_executor_mapper> exec_mapper = std::make_unique<dummy_ue_executor_mapper>(exec);
+    std::unique_ptr<ue_executor_mapper> exec_mapper =
+        std::make_unique<dummy_split_ue_executor_mapper>(exec, ul_worker, dl_worker);
     return std::make_unique<ue_context>(ue_index,
                                         ue_cfg,
                                         ngu_cfg,
@@ -72,7 +74,12 @@ private:
   async_task<e1ap_bearer_context_modification_response>                        proc;
   std::optional<lazy_task_launcher<e1ap_bearer_context_modification_response>> proc_launcher;
 
-  inline_task_executor      exec;
+  // Control executor is in-line, UL and DL UE executors are manual for checking
+  // that tasks
+  inline_task_executor exec;
+  manual_task_worker   ul_worker{16, true, true};
+  manual_task_worker   dl_worker{16, true, true};
+
   dummy_e1ap                e1ap;
   fifo_async_task_scheduler task_sched;
   timer_manager             timer_mng;

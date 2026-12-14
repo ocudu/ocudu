@@ -1077,7 +1077,7 @@ pdu_session_manager_impl::await_crypto_rx_drbs(const std::map<pdu_session_id_t, 
 {
   logger.log_debug("Awaiting all RX crypto tasks to finish in PDU sessions. nof_ps={}", drbs_to_rem.size());
   auto drbs_it = drbs_to_rem.begin();
-  return launch_async([this, &drbs_to_rem, &drbs_it](coro_context<async_task<void>>& ctx) mutable {
+  return launch_async([this, &drbs_to_rem, drbs_it](coro_context<async_task<void>>& ctx) mutable {
     CORO_BEGIN(ctx);
     for (; drbs_it != drbs_to_rem.end(); ++drbs_it) {
       if (pdu_sessions.find(drbs_it->first) == pdu_sessions.end()) {
@@ -1173,7 +1173,7 @@ pdu_session_manager_impl::await_crypto_tx_drbs(const std::map<pdu_session_id_t, 
 {
   logger.log_debug("Awaiting all RX crypto tasks to finish in PDU sessions. nof_ps={}", drbs_to_rem.size());
   auto drbs_it = drbs_to_rem.begin();
-  return launch_async([this, &drbs_to_rem, &drbs_it](coro_context<async_task<void>>& ctx) mutable {
+  return launch_async([this, &drbs_to_rem, drbs_it](coro_context<async_task<void>>& ctx) mutable {
     CORO_BEGIN(ctx);
     for (; drbs_it != drbs_to_rem.end(); ++drbs_it) {
       if (pdu_sessions.find(drbs_it->first) == pdu_sessions.end()) {
