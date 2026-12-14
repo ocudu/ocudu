@@ -25,6 +25,7 @@
 #include "ocudu/cu_cp/cu_cp_configuration.h"
 #include "ocudu/e1ap/common/e1ap_message.h"
 #include "ocudu/ngap/ngap_message.h"
+#include "ocudu/ran/i_rnti.h"
 #include <chrono>
 #include <gtest/gtest.h>
 
@@ -328,13 +329,16 @@ public:
       uint64_t           resume_id    = 0x4d8000,
       const std::string& resume_mac_i = "1111010001000010")
   {
+    return send_init_ul_rrc_message_transfer_and_await_ngap_ue_context_release_request(
+        test_helpers::pack_ul_ccch_msg(test_helpers::create_rrc_resume_request(resume_id, resume_mac_i)));
+  }
+
+  [[nodiscard]] bool
+  send_init_ul_rrc_message_transfer_and_await_ngap_ue_context_release_request(byte_buffer rrc_container)
+  {
     // Inject Initial UL RRC message and await NGAP UE Context Release Request.
     f1ap_message init_ul_rrc_msg = test_helpers::generate_init_ul_rrc_message_transfer(
-        du_ue_id_2,
-        crnti_2,
-        plmn_identity::test_value(),
-        {},
-        test_helpers::pack_ul_ccch_msg(test_helpers::create_rrc_resume_request(resume_id, resume_mac_i)));
+        du_ue_id_2, crnti_2, plmn_identity::test_value(), {}, std::move(rrc_container));
     test_logger.info("c-rnti={} du_ue={}: Injecting Initial UL RRC message", crnti_2, fmt::underlying(du_ue_id_2));
     get_du(du_idx).push_ul_pdu(init_ul_rrc_msg);
     report_fatal_error_if_not(this->wait_for_ngap_tx_pdu(ngap_pdu),
@@ -451,13 +455,20 @@ public:
                                const std::string&  resume_mac_i,
                                byte_buffer         rrc_resume_complete)
   {
+    return resume_ue(du_ue_id_,
+                     crnti_,
+                     test_helpers::pack_ul_ccch_msg(test_helpers::create_rrc_resume_request(i_rnti, resume_mac_i)),
+                     std::move(rrc_resume_complete));
+  }
+
+  [[nodiscard]] bool resume_ue(gnb_du_ue_f1ap_id_t du_ue_id_,
+                               rnti_t              crnti_,
+                               byte_buffer         rrc_resume_request,
+                               byte_buffer         rrc_resume_complete)
+  {
     // Inject Initial UL RRC message and await UE context setup request.
     f1ap_message init_ul_rrc_msg = test_helpers::generate_init_ul_rrc_message_transfer(
-        du_ue_id_,
-        crnti_,
-        plmn_identity::test_value(),
-        {},
-        test_helpers::pack_ul_ccch_msg(test_helpers::create_rrc_resume_request(i_rnti, resume_mac_i)));
+        du_ue_id_, crnti_, plmn_identity::test_value(), {}, std::move(rrc_resume_request));
     test_logger.info("c-rnti={} du_ue={}: Injecting Initial UL RRC message", crnti_, fmt::underlying(du_ue_id_));
     get_du(du_idx).push_ul_pdu(init_ul_rrc_msg);
     report_fatal_error_if_not(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu),
@@ -659,6 +670,16 @@ public:
     report_fatal_error_if_not(test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu),
                               "Invalid F1AP DL RRC message transfer");
     return true;
+  }
+
+  /// Full-I-RNTI the CU-CP assigned to the first UE it suspended: the configured profile, the gNB ID and UE
+  /// reference 0.
+  [[nodiscard]] uint64_t first_full_i_rnti() const
+  {
+    const cu_cp_configuration& cfg = get_cu_cp_cfg();
+    return full_i_rnti_t{
+        cfg.ue.full_i_rnti_prof, full_i_rnti_t::to_local_node_id(cfg.ue.full_i_rnti_prof, cfg.node.gnb_id.id), 0}
+        .value();
   }
 
   unsigned du_idx    = 0;
@@ -1338,6 +1359,72 @@ TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request_with_invalid_resume_mac_
       report.dus[0].rrc_metrics.successful_rrc_connection_resumes_with_fallback.get_count(resume_cause_t::mo_data), 0);
   // The release carries no suspendConfig, so it counts here too, regardless of the resume failure.
   ASSERT_EQ(report.dus[0].rrc_metrics.idle_state_rrc_release_messages, 1);
+}
+
+TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request1_with_valid_resume_mac_is_received_then_resume_succeeds)
+{
+  // Connect UE with RRC Inactive support.
+  connect_ue_with_rrc_inactive_support();
+
+  // Inject Inactivity Notification and handle it.
+  ASSERT_TRUE(trigger_rrc_inactive(du_ue_id));
+
+  // Check metrics for RRC inactive transition.
+  auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.dus[0].rrc_metrics.mean_nof_inactive_rrc_connections, 1);
+  ASSERT_EQ(report.dus[0].rrc_metrics.max_nof_inactive_rrc_connections, 1);
+
+  // Successfully resume UE with the 64 bit RRC Resume Request 1 carrying the Full-I-RNTI.
+  ASSERT_TRUE(resume_ue(du_ue_id_2,
+                        crnti_2,
+                        test_helpers::pack_ul_ccch1_msg(
+                            test_helpers::create_rrc_resume_request1(first_full_i_rnti(), "1111010001000010")),
+                        make_byte_buffer("000020400033b01cab").value()));
+
+  // Check metrics for attempted/successful RRC resume.
+  report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.dus[0].rrc_metrics.attempted_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
+  ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
+}
+
+TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request1_with_invalid_resume_mac_is_received_then_release_is_sent)
+{
+  // Connect UE with RRC Inactive support.
+  connect_ue_with_rrc_inactive_support();
+
+  // Inject Inactivity Notification and handle it.
+  ASSERT_TRUE(trigger_rrc_inactive(du_ue_id));
+
+  // Check metrics for RRC inactive transition.
+  auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.dus[0].rrc_metrics.mean_nof_inactive_rrc_connections, 1);
+  ASSERT_EQ(report.dus[0].rrc_metrics.max_nof_inactive_rrc_connections, 1);
+
+  // Send Initial UL RRC Message containing the 64 bit RRC Resume Request 1 with the Full-I-RNTI of the suspended UE
+  // but an invalid ResumeMAC-I, and await NGAP UE Context Release Request. The request must not be taken for an RRC
+  // Setup Request on the suspended UE context.
+  ASSERT_TRUE(
+      send_init_ul_rrc_message_transfer_and_await_ngap_ue_context_release_request(test_helpers::pack_ul_ccch1_msg(
+          test_helpers::create_rrc_resume_request1(first_full_i_rnti(), "0000000000000000"))));
+
+  // Inject NGAP UE Context Release Command and await Bearer Context Release Command.
+  ASSERT_TRUE(send_ngap_ue_context_release_command_and_await_bearer_context_release_command());
+
+  // Inject Bearer Context Release Complete and await F1AP UE Context Release Command.
+  ASSERT_TRUE(send_bearer_context_release_complete_and_await_f1ap_ue_context_release_command());
+
+  // Inject F1AP UE Context Release Complete and await NGAP UE Context Release Complete.
+  ASSERT_TRUE(send_f1ap_ue_context_release_complete_and_await_ngap_ue_context_release_complete());
+
+  // STATUS: UE should be removed at this stage.
+  report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.ues.size(), 0) << "UE should be removed";
+  // Check metrics for RRC resume.
+  ASSERT_EQ(report.dus[0].rrc_metrics.attempted_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
+  ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 0);
+  ASSERT_EQ(
+      report.dus[0].rrc_metrics.rrc_connection_resumes_followed_by_network_release.get_count(resume_cause_t::mo_data),
+      1);
 }
 
 TEST_F(cu_cp_rrc_inactive_test, when_ue_context_setup_for_rrc_resume_fails_then_release_is_sent)

@@ -6,6 +6,7 @@
 #include "rrc_ue_helpers.h"
 #include "ocudu/asn1/rrc_nr/dl_ccch_msg.h"
 #include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
+#include "ocudu/asn1/rrc_nr/ul_ccch1_msg.h"
 #include "ocudu/asn1/rrc_nr/ul_ccch_msg.h"
 #include "ocudu/asn1/rrc_nr/ul_ccch_msg_ies.h"
 #include "ocudu/asn1/rrc_nr/ul_dcch_msg.h"
@@ -49,6 +50,13 @@ template void ocudu::ocucp::log_rrc_message<asn1::rrc_nr::ul_ccch_msg_s>(rrc_ue_
                                                                          const asn1::rrc_nr::ul_ccch_msg_s& msg,
                                                                          srb_id_t                           srb_id,
                                                                          const char*                        msg_type);
+
+template void ocudu::ocucp::log_rrc_message<asn1::rrc_nr::ul_ccch1_msg_s>(rrc_ue_logger&                      logger,
+                                                                          const direction_t                   dir,
+                                                                          byte_buffer_view                    pdu,
+                                                                          const asn1::rrc_nr::ul_ccch1_msg_s& msg,
+                                                                          srb_id_t                            srb_id,
+                                                                          const char*                         msg_type);
 
 template void ocudu::ocucp::log_rrc_message<asn1::rrc_nr::ul_dcch_msg_s>(rrc_ue_logger&                     logger,
                                                                          const direction_t                  dir,

@@ -8,6 +8,7 @@
 #include "procedures/rrc_ue_event_manager.h"
 #include "rrc_ue_context.h"
 #include "rrc_ue_logger.h"
+#include "ocudu/asn1/rrc_nr/ul_ccch1_msg.h"
 #include "ocudu/asn1/rrc_nr/ul_dcch_msg.h"
 #include "ocudu/asn1/rrc_nr/ul_dcch_msg_ies.h"
 #include "ocudu/ran/cu_cp_types.h"
@@ -145,9 +146,12 @@ private:
 
   // message handlers
   void handle_pdu(srb_id_t srb_id, byte_buffer rrc_pdu, bool integrity_verified);
+  /// Handles a 64 bit Msg3, which carries an UL-CCCH1 message (TS 38.331 section 6.2.1).
+  void handle_ul_ccch1_pdu(byte_buffer pdu, rnti_t c_rnti);
   void handle_rrc_setup_request(const asn1::rrc_nr::rrc_setup_request_s& msg);
   void handle_rrc_reest_request(const asn1::rrc_nr::rrc_reest_request_s& msg);
   void handle_rrc_resume_request(const asn1::rrc_nr::rrc_resume_request_s& msg, rnti_t c_rnti);
+  void handle_rrc_resume_request1(const asn1::rrc_nr::rrc_resume_request1_s& msg, rnti_t c_rnti);
   void handle_ul_info_transfer(const asn1::rrc_nr::ul_info_transfer_s& msg);
   void handle_security_mode_complete(const asn1::rrc_nr::security_mode_complete_s& msg);
 

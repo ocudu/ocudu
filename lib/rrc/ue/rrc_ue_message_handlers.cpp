@@ -18,6 +18,7 @@
 #include "ocudu/asn1/asn1_dispatch.h"
 #include "ocudu/asn1/rrc_nr/dl_ccch_msg.h"
 #include "ocudu/asn1/rrc_nr/dl_dcch_msg_ies.h"
+#include "ocudu/asn1/rrc_nr/ul_ccch1_msg.h"
 #include "ocudu/asn1/rrc_nr/ul_ccch_msg.h"
 #include "ocudu/ran/rb_id.h"
 #include "ocudu/support/ocudu_assert.h"
@@ -30,6 +31,14 @@ using namespace asn1::rrc_nr;
 
 void rrc_ue_impl::handle_ul_ccch_pdu(byte_buffer pdu, rnti_t c_rnti)
 {
+  // A 64 bit Msg3 is an UL-CCCH1 message, see TS 38.331 section 6.2.1. It has to be decoded with the same grammar
+  // that rrc_du_impl::get_rrc_resume_context() used to select this UE context: read as UL-CCCH, an
+  // RRCResumeRequest1 passes as an RRCSetupRequest and its ResumeMAC-I would never be verified.
+  if (pdu.length() > 6) {
+    handle_ul_ccch1_pdu(std::move(pdu), c_rnti);
+    return;
+  }
+
   // Parse UL-CCCH.
   ul_ccch_msg_s ul_ccch_msg;
   {
@@ -58,6 +67,34 @@ void rrc_ue_impl::handle_ul_ccch_pdu(byte_buffer pdu, rnti_t c_rnti)
       break;
     default:
       logger.log_error("Unsupported CCCH UL message type");
+      on_ue_release_required(ngap_cause_radio_network_t::unspecified);
+  }
+}
+
+void rrc_ue_impl::handle_ul_ccch1_pdu(byte_buffer pdu, rnti_t c_rnti)
+{
+  // Parse UL-CCCH1.
+  ul_ccch1_msg_s ul_ccch1_msg;
+  {
+    asn1::cbit_ref bref(pdu);
+    if (asn1::unpack(ul_ccch1_msg, bref) != asn1::OCUDUASN_SUCCESS or
+        ul_ccch1_msg.msg.type().value != ul_ccch1_msg_type_c::types_opts::c1) {
+      logger.log_error(pdu.begin(), pdu.end(), "Failed to unpack CCCH1 UL PDU");
+      on_ue_release_required(ngap_cause_radio_network_t::unspecified);
+      return;
+    }
+  }
+
+  // Log Rx message.
+  log_rrc_message(logger, Rx, pdu, ul_ccch1_msg, srb_id_t::srb0, "CCCH1 UL");
+
+  // Handle message.
+  switch (ul_ccch1_msg.msg.c1().type().value) {
+    case ul_ccch1_msg_type_c::c1_c_::types_opts::rrc_resume_request1:
+      handle_rrc_resume_request1(ul_ccch1_msg.msg.c1().rrc_resume_request1(), c_rnti);
+      break;
+    default:
+      logger.log_error("Unsupported CCCH1 UL message type");
       on_ue_release_required(ngap_cause_radio_network_t::unspecified);
   }
 }
@@ -239,6 +276,16 @@ void rrc_ue_impl::handle_rrc_resume_request(const asn1::rrc_nr::rrc_resume_reque
                                                                            *event_mng,
                                                                            logger,
                                                                            context_retrieval_required));
+}
+
+void rrc_ue_impl::handle_rrc_resume_request1(const asn1::rrc_nr::rrc_resume_request1_s& msg, rnti_t c_rnti)
+{
+  // The resume handling only reads the ResumeMAC-I and the resume cause, which both forms of the request carry with
+  // the same encoding. The I-RNTI was already resolved by the CU-CP when it selected this UE context for the Msg3.
+  rrc_resume_request_s request;
+  request.rrc_resume_request.resume_mac_i = msg.rrc_resume_request1.resume_mac_i;
+  request.rrc_resume_request.resume_cause = msg.rrc_resume_request1.resume_cause;
+  handle_rrc_resume_request(request, c_rnti);
 }
 
 void rrc_ue_impl::stop()
