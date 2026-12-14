@@ -100,7 +100,9 @@ struct du_ue_drb {
 
   bool stopped = false;
 
-  /// \brief Stops DRB by disconnecting MAC, RLC and F1-U notifiers and stopping the RLC timers.
+  /// \brief Stops DRB by detaching it from the F1-U GW, disconnecting MAC, RLC and F1-U notifiers and stopping the
+  /// RLC timers.
+  /// \remark This method must be called from the UE execution context.
   void stop();
 };
 

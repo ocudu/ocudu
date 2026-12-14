@@ -108,6 +108,10 @@ void du_ue_drb::stop()
     return;
   }
   stopped = true;
+  // > Detach the DRB from the F1-U GW first, so that no more DL PDUs are forwarded to it. This must happen in the UE
+  // execution context, which is the one consuming the F1-U DL PDUs, and before the DRB is destroyed, which may happen
+  // in a different execution context.
+  f1u_gw_bearer->stop();
   connector.disconnect();
   rlc_bearer->stop();
   drb_f1u->stop();

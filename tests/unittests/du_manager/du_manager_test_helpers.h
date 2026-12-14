@@ -200,10 +200,11 @@ public:
   odu::f1u_du_gateway_bearer_rx_notifier& du_rx;
 
   std::optional<nru_ul_message> last_sdu;
+  bool                          stopped = false;
 
   f1u_gw_bearer_dummy(odu::f1u_du_gateway_bearer_rx_notifier& du_rx_) : du_rx(du_rx_) {}
 
-  void stop() override {}
+  void stop() override { stopped = true; }
 
   expected<std::string> get_bind_address() const override { return "127.0.0.1"; }
 

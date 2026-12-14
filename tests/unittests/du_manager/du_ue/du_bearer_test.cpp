@@ -114,3 +114,16 @@ TEST_F(du_ue_bearer_manager_test, when_there_is_a_hole_in_allocated_lcids_then_a
   ASSERT_TRUE(found_lcid.has_value());
   ASSERT_EQ(*found_lcid, lcid_hole);
 }
+
+TEST_F(du_ue_bearer_manager_test, when_drb_is_stopped_then_it_is_detached_from_the_f1u_gateway)
+{
+  std::unique_ptr<du_ue_drb> drb = create_dummy_drb(drb_id_t::drb1, LCID_MIN_DRB);
+  ASSERT_NE(drb, nullptr);
+  auto& f1u_gw_bearer = static_cast<f1u_gw_bearer_dummy&>(*drb->f1u_gw_bearer);
+  ASSERT_FALSE(f1u_gw_bearer.stopped);
+
+  // The DRB is stopped in the UE execution context, where the F1-U DL PDUs are handled, but destroyed elsewhere. The
+  // F1-U gateway must stop forwarding DL PDUs to the DRB before then.
+  drb->stop();
+  ASSERT_TRUE(f1u_gw_bearer.stopped);
+}

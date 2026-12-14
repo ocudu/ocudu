@@ -33,9 +33,11 @@ public:
 /// This class provides the interface for an F1-U GW bearer
 class f1u_du_gateway_bearer : public odu::f1u_tx_pdu_notifier
 {
+public:
+  /// \brief Detaches the bearer from the F1-U gateway, so that no more DL PDUs are forwarded to the DU bearer.
+  /// \remark This method must be called from the execution context that handles the DL PDUs of the bearer.
   virtual void stop() = 0;
 
-public:
   virtual expected<std::string> get_bind_address() const = 0;
 };
 
