@@ -110,48 +110,9 @@
     - if: $ON_API
     - if: $ON_MAIN
 
-.legacy-image-build:
-  extends:
-    - .docker-builder
-    - .matrix-legacy-image
-  stage: publish
-  timeout: 2 hours
-  variables:
-    REGISTRY_URI: ${OCUDU_REGISTRY_URI}
-    CONTEXT: ${CI_PROJECT_DIR}
-    DOCKERFILE: docker
-    MODE: publish
-    ATTESTATION_FILE: /usr/local/share/ocudu.spdx
-    ATTESTATION_EXPECTED_FILES: "bin/ocu bin/ocucp bin/ocuup bin/odu bin/odu_low bin/odu_split_8 bin/odu_split_7_2 bin/gnb bin/gnb_split_8 bin/gnb_split_7_2 bin/ru_emulator"
-    STRIP_BIN: "0"
-    OS: ubuntu
-    OS_VERSION: "24.04"
-    DOCKER_UHD_VERSION: "4.9.0.0"
-    DOCKER_DPDK_VERSION: "24.11.2"
-    EXTRA_CMAKE_ARGS: "-DCMAKE_BUILD_TYPE=Release"
-    KUBERNETES_EPHEMERAL_STORAGE_REQUEST: "100G"
-    KUBERNETES_EPHEMERAL_STORAGE_LIMIT: "100G"
-  tags:
-    - ${OCUDU_RUNNER_TAG}-${PLATFORM}
-  before_script:
-    - |
-      CPU_JOBS="$(/usr/local/bin/get_available_cores.sh 2>/dev/null || ${CI_PROJECT_DIR}/.gitlab/ci/builders/get_available_cores.sh)"
-      if [ -z "${CPU_JOBS}" ] || [ "${CPU_JOBS}" -lt 1 ]; then
-        CPU_JOBS=1
-      fi
-      export CPU_JOBS
-      export NAME="ocudu_nightly_${SUFFIX}"
-      if [ -n "${PROMOTE_IMAGE_TAG:-}" ]; then
-        VERSION="${PROMOTE_IMAGE_TAG}"
-      else
-        VERSION="$(git show -s --date=format:%Y%m%d --format=%cd ${CI_COMMIT_SHA})_${CI_COMMIT_SHORT_SHA}"
-      fi
-      export VERSION
-      export BUILD_ARGS="OS=${OS};OS_VERSION=${OS_VERSION};UHD_VERSION=${DOCKER_UHD_VERSION};DPDK_VERSION=${DOCKER_DPDK_VERSION};OCUDU_IMAGE_VERSION=${VERSION};OCUDU_IMAGE_RELEASE=${CI_COMMIT_SHORT_SHA};MARCH=${MARCH};NUM_JOBS=${CPU_JOBS};STRIP_BIN=${STRIP_BIN};EXTRA_CMAKE_ARGS=\"${EXTRA_CMAKE_ARGS}\""
-  rules: *promote_rules
-
 build-stable-source:legacy:
   extends: .legacy-image-build
+  rules: *promote_rules
 
 promote-stable:legacy:
   extends:

@@ -34,27 +34,20 @@ rh-tool-cli manifest:
   rules: *rh-tool-cli-rules
 
 ################################################################################
-# Legacy all-binary Ubuntu image (docker-compose / dev builds)
+# Legacy all-binary image (docker-compose / dev builds)
 ################################################################################
 
-ocudu image:
-  extends: .docker-builder
+# Shared by the Nightly build (ocudu image) and the stable promotion on main
+# (build-stable-source:legacy), so both publish the same image.
+.legacy-image-build:
+  extends:
+    - .docker-builder
+    - .matrix-legacy-image
   stage: publish
-  rules:
-    - if: $ON_MR
-      when: manual
-      allow_failure: true
-    - if: $ON_WEB
-      when: manual
-      allow_failure: true
-    - if: $ON_API
-      when: manual
-      allow_failure: true
-    - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Nightly/
-  retry: 2
+  timeout: 3 hours
+  retry: 1 # self-retry because they are long jobs that run in the nightly
   variables:
     REGISTRY_URI: ${OCUDU_REGISTRY_URI}
-    REGISTRY_ORG: /${OCUDU_IMAGE_PREFIX}
     CONTEXT: ${CI_PROJECT_DIR}
     DOCKERFILE: docker
     MODE: publish
@@ -65,11 +58,9 @@ ocudu image:
     OS_VERSION: "24.04"
     DOCKER_UHD_VERSION: "4.9.0.0"
     DOCKER_DPDK_VERSION: "24.11.2"
+    EXTRA_CMAKE_ARGS: "-DCMAKE_BUILD_TYPE=Release"
     KUBERNETES_EPHEMERAL_STORAGE_REQUEST: "100G"
     KUBERNETES_EPHEMERAL_STORAGE_LIMIT: "100G"
-  timeout: 3 hours
-  tags:
-    - $OCUDU_RUNNER_TAG-${PLATFORM}
   before_script:
     - |
       CPU_JOBS="$(/usr/local/bin/get_available_cores.sh 2>/dev/null || ${CI_PROJECT_DIR}/.gitlab/ci/builders/get_available_cores.sh)"
@@ -82,43 +73,34 @@ ocudu image:
       else
         export NAME="ocudu_nightly_${OS}_${OS_VERSION}_${SUFFIX}"
       fi
-      export VERSION="$(git show -s --date=format:%Y%m%d --format=%cd ${CI_COMMIT_SHA})_${CI_COMMIT_SHORT_SHA}"
+      if [ -n "${PROMOTE_IMAGE_TAG:-}" ]; then
+        VERSION="${PROMOTE_IMAGE_TAG}"
+      else
+        VERSION="$(git show -s --date=format:%Y%m%d --format=%cd ${CI_COMMIT_SHA})_${CI_COMMIT_SHORT_SHA}"
+      fi
+      export VERSION
       echo "CI_SHARED_OCUDU_IMAGE_VERSION=${VERSION}" >> variables.env
-      export BUILD_ARGS="OS=${OS};OS_VERSION=${OS_VERSION};UHD_VERSION=${DOCKER_UHD_VERSION};DPDK_VERSION=${DOCKER_DPDK_VERSION};MARCH=${MARCH};NUM_JOBS=${CPU_JOBS};STRIP_BIN=${STRIP_BIN};EXTRA_CMAKE_ARGS=\"${EXTRA_CMAKE_ARGS}\""
+      export BUILD_ARGS="OS=${OS};OS_VERSION=${OS_VERSION};UHD_VERSION=${DOCKER_UHD_VERSION};DPDK_VERSION=${DOCKER_DPDK_VERSION};OCUDU_IMAGE_VERSION=${VERSION};OCUDU_IMAGE_RELEASE=${CI_COMMIT_SHORT_SHA};MARCH=${MARCH};NUM_JOBS=${CPU_JOBS};STRIP_BIN=${STRIP_BIN};EXTRA_CMAKE_ARGS=\"${EXTRA_CMAKE_ARGS}\""
   artifacts:
     reports:
       dotenv: variables.env
-  parallel: &matrix-ocudu-image-variants
-    matrix:
-      - SUFFIX: avx2
-        MARCH: x86-64-v3
-        TAG: amd64-avx2
-        PLATFORM: amd64
-      - SUFFIX: avx2_debug
-        EXTRA_CMAKE_ARGS: -DFORCE_DEBUG_INFO=On
-        MARCH: x86-64-v3
-        TAG: amd64-avx2
-        PLATFORM: amd64
-      - SUFFIX: avx512
-        MARCH: x86-64-v4
-        TAG: amd64-avx2-avx512
-        PLATFORM: amd64
-      - SUFFIX: avx512_debug
-        EXTRA_CMAKE_ARGS: -DFORCE_DEBUG_INFO=On
-        MARCH: x86-64-v4
-        TAG: amd64-avx2-avx512
-        PLATFORM: amd64
-      - SUFFIX: arm64
-        MARCH: neoverse-n1+crc+crypto+ssbs
-        TAG: arm64
-        PLATFORM: arm64
-      - SUFFIX: arm64_debug
-        EXTRA_CMAKE_ARGS: -DFORCE_DEBUG_INFO=On
-        MARCH: neoverse-n1+crc+crypto+ssbs
-        TAG: arm64
-        PLATFORM: arm64
   needs: []
 
+ocudu image:
+  extends: .legacy-image-build
+  rules:
+    - if: $ON_MR
+      when: manual
+      allow_failure: true
+    - if: $ON_WEB
+      when: manual
+      allow_failure: true
+    - if: $ON_API
+      when: manual
+      allow_failure: true
+    - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Nightly/
+
+# Fedora 44 is built by "gnb docker compose fedora 44" (.gitlab/ci/compose.yml).
 ocudu image alternative os:
   extends: ocudu image
   rules:
@@ -141,30 +123,24 @@ ocudu image alternative os:
         SUFFIX: amd64
         MARCH: x86-64-v3
         PLATFORM: amd64
-      - OS: fedora
-        OS_VERSION: "44"
-        SUFFIX: amd64
-        MARCH: x86-64-v3
-        PLATFORM: amd64
-  needs: []
 
 ocudu image update latest:
-  extends: .docker manifest
+  extends:
+    - .docker manifest
+    - .matrix-legacy-image
   stage: publish
   rules:
     - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Nightly/
   retry: 2
   variables:
     REGISTRY_URI: ${OCUDU_REGISTRY_URI}
-    REGISTRY_ORG: /${OCUDU_IMAGE_PREFIX}
   script:
     - |
       export NAME="ocudu_nightly_${SUFFIX}"
       export VERSION="${CI_SHARED_OCUDU_IMAGE_VERSION}"
       docker manifest create ${REGISTRY_URI}/${NAME}:latest --amend ${REGISTRY_URI}/${NAME}:${VERSION}
       docker manifest push ${REGISTRY_URI}/${NAME}:latest
-      echo "Image ${RETINA_REGISTRY_URI}/${NAME}:latest pushed"
-  parallel: *matrix-ocudu-image-variants
+      echo "Image ${REGISTRY_URI}/${NAME}:latest pushed"
   needs:
     - job: ocudu image
       artifacts: true
