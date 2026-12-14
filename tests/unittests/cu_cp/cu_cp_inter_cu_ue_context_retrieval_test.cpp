@@ -19,11 +19,14 @@
 #include "ocudu/asn1/e1ap/e1ap_pdu_contents.h"
 #include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/asn1/ngap/ngap_pdu_contents.h"
+#include "ocudu/asn1/rrc_nr/dl_dcch_msg.h"
 #include "ocudu/asn1/rrc_nr/nr_ue_variables.h"
+#include "ocudu/asn1/rrc_nr/rrc_nr.h"
 #include "ocudu/asn1/rrc_nr/ue_cap.h"
 #include "ocudu/asn1/xnap/xnap_pdu_contents.h"
 #include "ocudu/security/integrity.h"
 #include "ocudu/security/security_asn1_utils.h"
+#include "ocudu/security/security_engine_factory.h"
 #include <gtest/gtest.h>
 
 using namespace ocudu;
@@ -957,4 +960,157 @@ TEST_F(cu_cp_retrieved_ue_local_resume_test, when_retrieved_ue_is_suspended_here
   // The context is local, so the UE is resumed like any UE this node suspended, without a new retrieval.
   ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "The UE was not resumed";
   ASSERT_TRUE(test_helpers::is_valid_ue_context_setup_request(f1ap_pdu, true));
+}
+
+/// The peer configured the UE with NIA2/NEA2 and says so in the AS-Config of the HandoverPreparationInformation it
+/// returns with the context, which is where the CU-CP takes the UE's algorithms from. The UE side of SRB1 runs the
+/// library's own PDCP security engines with the keys derived from the KgNB* of that response.
+class cu_cp_inter_cu_ue_context_retrieval_nea2_test : public cu_cp_inter_cu_ue_context_retrieval_resume_test
+{
+public:
+  xnap_message generate_retrieve_ue_context_response_with_nea2()
+  {
+    xnap_message response    = generate_retrieve_ue_context_response(local_xnap_ue_id, peer_xnap_ue_id);
+    byte_buffer& rrc_context = response.pdu.successful_outcome()
+                                   .value.retrieve_ue_context_resp()
+                                   ->ue_context_info_retr_ue_ctxt_resp.rrc_context;
+
+    asn1::rrc_nr::ho_prep_info_s ho_prep_info;
+    asn1::cbit_ref               ho_prep_info_in{rrc_context};
+    report_fatal_error_if_not(asn1::unpack(ho_prep_info, ho_prep_info_in) == asn1::OCUDUASN_SUCCESS,
+                              "Bad HO prep info");
+
+    // The stock HandoverPreparationInformation has no AS-Config, so one is added that holds only the algorithms.
+    asn1::rrc_nr::rrc_recfg_s      as_cfg_recfg;
+    asn1::rrc_nr::rrc_recfg_ies_s& recfg_ies = as_cfg_recfg.crit_exts.set_rrc_recfg();
+
+    recfg_ies.radio_bearer_cfg_present                                     = true;
+    recfg_ies.radio_bearer_cfg.security_cfg_present                        = true;
+    recfg_ies.radio_bearer_cfg.security_cfg.security_algorithm_cfg_present = true;
+    auto& algos                            = recfg_ies.radio_bearer_cfg.security_cfg.security_algorithm_cfg;
+    algos.ciphering_algorithm              = asn1::rrc_nr::ciphering_algorithm_opts::nea2;
+    algos.integrity_prot_algorithm_present = true;
+    algos.integrity_prot_algorithm         = asn1::rrc_nr::integrity_prot_algorithm_opts::nia2;
+
+    auto& ho_prep_info_ies              = ho_prep_info.crit_exts.c1().ho_prep_info();
+    ho_prep_info_ies.source_cfg_present = true;
+    asn1::bit_ref as_cfg_recfg_out{ho_prep_info_ies.source_cfg.rrc_recfg};
+    report_fatal_error_if_not(asn1::pack(as_cfg_recfg_out, as_cfg_recfg) == asn1::OCUDUASN_SUCCESS, "Bad AS-Config");
+
+    rrc_context.clear();
+    asn1::bit_ref ho_prep_info_out{rrc_context};
+    report_fatal_error_if_not(asn1::pack(ho_prep_info_out, ho_prep_info) == asn1::OCUDUASN_SUCCESS, "Bad HO prep info");
+    return response;
+  }
+
+  security::sec_128_as_config ue_rrc_keys()
+  {
+    security::security_context sec_ctxt;
+    security::asn1_to_key(sec_ctxt.k,
+                          generate_retrieve_ue_context_response(local_xnap_ue_id, peer_xnap_ue_id)
+                              .pdu.successful_outcome()
+                              .value.retrieve_ue_context_resp()
+                              ->ue_context_info_retr_ue_ctxt_resp.security_info.key_ng_ran_star);
+    sec_ctxt.sel_algos = {true, security::integrity_algorithm::nia2, security::ciphering_algorithm::nea2};
+    sec_ctxt.generate_as_keys();
+    return sec_ctxt.get_128_as_config(security::sec_domain::rrc);
+  }
+
+  void ue_sends_ciphered_ul_dcch(byte_buffer pdu, uint32_t count)
+  {
+    report_fatal_error_if_not(pdu.prepend(std::array<uint8_t, 2>{0x00U, static_cast<uint8_t>(count)}), "OOM");
+    auto ue_pdcp_tx = create_security_engine_tx({ue_rrc_keys(),
+                                                 srb1_bearer_id,
+                                                 security::security_direction::uplink,
+                                                 security::integrity_enabled::on,
+                                                 security::ciphering_enabled::on});
+    report_fatal_error_if_not(is_success(ue_pdcp_tx->encrypt_and_protect_integrity(pdu, 2, count)), "UE PDCP TX");
+    get_du(du_idx).push_ul_pdu(
+        test_helpers::generate_ul_rrc_message_transfer(du_ue_id, cu_ue_id, srb_id_t::srb1, std::move(pdu)));
+  }
+
+  /// Whether the UE gets the message out of an SRB1 PDU by deciphering it and verifying its MAC-I.
+  bool readable_by_ue(const byte_buffer& pdcp_pdu, uint32_t count, const std::string& msg_name)
+  {
+    byte_buffer pdu        = pdcp_pdu.deep_copy().value();
+    auto        ue_pdcp_rx = create_security_engine_rx({ue_rrc_keys(),
+                                                        srb1_bearer_id,
+                                                        security::security_direction::downlink,
+                                                        security::integrity_enabled::on,
+                                                        security::ciphering_enabled::on});
+    if (not is_success(ue_pdcp_rx->decrypt_and_verify_integrity(pdu, 2, count))) {
+      return false;
+    }
+    pdu.trim_head(2);
+    return dl_dcch_msg_name(pdu) == msg_name;
+  }
+
+  /// Whether anyone in the cell gets the message out of an SRB1 PDU with no key, by stripping PDCP header and MAC-I.
+  static bool readable_without_key(const byte_buffer& pdcp_pdu, const std::string& msg_name)
+  {
+    return dl_dcch_msg_name(test_helpers::extract_dl_dcch_msg(pdcp_pdu)) == msg_name;
+  }
+
+  static std::string dl_dcch_msg_name(const byte_buffer& packed)
+  {
+    asn1::rrc_nr::dl_dcch_msg_s msg;
+    asn1::cbit_ref              bref{packed};
+    if (asn1::unpack(msg, bref) != asn1::OCUDUASN_SUCCESS or
+        msg.msg.type().value != asn1::rrc_nr::dl_dcch_msg_type_c::types_opts::c1) {
+      return {};
+    }
+    return msg.msg.c1().type().to_string();
+  }
+
+  static constexpr uint8_t srb1_bearer_id = srb_id_to_uint(srb_id_t::srb1) - 1;
+};
+
+TEST_F(cu_cp_inter_cu_ue_context_retrieval_nea2_test, when_ue_reestablishes_with_nea2_then_srb1_is_ciphered)
+{
+  ue_sends_rrc_reest_request(xnc_peer_served_pci);
+  ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu));
+  get_xnc_cu_cp(xnc_peer_idx).push_tx_pdu(generate_retrieve_ue_context_response_with_nea2());
+  ASSERT_TRUE(wait_for_msg4_and_check_reestablishment_accepted());
+
+  // RRCReestablishment is integrity protected only (TS 38.331 section 5.3.7.5); SRB1 is ciphered from here on.
+  ue_sends_ciphered_ul_dcch(test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_reestablishment_complete()), 0);
+
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  cu_cp_e1ap_id =
+      int_to_gnb_cu_cp_ue_e1ap_id(e1ap_pdu.pdu.init_msg().value.bearer_context_setup_request()->gnb_cu_cp_ue_e1ap_id);
+  get_cu_up(cu_up_idx).push_tx_pdu(ocucp::generate_bearer_context_setup_response(cu_cp_e1ap_id, cu_up_e1ap_id));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_modification_response(du_ue_id, cu_ue_id, crnti));
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(ocucp::generate_bearer_context_modification_response(cu_cp_e1ap_id, cu_up_e1ap_id));
+
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "No RRC Reconfiguration was sent";
+  const byte_buffer& rrc_reconfiguration = test_helpers::get_rrc_container(f1ap_pdu);
+  const bool         sent_in_clear       = readable_without_key(rrc_reconfiguration, "rrcReconfiguration");
+  const bool         ue_can_read_it      = readable_by_ue(rrc_reconfiguration, 1, "rrcReconfiguration");
+  EXPECT_FALSE(sent_in_clear);
+  EXPECT_TRUE(ue_can_read_it);
+
+  // The procedure is run to its end, which also shows the CU-CP deciphering what the UE sends.
+  ue_sends_ciphered_ul_dcch(test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_reconfiguration_complete(1)), 1);
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "No Path Switch Request was sent";
+  const auto& path_switch = *ngap_pdu.pdu.init_msg().value.path_switch_request();
+  get_amf().push_tx_pdu(generate_path_switch_request_ack(uint_to_amf_ue_id(peer_reported_amf_ue_id),
+                                                         uint_to_ran_ue_id(path_switch.ran_ue_ngap_id)));
+  ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu)) << "No UE Context Release was sent to the peer";
+}
+
+TEST_F(cu_cp_inter_cu_ue_context_retrieval_nea2_test, when_ue_resumes_with_nea2_then_srb1_is_ciphered)
+{
+  ue_sends_rrc_resume_request(make_peer_i_rnti());
+  ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu));
+  get_xnc_cu_cp(xnc_peer_idx).push_tx_pdu(generate_retrieve_ue_context_response_with_nea2());
+  ASSERT_TRUE(setup_bearers_and_await_rrc_resume());
+
+  // The UE ciphers SRB1 from its RRCResumeRequest on (TS 38.331 section 5.3.13.3), so the RRCResume is ciphered.
+  const byte_buffer& rrc_resume     = test_helpers::get_rrc_container(f1ap_pdu);
+  const bool         sent_in_clear  = readable_without_key(rrc_resume, "rrcResume");
+  const bool         ue_can_read_it = readable_by_ue(rrc_resume, 0, "rrcResume");
+  EXPECT_FALSE(sent_in_clear);
+  EXPECT_TRUE(ue_can_read_it);
 }

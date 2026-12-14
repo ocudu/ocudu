@@ -242,12 +242,13 @@ bool rrc_resume_procedure::transfer_retrieved_context_and_update_keys()
   }
   logger.log_debug("Initialized the security context retrieved from the peer. pci={}", context.cell.pci);
 
-  // SRB1 carries the RRCResume, so it is created before Msg4 is sent.
+  // SRB1 carries the RRCResume, so it is created before Msg4 is sent. The UE applies integrity protection and ciphering
+  // to everything that follows the RRCResumeRequest (TS 38.331 section 5.3.13.3), so both are enabled from the start.
   srb_creation_message srb1_msg{};
-  srb1_msg.ue_index = context.ue_index;
-  srb1_msg.srb_id   = srb_id_t::srb1;
+  srb1_msg.ue_index        = context.ue_index;
+  srb1_msg.srb_id          = srb_id_t::srb1;
+  srb1_msg.enable_security = true;
   srb_notifier.create_srb(srb1_msg);
-  rrc_ue_resume_notifier.on_new_as_security_context(/* security_mode_active */ true);
   rrc_ue_resume_notifier.on_as_security_activated();
 
   return true;
