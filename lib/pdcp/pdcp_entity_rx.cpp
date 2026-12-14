@@ -312,10 +312,17 @@ void pdcp_entity_rx::handle_data_pdu(byte_buffer pdu, std::chrono::steady_clock:
   // Count all received data PDUs.
   metrics.add_data_pdus(1, pdu.length());
 
-  // Sanity check
-  if (pdu.length() <= hdr_len_bytes) {
+  // Sanity check. The PDU must carry data between the header and the MAC-I (if present), as both are trimmed later on.
+  const uint32_t trailer_len_bytes =
+      pdcp_data_trailer_size(rb_type, integrity_enabled != security::integrity_enabled::off);
+  if (pdu.length() <= hdr_len_bytes + trailer_len_bytes) {
     metrics.add_dropped_pdus(1);
-    logger.log_error(pdu.begin(), pdu.end(), "RX PDU too small. pdu_len={} hdr_len={}", pdu.length(), hdr_len_bytes);
+    logger.log_error(pdu.begin(),
+                     pdu.end(),
+                     "RX PDU too small. pdu_len={} hdr_len={} trailer_len={}",
+                     pdu.length(),
+                     hdr_len_bytes,
+                     trailer_len_bytes);
     return;
   }
   // Log state
@@ -743,7 +750,7 @@ security::security_status pdcp_entity_rx::apply_deciphering_and_integrity_check(
   if (sec_engine == nullptr) {
     // Security is not configured. Pass through for DRBs; trim zero MAC-I for SRBs.
     if (is_srb()) {
-      if (buf.length() <= security::sec_mac_len) {
+      if (buf.length() <= hdr_len_bytes + security::sec_mac_len) {
         logger.log_warning("Failed to trim MAC-I from PDU. count={}", count);
         return security::security_status::buffer_failure;
       }
