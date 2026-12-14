@@ -163,6 +163,11 @@ fill_meas_results(const nrppa_meas_quantities_item&                             
 {
   nrppa_measured_results_value meas_results_value;
 
+  // The NR PCI is mandatory in all the result items, but optional in the RRC measurement result.
+  if (!cell_meas_item.meas_result.pci.has_value()) {
+    return meas_results_value;
+  }
+
   // Fill SS RSRP.
   if (meas_quantity.meas_quantities_value == nrppa_meas_quantities_value::ss_rsrp) {
     if (cell_meas_item.meas_result.cell_results.results_ssb_cell.has_value()) {

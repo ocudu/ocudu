@@ -1061,6 +1061,24 @@ TEST_F(cu_cp_nrppa_test,
       test_ues.at(du_ue_id), generate_valid_nrppa_e_cid_measurement_initiation_request(lmf_ue_meas_id)));
 }
 
+TEST_F(cu_cp_nrppa_test,
+       when_measurement_report_has_no_serving_cell_pci_then_e_cid_measurement_initiation_failure_is_send)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-1");
+
+  // Attach UE.
+  ASSERT_TRUE(attach_ue(du_ue_id, crnti, amf_ue_id, cu_up_e1ap_id));
+
+  // Inject measurement report whose serving cell result omits the optional physCellId.
+  ASSERT_TRUE(send_rrc_measurement_report(test_ues.at(du_ue_id)->cu_ue_id.value(),
+                                          test_ues.at(du_ue_id)->du_ue_id.value(),
+                                          make_byte_buffer("0008000000014dc0df6c1933").value()));
+
+  // Inject E-CID measurement initiation request and await E-CID measurement initiation failure.
+  ASSERT_TRUE(send_e_cid_measurement_initiation_request_and_await_e_cid_measurement_initiation_failure(
+      test_ues.at(du_ue_id), generate_valid_nrppa_e_cid_measurement_initiation_request(lmf_ue_meas_id)));
+}
+
 TEST_F(
     cu_cp_nrppa_test,
     when_multiple_valid_e_cid_measurement_initiation_requests_are_received_then_e_cid_measurement_initiation_responses_are_send)

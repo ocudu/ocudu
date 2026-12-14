@@ -895,6 +895,10 @@ static expected<cell_measurement_positioning_info, std::string> generate_measure
     if (nci_to_serving_cell_meas_config.find(meas_ctxt.nci) == nci_to_serving_cell_meas_config.end()) {
       return make_unexpected(fmt::format("No serving cell config found for nci={:#x}", meas_ctxt.nci));
     }
+    // The PCI is optional in the RRC measurement result but mandatory in the NRPPa E-CID measurement result items.
+    if (!meas_results.meas_result_serving_mo_list.begin()->meas_result_serving_cell.pci.has_value()) {
+      return make_unexpected("Serving cell measurement without PCI received");
+    }
     serv_cell_cfg            = nci_to_serving_cell_meas_config.at(meas_ctxt.nci);
     pos_info.serving_cell_id = nr_cell_global_id_t{serv_cell_cfg.plmn, serv_cell_cfg.nci};
     pos_info.cell_measurements.emplace(serv_cell_cfg.nci,

@@ -526,6 +526,38 @@ TEST_F(nrppa_impl_test, when_no_measurements_are_available_then_failure_cause_in
             asn1::nrppa::cause_radio_network_opts::requested_item_temporarily_not_available);
 }
 
+/// The physCellId is optional in the RRC measurement result, but the NR PCI is mandatory in the NRPPa result items. A
+/// cell measurement without it cannot be reported.
+TEST_F(nrppa_impl_test, when_cell_measurement_has_no_pci_then_it_is_not_reported)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-1");
+
+  cu_cp_notifier.ue_notifier  = &ue_notifier;
+  ue_notifier.serving_cell_id = serving_cell_id;
+
+  rrc_meas_result_nr meas_result;
+  meas_result.cell_results.results_ssb_cell    = rrc_meas_quant_results{110, 60, std::nullopt};
+  meas_result.cell_results.results_csi_rs_cell = rrc_meas_quant_results{110, 60, std::nullopt};
+  ASSERT_FALSE(meas_result.pci.has_value());
+  cell_measurement_positioning_info pos_info;
+  pos_info.serving_cell_id = serving_cell_id;
+  pos_info.cell_measurements.emplace(
+      serving_cell_id.nci,
+      cell_measurement_positioning_info::cell_measurement_item_t{serving_cell_id, arfcn_t{632628}, meas_result});
+  ue_notifier.meas_results = pos_info;
+
+  nrppa.get_nrppa_message_handler().handle_new_nrppa_pdu(
+      generate_valid_nrppa_e_cid_measurement_initiation_request(
+          uint_to_lmf_ue_meas_id(1),
+          {{nrppa_meas_quantities_item{nrppa_meas_quantities_value::ss_rsrp},
+            nrppa_meas_quantities_item{nrppa_meas_quantities_value::ss_rsrq},
+            nrppa_meas_quantities_item{nrppa_meas_quantities_value::csi_rsrp},
+            nrppa_meas_quantities_item{nrppa_meas_quantities_value::csi_rsrq}}}),
+      std::variant<cu_cp_ue_index_t, cu_cp_amf_index_t>{ue_index});
+
+  ASSERT_TRUE(test_helpers::is_valid_e_cid_meas_initiation_failure(unpack_nrppa_pdu(cu_cp_notifier.last_ul_nrppa_pdu)));
+}
+
 /// A periodic request the gNB-DU rejects must leave no reporting behind, or the LMF keeps receiving reports for a
 /// measurement it was told had failed.
 TEST_F(nrppa_impl_test, when_du_rejects_periodic_aoa_then_no_measurement_is_left_running)
