@@ -58,6 +58,11 @@ static auto convert_mac_harq_bits_to_sched_harq_values(bool harq_status,
 static std::optional<csi_report_data> decode_csi_bits(const mac_uci_pdu::pucch_f2_or_f3_or_f4_type& pucch,
                                                       const csi_report_configuration&               csi_rep_cfg)
 {
+  // The payload contents are chosen by the UE. Discard the report if they are not valid for the CSI report config.
+  if (not validate_pucch_csi_payload(pucch.csi_part1_info->payload, csi_rep_cfg)) {
+    return csi_report_data{.valid = false};
+  }
+
   // TODO: Handle CSI part 2.
   return csi_report_unpack_pucch(pucch.csi_part1_info->payload, csi_rep_cfg);
 }
@@ -72,6 +77,11 @@ static std::optional<csi_report_data>
 decode_csi_bits(const mac_uci_pdu::pusch_type& pusch, const csi_report_configuration& csi_rep_cfg, bool is_aperiodic)
 {
   if (not is_aperiodic) {
+    // The payload contents are chosen by the UE. Discard the report if they are not valid for the CSI report config.
+    if (not validate_pucch_csi_payload(pusch.csi_part1_info->payload, csi_rep_cfg)) {
+      return csi_report_data{.valid = false};
+    }
+
     // TODO: Handle CSI part 2.
     return csi_report_unpack_pucch(pusch.csi_part1_info->payload, csi_rep_cfg);
   }
@@ -88,6 +98,11 @@ decode_csi_bits(const mac_uci_pdu::pusch_type& pusch, const csi_report_configura
   // CSI Part 2 is unpacked as an empty report if it is not present.
   const csi_report_packed  no_csi_part2;
   const csi_report_packed& csi2_bits = has_csi_part2 ? pusch.csi_part2_info->payload : no_csi_part2;
+
+  // The payload contents are chosen by the UE. Discard the report if they are not valid for the CSI report config.
+  if (not validate_pusch_csi_payload(pusch.csi_part1_info->payload, csi2_bits, csi_rep_cfg)) {
+    return csi_report_data{.valid = false};
+  }
 
   return csi_report_unpack_pusch(pusch.csi_part1_info->payload, csi2_bits, csi_rep_cfg);
 }

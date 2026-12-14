@@ -496,6 +496,42 @@ precoding_matrix_indicator ocudu::csi_report_unpack_pmi(const csi_report_packed&
   return std::visit(pmi_unpacker{packed, ri, nof_amplitudes}, codebook);
 }
 
+bool ocudu::csi_report_validate_pmi_typeII(const csi_report_packed&     packed,
+                                           const pmi_codebook_typeII&   codebook,
+                                           const typeII_nof_amplitudes& nof_amplitudes)
+{
+  unsigned                     nof_coefficients = 2 * codebook.nof_beams.value();
+  const pmi_typeII_param_sizes sizes            = get_pmi_sizes_typeII(codebook, nof_amplitudes);
+
+  // Skip the beam rotation and beam group selection.
+  unsigned count = sizes.i_1_1 + sizes.i_1_2;
+
+  const std::array<unsigned, max_nof_typeII_layers> i_1_3_sizes = {sizes.i_1_3_1, sizes.i_1_3_2};
+  for (unsigned i_layer = 0, nof_layers = nof_amplitudes.size(); i_layer != nof_layers; ++i_layer) {
+    // The strongest coefficient index exceeds the number of coefficients.
+    if (packed.extract(count, i_1_3_sizes[i_layer]) >= nof_coefficients) {
+      return false;
+    }
+    count += i_1_3_sizes[i_layer];
+
+    // Count the non-zero wideband amplitudes. The one of the strongest coefficient is not reported.
+    unsigned nof_nonzero_amplitudes = 1;
+    for (unsigned i_coefficient = 1; i_coefficient != nof_coefficients; ++i_coefficient) {
+      if (packed.extract(count, nof_typeII_wideband_amplitude_bits) != 0) {
+        ++nof_nonzero_amplitudes;
+      }
+      count += nof_typeII_wideband_amplitude_bits;
+    }
+
+    // The number of non-zero wideband amplitudes does not match the number reported in CSI Part 1.
+    if (nof_nonzero_amplitudes != nof_amplitudes[i_layer]) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 csi_report_data::ri_type ocudu::csi_report_unpack_ri(const csi_report_packed&   ri_packed,
                                                      const ri_restriction_type& ri_restriction)
 {

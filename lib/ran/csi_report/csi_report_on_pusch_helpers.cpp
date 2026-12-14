@@ -410,8 +410,8 @@ bool ocudu::validate_pusch_csi_payload(const csi_report_packed&        csi1_pack
 
   unsigned ri_packed = csi1_packed.extract(sizes.cri, sizes.ri);
 
-  // The RI is out of bounds given the number of allowed rank values.
-  if (ri_packed >= config.ri_restriction.count()) {
+  // The RI is out of bounds given the number of allowed rank values. An empty RI restriction set only allows rank one.
+  if (!config.ri_restriction.empty() && (ri_packed >= config.ri_restriction.count())) {
     return false;
   }
 
@@ -429,6 +429,16 @@ bool ocudu::validate_pusch_csi_payload(const csi_report_packed&        csi1_pack
   units::bits csi_part2_size = get_csi_report_part2_size(config, ri, *nof_amplitudes);
   if (csi2_packed.size() != csi_part2_size.value()) {
     return false;
+  }
+
+  // Verify the contents of the Type II PMI, which takes the last CSI Part 2 fields.
+  if (!nof_amplitudes->empty()) {
+    unsigned pmi_size = csi_report_get_size_pmi(config.pmi_codebook, ri, *nof_amplitudes);
+    if (!csi_report_validate_pmi_typeII(csi2_packed.slice(csi2_packed.size() - pmi_size, csi2_packed.size()),
+                                        std::get<pmi_codebook_typeII>(config.pmi_codebook),
+                                        *nof_amplitudes)) {
+      return false;
+    }
   }
 
   return true;

@@ -64,6 +64,21 @@ precoding_matrix_indicator csi_report_unpack_pmi(const csi_report_packed&     pa
                                                  csi_report_data::ri_type     ri,
                                                  const typeII_nof_amplitudes& nof_amplitudes = {});
 
+/// \brief Validates the contents of the packed Type II PMI fields.
+///
+/// This validator can be used before calling \ref csi_report_unpack_pmi to avoid triggering any assertions.
+///
+/// \param[in] packed         Packed PMI fields.
+/// \param[in] codebook       Type II PMI codebook configuration.
+/// \param[in] nof_amplitudes Number of non-zero wideband amplitude coefficients \f$M_l\f$ for each of the reported
+///                           layers.
+///
+/// \return \c true if the strongest coefficient indicators are within range and the number of non-zero wideband
+/// amplitudes of each layer matches \c nof_amplitudes, \c false otherwise.
+bool csi_report_validate_pmi_typeII(const csi_report_packed&     packed,
+                                    const pmi_codebook_typeII&   codebook,
+                                    const typeII_nof_amplitudes& nof_amplitudes);
+
 /// Unpacks RI as per TS 38.212 Section 6.3.1.1.2. and TS 38.214 Section 5.2.2.2.1.
 csi_report_data::ri_type csi_report_unpack_ri(const csi_report_packed&   ri_packed,
                                               const ri_restriction_type& ri_restriction);

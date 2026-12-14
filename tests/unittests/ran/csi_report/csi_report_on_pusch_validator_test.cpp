@@ -33,6 +33,14 @@ const csi_report_configuration base_csi_configuration = {
 const csi_report_packed base_csi1_packed =
     csi_report_packed(get_csi_report_pusch_size(base_csi_configuration).part1_size.value());
 
+// Type II codebook with four CSI-RS ports and two combined beams.
+const pmi_codebook_config typeII_two_beams_codebook =
+    pmi_codebook_typeII{pmi_codebook_single_panel_config::two_one, 2, pmi_codebook_typeII_phase_size::qpsk, false};
+
+// Type II codebook with eight CSI-RS ports and three combined beams.
+const pmi_codebook_config typeII_three_beams_codebook =
+    pmi_codebook_typeII{pmi_codebook_single_panel_config::four_one, 3, pmi_codebook_typeII_phase_size::qpsk, false};
+
 // CSI validator test case parameters.
 struct csi_validator_test_params {
   csi_report_configuration config      = base_csi_configuration;
@@ -175,6 +183,49 @@ const std::vector<csi_validator_test_case> csi_pusch_validator_test_data = {
           return entry;
         },
     },
+    {
+        [] {
+          csi_validator_test_params entry = {};
+
+          // This results in six coefficients per layer and a strongest coefficient indicator size of 3 bit.
+          entry.config.pmi_codebook   = typeII_three_beams_codebook;
+          entry.config.quantities     = csi_report_quantities::cri_ri_pmi_cqi;
+          entry.config.ri_restriction = ri_restriction_type({true, false});
+
+          // Report a single non-zero wideband amplitude coefficient, which results in the smallest CSI Part 2.
+          csi_report_size csi_size = get_csi_report_pusch_size(entry.config);
+          entry.csi1_packed        = csi_report_packed(csi_size.part1_size.value());
+          entry.csi2_packed        = csi_report_packed(csi_size.part2_min_size.value());
+
+          // Set the strongest coefficient indicator, which comes after i_1_1 (2 bit) and i_1_2 (2 bit), to 0b111.
+          entry.csi2_packed.fill(4, 7);
+
+          entry.assert_message = fmt::format(
+              R"(The strongest coefficient index \(i\.e\.\, 7\) exceeds the number of coefficients \(i\.e\.\, 6\)\.)");
+          return entry;
+        },
+    },
+    {
+        [] {
+          csi_validator_test_params entry = {};
+
+          entry.config.pmi_codebook   = typeII_two_beams_codebook;
+          entry.config.quantities     = csi_report_quantities::cri_ri_pmi_cqi;
+          entry.config.ri_restriction = ri_restriction_type({true, false});
+
+          // Report a single non-zero wideband amplitude coefficient in CSI Part 1.
+          csi_report_size csi_size = get_csi_report_pusch_size(entry.config);
+          entry.csi1_packed        = csi_report_packed(csi_size.part1_size.value());
+          entry.csi2_packed        = csi_report_packed(csi_size.part2_min_size.value());
+
+          // Set the last wideband amplitude to a non-zero value, in addition to the one of the strongest coefficient.
+          entry.csi2_packed.set(entry.csi2_packed.size() - 1);
+
+          entry.assert_message = fmt::format(
+              R"(The number of unpacked non-zero wideband amplitudes \(i\.e\.\, 2\) does not match the number reported in CSI Part 1 \(i\.e\.\, 1\)\.)");
+          return entry;
+        },
+    },
 };
 
 class CsiReportPuschValidatorFixture : public ::testing::TestWithParam<csi_validator_test_case>
@@ -212,4 +263,12 @@ TEST_P(CsiReportPuschValidatorFixture, csiReportPuschUnpackingDeathTest)
 INSTANTIATE_TEST_SUITE_P(CsiReportPuschValidatorTest,
                          CsiReportPuschValidatorFixture,
                          ::testing::ValuesIn(csi_pusch_validator_test_data));
+
+TEST(CsiReportPuschValidatorTest, onePortWithoutRiRestrictionIsValid)
+{
+  csi_report_configuration configuration = base_csi_configuration;
+  configuration.ri_restriction           = {};
+
+  ASSERT_TRUE(validate_pusch_csi_payload(base_csi1_packed, csi_report_packed(0), configuration));
+}
 } // namespace

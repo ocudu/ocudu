@@ -175,4 +175,12 @@ TEST_P(CsiReportPucchValidatorFixture, csiReportPucchUnpackingDeathTest)
 INSTANTIATE_TEST_SUITE_P(CsiReportPucchValidatorTest,
                          CsiReportPucchValidatorFixture,
                          ::testing::ValuesIn(csi_pucch_validator_test_data));
+
+TEST(CsiReportPucchValidatorTest, onePortWithoutRiRestrictionIsValid)
+{
+  csi_report_configuration configuration = base_csi_configuration;
+  configuration.ri_restriction           = {};
+
+  ASSERT_TRUE(validate_pucch_csi_payload(base_csi_packed, configuration));
+}
 } // namespace

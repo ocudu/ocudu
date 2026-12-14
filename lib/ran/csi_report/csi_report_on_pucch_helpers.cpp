@@ -521,8 +521,8 @@ bool ocudu::validate_pucch_csi_payload(const csi_report_packed& packed, const cs
       get_ri_li_cqi_cri_sizes(config.pmi_codebook, config.ri_restriction, 1U, config.nof_csi_rs_resources);
   unsigned ri_packed = packed.extract(sizes.cri, sizes.ri);
 
-  // The RI is out of bounds given the number of allowed rank values.
-  if (ri_packed >= config.ri_restriction.count()) {
+  // The RI is out of bounds given the number of allowed rank values. An empty RI restriction set only allows rank one.
+  if (!config.ri_restriction.empty() && (ri_packed >= config.ri_restriction.count())) {
     return false;
   }
 
