@@ -163,9 +163,9 @@ void sctp_network_server_impl::sctp_associaton_context::receive()
 
 void sctp_network_server_impl::sctp_associaton_context::receive_plain()
 {
-  struct sctp_sndrcvinfo                            sri       = {};
-  int                                               msg_flags = 0;
-  std::array<uint8_t, network_gateway_sctp_max_len> temp_recv_buffer;
+  struct sctp_sndrcvinfo                                                                      sri       = {};
+  int                                                                                         msg_flags = 0;
+  alignas(alignof(union sctp_notification)) std::array<uint8_t, network_gateway_sctp_max_len> temp_recv_buffer;
 
   // fromlen is an in/out variable in sctp_recvmsg.
   sockaddr_storage msg_src_addr;
@@ -294,9 +294,9 @@ bool sctp_network_server_impl::create_and_bind()
 
 void sctp_network_server_impl::receive()
 {
-  struct sctp_sndrcvinfo                            sri       = {};
-  int                                               msg_flags = 0;
-  std::array<uint8_t, network_gateway_sctp_max_len> temp_recv_buffer;
+  struct sctp_sndrcvinfo                                                                      sri       = {};
+  int                                                                                         msg_flags = 0;
+  alignas(alignof(union sctp_notification)) std::array<uint8_t, network_gateway_sctp_max_len> temp_recv_buffer;
 
   // fromlen is an in/out variable in sctp_recvmsg.
   sockaddr_storage msg_src_addr;
