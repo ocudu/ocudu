@@ -827,6 +827,23 @@ TEST_F(cu_cp_inter_cu_ng_handover_test, when_handover_request_received_then_hand
   ASSERT_TRUE(test_helpers::is_valid_ul_nas_transport_message(ngap_pdu));
 }
 
+TEST_F(cu_cp_inter_cu_ng_handover_test, when_no_cu_up_is_connected_then_handover_fails_and_target_ue_is_removed)
+{
+  // The only CU-UP goes away.
+  ASSERT_TRUE(drop_cu_up_connection(cu_up_idx));
+
+  // A Handover Request finds no CU-UP to serve the UE, and fails.
+  get_amf(target_amf_idx).push_tx_pdu(generate_valid_handover_request(amf_ue_id));
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{500}, target_amf_idx));
+  ASSERT_EQ(ngap_pdu.pdu.type(), asn1::ngap::ngap_pdu_c::types_opts::unsuccessful_outcome);
+  ASSERT_EQ(ngap_pdu.pdu.unsuccessful_outcome().value.type(),
+            asn1::ngap::ngap_elem_procs_o::unsuccessful_outcome_c::types_opts::ho_fail);
+
+  // The target UE is removed.
+  ASSERT_TRUE(tick_until(std::chrono::milliseconds{1000},
+                         [&]() { return get_cu_cp().get_metrics_handler().request_metrics_report().ues.empty(); }));
+}
+
 TEST_F(cu_cp_inter_cu_ng_handover_test,
        when_cu_up_reports_inactivity_of_target_ue_whose_bearer_setup_failed_then_notification_is_ignored)
 {

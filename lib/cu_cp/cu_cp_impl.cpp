@@ -2750,8 +2750,14 @@ cu_cp_impl::handle_inter_cu_handover_request(const cu_cp_inter_cu_handover_reque
   cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
   if (cu_up == nullptr) {
     logger.warning("ue={}: Could not find a CU-UP to serve the UE", request.ue_index);
-    return launch_no_op_task(cu_cp_handover_resource_allocation_response{cu_cp_handover_request_failure{
-        .ue_index = request.ue_index, .cause = ngap_cause_radio_network_t::no_radio_res_available_in_target_cell}});
+    // Remove the target UE, as inter_cu_handover_target_routine does on its failure paths.
+    return launch_async([this, ue_index = request.ue_index](
+                            coro_context<async_task<cu_cp_handover_resource_allocation_response>>& ctx) {
+      CORO_BEGIN(ctx);
+      CORO_AWAIT(handle_ue_removal_request(ue_index));
+      CORO_RETURN(cu_cp_handover_resource_allocation_response{cu_cp_handover_request_failure{
+          .ue_index = ue_index, .cause = ngap_cause_radio_network_t::no_radio_res_available_in_target_cell}});
+    });
   }
 
   auto* ngap = ngap_db.find_ngap(ue->get_ue_context().amf_index);
