@@ -8,6 +8,7 @@
 
 #include "lib/cu_up/routines/cu_up_bearer_context_modification_routine.cpp"
 #include "tests/unittests/cu_up/cu_up_test_helpers.h"
+#include "tests/unittests/cu_up/pdu_session_manager_test.h"
 #include "ocudu/support/async/async_test_utils.h"
 #include "ocudu/support/executors/inline_task_executor.h"
 #include "ocudu/support/executors/manual_task_worker.h"
@@ -22,6 +23,8 @@ public:
   cu_up_bearer_context_modification_procedure_tester() :
     e1ap(cu_up_e1_index_t{0}), task_sched(2048), timers(timer_mng, exec), f1u_gw(f1u_bearer)
   {
+    ue_cfg.security_info           = get_dummy_up_security_info();
+    ue_cfg.qos[uint_to_five_qi(9)] = {};
   }
 
 protected:
@@ -60,6 +63,8 @@ protected:
     proc_launcher.emplace(proc);
   }
 
+  bool procedure_ready() const { return proc.ready(); }
+
   void get_procedure_result(e1ap_bearer_context_modification_response& resp)
   {
     ASSERT_TRUE(proc.ready());
@@ -70,15 +75,18 @@ protected:
 
   cu_up_ue_index_t ue_index{1};
 
+  // Control executor is in-line, UL and DL UE executors are manual for checking
+  // that tasks do not run after DRBs are removed.
+  manual_task_worker ul_worker{16, true, true};
+  manual_task_worker dl_worker{16, true, true};
+
+  ocudulog::basic_logger& test_logger = ocudulog::fetch_basic_logger("TEST", false);
+
 private:
   async_task<e1ap_bearer_context_modification_response>                        proc;
   std::optional<lazy_task_launcher<e1ap_bearer_context_modification_response>> proc_launcher;
 
-  // Control executor is in-line, UL and DL UE executors are manual for checking
-  // that tasks
   inline_task_executor exec;
-  manual_task_worker   ul_worker{16, true, true};
-  manual_task_worker   dl_worker{16, true, true};
 
   dummy_e1ap                e1ap;
   fifo_async_task_scheduler task_sched;
@@ -245,4 +253,102 @@ TEST_F(cu_up_bearer_context_modification_procedure_tester,
   ASSERT_TRUE(resp.cause.has_value());
   ASSERT_TRUE(std::holds_alternative<cause_protocol_t>(*resp.cause));
   ASSERT_EQ(std::get<cause_protocol_t>(*resp.cause), cause_protocol_t::semantic_error);
+}
+
+TEST_F(cu_up_bearer_context_modification_procedure_tester, when_drb_is_removed_pending_ue_tasks_run_before_removal)
+{
+  std::unique_ptr<ue_context> ue_ctx = create_ue();
+
+  // Setup PDU session with one DRB.
+  pdu_session_id_t         psi          = uint_to_pdu_session_id(1);
+  drb_id_t                 drb_id       = drb_id_t::drb1;
+  pdu_session_setup_result setup_result = ue_ctx->setup_pdu_session(
+      generate_pdu_session_res_to_setup_item(psi, drb_id, uint_to_qos_flow_id(8), uint_to_five_qi(9)), false);
+  ASSERT_TRUE(setup_result.success);
+  ASSERT_EQ(ue_ctx->get_pdu_session_state().at(psi).count(drb_id), 1);
+
+  // Tasks of the DRB still pending in the UE UL and DL executors, e.g. PDCP crypto continuations or F1-U
+  // notifications. They must run before the DRB is removed.
+  bool ul_task_ran = false;
+  bool dl_task_ran = false;
+  ASSERT_TRUE(ul_worker.defer([&ul_task_ran]() { ul_task_ran = true; }));
+  ASSERT_TRUE(dl_worker.defer([&dl_task_ran]() { dl_task_ran = true; }));
+
+  // Prepare Bearer Context Modification Request message.
+  // This will remove the DRB.
+  e1ap_bearer_context_modification_request msg = {};
+  msg.ue_index                                 = ue_index;
+  msg.ng_ran_bearer_context_mod_request.emplace();
+  msg.ng_ran_bearer_context_mod_request->pdu_session_res_to_modify_list.emplace(
+      psi, generate_pdu_session_res_to_modify_item_to_remove_drb(psi, drb_id));
+
+  // Start Procedure.
+  start_procedure(*ue_ctx, msg);
+
+  // Assert the procedure waits for the pending UL tasks, and the DRB is still there.
+  ASSERT_FALSE(procedure_ready());
+  ASSERT_EQ(ue_ctx->get_pdu_session_state().at(psi).count(drb_id), 1);
+  ASSERT_TRUE(ul_worker.run_pending_tasks());
+  ASSERT_TRUE(ul_task_ran);
+
+  // Assert the procedure waits for the pending DL tasks, and the DRB is still there.
+  ASSERT_FALSE(procedure_ready());
+  ASSERT_EQ(ue_ctx->get_pdu_session_state().at(psi).count(drb_id), 1);
+  ASSERT_TRUE(dl_worker.run_pending_tasks());
+  ASSERT_TRUE(dl_task_ran);
+
+  // Assert procedure successed and the DRB was removed.
+  e1ap_bearer_context_modification_response resp;
+  get_procedure_result(resp);
+  ASSERT_TRUE(resp.success);
+  ASSERT_EQ(ue_ctx->get_pdu_session_state().at(psi).count(drb_id), 0);
+}
+
+TEST_F(cu_up_bearer_context_modification_procedure_tester,
+       when_pdu_session_is_removed_pending_ue_tasks_run_before_removal)
+{
+  test_logger.info("Starting test");
+  ocudulog::flush();
+  std::unique_ptr<ue_context> ue_ctx = create_ue();
+
+  // Setup PDU session with one DRB.
+  pdu_session_id_t         psi          = uint_to_pdu_session_id(1);
+  pdu_session_setup_result setup_result = ue_ctx->setup_pdu_session(
+      generate_pdu_session_res_to_setup_item(psi, drb_id_t::drb1, uint_to_qos_flow_id(8), uint_to_five_qi(9)), false);
+  ASSERT_TRUE(setup_result.success);
+  ASSERT_EQ(ue_ctx->get_nof_pdu_sessions(), 1);
+
+  // Tasks of the PDU session still pending in the UE UL and DL executors. They must run before the session is removed.
+  bool ul_task_ran = false;
+  bool dl_task_ran = false;
+  ASSERT_TRUE(ul_worker.defer([&ul_task_ran]() { ul_task_ran = true; }));
+  ASSERT_TRUE(dl_worker.defer([&dl_task_ran]() { dl_task_ran = true; }));
+
+  // Prepare Bearer Context Modification Request message.
+  // This will remove the PDU session.
+  e1ap_bearer_context_modification_request msg = {};
+  msg.ue_index                                 = ue_index;
+  msg.ng_ran_bearer_context_mod_request.emplace();
+  msg.ng_ran_bearer_context_mod_request->pdu_session_res_to_rem_list.push_back(psi);
+
+  // Start Procedure.
+  start_procedure(*ue_ctx, msg);
+
+  // Assert the procedure waits for the pending UL tasks, and the PDU session is still there.
+  ASSERT_FALSE(procedure_ready());
+  ASSERT_EQ(ue_ctx->get_nof_pdu_sessions(), 1);
+  ASSERT_TRUE(ul_worker.run_pending_tasks());
+  ASSERT_TRUE(ul_task_ran);
+
+  // Assert the procedure waits for the pending DL tasks, and the PDU session is still there.
+  ASSERT_FALSE(procedure_ready());
+  ASSERT_EQ(ue_ctx->get_nof_pdu_sessions(), 1);
+  ASSERT_TRUE(dl_worker.run_pending_tasks());
+  ASSERT_TRUE(dl_task_ran);
+
+  // Assert procedure successed and the PDU session was removed.
+  e1ap_bearer_context_modification_response resp;
+  get_procedure_result(resp);
+  ASSERT_TRUE(resp.success);
+  ASSERT_EQ(ue_ctx->get_nof_pdu_sessions(), 0);
 }

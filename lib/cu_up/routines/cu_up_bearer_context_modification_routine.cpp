@@ -10,9 +10,6 @@
 using namespace ocudu;
 using namespace ocuup;
 
-static std::map<pdu_session_id_t, std::vector<drb_id_t>> make_drb_id_to_rem_map(
-    const slotted_id_vector<pdu_session_id_t, e1ap_pdu_session_res_to_modify_item>& pdu_sessions_to_mod);
-
 cu_up_bearer_context_modification_routine::cu_up_bearer_context_modification_routine(
     ue_context&                                     ue_ctxt_,
     const e1ap_bearer_context_modification_request& msg_) :
@@ -100,9 +97,9 @@ void cu_up_bearer_context_modification_routine::operator()(
 
   // Stop the bearers to be removed and wait for the tasks still pending for them in the crypto executors, so that they
   // can be safely destroyed below.
-  CORO_AWAIT(ue_ctxt.stop_bearers_to_remove(
-      msg.ng_ran_bearer_context_mod_request->pdu_session_res_to_rem_list,
-      make_drb_id_to_rem_map(msg.ng_ran_bearer_context_mod_request->pdu_session_res_to_modify_list)));
+  make_drb_id_to_rem_map(msg.ng_ran_bearer_context_mod_request->pdu_session_res_to_modify_list);
+  CORO_AWAIT(
+      ue_ctxt.stop_bearers_to_remove(msg.ng_ran_bearer_context_mod_request->pdu_session_res_to_rem_list, drbs_to_rem));
 
   // Traverse list of PDU sessions to be setup/modified.
   for (const auto& pdu_session_item : msg.ng_ran_bearer_context_mod_request.value().pdu_session_res_to_setup_mod_list) {
@@ -159,13 +156,11 @@ bool cu_up_bearer_context_modification_routine::requests_pdcp_count_reset() cons
   });
 }
 
-static std::map<pdu_session_id_t, std::vector<drb_id_t>> make_drb_id_to_rem_map(
+void cu_up_bearer_context_modification_routine::make_drb_id_to_rem_map(
     const slotted_id_vector<pdu_session_id_t, e1ap_pdu_session_res_to_modify_item>& pdu_sessions_to_mod)
 {
-  std::map<pdu_session_id_t, std::vector<drb_id_t>> map;
   for (const ocudu::e1ap_pdu_session_res_to_modify_item& item : pdu_sessions_to_mod) {
     std::vector<drb_id_t> drbs;
-    map.insert({item.pdu_session_id, item.drb_to_rem_list_ng_ran});
+    drbs_to_rem.insert({item.pdu_session_id, item.drb_to_rem_list_ng_ran});
   }
-  return map;
 }
