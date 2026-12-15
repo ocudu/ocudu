@@ -211,6 +211,9 @@ struct du_low_unit_expert_threads_config {
   /// Maximum number of threads that can concurrently process Physical Uplink Shared Channel (PUSCH) and Sounding
   /// Reference Signals (SRS). Set to \c concurrency_unlimited for no limitation, or to \c concurrency_auto to derive it
   /// from the cell bandwidth, number of cells and maximum number of layers.
+  ///
+  /// The \c concurrency_auto value does not depend on the number of main pool threads. If the resulting limit is lower
+  /// than the number of main pool threads, PUSCH and SRS processing does not use all of them.
   unsigned max_pusch_and_srs_concurrency = concurrency_auto;
   /// \brief Maximum concurrency level for PDSCH processing.
   ///

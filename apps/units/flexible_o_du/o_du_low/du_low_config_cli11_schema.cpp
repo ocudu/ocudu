@@ -166,8 +166,10 @@ static void configure_cli11_upper_phy_threads_args(CLI::App& app, du_low_unit_ex
              "Maximum PUSCH and SRS processing concurrency for all cells.\n"
              "Limits the maximum number of threads that can concurrently process Physical Uplink Shared Channel \n"
              "(PUSCH) and Sounding Reference Signals (SRS). Set it to 'unlimited' for no limitation, or 'auto' to\n"
-             "automatically derive it from the cell bandwidth, number of cells and maximum number of layers. If\n"
-             "hardware acceleration is enabled, this parameter is set to the number of the accelerator queues.")
+             "automatically derive it from the cell bandwidth, number of cells and maximum number of layers. The\n"
+             "'auto' value does not depend on the number of main pool threads. If PUSCH and SRS processing does not\n"
+             "use all of the main pool threads, set a higher value or 'unlimited'. If hardware acceleration is\n"
+             "enabled this parameter is set to the number of the accelerator queues.\n")
       ->capture_default_str()
       ->transform(concurrency_transform);
   add_option(app,
