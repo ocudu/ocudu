@@ -372,6 +372,31 @@ TEST_F(du_high_tester, when_ue_removal_races_with_cell_stop_reset_sweep_then_du_
   }));
 }
 
+TEST_F(du_high_tester, when_cu_deactivates_a_cell_not_served_by_du_then_du_acknowledges_and_keeps_serving)
+{
+  // EVENT: CU-CP sends a gNB-CU Configuration Update that deactivates a cell this DU does not serve.
+  cu_notifier.f1ap_ul_msgs.clear();
+  std::vector<nr_cell_global_id_t> cgis_to_deactivate = {
+      nr_cell_global_id_t{plmn_identity::test_value(), nr_cell_identity::create(1).value()}};
+  f1ap_message cu_cfg_update = test_helpers::generate_gnb_cu_configuration_update_request(0, {}, cgis_to_deactivate);
+  this->du_hi->get_f1ap_pdu_handler().handle_message(cu_cfg_update);
+
+  // TEST CASE: DU acknowledges the gNB-CU Configuration Update.
+  ASSERT_TRUE(this->run_until([this]() {
+    for (const auto& [msg_id, ul_msg] : cu_notifier.f1ap_ul_msgs) {
+      if (test_helpers::is_valid_gnb_cu_configuration_update_acknowledge(ul_msg)) {
+        return true;
+      }
+    }
+    return false;
+  }));
+
+  // TEST CASE: The served cell is still active and accepts UEs.
+  rnti_t rnti = to_rnti(0x4601);
+  ASSERT_TRUE(add_ue(rnti));
+  ASSERT_TRUE(run_rrc_setup(rnti));
+}
+
 TEST_F(du_high_tester, when_du_high_is_stopped_then_ues_are_removed)
 {
   // Create UE.

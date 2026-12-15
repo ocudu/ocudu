@@ -79,6 +79,9 @@ async_task<bool> cu_configuration_procedure::start_cell(const nr_cell_global_id_
 async_task<void> cu_configuration_procedure::stop_cell(const nr_cell_global_id_t& cgi)
 {
   const du_cell_index_t cell_index = cell_mng.get_cell_index(cgi);
+  if (cell_index == INVALID_DU_CELL_INDEX) {
+    return launch_no_op_task();
+  }
 
   return launch_async<du_cell_stop_procedure>(
       ue_mng, cell_mng, du_params, cell_index, du_cell_stop_procedure::ue_removal_mode::trigger_f1_ue_release_request);
