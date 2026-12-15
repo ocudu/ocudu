@@ -34,6 +34,9 @@ rlc_rx_um_entity::rlc_rx_um_entity(gnb_du_id_t                       gnb_du_id,
   if (cfg.t_reassembly > 0) {
     reassembly_timer.set(std::chrono::milliseconds(cfg.t_reassembly), [this]() { on_expired_reassembly_timer(); });
   }
+  ocudu_assert(
+      cfg.max_nof_stored_segments > 0, "Cannot create RLC RX UM, max_nof_stored_segments must not be zero. {}", cfg);
+
   logger.log_info("RLC UM configured. {}", cfg);
 }
 
@@ -283,7 +286,7 @@ bool rlc_rx_um_entity::handle_segment_data_sdu(const rlc_um_pdu_header& header, 
   logger.log_debug("RX SDU segment. payload_len={} {}", payload.length(), header);
 
   // Limit the number of buffered segments to avoid depletion of byte_buffer pool.
-  if (nof_stored_segments >= max_nof_stored_segments) {
+  if (nof_stored_segments >= cfg.max_nof_stored_segments) {
     logger.log_warning(
         "Dropped SDU segment, too many segments stored. nof_stored_segments={} {}", nof_stored_segments, header);
     metrics.metrics_add_lost_pdus(1);

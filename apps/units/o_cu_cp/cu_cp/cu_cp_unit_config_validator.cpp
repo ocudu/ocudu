@@ -503,6 +503,7 @@ static bool validate_rlc_um_appconfig(five_qi_t five_qi, const cu_cp_unit_rlc_um
                " ms180, ms190, ms200\n");
     return false;
   }
+
   return true;
 }
 
@@ -605,6 +606,11 @@ static bool validate_rlc_am_appconfig(id_type id, const cu_cp_unit_rlc_am_config
                config.rx.max_sn_per_status,
                window_size(config.rx.sn_field_length),
                config.rx.sn_field_length);
+    return false;
+  }
+
+  if (config.rx.max_nof_stored_segments == 0) {
+    fmt::print("RLC AM RX max_nof_stored_segments cannot be 0. {}\n", id);
     return false;
   }
 

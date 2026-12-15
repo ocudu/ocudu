@@ -35,6 +35,7 @@
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/ran/subcarrier_spacing.h"
 #include "ocudu/ran/tac.h"
+#include "ocudu/rlc/rlc_resource_defaults.h"
 #include "ocudu/scheduler/config/scheduler_expert_config.h"
 #include "ocudu/scheduler/config/serving_cell_config.h"
 #include "ocudu/scheduler/result/resource_block_group.h"
@@ -1630,6 +1631,8 @@ struct du_high_unit_rlc_rx_am_config {
   // Implementation-specific parameters that are not specified by 3GPP
   /// Maximum number of visited SNs in the RX window when building a status report. 0 means no limit.
   uint32_t max_sn_per_status = 0;
+  /// Maximum number of SDU segments buffered across all incomplete SDUs.
+  uint32_t max_nof_stored_segments = rlc_rx_max_nof_stored_segments;
 };
 
 /// RLC AM configuration
@@ -1674,6 +1677,10 @@ struct du_high_unit_rlc_tx_um_config {
 struct du_high_unit_rlc_rx_um_config {
   uint16_t sn_field_length; ///< Number of bits used for sequence number
   int32_t  t_reassembly;    ///< Timer used by rx to detect PDU loss (ms)
+
+  // Implementation-specific parameters that are not specified by 3GPP
+  /// Maximum number of SDU segments buffered across all incomplete SDUs.
+  uint32_t max_nof_stored_segments = rlc_rx_max_nof_stored_segments;
 };
 
 /// RLC UM configuration

@@ -1528,7 +1528,7 @@ TEST_P(rlc_um_test, rx_sdu_segments_do_not_hold_lower_layer_pdus)
 ///   - Buffered segments are released when incomplete SDUs are discarded upon expiry of t-Reassembly
 TEST_P(rlc_um_test, rx_sdu_segments_beyond_limit_are_discarded)
 {
-  const uint32_t limit            = rlc_rx_um_entity::max_nof_stored_segments;
+  const uint32_t limit            = rlc_rx_max_nof_stored_segments;
   const uint32_t segments_per_sdu = 32; // middle segments of each SDU
   const uint32_t sdu_size         = segments_per_sdu + 2;
   const uint32_t other_sdu_size   = 4;

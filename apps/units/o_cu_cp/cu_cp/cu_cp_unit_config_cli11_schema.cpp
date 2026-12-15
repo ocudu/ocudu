@@ -958,6 +958,11 @@ static void configure_cli11_rlc_am_args(CLI::App& app, cu_cp_unit_rlc_am_config&
       ->capture_default_str();
   add_option(*rx_subcmd, "--max_sn_per_status", rlc_am_params.rx.max_sn_per_status, "RLC AM RX status SN limit")
       ->capture_default_str();
+  add_option(*rx_subcmd,
+             "--max_nof_stored_segments",
+             rlc_am_params.rx.max_nof_stored_segments,
+             "RLC AM RX max buffered SDU segments")
+      ->capture_default_str();
 }
 
 /// Configures the CLI11 RLC arguments.

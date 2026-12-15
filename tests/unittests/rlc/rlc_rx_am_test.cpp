@@ -1175,7 +1175,7 @@ TEST_P(rlc_rx_am_test, rx_sdu_segments_do_not_hold_lower_layer_pdus)
 ///   - Buffered segments are released when an SDU is completed by a full SDU or by its missing segments
 TEST_P(rlc_rx_am_test, rx_sdu_segments_beyond_limit_are_discarded)
 {
-  const uint32_t limit            = rlc_rx_am_entity::max_nof_stored_segments;
+  const uint32_t limit            = rlc_rx_max_nof_stored_segments;
   const uint32_t segments_per_sdu = 32; // middle segments of each SDU
   const uint32_t sdu_size         = segments_per_sdu + 2;
   const uint32_t segment_size     = 1;

@@ -28,4 +28,7 @@ constexpr unsigned rlc_srb_tx_window_seg_pool_size = 2048;
 /// Default PDU recycler queue capacity: four times the maximum 18-bit AM window size (4 * 2^(18-1)).
 constexpr unsigned rlc_pdu_recycler_size = 524288;
 
+/// Default maximum number of SDU segments buffered per RX entity, summed over all incomplete SDUs.
+constexpr unsigned rlc_rx_max_nof_stored_segments = 1024;
+
 } // namespace ocudu

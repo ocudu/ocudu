@@ -1083,11 +1083,12 @@ static void fill_du_high_am_section(YAML::Node node, const du_high_unit_rlc_am_c
     tx_node["queue-size"]         = config.tx.queue_size;
   }
   {
-    YAML::Node rx_node           = node["rx"];
-    rx_node["sn"]                = config.rx.sn_field_length;
-    rx_node["t-reassembly"]      = config.rx.t_reassembly;
-    rx_node["t-status-prohibit"] = config.rx.t_status_prohibit;
-    rx_node["max_sn_per_status"] = config.rx.max_sn_per_status;
+    YAML::Node rx_node                 = node["rx"];
+    rx_node["sn"]                      = config.rx.sn_field_length;
+    rx_node["t-reassembly"]            = config.rx.t_reassembly;
+    rx_node["t-status-prohibit"]       = config.rx.t_status_prohibit;
+    rx_node["max_sn_per_status"]       = config.rx.max_sn_per_status;
+    rx_node["max_nof_stored_segments"] = config.rx.max_nof_stored_segments;
   }
 }
 
@@ -1099,9 +1100,10 @@ static void fill_du_high_um_bidir_section(YAML::Node node, const du_high_unit_rl
     tx_node["queue-size"] = config.tx.queue_size;
   }
   {
-    YAML::Node rx_node      = node["rx"];
-    rx_node["sn"]           = config.rx.sn_field_length;
-    rx_node["t-reassembly"] = config.rx.t_reassembly;
+    YAML::Node rx_node                 = node["rx"];
+    rx_node["sn"]                      = config.rx.sn_field_length;
+    rx_node["t-reassembly"]            = config.rx.t_reassembly;
+    rx_node["max_nof_stored_segments"] = config.rx.max_nof_stored_segments;
   }
 }
 

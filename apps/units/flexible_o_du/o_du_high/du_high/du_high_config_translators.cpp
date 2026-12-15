@@ -1408,6 +1408,7 @@ static rlc_am_config generate_du_rlc_am_config(const du_high_unit_rlc_am_config&
   if (in_cfg.rx.max_sn_per_status != 0) {
     out_rlc.rx.max_sn_per_status = in_cfg.rx.max_sn_per_status;
   }
+  out_rlc.rx.max_nof_stored_segments = in_cfg.rx.max_nof_stored_segments;
   return out_rlc;
 }
 
@@ -1460,7 +1461,8 @@ static std::map<five_qi_t, odu::du_qos_config> generate_du_qos_config(const du_h
         report_error("Invalid RLC UM RX SN: {}, SN={}\n", qos.five_qi, qos.rlc.um.rx.sn_field_length);
       }
       //< RX t-reassembly
-      out_rlc.um.rx.t_reassembly = qos.rlc.um.rx.t_reassembly;
+      out_rlc.um.rx.t_reassembly            = qos.rlc.um.rx.t_reassembly;
+      out_rlc.um.rx.max_nof_stored_segments = qos.rlc.um.rx.max_nof_stored_segments;
       //< TX SN
       if (!from_number(out_rlc.um.tx.sn_field_length, qos.rlc.um.tx.sn_field_length)) {
         report_error("Invalid RLC UM TX SN: {}, SN={}\n", qos.five_qi, qos.rlc.um.tx.sn_field_length);

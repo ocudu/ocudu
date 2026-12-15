@@ -134,9 +134,6 @@ private:
   bool stopped = false;
 
 public:
-  /// Maximum number of SDU segments buffered in the RX window, summed over all incomplete SDUs.
-  static constexpr size_t max_nof_stored_segments = 1024;
-
   rlc_rx_am_entity(gnb_du_id_t                       gnb_du_id,
                    du_ue_index_t                     ue_index,
                    rb_id_t                           rb_id,

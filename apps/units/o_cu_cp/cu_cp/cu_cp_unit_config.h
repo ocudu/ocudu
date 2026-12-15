@@ -27,6 +27,7 @@
 #include "ocudu/ran/s_nssai.h"
 #include "ocudu/ran/supported_tracking_area.h"
 #include "ocudu/ran/tac.h"
+#include "ocudu/rlc/rlc_resource_defaults.h"
 #include "ocudu/security/security.h"
 #include <algorithm>
 #include <chrono>
@@ -430,6 +431,8 @@ struct cu_cp_unit_rlc_rx_am_config {
 
   /// Maximum number of visited SNs in the RX window when building a status report. 0 means no limit.
   uint32_t max_sn_per_status = 0;
+  /// Maximum number of SDU segments buffered across all incomplete SDUs.
+  uint32_t max_nof_stored_segments = rlc_rx_max_nof_stored_segments;
 };
 
 /// RLC AM configuration.

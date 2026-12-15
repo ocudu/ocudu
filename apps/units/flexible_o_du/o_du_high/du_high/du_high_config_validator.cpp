@@ -154,6 +154,11 @@ static bool validate_rlc_am_unit_config(id_type id, const du_high_unit_rlc_am_co
     return false;
   }
 
+  if (config.rx.max_nof_stored_segments == 0) {
+    fmt::print("RLC AM RX max_nof_stored_segments cannot be 0. {}\n", id);
+    return false;
+  }
+
   return true;
 }
 
@@ -2527,6 +2532,11 @@ static bool validate_rlc_am_appconfig(id_type id, const du_high_unit_rlc_am_conf
     return false;
   }
 
+  if (config.rx.max_nof_stored_segments == 0) {
+    fmt::print("RLC AM RX max_nof_stored_segments cannot be 0. {}\n", id);
+    return false;
+  }
+
   return true;
 }
 
@@ -2562,6 +2572,12 @@ static bool validate_rlc_um_appconfig(five_qi_t five_qi, const du_high_unit_rlc_
                " ms180, ms190, ms200\n");
     return false;
   }
+
+  if (config.rx.max_nof_stored_segments == 0) {
+    fmt::print("RLC UM RX max_nof_stored_segments cannot be 0. {}\n", five_qi);
+    return false;
+  }
+
   return true;
 }
 

@@ -2985,6 +2985,11 @@ static void configure_cli11_rlc_am_args(CLI::App& app, du_high_unit_rlc_am_confi
       ->capture_default_str();
   add_option(*rlc_rx_am_subcmd, "--max_sn_per_status", rlc_am_params.rx.max_sn_per_status, "RLC AM RX status SN limit")
       ->capture_default_str();
+  add_option(*rlc_rx_am_subcmd,
+             "--max_nof_stored_segments",
+             rlc_am_params.rx.max_nof_stored_segments,
+             "RLC AM RX max buffered SDU segments")
+      ->capture_default_str();
 }
 
 static void configure_cli11_srb_args(CLI::App& app, du_high_unit_srb_config& srb_params)
@@ -3053,6 +3058,11 @@ static void configure_cli11_rlc_um_args(CLI::App& app, du_high_unit_rlc_um_confi
   CLI::App* rlc_rx_um_subcmd = add_subcommand(app, "rx", "UM TX parameters");
   add_option(*rlc_rx_um_subcmd, "--sn", rlc_um_params.rx.sn_field_length, "RLC UM RX SN")->capture_default_str();
   add_option(*rlc_rx_um_subcmd, "--t-reassembly", rlc_um_params.rx.t_reassembly, "RLC UM t-Reassembly")
+      ->capture_default_str();
+  add_option(*rlc_rx_um_subcmd,
+             "--max_nof_stored_segments",
+             rlc_um_params.rx.max_nof_stored_segments,
+             "RLC UM RX max buffered SDU segments")
       ->capture_default_str();
 }
 
