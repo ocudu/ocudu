@@ -162,6 +162,18 @@ void pdu_session_resource_modification_routine::operator()(
         bearer_context_modification_response,
         e1ap_bearer_ctxt_mng.handle_bearer_context_modification_request(bearer_context_modification_request));
 
+    // The DU has already applied the modification, so a PDU session that the CU-UP fails to modify now cannot be left
+    // out of the UE configuration. Release the UE instead.
+    if (!bearer_context_modification_response.pdu_session_resource_failed_to_modify_list.empty()) {
+      logger.warning("ue={}: \"{}\" CU-UP failed to modify PDU sessions after the DU modified the UE context. "
+                     "Releasing the UE",
+                     modify_request.ue_index,
+                     name());
+      ue_task_sched.schedule_async_task(cu_cp_notifier.handle_ue_context_release(
+          {modify_request.ue_index, {}, ngap_cause_radio_network_t::release_due_to_ngran_generated_reason}));
+      CORO_EARLY_RETURN(generate_pdu_session_resource_modify_response(false));
+    }
+
     // Handle BearerContextModificationResponse.
     if (!handle_bearer_context_modification_response(response_msg,
                                                      ue_context_mod_request,

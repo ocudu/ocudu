@@ -472,6 +472,29 @@ TEST_F(cu_cp_pdu_session_resource_modify_test, when_second_bearer_ctxt_modificat
 }
 
 TEST_F(cu_cp_pdu_session_resource_modify_test,
+       when_second_bearer_ctxt_modification_fails_to_modify_pdu_session_then_ue_is_released)
+{
+  // Inject PDU Session Resource Modify Request and await Bearer Context Modification Request
+  ASSERT_TRUE(send_pdu_session_modify_request_and_await_bearer_context_modification_request());
+
+  // Inject Bearer Context Modification Response and await UE Context Modification Request
+  ASSERT_TRUE(send_bearer_context_modification_response_and_await_ue_context_modification_request());
+
+  // Inject UE Context Modification Response and await Bearer Context Modification Request
+  ASSERT_TRUE(send_ue_context_modification_response_and_await_bearer_context_modification_request());
+
+  // The DU has modified the UE context, but the CU-UP now fails to modify the PDU session.
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_modification_response_with_failed_to_modify(psi));
+
+  // The modification fails, and the CU-CP requests the release of the UE, instead of leaving out the DRB the DU set up.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  ASSERT_TRUE(is_expected_pdu_session_resource_modify_response({}, {psi}));
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(ngap_pdu));
+}
+
+TEST_F(cu_cp_pdu_session_resource_modify_test,
        when_cu_up_fails_to_modify_pdu_session_then_it_is_reported_with_cu_up_cause)
 {
   // Inject PDU Session Resource Modify Request and await Bearer Context Modification Request
