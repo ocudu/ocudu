@@ -233,6 +233,10 @@ void du_bearer_resource_manager::setup_srbs(du_ue_resource_config&              
                                             const du_ue_bearer_resource_update_request& upd_req)
 {
   for (srb_id_t srb_id : upd_req.srbs_to_setup) {
+    if (srb_id_to_uint(srb_id) >= MAX_NOF_SRBS) {
+      logger.warning("Failed to allocate {}. Cause: Invalid SRB ID", srb_id);
+      continue;
+    }
     if (ue_cfg.srbs.contains(srb_id)) {
       // The SRB is already setup (e.g. SRB1 gets setup automatically).
       continue;

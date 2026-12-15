@@ -46,6 +46,8 @@ private:
   const f1ap_du_context&                     du_ctxt;
   f1ap_ue_context_manager&                   f1ap_ue_ctxt_mng;
   f1ap_ue_context_update_request             du_request;
+  /// SRB IDs of the request that the DU cannot set up.
+  std::vector<uint8_t> failed_srbs;
 
   f1ap_ue_context_update_response du_response;
 

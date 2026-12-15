@@ -127,7 +127,14 @@ bool f1ap_du_ue_context_modification_procedure::create_du_request(const asn1::f1
 
   // >> Pass SRBs to setup/modify.
   for (const auto& srb : msg->srbs_to_be_setup_mod_list) {
-    du_request.srbs_to_setup.push_back(int_to_srb_id(srb.value().srbs_to_be_setup_mod_item().srb_id));
+    const uint8_t srb_id = srb.value().srbs_to_be_setup_mod_item().srb_id;
+    // SRB0 is never setup over F1AP, and the SRB ID IE is extensible, so it can carry values beyond SRB3.
+    if (srb_id == 0 or srb_id >= MAX_NOF_SRBS) {
+      logger.warning("{}: Failed to setup SRB{}. Cause: Invalid SRB ID", f1ap_log_prefix{ue.context, name()}, srb_id);
+      failed_srbs.push_back(srb_id);
+      continue;
+    }
+    du_request.srbs_to_setup.push_back(int_to_srb_id(srb_id));
   }
 
   // >> Pass DRBs to setup.
@@ -228,7 +235,17 @@ void f1ap_du_ue_context_modification_procedure::send_ue_context_modification_res
   resp->srbs_setup_mod_list         = make_srb_setupmod_list(du_request.srbs_to_setup);
   resp->srbs_setup_mod_list_present = not du_request.srbs_to_setup.empty();
 
-  resp->srbs_failed_to_be_setup_mod_list_present = false;
+  // > SRBs-FailedToBeSetupMod-List.
+  for (uint8_t srb_id : failed_srbs) {
+    resp->srbs_failed_to_be_setup_mod_list.push_back({});
+    resp->srbs_failed_to_be_setup_mod_list.back().load_info_obj(ASN1_F1AP_ID_SRBS_FAILED_TO_BE_SETUP_MOD_ITEM);
+    srbs_failed_to_be_setup_mod_item_s& item =
+        resp->srbs_failed_to_be_setup_mod_list.back().value().srbs_failed_to_be_setup_mod_item();
+    item.srb_id                     = srb_id;
+    item.cause_present              = true;
+    item.cause.set_protocol().value = cause_protocol_opts::semantic_error;
+  }
+  resp->srbs_failed_to_be_setup_mod_list_present = resp->srbs_failed_to_be_setup_mod_list.size() > 0;
   resp->srbs_modified_list_present               = false;
   resp->full_cfg_present                         = false;
 

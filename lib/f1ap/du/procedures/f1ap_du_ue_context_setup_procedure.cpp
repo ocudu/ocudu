@@ -265,7 +265,14 @@ async_task<f1ap_ue_context_update_response> f1ap_du_ue_context_setup_procedure::
 
   // > Pass SRBs to setup.
   for (const auto& srb : msg->srbs_to_be_setup_list) {
-    du_request.srbs_to_setup.push_back(int_to_srb_id(srb.value().srbs_to_be_setup_item().srb_id));
+    const uint8_t srb_id = srb.value().srbs_to_be_setup_item().srb_id;
+    // SRB0 is never setup over F1AP, and the SRB ID IE is extensible, so it can carry values beyond SRB3.
+    if (srb_id == 0 or srb_id >= MAX_NOF_SRBS) {
+      logger.warning("{}: Failed to setup SRB{}. Cause: Invalid SRB ID", f1ap_log_prefix{ue->context, name()}, srb_id);
+      failed_srbs.push_back(srb_id);
+      continue;
+    }
+    du_request.srbs_to_setup.push_back(int_to_srb_id(srb_id));
   }
 
   // > Pass DRBs to setup.
@@ -374,17 +381,30 @@ void f1ap_du_ue_context_setup_procedure::send_ue_context_setup_response()
   }
 
   // > SRBs setup list.
-  resp->srbs_setup_list_present = msg->srbs_to_be_setup_list_present;
-  if (resp->srbs_setup_list_present) {
-    resp->srbs_setup_list.resize(msg->srbs_to_be_setup_list.size());
-    for (unsigned i = 0; i != resp->srbs_setup_list.size(); ++i) {
-      resp->srbs_setup_list[i].load_info_obj(ASN1_F1AP_ID_SRBS_SETUP_ITEM);
-      const auto&        srb_req_item = msg->srbs_to_be_setup_list[i]->srbs_to_be_setup_item();
-      srbs_setup_item_s& srb_item     = resp->srbs_setup_list[i].value().srbs_setup_item();
-      srb_item.srb_id                 = srb_req_item.srb_id;
-      srb_item.lcid                   = srb_id_to_lcid(int_to_srb_id(srb_req_item.srb_id));
+  for (const auto& srb_req : msg->srbs_to_be_setup_list) {
+    const uint8_t srb_id = srb_req->srbs_to_be_setup_item().srb_id;
+    if (srb_id == 0 or srb_id >= MAX_NOF_SRBS) {
+      continue;
     }
+    resp->srbs_setup_list.push_back({});
+    resp->srbs_setup_list.back().load_info_obj(ASN1_F1AP_ID_SRBS_SETUP_ITEM);
+    srbs_setup_item_s& srb_item = resp->srbs_setup_list.back().value().srbs_setup_item();
+    srb_item.srb_id             = srb_id;
+    srb_item.lcid               = srb_id_to_lcid(int_to_srb_id(srb_id));
   }
+  resp->srbs_setup_list_present = resp->srbs_setup_list.size() > 0;
+
+  // > SRBs-FailedToBeSetup-List.
+  for (uint8_t srb_id : failed_srbs) {
+    resp->srbs_failed_to_be_setup_list.push_back({});
+    resp->srbs_failed_to_be_setup_list.back().load_info_obj(ASN1_F1AP_ID_SRBS_FAILED_TO_BE_SETUP_ITEM);
+    srbs_failed_to_be_setup_item_s& item =
+        resp->srbs_failed_to_be_setup_list.back().value().srbs_failed_to_be_setup_item();
+    item.srb_id                     = srb_id;
+    item.cause_present              = true;
+    item.cause.set_protocol().value = cause_protocol_opts::semantic_error;
+  }
+  resp->srbs_failed_to_be_setup_list_present = resp->srbs_failed_to_be_setup_list.size() > 0;
 
   // > DRBs setup List.
   resp->drbs_setup_list         = make_drbs_setup_list(du_ue_cfg_response.drbs_setup);

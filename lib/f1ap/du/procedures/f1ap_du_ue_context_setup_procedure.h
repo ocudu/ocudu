@@ -76,6 +76,8 @@ private:
   std::optional<f1ap_ue_context_creation_response> du_ue_create_response;
   f1ap_ue_context_update_response                  du_ue_cfg_response;
   std::vector<f1ap_drb_failed_to_setupmod>         failed_drbs;
-  bool                                             rrc_container_delivered = false;
+  /// SRB IDs of the request that the DU cannot set up.
+  std::vector<uint8_t> failed_srbs;
+  bool                 rrc_container_delivered = false;
 };
 } // namespace ocudu::odu

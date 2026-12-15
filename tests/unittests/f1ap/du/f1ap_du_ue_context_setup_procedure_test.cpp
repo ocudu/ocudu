@@ -170,6 +170,46 @@ TEST_F(f1ap_du_ue_context_setup_test, when_f1ap_receives_request_then_f1ap_respo
             this->f1ap_du_cfg_handler.next_ue_context_update_response.cell_group_cfg);
 }
 
+TEST_F(f1ap_du_ue_context_setup_test, when_request_has_invalid_srb_ids_then_srbs_are_reported_as_failed)
+{
+  du_creates_f1_logical_connection();
+  f1ap_message msg =
+      test_helpers::generate_ue_context_setup_request(gnb_cu_ue_f1ap_id_t{0},
+                                                      gnb_du_ue_f1ap_id_t{0},
+                                                      1,
+                                                      {drb_id_t::drb1},
+                                                      config_helpers::make_default_du_cell_config().nr_cgi);
+  // The SRB ID IE is extensible, so SRB IDs beyond SRB3 are decoded. SRB0 is never setup over F1AP.
+  auto& srb_list = msg.pdu.init_msg().value.ue_context_setup_request()->srbs_to_be_setup_list;
+  for (uint8_t invalid_srb_id : {4, 0}) {
+    srb_list.push_back({});
+    srb_list.back().load_info_obj(ASN1_F1AP_ID_SRBS_TO_BE_SETUP_ITEM);
+    srb_list.back()->srbs_to_be_setup_item().srb_id = invalid_srb_id;
+  }
+  start_procedure(msg);
+
+  // The DU is only asked to set up the valid SRB.
+  ASSERT_TRUE(this->f1ap_du_cfg_handler.last_ue_context_update_req.has_value());
+  const f1ap_ue_context_update_request& req = *this->f1ap_du_cfg_handler.last_ue_context_update_req;
+  ASSERT_EQ(req.srbs_to_setup.size(), 1);
+  ASSERT_EQ(req.srbs_to_setup[0], srb_id_t::srb2);
+
+  this->f1c_gw.clear_tx_pdus();
+  on_rrc_container_transmitted(1);
+
+  // The response reports the invalid SRB as failed to be setup.
+  ASSERT_EQ(this->f1c_gw.last_tx_pdu().pdu.type().value, f1ap_pdu_c::types_opts::successful_outcome);
+  const ue_context_setup_resp_s& resp =
+      this->f1c_gw.last_tx_pdu().pdu.successful_outcome().value.ue_context_setup_resp();
+  ASSERT_TRUE(resp->srbs_setup_list_present);
+  ASSERT_EQ(resp->srbs_setup_list.size(), 1);
+  ASSERT_EQ(resp->srbs_setup_list[0]->srbs_setup_item().srb_id, 2);
+  ASSERT_TRUE(resp->srbs_failed_to_be_setup_list_present);
+  ASSERT_EQ(resp->srbs_failed_to_be_setup_list.size(), 2);
+  ASSERT_EQ(resp->srbs_failed_to_be_setup_list[0]->srbs_failed_to_be_setup_item().srb_id, 4);
+  ASSERT_EQ(resp->srbs_failed_to_be_setup_list[1]->srbs_failed_to_be_setup_item().srb_id, 0);
+}
+
 TEST_F(f1ap_du_ue_context_setup_test, when_f1ap_receives_request_then_the_rrc_container_is_sent_dl_via_srb1)
 {
   du_creates_f1_logical_connection();

@@ -105,6 +105,35 @@ TEST_F(f1ap_du_ue_context_modification_test, invalid_sp_cell_plmn_returns_modifi
   EXPECT_EQ(cause.radio_network().value, cause_radio_network_opts::cell_not_available);
 }
 
+TEST_F(f1ap_du_ue_context_modification_test, when_request_has_srb_id_beyond_srb3_then_srb_is_reported_as_failed)
+{
+  this->f1ap_du_cfg_handler.next_ue_context_update_response.result = true;
+  f1ap_message msg =
+      test_helpers::generate_ue_context_modification_request(gnb_du_ue_f1ap_id_t{0}, gnb_cu_ue_f1ap_id_t{0});
+  // The SRB ID IE is extensible, so SRB IDs beyond SRB3 are decoded.
+  auto& request                             = *msg.pdu.init_msg().value.ue_context_mod_request();
+  request.srbs_to_be_setup_mod_list_present = true;
+  request.srbs_to_be_setup_mod_list.resize(1);
+  request.srbs_to_be_setup_mod_list[0].load_info_obj(ASN1_F1AP_ID_SRBS_TO_BE_SETUP_MOD_ITEM);
+  request.srbs_to_be_setup_mod_list[0]->srbs_to_be_setup_mod_item().srb_id = 4;
+
+  f1ap_du_cfg_handler.last_ue_context_update_req.reset();
+  f1ap->handle_message(msg);
+
+  // The DU is not asked to set up the invalid SRB.
+  ASSERT_TRUE(f1ap_du_cfg_handler.last_ue_context_update_req.has_value());
+  EXPECT_TRUE(f1ap_du_cfg_handler.last_ue_context_update_req->srbs_to_setup.empty());
+
+  // The response reports the invalid SRB as failed to be setup.
+  ASSERT_TRUE(f1c_gw.tx_pdus_sent());
+  ASSERT_EQ(f1c_gw.last_tx_pdu().pdu.type().value, f1ap_pdu_c::types_opts::successful_outcome);
+  const auto& resp = f1c_gw.last_tx_pdu().pdu.successful_outcome().value.ue_context_mod_resp();
+  EXPECT_FALSE(resp->srbs_setup_mod_list_present);
+  ASSERT_TRUE(resp->srbs_failed_to_be_setup_mod_list_present);
+  ASSERT_EQ(resp->srbs_failed_to_be_setup_mod_list.size(), 1);
+  EXPECT_EQ(resp->srbs_failed_to_be_setup_mod_list[0]->srbs_failed_to_be_setup_mod_item().srb_id, 4);
+}
+
 TEST_F(f1ap_du_ue_context_modification_test, when_request_with_tx_action_stop_succeeds_then_drbs_are_deactivated)
 {
   f1ap_message msg =
