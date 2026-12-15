@@ -655,5 +655,10 @@ TEST_F(nrppa_impl_test, when_measurement_request_has_invalid_cell_id_then_failur
       request, std::variant<cu_cp_ue_index_t, cu_cp_amf_index_t>{cu_cp_amf_index_t::min});
 
   ASSERT_TRUE(cu_cp_notifier.ul_pdu_sent);
-  ASSERT_TRUE(test_helpers::is_valid_nrppa_measurement_failure(unpack_nrppa_pdu(cu_cp_notifier.last_ul_nrppa_pdu)));
+  asn1::nrppa::nr_ppa_pdu_c fail_pdu = unpack_nrppa_pdu(cu_cp_notifier.last_ul_nrppa_pdu);
+  ASSERT_TRUE(test_helpers::is_valid_nrppa_measurement_failure(fail_pdu));
+  // The request is rejected before the measurement procedure, whose failures carry other causes.
+  const asn1::nrppa::cause_c& cause = fail_pdu.unsuccessful_outcome().value.meas_fail()->cause;
+  ASSERT_EQ(cause.type().value, asn1::nrppa::cause_c::types_opts::protocol);
+  ASSERT_EQ(cause.protocol().value, asn1::nrppa::cause_protocol_opts::semantic_error);
 }

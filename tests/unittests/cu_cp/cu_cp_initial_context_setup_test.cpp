@@ -411,6 +411,13 @@ TEST_F(cu_cp_initial_context_setup_test,
   // UE Capability Enquiry is not answered, so the Initial Context Setup fails.
   ASSERT_FALSE(tick_until(this->get_cu_cp_cfg().rrc.rrc_procedure_guard_time_ms, [&]() { return false; }, false));
   ASSERT_TRUE(await_initial_context_setup_failure());
+
+  // The release of the UE is requested from the AMF because of the held PDU. A failed UE Capability Enquiry alone
+  // requests it with a radio network cause instead.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "UE Context Release Request expected";
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_request(ngap_pdu));
+  const asn1::ngap::cause_c& cause = ngap_pdu.pdu.init_msg().value.ue_context_release_request()->cause;
+  ASSERT_EQ(cause.type().value, asn1::ngap::cause_c::types_opts::protocol);
 }
 
 TEST_F(cu_cp_initial_context_setup_test, when_security_mode_complete_with_bad_mac_i_then_failure_expected)
