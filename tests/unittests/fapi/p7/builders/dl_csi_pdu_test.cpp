@@ -11,10 +11,10 @@ using namespace fapi;
 
 TEST(dl_csi_rs_pdu_builder_test, resource_config_parameters_are_stored)
 {
-  static constexpr csi_rs_type     type          = csi_rs_type::CSI_RS_ZP;
-  static constexpr csi_rs_cdm_type cdm_type      = csi_rs_cdm_type::cdm8_FD2_TD4;
-  static constexpr unsigned        row           = 18;
-  static constexpr unsigned        scrambling_id = 523;
+  static constexpr auto     type          = csi_rs_type::CSI_RS_ZP;
+  static constexpr auto     cdm_type      = csi_rs_cdm_type::cdm8_FD2_TD4;
+  static constexpr unsigned row           = 18;
+  static constexpr unsigned scrambling_id = 523;
 
   dl_csi_rs_pdu         pdu;
   dl_csi_rs_pdu_builder builder(pdu);
@@ -29,7 +29,7 @@ TEST(dl_csi_rs_pdu_builder_test, resource_config_parameters_are_stored)
 
 TEST(dl_csi_rs_pdu_builder_test, frequency_domain_parameters_are_stored)
 {
-  static constexpr csi_rs_freq_density_type freq_density = csi_rs_freq_density_type::three;
+  static constexpr auto freq_density = csi_rs_freq_density_type::three;
 
   // Row 1 of TS 38.211 Table 7.4.1.5.3-1 (TRS) uses a 4-bit bitmap with a single bit set and density 3.
   csi_rs::freq_allocation_mask_type freq_domain = {false, true, false, false};
@@ -69,8 +69,8 @@ TEST(dl_csi_rs_pdu_builder_test, resource_block_parameters_are_stored)
 
 TEST(dl_csi_rs_pdu_builder_test, bwp_parameters_are_stored)
 {
-  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
-  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+  static constexpr auto scs = subcarrier_spacing::kHz60;
+  static constexpr auto cp  = cyclic_prefix::EXTENDED;
 
   crb_interval          bwp = {10, 60};
   dl_csi_rs_pdu         pdu;
@@ -85,8 +85,8 @@ TEST(dl_csi_rs_pdu_builder_test, bwp_parameters_are_stored)
 
 TEST(dl_csi_rs_pdu_builder_test, nr_power_parameters_select_the_nr_power_profile)
 {
-  static constexpr power_control_offset_ss power_control_offset_ss_dB = power_control_offset_ss::dB3;
-  static constexpr int                     power_control_offset_dB    = -8;
+  static constexpr auto power_control_offset_ss_dB = power_control_offset_ss::dB3;
+  static constexpr int  power_control_offset_dB    = -8;
 
   dl_csi_rs_pdu         pdu;
   dl_csi_rs_pdu_builder builder(pdu);

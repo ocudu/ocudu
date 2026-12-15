@@ -24,8 +24,8 @@ TEST(ul_pucch_pdu_builder_test, ue_specific_parameters_are_stored)
 
 TEST(ul_pucch_pdu_builder_test, bwp_parameters_are_stored)
 {
-  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
-  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+  static constexpr auto scs = subcarrier_spacing::kHz60;
+  static constexpr auto cp  = cyclic_prefix::EXTENDED;
 
   crb_interval         bwp = {34, 86};
   ul_pucch_pdu         pdu;
@@ -91,7 +91,7 @@ TEST(ul_pucch_pdu_builder_test, multi_slot_tx_indicator_defaults_to_no_multi_slo
 
 TEST(ul_pucch_pdu_builder_test, multi_slot_tx_indicator_is_stored)
 {
-  static constexpr pucch_repetition_tx_slot indicator = pucch_repetition_tx_slot::continues;
+  static constexpr auto indicator = pucch_repetition_tx_slot::continues;
 
   ul_pucch_pdu         pdu;
   ul_pucch_pdu_builder builder(pdu);

@@ -8,6 +8,6 @@ add_executable(error_indication_builder_test error_indication_test.cpp)
 target_link_libraries(error_indication_builder_test PRIVATE
         ocudu_support
         ocudulog
-        gtest
-        gtest_main)
+        GTest::gtest
+        ocudu_gtest_main)
 gtest_discover_tests(error_indication_builder_test)

@@ -24,8 +24,8 @@ static freq_resource_bitmap build_freq_domain_resources()
 
 TEST(dl_pdcch_pdu_builder_test, bwp_parameters_are_stored)
 {
-  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
-  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+  static constexpr auto scs = subcarrier_spacing::kHz60;
+  static constexpr auto cp  = cyclic_prefix::EXTENDED;
 
   crb_interval         coreset_bwp = {24, 75};
   dl_pdcch_pdu         pdu;
@@ -109,8 +109,8 @@ TEST(dl_pdcch_pdu_builder_test, dci_ue_specific_parameters_are_stored)
 
 TEST(dl_pdcch_pdu_builder_test, dci_control_channel_parameters_are_stored)
 {
-  static constexpr aggregation_level aggr_level = aggregation_level::n4;
-  static constexpr unsigned          cce_index  = 12;
+  static constexpr auto     aggr_level = aggregation_level::n4;
+  static constexpr unsigned cce_index  = 12;
 
   dl_pdcch_pdu         pdu;
   dl_pdcch_pdu_builder builder(pdu);

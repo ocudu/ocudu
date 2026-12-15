@@ -37,8 +37,8 @@ TEST(ul_pusch_pdu_builder_test, ue_specific_parameters_are_stored)
 
 TEST(ul_pusch_pdu_builder_test, bwp_parameters_are_stored)
 {
-  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
-  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+  static constexpr auto scs = subcarrier_spacing::kHz60;
+  static constexpr auto cp  = cyclic_prefix::EXTENDED;
 
   crb_interval         bwp = {69, 100};
   ul_pusch_pdu         pdu;
@@ -53,12 +53,12 @@ TEST(ul_pusch_pdu_builder_test, bwp_parameters_are_stored)
 
 TEST(ul_pusch_pdu_builder_test, information_parameters_are_stored)
 {
-  static constexpr float             target_code_rate = 948.F;
-  static constexpr unsigned          mcs_index        = 27;
-  static constexpr unsigned          nid_pusch        = 890;
-  static constexpr unsigned          num_layers       = 2;
-  static constexpr modulation_scheme modulation       = modulation_scheme::QAM256;
-  static constexpr pusch_mcs_table   mcs_table        = pusch_mcs_table::qam256;
+  static constexpr float    target_code_rate = 948.F;
+  static constexpr unsigned mcs_index        = 27;
+  static constexpr unsigned nid_pusch        = 890;
+  static constexpr unsigned num_layers       = 2;
+  static constexpr auto     modulation       = modulation_scheme::QAM256;
+  static constexpr auto     mcs_table        = pusch_mcs_table::qam256;
 
   ul_pusch_pdu         pdu;
   ul_pusch_pdu_builder builder(pdu);
@@ -105,9 +105,9 @@ TEST(ul_pusch_pdu_builder_test, transform_precoding_disabled_stores_the_cdm_grou
 
 TEST(ul_pusch_pdu_builder_test, dmrs_parameters_are_stored)
 {
-  static constexpr unsigned         pusch_dmrs_scrambling_id = 54;
-  static constexpr unsigned         nscid                    = 1;
-  static constexpr dmrs_config_type dmrs_type                = dmrs_config_type::type2;
+  static constexpr unsigned pusch_dmrs_scrambling_id = 54;
+  static constexpr unsigned nscid                    = 1;
+  static constexpr auto     dmrs_type                = dmrs_config_type::type2;
 
   dmrs_symbol_mask ul_dmrs_symb_pos(14);
   ul_dmrs_symb_pos.set(2);
@@ -140,8 +140,8 @@ TEST(ul_pusch_pdu_builder_test, time_allocation_parameters_are_stored)
 
 TEST(ul_pusch_pdu_builder_test, frequency_allocation_parameters_are_stored)
 {
-  static constexpr ldpc_base_graph_type base_graph        = ldpc_base_graph_type::BG2;
-  static constexpr unsigned             tx_direct_current = 3300;
+  static constexpr auto     base_graph        = ldpc_base_graph_type::BG2;
+  static constexpr unsigned tx_direct_current = 3300;
 
   vrb_interval         vrbs = {13, 127};
   units::bytes         tb_size_lbrm(3232);

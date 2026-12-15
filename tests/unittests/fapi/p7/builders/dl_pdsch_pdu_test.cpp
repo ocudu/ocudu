@@ -27,8 +27,8 @@ TEST(dl_pdsch_pdu_builder_test, ue_specific_parameters_are_stored)
 
 TEST(dl_pdsch_pdu_builder_test, bwp_parameters_are_stored)
 {
-  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
-  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+  static constexpr auto scs = subcarrier_spacing::kHz60;
+  static constexpr auto cp  = cyclic_prefix::EXTENDED;
 
   crb_interval         bwp = {128, 192};
   dl_pdsch_pdu         pdu;
@@ -74,9 +74,9 @@ TEST(dl_pdsch_pdu_builder_test, add_codeword_appends_codewords_in_order)
 
 TEST(dl_pdsch_pdu_builder_test, codeword_generation_parameters_are_stored)
 {
-  static constexpr pdsch_ref_point_type ref_point  = pdsch_ref_point_type::subcarrier_0;
-  static constexpr unsigned             n_id_pdsch = 469;
-  static constexpr unsigned             num_layers = 2;
+  static constexpr auto     ref_point  = pdsch_ref_point_type::subcarrier_0;
+  static constexpr unsigned n_id_pdsch = 469;
+  static constexpr unsigned num_layers = 2;
 
   dl_pdsch_pdu         pdu;
   dl_pdsch_pdu_builder builder(pdu);
@@ -90,10 +90,10 @@ TEST(dl_pdsch_pdu_builder_test, codeword_generation_parameters_are_stored)
 
 TEST(dl_pdsch_pdu_builder_test, dmrs_parameters_are_stored)
 {
-  static constexpr dmrs_config_type dmrs_type                = dmrs_config_type::type2;
-  static constexpr unsigned         dmrs_scrambling_id       = 20;
-  static constexpr unsigned         nscid                    = 1;
-  static constexpr unsigned         num_dmrs_cdm_grp_no_data = 2;
+  static constexpr auto     dmrs_type                = dmrs_config_type::type2;
+  static constexpr unsigned dmrs_scrambling_id       = 20;
+  static constexpr unsigned nscid                    = 1;
+  static constexpr unsigned num_dmrs_cdm_grp_no_data = 2;
 
   dmrs_symbol_mask dmrs_symbol_pos(14);
   dmrs_symbol_pos.set(2);
@@ -117,7 +117,7 @@ TEST(dl_pdsch_pdu_builder_test, dmrs_parameters_are_stored)
 
 TEST(dl_pdsch_pdu_builder_test, frequency_allocation_type_1_stores_the_vrbs_and_the_mapping)
 {
-  static constexpr vrb_to_prb::mapping_type mapping = vrb_to_prb::mapping_type::interleaved_n2;
+  static constexpr auto mapping = vrb_to_prb::mapping_type::interleaved_n2;
 
   vrb_interval         vrbs = {15, 20};
   dl_pdsch_pdu         pdu;
@@ -161,8 +161,8 @@ TEST(dl_pdsch_pdu_builder_test, time_allocation_parameters_are_stored)
 
 TEST(dl_pdsch_pdu_builder_test, nr_power_parameters_select_the_nr_power_profile)
 {
-  static constexpr power_control_offset_ss power_control_offset_ss_dB = power_control_offset_ss::dB_minus_3;
-  static constexpr int                     power_control_offset_dB    = -8;
+  static constexpr auto power_control_offset_ss_dB = power_control_offset_ss::dB_minus_3;
+  static constexpr int  power_control_offset_dB    = -8;
 
   dl_pdsch_pdu         pdu;
   dl_pdsch_pdu_builder builder(pdu);

@@ -9,6 +9,6 @@ set_directory_properties(PROPERTIES LABELS "fapi")
 
 add_executable(fapi_power_unit_test fapi_power_unit_test.cpp)
 target_link_libraries(fapi_power_unit_test PRIVATE
-        gtest
-        gtest_main)
+        GTest::gtest
+        ocudu_gtest_main)
 gtest_discover_tests(fapi_power_unit_test)

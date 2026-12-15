@@ -10,8 +10,8 @@ using namespace fapi;
 
 TEST(dl_ssb_pdu_builder_test, builder_methods_store_the_ssb_parameters)
 {
-  static constexpr subcarrier_spacing    scs               = subcarrier_spacing::kHz30;
-  static constexpr ssb_pattern_case      case_type         = ssb_pattern_case::C;
+  static constexpr auto                  scs               = subcarrier_spacing::kHz30;
+  static constexpr auto                  case_type         = ssb_pattern_case::C;
   static constexpr pci_t                 pci               = 106;
   static constexpr ssb_id_t              block_index       = 3;
   static constexpr ssb_subcarrier_offset subcarrier_offset = 2;
@@ -40,7 +40,7 @@ TEST(dl_ssb_pdu_builder_test, builder_methods_store_the_ssb_parameters)
 
 TEST(dl_ssb_pdu_builder_test, nr_power_parameters_select_the_nr_power_profile)
 {
-  static constexpr ssb_pss_to_sss_epre beta_pss = ssb_pss_to_sss_epre::dB_3;
+  static constexpr auto beta_pss = ssb_pss_to_sss_epre::dB_3;
 
   dl_ssb_pdu         pdu;
   dl_ssb_pdu_builder builder(pdu);

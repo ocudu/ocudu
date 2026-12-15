@@ -22,8 +22,8 @@ TEST(ul_srs_pdu_builder_test, ue_specific_parameters_are_stored)
 
 TEST(ul_srs_pdu_builder_test, bwp_parameters_are_stored)
 {
-  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
-  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+  static constexpr auto scs = subcarrier_spacing::kHz60;
+  static constexpr auto cp  = cyclic_prefix::EXTENDED;
 
   crb_interval       bwp = {69, 100};
   ul_srs_pdu         pdu;
@@ -38,9 +38,9 @@ TEST(ul_srs_pdu_builder_test, bwp_parameters_are_stored)
 
 TEST(ul_srs_pdu_builder_test, timing_parameters_are_stored)
 {
-  static constexpr unsigned        time_start_position = 8;
-  static constexpr unsigned        t_offset            = 17;
-  static constexpr srs_periodicity t_srs               = srs_periodicity::sl20;
+  static constexpr unsigned time_start_position = 8;
+  static constexpr unsigned t_offset            = 17;
+  static constexpr auto     t_srs               = srs_periodicity::sl20;
 
   ul_srs_pdu         pdu;
   ul_srs_pdu_builder builder(pdu);
@@ -54,8 +54,8 @@ TEST(ul_srs_pdu_builder_test, timing_parameters_are_stored)
 
 TEST(ul_srs_pdu_builder_test, comb_parameters_are_stored)
 {
-  static constexpr unsigned     comb_offset = 3;
-  static constexpr tx_comb_size comb_size   = tx_comb_size::n4;
+  static constexpr unsigned comb_offset = 3;
+  static constexpr auto     comb_size   = tx_comb_size::n4;
 
   ul_srs_pdu         pdu;
   ul_srs_pdu_builder builder(pdu);
@@ -68,10 +68,10 @@ TEST(ul_srs_pdu_builder_test, comb_parameters_are_stored)
 
 TEST(ul_srs_pdu_builder_test, frequency_parameters_are_stored)
 {
-  static constexpr unsigned                      frequency_position = 4;
-  static constexpr unsigned                      frequency_shift    = 3;
-  static constexpr unsigned                      frequency_hopping  = 2;
-  static constexpr srs_group_or_sequence_hopping hopping            = srs_group_or_sequence_hopping::group_hopping;
+  static constexpr unsigned frequency_position = 4;
+  static constexpr unsigned frequency_shift    = 3;
+  static constexpr unsigned frequency_hopping  = 2;
+  static constexpr auto     hopping            = srs_group_or_sequence_hopping::group_hopping;
 
   ul_srs_pdu         pdu;
   ul_srs_pdu_builder builder(pdu);
@@ -112,12 +112,12 @@ TEST(ul_srs_pdu_builder_test, srs_parameters_are_stored)
 {
   static constexpr srs_resource_configuration::one_two_four_enum nof_antenna_ports =
       srs_resource_configuration::one_two_four_enum::four;
-  static constexpr srs_nof_symbols   nof_repetitions = srs_nof_symbols::n2;
-  static constexpr srs_resource_type resource_type   = srs_resource_type::periodic;
-  static constexpr unsigned          config_index    = 2;
-  static constexpr unsigned          sequence_id     = 500;
-  static constexpr unsigned          bandwidth_index = 1;
-  static constexpr unsigned          cyclic_shift    = 7;
+  static constexpr auto     nof_repetitions = srs_nof_symbols::n2;
+  static constexpr auto     resource_type   = srs_resource_type::periodic;
+  static constexpr unsigned config_index    = 2;
+  static constexpr unsigned sequence_id     = 500;
+  static constexpr unsigned bandwidth_index = 1;
+  static constexpr unsigned cyclic_shift    = 7;
 
   ofdm_symbol_range  ofdm_symbols = {10, 14};
   ul_srs_pdu         pdu;

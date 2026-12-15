@@ -45,10 +45,10 @@ TEST(dl_tti_request_builder_test, add_pdsch_pdu_with_rnti_stores_the_rnti)
 
 TEST(dl_tti_request_builder_test, pdu_builders_write_into_the_message_pdus)
 {
-  static constexpr pci_t              pci  = 500;
-  static constexpr unsigned           n_id = 32;
-  static constexpr subcarrier_spacing scs  = subcarrier_spacing::kHz30;
-  static constexpr cyclic_prefix      cp   = cyclic_prefix::NORMAL;
+  static constexpr pci_t    pci  = 500;
+  static constexpr unsigned n_id = 32;
+  static constexpr auto     scs  = subcarrier_spacing::kHz30;
+  static constexpr auto     cp   = cyclic_prefix::NORMAL;
 
   // Start and size are multiples of 4 and the size is at least 24 RBs, so the interval is also valid for a CSI-RS.
   crb_interval           crbs    = {24, 72};

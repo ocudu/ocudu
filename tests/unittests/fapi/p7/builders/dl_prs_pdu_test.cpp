@@ -14,8 +14,8 @@ TEST(dl_prs_pdu_builder_test, bwp_parameters_are_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
 
-  static constexpr subcarrier_spacing scs = subcarrier_spacing::kHz60;
-  static constexpr cyclic_prefix      cp  = cyclic_prefix::EXTENDED;
+  static constexpr auto scs = subcarrier_spacing::kHz60;
+  static constexpr auto cp  = cyclic_prefix::EXTENDED;
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
@@ -44,8 +44,8 @@ TEST(dl_prs_pdu_builder_test, symbol_parameters_are_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
 
-  static constexpr prs_num_symbols nof_symbols  = prs_num_symbols::six;
-  static constexpr unsigned        first_symbol = 2;
+  static constexpr auto     nof_symbols  = prs_num_symbols::six;
+  static constexpr unsigned first_symbol = 2;
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
@@ -99,8 +99,8 @@ TEST(dl_prs_pdu_builder_test, comb_parameters_are_stored)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-POS-16-2");
 
-  static constexpr prs_comb_size comb_size   = prs_comb_size::twelve;
-  static constexpr unsigned      comb_offset = 11;
+  static constexpr auto     comb_size   = prs_comb_size::twelve;
+  static constexpr unsigned comb_offset = 11;
 
   dl_prs_pdu         pdu;
   dl_prs_pdu_builder builder(pdu);
