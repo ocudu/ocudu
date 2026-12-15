@@ -142,6 +142,11 @@ void pdu_session_resource_setup_routine::operator()(
                                               default_security_indication,
                                               logger)) {
       logger.warning("ue={}: \"{}\" failed to setup bearer at CU-UP", setup_msg.ue_index, name());
+      if (bearer_context_setup_response.success) {
+        // The CU-UP has set up the bearer context, so release it.
+        CORO_AWAIT(e1ap_bearer_ctxt_mng.handle_bearer_context_release_command(
+            {setup_msg.ue_index, e1ap_cause_radio_network_t::interaction_with_other_proc}));
+      }
       CORO_EARLY_RETURN(
           handle_pdu_session_resource_setup_result(false, cause_protocol_t::msg_not_compatible_with_receiver_state));
     }

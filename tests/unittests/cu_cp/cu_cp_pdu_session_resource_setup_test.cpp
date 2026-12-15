@@ -321,7 +321,13 @@ TEST_F(cu_cp_pdu_session_resource_setup_test,
   get_cu_up(cu_up_idx).push_tx_pdu(generate_bearer_context_setup_response(
       ue_ctx->cu_cp_e1ap_id.value(), cu_up_e1ap_id, {{psi2, {drb_test_params{drb_id_t::drb2, qfi2}}}}));
 
-  // Expect immediate failed setup response.
+  // The CU-UP has set up the bearer context, so the CU-CP releases it.
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_release_command(e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_release_complete(ue_ctx->cu_cp_e1ap_id.value(), cu_up_e1ap_id));
+
+  // Expect a failed setup response.
   ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
   ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
   ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi}));
@@ -342,7 +348,13 @@ TEST_F(cu_cp_pdu_session_resource_setup_test,
                                              {{psi, {drb_test_params{drb_id_t::drb1, qfi}}}},
                                              {uint_to_pdu_session_id(255)}));
 
-  // Expect immediate failed setup response, which only lists the requested session.
+  // The CU-UP has set up the bearer context, so the CU-CP releases it.
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_release_command(e1ap_pdu));
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_release_complete(ue_ctx->cu_cp_e1ap_id.value(), cu_up_e1ap_id));
+
+  // Expect a failed setup response, which only lists the requested session.
   ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
   ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_setup_response(ngap_pdu));
   ASSERT_TRUE(test_helpers::is_expected_pdu_session_resource_setup_response(ngap_pdu, {}, {psi}));
