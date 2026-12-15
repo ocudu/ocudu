@@ -507,6 +507,31 @@ TEST_F(cu_cp_pdu_session_resource_modify_test,
   ASSERT_FALSE(this->get_du(du_idx).try_pop_dl_pdu(f1ap_pdu)) << "No UE Context Modification expected";
 }
 
+TEST_F(cu_cp_pdu_session_resource_modify_test,
+       when_cu_up_lists_pdu_session_as_modified_and_failed_to_modify_then_pdu_session_modify_fails)
+{
+  // Inject PDU Session Resource Modify Request and await Bearer Context Modification Request
+  ASSERT_TRUE(send_pdu_session_modify_request_and_await_bearer_context_modification_request());
+
+  // The CU-UP lists the PDU session both as modified, with a new DRB, and as failed to modify.
+  e1ap_message resp = generate_bearer_context_modification_response(
+      ue_ctx->cu_cp_e1ap_id.value(), ue_ctx->cu_up_e1ap_id.value(), {}, {{psi, drb_id_t::drb2}}, {psi});
+  resp.pdu.successful_outcome()
+      .value.bearer_context_mod_resp()
+      ->sys_bearer_context_mod_resp.ng_ran_bearer_context_mod_resp()
+      .pdu_session_res_failed_to_modify_list[0]
+      .cause.set_misc() = asn1::e1ap::cause_misc_opts::hardware_fail;
+  get_cu_up(cu_up_idx).push_tx_pdu(resp);
+
+  // The CU-CP rejects the response as a whole, instead of reporting the cause of the CU-UP, and the DU is not asked to
+  // set up the DRB.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  ASSERT_TRUE(is_expected_pdu_session_resource_modify_response({}, {psi}));
+  ASSERT_EQ(get_first_failed_to_modify_cause().type().value, asn1::ngap::cause_c::types_opts::radio_network);
+  ASSERT_FALSE(this->get_du(du_idx).try_pop_dl_pdu(f1ap_pdu)) << "No UE Context Modification expected";
+}
+
 TEST_F(cu_cp_pdu_session_resource_modify_test, when_cu_up_fails_to_set_up_pdu_session_then_pdu_session_modify_fails)
 {
   // Inject PDU Session Resource Modify Request and await Bearer Context Modification Request

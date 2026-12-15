@@ -644,10 +644,11 @@ bool ocudu::ocucp::update_setup_list_with_ue_ctxt_setup_response(
 }
 
 /// Checks that every PDU session of a failed list of a Bearer Context Setup/Modification Response is in the
-/// corresponding list of the request.
-template <typename RequestItem>
+/// corresponding list of the request, and not in the corresponding success list of the response.
+template <typename RequestItem, typename SuccessItem>
 static bool
 validate_failed_list(const slotted_id_vector<pdu_session_id_t, RequestItem>&                           requested_list,
+                     const slotted_id_vector<pdu_session_id_t, SuccessItem>&                           success_list,
                      const slotted_id_vector<pdu_session_id_t, e1ap_pdu_session_resource_failed_item>& failed_list,
                      std::string_view                                                                  list_name,
                      const ocudulog::basic_logger&                                                     logger)
@@ -655,6 +656,10 @@ validate_failed_list(const slotted_id_vector<pdu_session_id_t, RequestItem>&    
   for (const auto& failed_item : failed_list) {
     if (!requested_list.contains(failed_item.pdu_session_id)) {
       logger.warning("CU-UP lists {} as {}, but it was not requested", failed_item.pdu_session_id, list_name);
+      return false;
+    }
+    if (success_list.contains(failed_item.pdu_session_id)) {
+      logger.warning("CU-UP lists {} as {}, but also as successful", failed_item.pdu_session_id, list_name);
       return false;
     }
   }
@@ -665,8 +670,11 @@ bool ocudu::ocucp::validate_failed_lists(const e1ap_bearer_context_setup_request
                                          const e1ap_bearer_context_setup_response& response,
                                          const ocudulog::basic_logger&             logger)
 {
-  return validate_failed_list(
-      request.pdu_session_res_to_setup_list, response.pdu_session_resource_failed_list, "failed", logger);
+  return validate_failed_list(request.pdu_session_res_to_setup_list,
+                              response.pdu_session_resource_setup_list,
+                              response.pdu_session_resource_failed_list,
+                              "failed",
+                              logger);
 }
 
 bool ocudu::ocucp::validate_failed_lists(const e1ap_bearer_context_modification_request&  request,
@@ -680,10 +688,12 @@ bool ocudu::ocucp::validate_failed_lists(const e1ap_bearer_context_modification_
                                                                      : no_ng_ran_request;
 
   return validate_failed_list(ng_ran_request.pdu_session_res_to_setup_mod_list,
+                              response.pdu_session_resource_setup_list,
                               response.pdu_session_resource_failed_list,
                               "failed",
                               logger) &&
          validate_failed_list(ng_ran_request.pdu_session_res_to_modify_list,
+                              response.pdu_session_resource_modified_list,
                               response.pdu_session_resource_failed_to_modify_list,
                               "failed to modify",
                               logger);

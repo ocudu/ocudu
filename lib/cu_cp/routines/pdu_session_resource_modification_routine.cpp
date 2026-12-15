@@ -485,6 +485,13 @@ bool handle_bearer_context_modification_response(
     up_config_update&                                next_config,
     ocudulog::basic_logger&                          logger)
 {
+  // Check that the failed lists only contain PDU sessions that the request asked the CU-UP to set up or modify, and
+  // that the CU-UP does not also list as modified. The request never asks the CU-UP to set up a PDU session, so the
+  // failed list must be empty. This is checked before the modified list adds DRBs to the request to the DU.
+  if (!validate_failed_lists(bearer_context_modification_request, bearer_context_modification_response, logger)) {
+    return false;
+  }
+
   // Traverse modify list.
   if (!update_modify_list_with_bearer_ctxt_mod_response(response_msg.pdu_session_res_modify_list,
                                                         ue_context_mod_request,
@@ -492,12 +499,6 @@ bool handle_bearer_context_modification_response(
                                                         bearer_context_modification_response,
                                                         next_config,
                                                         logger)) {
-    return false;
-  }
-
-  // Check that the failed lists only contain PDU sessions that the request asked the CU-UP to set up or modify. The
-  // request never asks the CU-UP to set up a PDU session, so the failed list must be empty.
-  if (!validate_failed_lists(bearer_context_modification_request, bearer_context_modification_response, logger)) {
     return false;
   }
 
