@@ -162,6 +162,17 @@ bool configured_grant_scheduler_base::validate_cg_opportunity(cell_slot_resource
     return false;
   }
 
+  // [Implementation-defined] The UCI cannot be moved from a common PUCCH resource onto a PUSCH, as for dynamic PUSCH
+  // (see ue_cell_grid_allocator). The fallback scheduler keeps such HARQ-ACKs out of the CG slots of a UE, but one that
+  // was booked before the CG was installed (e.g., the Msg4 HARQ-ACK of an RRC Reestablishment) can fall on an occasion.
+  // This can only happen for Type1 at the first CG occasions, while the UE has yet to receive its CG configuration.
+  if (uci_alloc.has_harq_ack_on_common_pucch_res(ue_cc.rnti(), slot_alloc.slot)) {
+    logger.debug("rnti={}: CG PUSCH skipped at slot={}: the UE has a HARQ-ACK on a common PUCCH resource",
+                 ue_cc.rnti(),
+                 slot_alloc.slot);
+    return false;
+  }
+
   // Check that the PUSCH result list has capacity.
   if (slot_alloc.result_builder().ul().puschs().full()) {
     logger.warning(

@@ -229,6 +229,67 @@ TEST_P(cg_duplex_test, cg_pusch_absorbs_pucch_harq_ack)
   EXPECT_TRUE(found) << "No CG PUSCH with muxed HARQ-ACK UCI was observed within 200 slots";
 }
 
+/// \brief Test: a CG occasion in the slot of a HARQ-ACK on a common PUCCH resource is skipped.
+///
+/// The fallback scheduler keeps such HARQ-ACKs out of the CG slots of a UE. A HARQ-ACK that is booked before the CG is
+/// installed can still fall on one of its occasions, as after an RRC Reestablishment.
+TEST_F(configured_grant_scheduler_test, cg_occasion_with_harq_ack_on_common_pucch_is_skipped)
+{
+  // Create the UE without CG from a Msg3, as for an RRC Reestablishment. The UE is in fallback, where the HARQ-ACK of
+  // its Msg4 uses a common PUCCH resource.
+  auto ue_req  = sched_config_helper::create_default_sched_ue_creation_request(cell_req.ran);
+  ue_req.crnti = ue_crnti;
+  ASSERT_TRUE(ue_req.cfg.cells.has_value() and not ue_req.cfg.cells->empty());
+  ASSERT_TRUE(ue_req.cfg.cells->front().ded->rrm.cg.has_value());
+  auto ue_req_no_cg = ue_req;
+  ue_req_no_cg.cfg.cells->front().ded->rrm.cg.reset();
+  ue_req_no_cg.starts_in_fallback = true;
+  ue_req_no_cg.ul_ccch_slot_rx    = next_slot.without_hyper_sfn();
+  add_ue(ue_req_no_cg, /*wait_notification=*/false);
+
+  // Schedule the Msg4, and find the slot of its HARQ-ACK.
+  std::optional<slot_point> ack_slot;
+  for (unsigned i = 0; i != 20 and not ack_slot.has_value(); ++i) {
+    push_dl_buffer_state(dl_buffer_state_indication_message{to_du_ue_index(0), LCID_SRB1, 100});
+    run_slot();
+    const pdcch_dl_information* pdcch = find_ue_dl_pdcch(ue_crnti);
+    if (pdcch == nullptr) {
+      continue;
+    }
+    ASSERT_EQ(pdcch->dci.type(), dci_dl_rnti_config_type::tc_rnti_f1_0);
+    // With DCI format 1_0, k1 is the PDSCH-to-HARQ timing indicator plus one (TS 38.213, Section 9.2.3).
+    ack_slot = last_result_slot() + pdcch->dci.as_tc_rnti_f1_0().pdsch_harq_fb_timing_indicator + 1;
+  }
+  ASSERT_TRUE(ack_slot.has_value()) << "No Msg4 was scheduled for the UE";
+
+  // Install a CG whose occasion falls in the slot of the HARQ-ACK.
+  ue_req.cfg.cells->front().ded->rrm.cg->cg_offset = ack_slot->count() % cg_params.period_slots;
+  sched_ue_reconfiguration_message reconf;
+  reconf.ue_index = to_du_ue_index(0);
+  reconf.crnti    = ue_crnti;
+  reconf.cfg      = ue_req.cfg;
+  reconf.cs_rnti  = cs_rnti;
+  sched->handle_ue_reconfiguration_request(reconf);
+  sched->handle_ue_config_applied(to_du_ue_index(0));
+
+  while (last_result_slot() != *ack_slot) {
+    run_slot();
+  }
+  // The UE can also have a CSI PUCCH in this slot, so look at all its PUCCHs.
+  const auto& pucchs = last_sched_result()->ul.pucchs;
+  EXPECT_TRUE(std::any_of(pucchs.begin(), pucchs.end(), [](const pucch_info& pucch) {
+    return pucch.crnti == ue_crnti and pucch.uci_bits.harq_ack_nof_bits > 0;
+  })) << "The HARQ-ACK on the common PUCCH resource must stay on the PUCCH";
+  EXPECT_EQ(find_ue_pusch(cs_rnti, *last_sched_result()), nullptr)
+      << "The CG occasion in the slot of a HARQ-ACK on a common PUCCH resource must be skipped";
+
+  // The next occasions of the CG are used.
+  for (unsigned i = 0; i != cg_params.period_slots; ++i) {
+    run_slot();
+  }
+  EXPECT_NE(find_ue_pusch(cs_rnti, *last_sched_result()), nullptr);
+}
+
 /// Fixture of a cell whose CG PUSCH UCI beta offsets differ from the ones of the dynamic PUSCH.
 class cg_uci_beta_offsets_test : public configured_grant_scheduler_test
 {
