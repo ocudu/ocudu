@@ -278,6 +278,14 @@ protected:
     }
   }
 
+  /// Creates an SDU with the given size and a content that depends on the SN.
+  std::vector<uint8_t> create_sdu(uint32_t sn, uint32_t sdu_size)
+  {
+    byte_buffer sdu = test_helpers::create_pdcp_pdu(config.tx.pdcp_sn_len, /* is_srb = */ false, sn, sdu_size, sn);
+    return std::vector<uint8_t>(sdu.begin(), sdu.end());
+  }
+
+  /// Writes a UMD PDU with an SDU segment into RLC2.
   void rx_segment_pdu(rlc_si_field si, uint16_t sn, uint16_t so, span<const uint8_t> payload)
   {
     rlc_um_pdu_header hdr = {};
@@ -1461,6 +1469,109 @@ TEST_P(rlc_um_test, out_of_order_segments_across_SDUs)
   EXPECT_TRUE(rlc2_metrics.rx.num_lost_pdus == 0);
 
   EXPECT_EQ(0, timers.nof_running_timers());
+}
+
+/// Verify that a buffered SDU segment does not keep the lower layer PDU that carried it alive.
+/// This test receives a 20-byte SDU in three segments, each as a slice of a lower layer PDU that spans many segments
+/// of the byte_buffer pool. While the SDU is incomplete, the pool shall only hold a copy of each SDU segment. The
+/// content of the final SDU is checked against the original.
+TEST_P(rlc_um_test, rx_sdu_segments_do_not_hold_lower_layer_pdus)
+{
+  const uint32_t sdu_size = 20;
+
+  // Push SDU into RLC1
+  byte_buffer sdu_buf = test_helpers::create_pdcp_pdu(config.tx.pdcp_sn_len, /* is_srb = */ false, 0, sdu_size, 0);
+  rlc1_tx_upper->handle_sdu(sdu_buf.deep_copy().value(), false); // keep local copy for later comparison
+  pcell_worker.run_pending_tasks();
+
+  // Read PDUs from RLC1 with grant smaller than SDU size
+  const uint32_t                    payload_len = 10;
+  std::vector<std::vector<uint8_t>> pdu_bufs;
+  while (rlc1_tx_lower->get_buffer_state().pending_bytes > 0) {
+    std::vector<uint8_t> pdu_tmp(payload_len);
+    unsigned             nwritten = rlc1_tx_lower->pull_pdu(pdu_tmp);
+    ue_worker.run_pending_tasks();
+    ASSERT_GT(nwritten, 0);
+    pdu_tmp.resize(nwritten);
+    pdu_bufs.push_back(std::move(pdu_tmp));
+  }
+  ASSERT_EQ(pdu_bufs.size(), 3);
+
+  const size_t pool_size_before = get_byte_buffer_segment_pool_current_size_approx();
+
+  // Write all PDUs except the last one into RLC2, each one as a slice of a large lower layer PDU
+  const std::vector<uint8_t> padding(16 * byte_buffer_segment_pool_default_segment_size(), 0xff);
+  for (auto pdu_it = pdu_bufs.begin(); pdu_it != std::prev(pdu_bufs.end()); ++pdu_it) {
+    byte_buffer lower_layer_pdu = byte_buffer::create(*pdu_it).value();
+    ASSERT_TRUE(lower_layer_pdu.append(padding));
+    rlc2_rx_lower->handle_pdu(byte_buffer_slice{std::move(lower_layer_pdu), 0, pdu_it->size()});
+  }
+  EXPECT_EQ(tester2.sdu_counter, 0);
+
+  // Check that the pool only holds a copy of each SDU segment (one pool segment each), not the lower layer PDUs
+  EXPECT_EQ(pool_size_before - get_byte_buffer_segment_pool_current_size_approx(), pdu_bufs.size() - 1);
+
+  // Write the last PDU into RLC2; check that the SDU has been assembled correctly
+  rlc2_rx_lower->handle_pdu(byte_buffer_slice::create(pdu_bufs.back()).value());
+  ASSERT_EQ(tester2.sdu_counter, 1);
+  EXPECT_EQ(tester2.sdu_queue.front().length(), sdu_size);
+  EXPECT_TRUE(sdu_buf == tester2.sdu_queue.front());
+  tester2.sdu_queue.pop();
+
+  // Check that all pool segments are released
+  EXPECT_EQ(get_byte_buffer_segment_pool_current_size_approx(), pool_size_before);
+}
+
+/// Verify that the number of buffered SDU segments is limited:
+///   - Incomplete SDUs may hold up to max_nof_stored_segments segments in total
+///   - Further segments of any SDU shall be discarded while the limit is reached
+///   - Buffered segments are released when incomplete SDUs are discarded upon expiry of t-Reassembly
+TEST_P(rlc_um_test, rx_sdu_segments_beyond_limit_are_discarded)
+{
+  const uint32_t limit            = rlc_rx_um_entity::max_nof_stored_segments;
+  const uint32_t segments_per_sdu = 32; // middle segments of each SDU
+  const uint32_t sdu_size         = segments_per_sdu + 2;
+  const uint32_t other_sdu_size   = 4;
+  ASSERT_EQ(limit % segments_per_sdu, 0);
+  const uint32_t n_sdus   = limit / segments_per_sdu;
+  const uint32_t other_sn = n_sdus;
+
+  // Receive the middle segments of as many SDUs as needed to reach the limit, one byte per segment
+  std::vector<std::vector<uint8_t>> sdus(n_sdus);
+  for (uint32_t sn = 0; sn < n_sdus; sn++) {
+    sdus[sn] = create_sdu(sn, sdu_size);
+    for (uint32_t so = 1; so + 1 < sdu_size; so++) {
+      rx_segment_pdu(rlc_si_field::middle_segment, sn, so, {&sdus[sn][so], 1});
+    }
+  }
+  EXPECT_EQ(tester2.sdu_counter, 0);
+  EXPECT_EQ(rlc2->get_metrics().rx.num_lost_pdus, 0);
+
+  // Further segments of these SDUs shall be discarded
+  rx_segment_pdu(rlc_si_field::first_segment, 0, 0, {&sdus[0][0], 1});
+  EXPECT_EQ(rlc2->get_metrics().rx.num_lost_pdus, 1);
+  rx_segment_pdu(rlc_si_field::last_segment, 0, sdu_size - 1, {&sdus[0][sdu_size - 1], 1});
+  EXPECT_EQ(rlc2->get_metrics().rx.num_lost_pdus, 2);
+  EXPECT_EQ(tester2.sdu_counter, 0);
+
+  // Segments of another SDU shall be discarded as well
+  std::vector<uint8_t> other_sdu = create_sdu(other_sn, other_sdu_size);
+  rx_segment_pdu(rlc_si_field::first_segment, other_sn, 0, {&other_sdu[0], 1});
+  EXPECT_EQ(rlc2->get_metrics().rx.num_lost_pdus, 3);
+  EXPECT_EQ(tester2.sdu_counter, 0);
+
+  // Let t-Reassembly expire. Incomplete SDUs are discarded and their segments are released.
+  tick(config.rx.t_reassembly);
+  EXPECT_GT(rlc2->get_metrics().rx.num_lost_pdus, 3);
+
+  // The segments of the other SDU shall be accepted now
+  rx_segment_pdu(rlc_si_field::first_segment, other_sn, 0, {&other_sdu[0], 1});
+  rx_segment_pdu(rlc_si_field::middle_segment, other_sn, 1, {&other_sdu[1], 2});
+  rx_segment_pdu(rlc_si_field::last_segment, other_sn, 3, {&other_sdu[3], 1});
+  ASSERT_EQ(tester2.sdu_counter, 1);
+  EXPECT_EQ(tester2.sdu_queue.front().length(), other_sdu_size);
+  EXPECT_TRUE(tester2.sdu_queue.front() == other_sdu);
+  tester2.sdu_queue.pop();
 }
 
 TEST_P(rlc_um_test, tx_huge_bursts_report_buffer_state_correctly)

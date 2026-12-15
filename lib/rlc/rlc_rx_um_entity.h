@@ -76,6 +76,8 @@ private:
 
   /// Rx window
   segmented_sdu_window<rlc_rx_um_sdu_info, rlc_bearer_logger> rx_window;
+  /// Number of SDU segments currently buffered in the RX window, summed over all incomplete SDUs.
+  size_t nof_stored_segments = 0;
 
   /// \brief t-Reassembly
   /// This timer is used by [...] the receiving side of an UM RLC entity in order to detect loss of RLC PDUs at lower
@@ -87,6 +89,9 @@ private:
   pcap_rlc_pdu_context pcap_context;
 
 public:
+  /// Maximum number of SDU segments buffered in the RX window, summed over all incomplete SDUs.
+  static constexpr size_t max_nof_stored_segments = 1024;
+
   rlc_rx_um_entity(gnb_du_id_t                       gnb_du_id,
                    du_ue_index_t                     ue_index,
                    rb_id_t                           rb_id,
@@ -126,6 +131,11 @@ private:
   /// \param new_segment The newly received SDU segment
   /// \return True if segment was added and repository was changed. False otherwise (i.e. new segment was dropped).
   bool store_segment(rlc_rx_um_sdu_info& sdu_info, rlc_rx_um_sdu_segment new_segment);
+
+  /// Releases the buffered SDU segments of an SDU info object and updates the count of stored segments.
+  ///
+  /// \param sdu_info Container/Info object of the associated SDU
+  void release_segments(rlc_rx_um_sdu_info& sdu_info);
 
   /// Iterates the received SDU segments to check whether it is fully received and whether the received segments are
   /// contiguous or have gaps.

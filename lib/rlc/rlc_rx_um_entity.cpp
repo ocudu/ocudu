@@ -127,7 +127,7 @@ void rlc_rx_um_entity::handle_pdu(byte_buffer_slice buf)
       upper_dn.on_new_sdu(std::move(sdu.value()));
     }
     // Release all segments
-    sdu_info.segments.clear();
+    release_segments(sdu_info);
 
     /*
      * - if x = RX_Next_Reassembly:
@@ -182,6 +182,7 @@ void rlc_rx_um_entity::handle_pdu(byte_buffer_slice buf)
           logger.log_info("Discarding incomplete SDU. sn={}", sn_upd);
           metrics.metrics_add_lost_pdus(1);
         }
+        release_segments(rx_window[sn_upd]);
         rx_window.remove_sn(sn_upd);
       } else {
         // count non-existing SDUs as lost
@@ -281,6 +282,22 @@ bool rlc_rx_um_entity::handle_segment_data_sdu(const rlc_um_pdu_header& header, 
   // Log SDU segment reception
   logger.log_debug("RX SDU segment. payload_len={} {}", payload.length(), header);
 
+  // Limit the number of buffered segments to avoid depletion of byte_buffer pool.
+  if (nof_stored_segments >= max_nof_stored_segments) {
+    logger.log_warning(
+        "Dropped SDU segment, too many segments stored. nof_stored_segments={} {}", nof_stored_segments, header);
+    metrics.metrics_add_lost_pdus(1);
+    return false;
+  }
+
+  // Store a copy of the segment to allow release of memory segments occupied by underlying transport block.
+  byte_buffer payload_copy;
+  if (not payload_copy.append(payload.view())) {
+    logger.log_warning("Dropped SDU segment, failed to copy payload. payload_len={} {}", payload.length(), header);
+    metrics.metrics_add_lost_pdus(1);
+    return false;
+  }
+
   // Add new SN to RX window if no segments have been received yet
   bool new_sdu_added = false;
   if (!rx_window.has_sn(header.sn)) {
@@ -300,7 +317,7 @@ bool rlc_rx_um_entity::handle_segment_data_sdu(const rlc_um_pdu_header& header, 
   rlc_rx_um_sdu_segment segment = {};
   segment.si                    = header.si;
   segment.so                    = header.so;
-  segment.payload               = std::move(payload);
+  segment.payload               = byte_buffer_slice{std::move(payload_copy)};
 
   // Store SDU segment. Sort by SO and check for duplicate bytes.
   bool stored = store_segment(rx_sdu, std::move(segment));
@@ -316,6 +333,8 @@ bool rlc_rx_um_entity::store_segment(rlc_rx_um_sdu_info& sdu_info, rlc_rx_um_sdu
   // as described in Section 5.2.3.2.2 for AM.
 
   auto cur_segment = sdu_info.segments.begin();
+  // Remember the number of segments to update the count of stored segments when the new segment is inserted.
+  const size_t nof_segments_before = sdu_info.segments.size();
   while (cur_segment != sdu_info.segments.end()) {
     uint32_t cur_last_byte = cur_segment->so + cur_segment->payload.length() - 1;
     uint32_t new_last_byte = new_segment.so + new_segment.payload.length() - 1;
@@ -385,7 +404,15 @@ bool rlc_rx_um_entity::store_segment(rlc_rx_um_sdu_info& sdu_info, rlc_rx_um_sdu
   }
   // insert new segment as close as possible before current segment - this is faster than plain insert
   sdu_info.segments.insert(cur_segment, std::move(new_segment));
+  // account for the inserted segment and for segments that were removed because the new one covers them
+  nof_stored_segments = nof_stored_segments - nof_segments_before + sdu_info.segments.size();
   return true;
+}
+
+void rlc_rx_um_entity::release_segments(rlc_rx_um_sdu_info& sdu_info)
+{
+  nof_stored_segments -= sdu_info.segments.size();
+  sdu_info.segments.clear();
 }
 
 void rlc_rx_um_entity::update_segment_inventory(rlc_rx_um_sdu_info& rx_sdu) const
@@ -473,6 +500,7 @@ void rlc_rx_um_entity::on_expired_reassembly_timer()
           logger.log_info("Discarding incomplete SDU. sn={}", sn_upd);
           metrics.metrics_add_lost_pdus(1);
         }
+        release_segments(rx_window[sn_upd]);
         rx_window.remove_sn(sn_upd);
       } else {
         // count non-existing SDUs as lost

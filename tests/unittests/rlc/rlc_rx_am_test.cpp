@@ -1126,6 +1126,129 @@ TEST_P(rlc_rx_am_test, rx_partially_overlapping_segments_4_3)
   rx_overlapping_sdu_segments(sn_state, sdu_size, segment_size_a, segment_size_b, 2, 2);
 }
 
+/// Verify that a buffered SDU segment does not keep the lower layer PDU that carried it alive.
+/// This test receives a 10-byte SDU in 1-byte segments, each as a slice of a lower layer PDU that spans many segments
+/// of the byte_buffer pool. While the SDU is incomplete, the pool shall only hold a copy of each SDU segment. The
+/// content of the final SDU is checked against the original.
+TEST_P(rlc_rx_am_test, rx_sdu_segments_do_not_hold_lower_layer_pdus)
+{
+  uint32_t sn_state     = 0;
+  uint32_t sdu_size     = 10;
+  uint32_t segment_size = 1;
+
+  // Create SDU and PDUs with SDU segments
+  std::list<std::vector<uint8_t>> pdu_list = {};
+  byte_buffer                     sdu;
+  ASSERT_NO_FATAL_FAILURE(create_pdus(pdu_list, sdu, sn_state, sdu_size, segment_size, sn_state));
+
+  const size_t pool_size_before = get_byte_buffer_segment_pool_current_size_approx();
+
+  // Push all PDUs except the last one, each one as a slice of a large lower layer PDU
+  const std::vector<uint8_t> padding(16 * byte_buffer_segment_pool_default_segment_size(), 0xff);
+  for (auto pdu_it = pdu_list.begin(); pdu_it != std::prev(pdu_list.end()); ++pdu_it) {
+    byte_buffer lower_layer_pdu = byte_buffer::create(*pdu_it).value();
+    ASSERT_TRUE(lower_layer_pdu.append(padding));
+    rlc->handle_pdu(byte_buffer_slice{std::move(lower_layer_pdu), 0, pdu_it->size()});
+  }
+
+  // Check that nothing was forwarded to upper layer
+  EXPECT_EQ(tester->sdu_queue.size(), 0);
+
+  // Check that the pool only holds a copy of each SDU segment (one pool segment each), not the lower layer PDUs
+  EXPECT_EQ(pool_size_before - get_byte_buffer_segment_pool_current_size_approx(), pdu_list.size() - 1);
+
+  // Push the last PDU; check that the SDU has been assembled correctly
+  byte_buffer_slice pdu = byte_buffer_slice::create(pdu_list.back()).value();
+  rlc->handle_pdu(std::move(pdu));
+  ASSERT_EQ(tester->sdu_queue.size(), 1);
+  EXPECT_EQ(tester->sdu_queue.front().length(), sdu_size);
+  EXPECT_EQ(tester->sdu_queue.front(), sdu);
+  tester->sdu_queue.pop();
+
+  // Check that all pool segments are released
+  EXPECT_EQ(get_byte_buffer_segment_pool_current_size_approx(), pool_size_before);
+}
+
+/// Verify that the number of buffered SDU segments is limited:
+///   - Incomplete SDUs may hold up to max_nof_stored_segments segments in total
+///   - Further segments of any SDU shall be discarded while the limit is reached
+///   - Buffered segments are released when an SDU is completed by a full SDU or by its missing segments
+TEST_P(rlc_rx_am_test, rx_sdu_segments_beyond_limit_are_discarded)
+{
+  const uint32_t limit            = rlc_rx_am_entity::max_nof_stored_segments;
+  const uint32_t segments_per_sdu = 32; // middle segments of each SDU
+  const uint32_t sdu_size         = segments_per_sdu + 2;
+  const uint32_t segment_size     = 1;
+  ASSERT_EQ(limit % segments_per_sdu, 0);
+  const uint32_t n_sdus = limit / segments_per_sdu;
+
+  // Receive the middle segments of as many SDUs as needed to reach the limit
+  std::vector<std::list<std::vector<uint8_t>>> pdu_lists(n_sdus);
+  std::vector<byte_buffer>                     sdus(n_sdus);
+  for (uint32_t sn = 0; sn < n_sdus; sn++) {
+    ASSERT_NO_FATAL_FAILURE(create_pdus(pdu_lists[sn], sdus[sn], sn, sdu_size, segment_size, sn));
+    for (auto pdu_it = std::next(pdu_lists[sn].begin()); pdu_it != std::prev(pdu_lists[sn].end()); ++pdu_it) {
+      byte_buffer_slice pdu = byte_buffer_slice::create(*pdu_it).value();
+      rlc->handle_pdu(std::move(pdu));
+    }
+  }
+  EXPECT_EQ(tester->sdu_queue.size(), 0);
+  EXPECT_EQ(rlc->get_metrics().num_lost_pdus, 0);
+
+  // Further segments of these SDUs shall be discarded
+  rlc->handle_pdu(byte_buffer_slice::create(pdu_lists[0].front()).value());
+  EXPECT_EQ(rlc->get_metrics().num_lost_pdus, 1);
+  rlc->handle_pdu(byte_buffer_slice::create(pdu_lists[0].back()).value());
+  EXPECT_EQ(rlc->get_metrics().num_lost_pdus, 2);
+  EXPECT_EQ(tester->sdu_queue.size(), 0);
+
+  // Segments of another SDU shall be discarded as well
+  std::list<std::vector<uint8_t>> other_pdu_list = {};
+  byte_buffer                     other_sdu;
+  ASSERT_NO_FATAL_FAILURE(create_pdus(other_pdu_list, other_sdu, n_sdus, 4, segment_size, n_sdus));
+  rlc->handle_pdu(byte_buffer_slice::create(other_pdu_list.front()).value());
+  EXPECT_EQ(rlc->get_metrics().num_lost_pdus, 3);
+  EXPECT_EQ(tester->sdu_queue.size(), 0);
+
+  // Receive the first SDU as full SDU. It shall be delivered and its segments shall be released.
+  std::list<std::vector<uint8_t>> full_pdu_list = {};
+  byte_buffer                     full_sdu;
+  ASSERT_NO_FATAL_FAILURE(create_pdus(full_pdu_list, full_sdu, 0, sdu_size, sdu_size, 0));
+  ASSERT_EQ(full_pdu_list.size(), 1);
+  rlc->handle_pdu(byte_buffer_slice::create(full_pdu_list.front()).value());
+  ASSERT_EQ(tester->sdu_queue.size(), 1);
+  EXPECT_EQ(tester->sdu_queue.front(), sdus[0]);
+  tester->sdu_queue.pop();
+
+  // The missing segments of the second SDU shall be accepted now. It shall be delivered and its segments released.
+  rlc->handle_pdu(byte_buffer_slice::create(pdu_lists[1].front()).value());
+  EXPECT_EQ(tester->sdu_queue.size(), 0);
+  rlc->handle_pdu(byte_buffer_slice::create(pdu_lists[1].back()).value());
+  ASSERT_EQ(tester->sdu_queue.size(), 1);
+  EXPECT_EQ(tester->sdu_queue.front(), sdus[1]);
+  tester->sdu_queue.pop();
+
+  // The segments of the other SDU shall be accepted as well
+  for (const std::vector<uint8_t>& pdu_buf : other_pdu_list) {
+    byte_buffer_slice pdu = byte_buffer_slice::create(pdu_buf).value();
+    rlc->handle_pdu(std::move(pdu));
+  }
+  ASSERT_EQ(tester->sdu_queue.size(), 1);
+  EXPECT_EQ(tester->sdu_queue.front(), other_sdu);
+  tester->sdu_queue.pop();
+  EXPECT_EQ(rlc->get_metrics().num_lost_pdus, 3);
+
+  // The remaining SDUs shall still be completed by their missing segments
+  for (uint32_t sn = 2; sn < n_sdus; sn++) {
+    rlc->handle_pdu(byte_buffer_slice::create(pdu_lists[sn].front()).value());
+    rlc->handle_pdu(byte_buffer_slice::create(pdu_lists[sn].back()).value());
+    ASSERT_EQ(tester->sdu_queue.size(), 1);
+    EXPECT_EQ(tester->sdu_queue.front(), sdus[sn]);
+    tester->sdu_queue.pop();
+  }
+  EXPECT_EQ(rlc->get_metrics().num_lost_pdus, 3);
+}
+
 /// Verify status prohibit timer:
 /// - Read status report which resets status prohibit timer
 /// - Rx a PDU with polling bit set
