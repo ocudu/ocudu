@@ -232,7 +232,7 @@ void rlc_rx_um_entity::handle_pdu(byte_buffer_slice buf)
       stop_reassembly_timer = true;
     }
     if (st.rx_next_highest == st.rx_next_reassembly + 1) {
-      if (rx_window.has_sn(st.rx_next_highest) && not rx_window[st.rx_next_highest].has_gap) {
+      if (not rx_window.has_sn(st.rx_next_reassembly) || not rx_window[st.rx_next_reassembly].has_gap) {
         stop_reassembly_timer = true;
       }
     }
@@ -258,7 +258,7 @@ void rlc_rx_um_entity::handle_pdu(byte_buffer_slice buf)
       restart_reassembly_timer = true;
     }
     if (rx_mod_base(st.rx_next_highest) == rx_mod_base(st.rx_next_reassembly + 1)) {
-      if (rx_window.has_sn(st.rx_next_highest) && rx_window[st.rx_next_highest].has_gap) {
+      if (rx_window.has_sn(st.rx_next_reassembly) && rx_window[st.rx_next_reassembly].has_gap) {
         restart_reassembly_timer = true;
       }
     }
@@ -503,7 +503,7 @@ void rlc_rx_um_entity::on_expired_reassembly_timer()
     restart_reassembly_timer = true;
   }
   if (rx_mod_base(st.rx_next_highest) == rx_mod_base(st.rx_next_reassembly + 1)) {
-    if (rx_window.has_sn(st.rx_next_highest) && rx_window[st.rx_next_highest].has_gap) {
+    if (rx_window.has_sn(st.rx_next_reassembly) && rx_window[st.rx_next_reassembly].has_gap) {
       restart_reassembly_timer = true;
     }
   }

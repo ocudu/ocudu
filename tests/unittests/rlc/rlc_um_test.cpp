@@ -278,6 +278,20 @@ protected:
     }
   }
 
+  void rx_segment_pdu(rlc_si_field si, uint16_t sn, uint16_t so, span<const uint8_t> payload)
+  {
+    rlc_um_pdu_header hdr = {};
+    hdr.si                = si;
+    hdr.sn_size           = sn_size;
+    hdr.sn                = sn;
+    hdr.so                = so;
+    std::vector<uint8_t> pdu_buf(payload.size() + 4);
+    size_t               pdu_len = rlc_um_write_data_pdu_header(span<uint8_t>(pdu_buf), hdr);
+    std::copy(payload.begin(), payload.end(), pdu_buf.begin() + pdu_len);
+    pdu_buf.resize(pdu_len + payload.size());
+    rlc2_rx_lower->handle_pdu(byte_buffer_slice::create(pdu_buf).value());
+  }
+
   void tick(uint32_t ticks)
   {
     for (uint32_t i = 0; i < ticks; ++i) {
@@ -1304,6 +1318,59 @@ TEST_P(rlc_um_test, lost_segment_outside_reassembly_window)
 
   rlc_metrics rlc2_metrics = rlc2->get_metrics();
   EXPECT_TRUE(rlc2_metrics.rx.num_lost_pdus == 1);
+}
+
+/// When RX_Next_Highest = RX_Next_Reassembly + 1 and the SDU at RX_Next_Reassembly has a gap,
+/// t-Reassembly shall start so the incomplete SDU is eventually discarded.
+TEST_P(rlc_um_test, reassembly_timer_starts_when_only_received_sdu_has_gap)
+{
+  const uint32_t       sdu_size = 10;
+  std::vector<uint8_t> sdu0(sdu_size, 0xab);
+
+  // Receive only the last byte of SN=0 → gap at SO=0..8, RX_Next_Highest=1
+  // RX_Next_Highest=1 == RX_Next_Reassembly+1=1, SN=0 has gap → t-Reassembly must start
+  rx_segment_pdu(rlc_si_field::last_segment, 0, sdu_size - 1, {&sdu0[sdu_size - 1], 1});
+  EXPECT_EQ(tester2.sdu_counter, 0);
+
+  // t-Reassembly is running: tick to just before expiry, no loss yet
+  tick(config.rx.t_reassembly - 1);
+  EXPECT_EQ(rlc2->get_metrics().rx.num_lost_pdus, 0);
+
+  // Final tick: timer expires, incomplete SN=0 is discarded as lost
+  tick(1);
+  EXPECT_GE(rlc2->get_metrics().rx.num_lost_pdus, 1);
+}
+
+/// When RX_Next_Highest = RX_Next_Reassembly + 1 and the gap in the SDU at RX_Next_Reassembly
+/// is closed by a newly received segment, t-Reassembly shall stop.
+TEST_P(rlc_um_test, reassembly_timer_stops_when_gap_at_rx_next_reassembly_is_filled)
+{
+  const uint32_t       sdu_size = 10;
+  std::vector<uint8_t> sdu0(sdu_size, 0xab);
+  std::vector<uint8_t> sdu1(sdu_size, 0xcd);
+
+  // Receive first segment of SN=0: RX_Next_Highest=1, no gap in SN=0 --> t-Reassembly does not start
+  rx_segment_pdu(rlc_si_field::first_segment, 0, 0, {sdu0.data(), sdu_size / 2});
+
+  // Receive middle segment of SN=1: RX_Next_Highest=2 > RX_Next_Reassembly+1=1 --> t-Reassembly starts
+  rx_segment_pdu(rlc_si_field::middle_segment, 1, sdu_size / 2, {&sdu1[sdu_size / 2], sdu_size / 2 - 1});
+
+  // Complete SN=0: RX_Next_Reassembly advances to 1; SN=1 still has gap --> timer must not stop
+  rx_segment_pdu(rlc_si_field::last_segment, 0, sdu_size / 2, {&sdu0[sdu_size / 2], sdu_size / 2});
+  EXPECT_EQ(tester2.sdu_counter, 1); // SN=0 delivered
+
+  // Tick to just before the timer expires
+  tick(config.rx.t_reassembly - 1);
+  EXPECT_EQ(rlc2->get_metrics().rx.num_lost_pdus, 0);
+
+  // Receive first segment of SN=1: fills the gap --> has_gap becomes false
+  // RX_Next_Highest=2 == RX_Next_Reassembly+1=2, no gap --> t-Reassembly must stop
+  rx_segment_pdu(rlc_si_field::first_segment, 1, 0, {sdu1.data(), sdu_size / 2});
+
+  // Tick past the original expiry: timer shall not fire since it was stopped
+  tick(2);
+  EXPECT_EQ(rlc2->get_metrics().rx.num_lost_pdus, 0);
+  EXPECT_EQ(tester2.sdu_counter, 1); // only SN=0 delivered; SN=1 still incomplete but not lost
 }
 
 TEST_P(rlc_um_test, out_of_order_segments_across_SDUs)
