@@ -50,10 +50,15 @@ public:
   std::vector<std::unique_ptr<sctp_association_sdu_notifier>> association_senders;
   bool                                                        association_created   = false;
   bool                                                        association_destroyed = false;
+  /// When true, new associations are rejected, as the CU-CP does when the maximum number of peers is connected.
+  bool reject_associations = false;
 
   std::unique_ptr<sctp_association_sdu_notifier> create(std::unique_ptr<sctp_association_sdu_notifier> send_notifier,
                                                         sctp_association_info assoc_info) override
   {
+    if (reject_associations) {
+      return nullptr;
+    }
     association_created = true;
     association_senders.push_back(std::move(send_notifier));
     return std::make_unique<dummy_sctp_recv_notifier>(*this, association_senders.back().get());

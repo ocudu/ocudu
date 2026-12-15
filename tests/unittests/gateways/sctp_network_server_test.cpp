@@ -329,6 +329,27 @@ TEST_F(sctp_network_server_test, when_association_handler_aborts_connection_then
   ASSERT_TRUE(assoc_factory.association_destroyed);
 }
 
+TEST_F(sctp_network_server_test, when_association_handler_creation_fails_then_server_keeps_accepting_clients)
+{
+  server = create_sctp_network_server(server_cfg);
+  ASSERT_TRUE(server->listen());
+  uint16_t port = server->get_listen_port().value();
+
+  // The association of the first client is rejected.
+  assoc_factory.reject_associations = true;
+  ASSERT_TRUE(connect_client());
+  ASSERT_FALSE(assoc_factory.association_created);
+  ASSERT_EQ(assoc_factory.association_count(), 0);
+
+  // A second client is accepted once associations are no longer rejected.
+  assoc_factory.reject_associations = false;
+  dummy_sctp_client client2;
+  ASSERT_TRUE(client2.connect(server_cfg.sctp.ppid, server_cfg.sctp.bind_addresses[0], port));
+  trigger_broker();
+  ASSERT_TRUE(assoc_factory.association_created);
+  ASSERT_EQ(assoc_factory.association_count(), 1);
+}
+
 TEST_F(sctp_network_server_test, when_multiple_clients_connect_then_multiple_association_handlers_are_created)
 {
   server = create_sctp_network_server(server_cfg);

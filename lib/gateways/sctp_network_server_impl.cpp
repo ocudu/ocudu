@@ -617,11 +617,12 @@ void sctp_network_server_impl::handle_sctp_comm_up(const struct sctp_assoc_chang
       assoc_factory.create(std::make_unique<sctp_send_notifier>(*this, assoc_ctxt, logger),
                            sctp_association_info{assoc_ctxt.assoc_id, assoc_ctxt.addr});
   if (assoc_ctxt.sctp_data_recv_notifier == nullptr) {
-    associations.erase(assoc_id);
+    // Log before the association is erased, as the erase destroys assoc_ctxt.
     logger.error("{} assoc={} client={}: Unable to create a new SCTP association handler",
                  node_cfg.if_name,
                  assoc_id,
                  assoc_ctxt.addr);
+    associations.erase(assoc_id);
     return;
   }
 
@@ -649,7 +650,7 @@ void sctp_network_server_impl::handle_sctp_comm_up(const struct sctp_assoc_chang
   // close it on the first failed dispatch and leave later retries subscribing an already closed socket. Hold it
   // behind a shared_ptr so ownership survives until an attempt is actually enqueued.
   auto fd_holder = std::make_shared<unique_fd>(std::move(assoc_fd));
-  while (not app_exec.defer([this, addr = assoc_ctxt.addr, fd_holder, &assoc_ctxt]() mutable {
+  while (not app_exec.defer([this, addr = assoc_ctxt.addr, fd_holder, assoc_id]() mutable {
     auto pending_it = std::find_if(pending_connects.begin(),
                                    pending_connects.end(),
                                    [&addr](const pending_connect& pending) { return pending.contains(addr); });
@@ -659,11 +660,18 @@ void sctp_network_server_impl::handle_sctp_comm_up(const struct sctp_assoc_chang
     if (pending_it != pending_connects.end() && !node_cfg.dtls_cfg.has_value()) {
       pending_it->event.set(true);
     }
+    // The association may have been removed before this task runs, so it is looked up again.
+    auto assoc_it = associations.find(assoc_id);
+    if (assoc_it == associations.end()) {
+      logger.info(
+          "{} assoc={}: Association removed before its registration in the IO broker", node_cfg.if_name, assoc_id);
+      return;
+    }
     /// Register peeled-off socket in IO broker.
-    if (not subscribe_association_to_broker(std::move(*fd_holder), assoc_ctxt)) {
+    if (not subscribe_association_to_broker(std::move(*fd_holder), assoc_it->second)) {
       logger.error("Connection loss due to IO broker subscription failure");
-      handle_association_shutdown(assoc_ctxt.assoc_id, "IO broker error");
-      remove_association(assoc_ctxt.assoc_id);
+      handle_association_shutdown(assoc_id, "IO broker error");
+      remove_association(assoc_id);
       return;
     }
   })) {
