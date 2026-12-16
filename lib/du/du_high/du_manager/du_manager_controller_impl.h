@@ -7,6 +7,7 @@
 
 #include "procedures/du_proc_context_view.h"
 #include "ocudu/du/du_high/du_manager/du_manager.h"
+#include "ocudu/support/async/eager_async_task.h"
 #include "ocudu/support/timers.h"
 #include <chrono>
 
@@ -52,6 +53,8 @@ private:
   static constexpr std::chrono::milliseconds stop_retry_period{100};
   /// Timer for the wait between DU stop scheduling attempts.
   unique_timer stop_retry_timer;
+  /// Main loop task, once the stop took it from the main loop.
+  eager_async_task<void> stopped_main_loop;
 };
 
 } // namespace odu

@@ -97,11 +97,9 @@ async_task<void> du_manager_controller_impl::stop(task_executor& continuation_ex
       CORO_AWAIT(async_wait_for(stop_retry_timer, stop_retry_period));
     }
 
-    // The main loop is destroyed from a separate task, as this coroutine is resumed from within the main loop.
-    CORO_AWAIT(defer_on_blocking(proc_ctxt.params.services.du_mng_exec, proc_ctxt.params.services.timers));
-    {
-      auto main_loop = main_task_sched.request_stop();
-    }
+    // The stop runs from within a main loop task, so it resumes once that task returned and the loop exited.
+    stopped_main_loop = main_task_sched.request_stop();
+    CORO_AWAIT(stopped_main_loop);
 
     proc_ctxt.metrics.stop();
 
