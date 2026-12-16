@@ -103,7 +103,6 @@ async_task<void> du_manager_controller_impl::stop(task_executor& continuation_ex
 
     proc_ctxt.metrics.stop();
 
-    proc_ctxt.ctxt.running               = false;
     proc_ctxt.ctxt.stop_command_received = false;
 
     CORO_AWAIT(defer_on_blocking(continuation_exec, proc_ctxt.params.services.timers));
@@ -148,6 +147,9 @@ async_task<void> du_manager_controller_impl::launch_du_stop()
       // was still connecting to the CU-CP: no cell was activated, no UE exists and no F1 interface was set up.
       CORO_AWAIT(launch_async<du_stop_procedure>(proc_ctxt.ue_mng, proc_ctxt.cell_mng, proc_ctxt.params.f1ap.conn_mng));
     }
+
+    // Cleared from within the main loop, so that the tasks queued behind the stop see a stopped DU.
+    proc_ctxt.ctxt.running = false;
 
     CORO_RETURN();
   });

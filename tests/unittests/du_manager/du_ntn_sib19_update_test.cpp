@@ -153,6 +153,37 @@ TEST_F(du_ntn_sib19_update_test, si_messages_survive_deferred_update_and_reach_m
   expect_decodes_as_sib19(dependencies.mac.mac_cell.last_si_msg_bytes[0]);
 }
 
+TEST_F(du_ntn_sib19_update_test, when_update_is_queued_behind_du_stop_then_stopped_cells_are_not_reconfigured)
+{
+  du_high_ntn_sib19_update_handler_impl handler{du_mng->get_operation_configurator()};
+
+  // Hold the main loop so that the DU stop and then the SIB19 update queue up behind the blocker, in that order.
+  manual_event_flag scheduler_blocker;
+  du_mng->get_f1ap_event_handler().schedule_async_task(
+      launch_async([&scheduler_blocker](coro_context<async_task<void>>& ctx) {
+        CORO_BEGIN(ctx);
+        CORO_AWAIT(scheduler_blocker);
+        CORO_RETURN();
+      }));
+  async_task<void>         stop_task = du_mng->get_controller().stop(dependencies.worker);
+  lazy_task_launcher<void> launcher(stop_task);
+  dependencies.worker.run_pending_tasks();
+  handler.handle_sib19_msg_update(make_ntn_request(cell_cfgs[0].nr_cgi));
+
+  const unsigned stop_count_before = dependencies.mac.mac_cell.stop_count;
+  scheduler_blocker.set();
+  for (unsigned i = 0; i != 1000 and not launcher.ready(); ++i) {
+    dependencies.timers.tick();
+    dependencies.worker.run_pending_tasks();
+  }
+  ASSERT_TRUE(launcher.ready());
+  ASSERT_GT(dependencies.mac.mac_cell.stop_count, stop_count_before);
+
+  const auto& last_recfg = dependencies.mac.mac_cell.last_cell_recfg_req;
+  EXPECT_FALSE(last_recfg.has_value() and last_recfg->new_si_pdu_info.has_value())
+      << "The SIB19 update reconfigured a cell that the DU stop had already stopped";
+}
+
 int main(int argc, char** argv)
 {
   ocudulog::init();
