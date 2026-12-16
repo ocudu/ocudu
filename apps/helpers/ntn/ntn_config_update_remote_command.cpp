@@ -8,6 +8,7 @@
 #include "nlohmann/json.hpp"
 #include "ocudu/adt/expected.h"
 #include "ocudu/ran/ntn.h"
+#include "ocudu/support/async/sync_wait.h"
 #include "ocudu/support/json_utils.h"
 #include <initializer_list>
 #include <string_view>
@@ -847,7 +848,8 @@ expected<nlohmann::json, std::string> ntn_config_update_remote_command::execute(
     return make_unexpected("At least one of 'satellites' or 'cells' must be non-empty");
   }
 
-  auto result = ntn_cfgr.handle_ntn_config_update(req);
+  ntn_config_update_result result =
+      sync_wait([this, &req](task_executor& exec) { return ntn_cfgr.handle_ntn_config_update(std::move(req), exec); });
 
   if (!result.error.empty()) {
     return make_unexpected(result.error);

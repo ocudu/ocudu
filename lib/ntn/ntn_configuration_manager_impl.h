@@ -45,7 +45,8 @@ public:
   /// Doppler shift for PHY layer pre- and post-compensation for the feeder link.
   /// \param req NTN configuration update request containing one or more cell configurations.
   /// \return Result containing lists of successfully updated and failed cells.
-  ntn_config_update_result handle_ntn_config_update(const ntn_config_update_info& req) override;
+  async_task<ntn_config_update_result> handle_ntn_config_update(ntn_config_update_info req,
+                                                                task_executor&         continuation_exec) override;
 
   // See interface for documentation.
   async_task<void> start(task_executor& continuation_exec) override;

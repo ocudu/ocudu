@@ -13,14 +13,12 @@
 #include "ocudu/ran/sib/system_info_config.h"
 #include "ocudu/support/async/execute_on_blocking.h"
 #include "ocudu/support/ocudu_assert.h"
-#include "ocudu/support/synchronization/sync_event.h"
 #include "fmt/chrono.h"
 #include "fmt/format.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
-#include <thread>
 
 using namespace ocudu;
 using namespace ocudu_ntn;
@@ -528,19 +526,20 @@ async_task<void> ntn_configuration_manager_impl::stop(task_executor& continuatio
   });
 }
 
-ntn_config_update_result ntn_configuration_manager_impl::handle_ntn_config_update(const ntn_config_update_info& req)
+async_task<ntn_config_update_result>
+ntn_configuration_manager_impl::handle_ntn_config_update(ntn_config_update_info req, task_executor& continuation_exec)
 {
-  // The periodic updates read the per-cell and per-satellite state from the manager execution context. Apply the
-  // update from that context too and block until it is done, as start() and stop() do.
-  ntn_config_update_result result;
-  sync_event               ev;
-  while (not executor.execute(
-      [this, &req, &result, tk = ev.get_token()]() mutable { result = apply_ntn_config_update(req); })) {
-    logger.warning("Unable to dispatch NTN configuration update. Retrying...");
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  ev.wait();
-  return result;
+  return launch_async([this, req = std::move(req), &continuation_exec, result = ntn_config_update_result{}](
+                          coro_context<async_task<ntn_config_update_result>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+
+    // The periodic updates read the per-cell and per-satellite state from the manager execution context.
+    CORO_AWAIT(defer_on_blocking(executor, timers));
+    result = apply_ntn_config_update(req);
+
+    CORO_AWAIT(defer_on_blocking(continuation_exec, timers));
+    CORO_RETURN(std::move(result));
+  });
 }
 
 std::string ntn_configuration_manager_impl::validate_config_update(const ntn_config_update_info& req) const

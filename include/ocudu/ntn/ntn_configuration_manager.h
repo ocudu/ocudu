@@ -137,11 +137,10 @@ public:
   /// invalid, in which case nothing is applied. Otherwise the satellites are updated, and the cell updates are applied
   /// or scheduled.
   /// \param req NTN configuration update.
+  /// \param continuation_exec Execution context where the returned task completes.
   /// \return Result containing the succeeded and failed cells and satellites.
-  ///
-  /// \remark Blocks until the update is applied in the execution context of the manager. Must not be called from that
-  /// context.
-  virtual ntn_config_update_result handle_ntn_config_update(const ntn_config_update_info& req) = 0;
+  virtual async_task<ntn_config_update_result> handle_ntn_config_update(ntn_config_update_info req,
+                                                                        task_executor&         continuation_exec) = 0;
 
   /// \brief Starts the periodic NTN configuration updates.
   ///

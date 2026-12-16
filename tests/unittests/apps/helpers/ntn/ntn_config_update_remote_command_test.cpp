@@ -21,10 +21,11 @@ using namespace ocudu_ntn;
 class dummy_ntn_configuration_manager : public ntn_configuration_manager
 {
 public:
-  ntn_config_update_result handle_ntn_config_update(const ntn_config_update_info& req) override
+  async_task<ntn_config_update_result> handle_ntn_config_update(ntn_config_update_info req,
+                                                                task_executor& /*continuation_exec*/) override
   {
-    last_request = req;
-    return result_to_return;
+    last_request = std::move(req);
+    return launch_no_op_task(result_to_return);
   }
 
   // The remote command does not drive the manager lifecycle, so these are no-ops.
