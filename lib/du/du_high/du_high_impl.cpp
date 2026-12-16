@@ -15,6 +15,7 @@
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/support/async/execute_on_blocking.h"
 #include "ocudu/support/timers.h"
+#include <utility>
 
 using namespace ocudu;
 using namespace odu;
@@ -140,6 +141,7 @@ async_task<void> du_high_impl::start(task_executor& continuation_exec)
     CORO_BEGIN(ctx);
     logger.info("Starting DU-High...");
     CORO_AWAIT(du_mng->get_controller().start(continuation_exec));
+    is_running = true;
     logger.info("DU-High started successfully");
     CORO_RETURN();
   });
@@ -149,6 +151,11 @@ async_task<void> du_high_impl::stop(task_executor& continuation_exec)
 {
   return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
     CORO_BEGIN(ctx);
+    // A stop of a stopped DU-high must not depend on its executors, which may already be gone.
+    if (not std::exchange(is_running, false)) {
+      CORO_AWAIT(defer_on_blocking(continuation_exec, timers));
+      CORO_EARLY_RETURN();
+    }
     logger.info("Stopping DU-High...");
     CORO_AWAIT(du_mng->get_controller().stop(continuation_exec));
     logger.info("DU-High stopped successfully");

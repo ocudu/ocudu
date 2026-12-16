@@ -67,6 +67,9 @@ private:
   std::unique_ptr<du_manager>    du_mng;
   std::unique_ptr<f1ap_du>       f1ap;
   std::unique_ptr<mac_interface> mac;
+
+  // Whether the DU-high was started and not yet stopped.
+  bool is_running = false;
 };
 
 } // namespace odu
