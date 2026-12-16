@@ -1405,9 +1405,11 @@ static rlc_am_config generate_du_rlc_am_config(const du_high_unit_rlc_am_config&
   }
   out_rlc.rx.t_reassembly      = in_cfg.rx.t_reassembly;
   out_rlc.rx.t_status_prohibit = in_cfg.rx.t_status_prohibit;
-  if (in_cfg.rx.max_sn_per_status != 0) {
-    out_rlc.rx.max_sn_per_status = in_cfg.rx.max_sn_per_status;
-  }
+  out_rlc.rx.max_sn_per_status =
+      (in_cfg.rx.max_sn_per_status != 0)
+          ? in_cfg.rx.max_sn_per_status
+          : (out_rlc.rx.sn_field_length == rlc_am_sn_size::size12bits ? rlc_rx_am_max_sn_per_status_sn12
+                                                                      : rlc_rx_am_max_sn_per_status_sn18);
   out_rlc.rx.max_nof_stored_segments = in_cfg.rx.max_nof_stored_segments;
   return out_rlc;
 }

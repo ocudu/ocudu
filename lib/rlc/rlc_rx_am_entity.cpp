@@ -52,16 +52,11 @@ rlc_rx_am_entity::rlc_rx_am_entity(gnb_du_id_t                          gnb_du_i
   }
 
   // configure status report limits
-  if (cfg.max_sn_per_status.has_value()) {
-    uint32_t max_sn_per_status = cfg.max_sn_per_status.value();
-    ocudu_assert(max_sn_per_status <= window_size(to_number(cfg.sn_field_length)),
-                 "Cannot create RLC RX AM, max_sn_per_status exceeds window_size. {}",
-                 cfg);
-    ocudu_assert(max_sn_per_status > 0, "Cannot create RLC RX AM, max_sn_per_status must not be zero. {}", cfg);
-    max_nof_sn_per_status_report = max_sn_per_status;
-  } else {
-    max_nof_sn_per_status_report = window_size(to_number(cfg.sn_field_length));
-  }
+  ocudu_assert(cfg.max_sn_per_status > 0, "Cannot create RLC RX AM, max_sn_per_status must not be zero. {}", cfg);
+  ocudu_assert(cfg.max_sn_per_status <= window_size(to_number(cfg.sn_field_length)),
+               "Cannot create RLC RX AM, max_sn_per_status exceeds window_size. {}",
+               cfg);
+  max_nof_sn_per_status_report = cfg.max_sn_per_status;
 
   ocudu_assert(
       cfg.max_nof_stored_segments > 0, "Cannot create RLC RX AM, max_nof_stored_segments must not be zero. {}", cfg);

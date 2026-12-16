@@ -291,12 +291,12 @@ void rlc_instances(const bench_params& params)
   rlc_rx_am_config rx_am_12_cfg = {.sn_field_length   = rlc_am_sn_size::size12bits,
                                    .t_reassembly      = 20,
                                    .t_status_prohibit = 10,
-                                   .max_sn_per_status = std::nullopt};
+                                   .max_sn_per_status = rlc_rx_am_max_sn_per_status_sn12};
 
   rlc_rx_am_config rx_am_18_cfg = {.sn_field_length   = rlc_am_sn_size::size18bits,
                                    .t_reassembly      = 20,
                                    .t_status_prohibit = 10,
-                                   .max_sn_per_status = std::nullopt};
+                                   .max_sn_per_status = rlc_rx_am_max_sn_per_status_sn18};
 
   rlc_rx_tm_config rx_tm_cfg = {};
 

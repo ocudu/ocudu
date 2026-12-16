@@ -22,12 +22,12 @@ using namespace ocudu;
 rlc_rx_am_config cfg_12bit = {/*sn_field_length=*/rlc_am_sn_size::size12bits,
                               /*t_reassembly=*/35,
                               /*t_status_prohibit=*/8,
-                              /*max_sn_per_status=*/{}};
+                              /*max_sn_per_status=*/rlc_rx_am_max_sn_per_status_sn12};
 
 rlc_rx_am_config cfg_18bit = {/*sn_field_length=*/rlc_am_sn_size::size18bits,
                               /*t_reassembly=*/35,
                               /*t_status_prohibit=*/8,
-                              /*max_sn_per_status=*/{}};
+                              /*max_sn_per_status=*/rlc_rx_am_max_sn_per_status_sn18};
 
 rlc_rx_am_config cfg_12bit_status_limit = {/*sn_field_length=*/rlc_am_sn_size::size12bits,
                                            /*t_reassembly=*/35,
@@ -1752,12 +1752,7 @@ TEST_P(rlc_rx_am_test_with_limit, status_report_large_window)
   uint32_t sdu_size     = 10;
   uint32_t segment_size = 7;
 
-  uint32_t sn_max;
-  if (config.max_sn_per_status.has_value()) {
-    sn_max = config.max_sn_per_status.value();
-  } else {
-    sn_max = window_size(to_number(config.sn_field_length));
-  }
+  uint32_t sn_max = config.max_sn_per_status;
 
   {
     // Create SDU and PDUs with SDU segments

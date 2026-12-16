@@ -37,7 +37,7 @@ inline rlc_config make_default_srb_rlc_config()
   cfg.am.rx.sn_field_length         = rlc_am_sn_size::size12bits;
   cfg.am.rx.t_reassembly            = 35;
   cfg.am.rx.t_status_prohibit       = 0;
-  cfg.am.rx.max_sn_per_status       = {};
+  cfg.am.rx.max_sn_per_status       = rlc_rx_am_max_sn_per_status_sn12;
   cfg.am.rx.max_nof_stored_segments = rlc_rx_max_nof_stored_segments;
   cfg.metrics_period                = std::chrono::milliseconds(0); // disable metrics reporting for SRBs
   return cfg;

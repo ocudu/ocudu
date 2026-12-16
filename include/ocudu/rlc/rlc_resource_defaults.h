@@ -31,4 +31,11 @@ constexpr unsigned rlc_pdu_recycler_size = 524288;
 /// Default maximum number of SDU segments buffered per RX entity, summed over all incomplete SDUs.
 constexpr unsigned rlc_rx_max_nof_stored_segments = 1024;
 
+/// Default maximum number of visited SNs in the RX window when building a status report for 12-bit AM bearers.
+/// The peer controls the distance between RX_Next and RX_Highest_Status; bounding the walk prevents a single UE from
+/// stalling the DU's UE executor strand.
+constexpr unsigned rlc_rx_am_max_sn_per_status_sn12 = 2048;
+/// Default maximum number of visited SNs in the RX window when building a status report for 18-bit AM bearers.
+constexpr unsigned rlc_rx_am_max_sn_per_status_sn18 = 8192;
+
 } // namespace ocudu
