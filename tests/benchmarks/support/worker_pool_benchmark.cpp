@@ -199,9 +199,9 @@ benchmark_result run_throughput_benchmark(benchmark_environment& env, const benc
 
 void run_benchmarks(const bench_params& params)
 {
-  std::vector<unsigned> nof_workers_list;
-  for (unsigned nof_workers : {1U, 2U, 4U, params.max_workers}) {
-    if (nof_workers <= params.max_workers and (nof_workers_list.empty() or nof_workers > nof_workers_list.back())) {
+  std::vector<unsigned> nof_workers_list{1};
+  for (unsigned nof_workers : {2U, 4U, params.max_workers}) {
+    if (nof_workers > nof_workers_list.back() and nof_workers <= params.max_workers) {
       nof_workers_list.push_back(nof_workers);
     }
   }
