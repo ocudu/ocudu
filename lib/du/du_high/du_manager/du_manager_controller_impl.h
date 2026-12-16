@@ -49,7 +49,7 @@ private:
   /// Whether a start was accepted and not yet followed by a stop. Only accessed from the DU manager execution context.
   bool started = false;
   /// Wait between attempts to schedule the DU stop on a full main loop.
-  static constexpr std::chrono::milliseconds stop_retry_period{10};
+  static constexpr std::chrono::milliseconds stop_retry_period{100};
   /// Timer for the wait between DU stop scheduling attempts.
   unique_timer stop_retry_timer;
 };
