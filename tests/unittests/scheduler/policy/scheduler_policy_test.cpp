@@ -924,9 +924,8 @@ TEST_P(scheduler_policy_alloc_bounds_test, scheduler_does_not_cancel_puschs_that
   notify_ul_bsr(u1.ue_index, lcg_id, 2000000);
   notify_ul_bsr(u2.ue_index, lcg_id, 2000000);
 
-  while (this->res_grid[0].result_reader().ul().puschs().empty()) {
-    run_slot();
-  }
+  ASSERT_TRUE(run_until([this]() { return not this->res_grid[0].result_reader().ul().puschs().empty(); }))
+      << "No PUSCH was scheduled";
 
   // Only one UE fits in the configured boundaries, and no grant was left cancelled.
   ASSERT_EQ(this->res_grid[0].result_reader().ul().puschs().size(), 1);

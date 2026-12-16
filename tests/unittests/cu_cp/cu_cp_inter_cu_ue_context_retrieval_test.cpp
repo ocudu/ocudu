@@ -1098,6 +1098,8 @@ TEST_F(cu_cp_inter_cu_ue_context_retrieval_nea2_test, when_ue_reestablishes_with
   get_amf().push_tx_pdu(generate_path_switch_request_ack(uint_to_amf_ue_id(peer_reported_amf_ue_id),
                                                          uint_to_ran_ue_id(path_switch.ran_ue_ngap_id)));
   ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu)) << "No UE Context Release was sent to the peer";
+  ASSERT_TRUE(test_helpers::is_pdu_type(xnap_pdu, asn1::xnap::xnap_elem_procs_o::init_msg_c::types::ue_context_release))
+      << "Expected a UE Context Release towards the peer";
 }
 
 TEST_F(cu_cp_inter_cu_ue_context_retrieval_nea2_test, when_ue_resumes_with_nea2_then_srb1_is_ciphered)
@@ -1113,4 +1115,15 @@ TEST_F(cu_cp_inter_cu_ue_context_retrieval_nea2_test, when_ue_resumes_with_nea2_
   const bool         ue_can_read_it = readable_by_ue(rrc_resume, 0, "rrcResume");
   EXPECT_FALSE(sent_in_clear);
   EXPECT_TRUE(ue_can_read_it);
+
+  // The UE ciphers its RRCResumeComplete too, so the Path Switch Request shows the CU-CP deciphering SRB1 in the UL.
+  ue_sends_ciphered_ul_dcch(test_helpers::pack_ul_dcch_msg(test_helpers::create_rrc_resume_complete()), 0);
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "No Path Switch Request was sent";
+  ASSERT_TRUE(test_helpers::is_valid_path_switch_request(ngap_pdu)) << "Invalid Path Switch Request";
+  const auto& path_switch = *ngap_pdu.pdu.init_msg().value.path_switch_request();
+  get_amf().push_tx_pdu(generate_path_switch_request_ack(uint_to_amf_ue_id(peer_reported_amf_ue_id),
+                                                         uint_to_ran_ue_id(path_switch.ran_ue_ngap_id)));
+  ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu)) << "No UE Context Release was sent to the peer";
+  ASSERT_TRUE(test_helpers::is_pdu_type(xnap_pdu, asn1::xnap::xnap_elem_procs_o::init_msg_c::types::ue_context_release))
+      << "Expected a UE Context Release towards the peer";
 }
