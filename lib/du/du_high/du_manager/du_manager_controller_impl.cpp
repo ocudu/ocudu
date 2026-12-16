@@ -89,8 +89,10 @@ async_task<void> du_manager_controller_impl::stop(task_executor& continuation_ex
     // that procedure returned.
     // The main loop queue is bounded, so the stop is retried until there is room for it.
     CORO_AWAIT_VALUE(stop_scheduled, when_coroutine_completed_on_task_sched(main_task_sched, launch_du_stop()));
-    while (not stop_scheduled.has_value()) {
+    if (not stop_scheduled.has_value()) {
       proc_ctxt.logger.warning("Unable to schedule DU stop. Cause: DU manager task queue is full. Retrying...");
+    }
+    while (not stop_scheduled.has_value()) {
       CORO_AWAIT(async_wait_for(stop_retry_timer, stop_retry_period));
       CORO_AWAIT_VALUE(stop_scheduled, when_coroutine_completed_on_task_sched(main_task_sched, launch_du_stop()));
     }
