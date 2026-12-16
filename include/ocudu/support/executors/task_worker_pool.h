@@ -165,7 +165,7 @@ public:
   size_t capacity(enqueue_priority prio) const { return queue.queue_capacity(prio); }
 
   /// \brief Wait for all the currently enqueued tasks to complete. If more tasks get enqueued after this function call
-  /// those tasks are not accounted for in the waiting.
+  /// those tasks are not accounted for in the waiting. Must not be called concurrently with stop().
   void wait_pending_tasks();
 };
 
@@ -210,7 +210,7 @@ public:
   size_t capacity() const { return this->queue.capacity(); }
 
   /// \brief Wait for all the currently enqueued tasks to complete. If more tasks get enqueued after this function call
-  /// those tasks are not accounted for in the waiting.
+  /// those tasks are not accounted for in the waiting. Must not be called concurrently with stop().
   void wait_pending_tasks();
 };
 

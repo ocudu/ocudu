@@ -221,9 +221,8 @@ void task_worker_pool<QueuePolicy>::wait_pending_tasks()
                 cvar_caller_return.notify_one();
               }
             })) {
-      // Queue was deactivated.
-      std::unique_lock<std::mutex> lock(mutex);
-      count_workers_not_sync--;
+      // A stopped queue leaves the queued sync tasks unrun, so the workers and the caller would block forever.
+      report_fatal_error("wait_pending_tasks() called concurrently with stop() in pool \"{}\"", pool_name);
     }
   }
 
