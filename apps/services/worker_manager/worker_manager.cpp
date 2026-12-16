@@ -4,7 +4,6 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "worker_manager.h"
-#include "worker_manager_appconfig.h"
 #include "ocudu/adt/byte_buffer.h"
 #include "ocudu/adt/mpmc_queue.h"
 #include "ocudu/ocudulog/ocudulog.h"
@@ -299,14 +298,21 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
 
   const os_sched_affinity_bitmask& main_pool_mask = worker_cfg.main_pool_affinity_cfg.mask;
 
+  // A non-real-time DU blocks main pool tasks on other main pool tasks through its synchronous cell executors, which
+  // deadlocks a single worker.
+  bool     is_non_rt_du    = worker_cfg.du_hi_cfg.has_value() and not worker_cfg.du_hi_cfg->is_rt_mode_enabled;
+  unsigned min_nof_workers = is_non_rt_du ? 2U : 1U;
+
   // Respect the configured number of main pool threads, if it was explicitly requested.
   if (worker_cfg.nof_main_pool_threads.has_value()) {
     unsigned nof_requested_workers = *worker_cfg.nof_main_pool_threads;
 
-    ocudu_assert(nof_requested_workers >= main_thread_pool_appconfig::min_nof_threads,
-                 "The number of requested main pool threads (i.e., {}) is below the minimum (i.e., {}).",
-                 nof_requested_workers,
-                 main_thread_pool_appconfig::min_nof_threads);
+    if (nof_requested_workers < min_nof_workers) {
+      report_error("The number of main pool threads (i.e., {}) must be at least {} when the DU runs in non-real-time "
+                   "mode",
+                   nof_requested_workers,
+                   min_nof_workers);
+    }
     // No manual thread pool configuration that over-provisions workers should reach the worker manager.
     ocudu_assert(
         nof_requested_workers <= nof_available_cpus,
@@ -353,7 +359,6 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
 
   // If the main thread pool affinity mask is set, the user chose the CPUs of the main pool, so only cap the number of
   // workers to the number of CPUs in the mask. Otherwise, reserve the spare CPUs for other tasks.
-  constexpr unsigned min_nof_workers = main_thread_pool_appconfig::min_nof_threads;
   unsigned nof_cap_cpus = main_pool_mask.any() ? static_cast<unsigned>(main_pool_mask.count()) : nof_unreserved_cpus;
   if (nof_workers <= nof_cap_cpus) {
     return nof_workers;
@@ -384,7 +389,8 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
     return nof_cap_cpus;
   }
 
-  // Too few CPUs for the minimum number of workers, which is kept at the cost of oversubscribing the CPUs.
+  // Too few CPUs for the minimum number of workers of a non-real-time DU, which is kept at the cost of oversubscribing
+  // the CPUs.
   std::string oversubscription_message;
   if (main_pool_mask.any()) {
     oversubscription_message =
@@ -415,15 +421,8 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
                     min_nof_workers,
                     nof_available_cpus);
   }
-  // Oversubscription only degrades a real-time deployment.
-  bool is_rt_mode = worker_cfg.du_hi_cfg.has_value() and worker_cfg.du_hi_cfg->is_rt_mode_enabled;
-  if (is_rt_mode) {
-    ocudulog::fetch_basic_logger("CONFIG").warning("{}", oversubscription_message);
-    fmt::print("Warning: {}\n", oversubscription_message);
-  } else {
-    ocudulog::fetch_basic_logger("CONFIG").info("{}", oversubscription_message);
-    fmt::print("{}\n", oversubscription_message);
-  }
+  ocudulog::fetch_basic_logger("CONFIG").info("{}", oversubscription_message);
+  fmt::print("{}\n", oversubscription_message);
   return min_nof_workers;
 }
 
