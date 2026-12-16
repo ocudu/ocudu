@@ -15,7 +15,6 @@
     DOCKER_UHD_VERSION: "4.6.0.0"
     DOCKER_DPDK_VERSION: "25.11.2"
     DOCKER_ROHC_VERSION: "2.3.1"
-    PKG_VERSIONS: ""
     EXTRA_CMAKE_ARGS: "-DCMAKE_BUILD_TYPE=Release"
     REGISTRY_URI: ${CI_REGISTRY}/${CI_PROJECT_PATH}/images
     MODE: publish
@@ -118,10 +117,6 @@
       ENABLE_UHD=${ENABLE_UHD};\
       ENABLE_DPDK=${ENABLE_DPDK};\
       EXTRA_CMAKE_ARGS=${EXTRA_CMAKE_ARGS}"
-    - |
-      if [ -n "${PKG_VERSIONS}" ]; then
-        BUILD_ARGS="${BUILD_ARGS};PKG_VERSIONS=${PKG_VERSIONS}"
-      fi
     - |
       IMAGE_REF="${REGISTRY_URI}/${NAME}:${VERSION}"
       echo "Publishing image ${IMAGE_REF}"
