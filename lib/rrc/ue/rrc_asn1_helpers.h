@@ -15,6 +15,10 @@
 
 namespace ocudu::ocucp {
 
+/// Maximum size in bytes of a 48 bit Msg3, which carries an UL-CCCH message, as per TS 38.331, Section 6.2.1. A larger
+/// Msg3 carries an UL-CCCH1 message.
+constexpr size_t ul_ccch_msg_max_size_bytes = 6;
+
 // Helper to create PDU from RRC message.
 template <class T>
 byte_buffer pack_into_pdu(const T& msg, const char* context_name)

@@ -254,7 +254,7 @@ std::optional<ul_ccch_msg_info_t> rrc_du_impl::parse_ul_ccch_msg(byte_buffer rrc
     return std::nullopt;
   }
   // Unpack RRC container.
-  if (rrc_container.length() <= 6) {
+  if (rrc_container.length() <= ul_ccch_msg_max_size_bytes) {
     logger.debug("Unpacking 48 bit msg3");
 
     // 48 bits RRC Resume Request containing Short-I-RNTI.

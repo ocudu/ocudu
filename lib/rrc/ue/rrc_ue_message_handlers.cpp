@@ -34,7 +34,7 @@ void rrc_ue_impl::handle_ul_ccch_pdu(byte_buffer pdu, rnti_t c_rnti)
   // A 64 bit Msg3 is an UL-CCCH1 message, see TS 38.331 section 6.2.1. It has to be decoded with the same grammar
   // that rrc_du_impl::get_rrc_resume_context() used to select this UE context: read as UL-CCCH, an
   // RRCResumeRequest1 passes as an RRCSetupRequest and its ResumeMAC-I would never be verified.
-  if (pdu.length() > 6) {
+  if (pdu.length() > ul_ccch_msg_max_size_bytes) {
     handle_ul_ccch1_pdu(std::move(pdu), c_rnti);
     return;
   }
