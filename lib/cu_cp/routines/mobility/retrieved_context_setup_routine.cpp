@@ -160,6 +160,14 @@ bool retrieved_context_setup_routine::fill_ue_context_modification_request()
   // the DU is asked for a full configuration (TS 38.401 section 8.4.1.1).
   ue_context_mod_request.full_cfg = true;
 
+  {
+    byte_buffer packed_meas_cfg = ue.get_rrc_ue()->get_packed_meas_config();
+    if (!packed_meas_cfg.empty()) {
+      ue_context_mod_request.cu_to_du_rrc_info.emplace().meas_cfg = std::move(packed_meas_cfg);
+      ue_context_mod_request.serving_cell_mo                      = ue.get_rrc_ue()->get_serving_cell_mo();
+    }
+  }
+
   // SRB1 was re-established when the RRCReestablishment was sent, so SRB2 is added here.
   f1ap_srb_to_setup srb2;
   srb2.srb_id = srb_id_t::srb2;
@@ -184,7 +192,7 @@ bool retrieved_context_setup_routine::fill_rrc_reconfiguration_args()
                               {} /* No DRB to be removed */,
                               ue_context_mod_response.du_to_cu_rrc_info,
                               {} /* No NAS PDUs required */,
-                              ue.get_rrc_ue()->generate_meas_config(),
+                              ue.get_rrc_ue()->get_meas_config(),
                               false /* Set the SRBs up anew */,
                               false /* Set the DRBs up anew */,
                               // The keys were taken over as the peer derived them, so the UE must not derive again.

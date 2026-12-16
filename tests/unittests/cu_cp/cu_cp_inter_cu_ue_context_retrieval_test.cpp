@@ -375,6 +375,66 @@ TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_du_is_lost_while_retrieved
   ASSERT_TRUE(this->tick_until(std::chrono::milliseconds{100}, [this]() { return nof_ues() == 0; }));
 }
 
+TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_context_is_retrieved_then_ue_is_given_a_serving_cell_mo)
+{
+  ASSERT_TRUE(retrieve_ue_context());
+  ASSERT_TRUE(ue_sends_rrc_reest_complete());
+
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu)) << "No Bearer Context Setup Request was sent";
+  cu_cp_e1ap_id =
+      int_to_gnb_cu_cp_ue_e1ap_id(e1ap_pdu.pdu.init_msg().value.bearer_context_setup_request()->gnb_cu_cp_ue_e1ap_id);
+  get_cu_up(cu_up_idx).push_tx_pdu(ocucp::generate_bearer_context_setup_response(cu_cp_e1ap_id, cu_up_e1ap_id));
+
+  // The full configuration releases the measurement configuration of the UE, so the DU is given the new one and its
+  // serving measurement object.
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "No UE Context Modification Request was sent";
+  ASSERT_EQ(f1ap_pdu.pdu.init_msg().value.type().value,
+            asn1::f1ap::f1ap_elem_procs_o::init_msg_c::types_opts::ue_context_mod_request);
+  const auto& ue_ctxt_mod = *f1ap_pdu.pdu.init_msg().value.ue_context_mod_request();
+  ASSERT_TRUE(ue_ctxt_mod.full_cfg_present);
+  ASSERT_TRUE(ue_ctxt_mod.cu_to_du_rrc_info_present) << "The DU was not given the measurement configuration";
+  ASSERT_NE(ue_ctxt_mod.cu_to_du_rrc_info.meas_cfg.size(), 0) << "The DU was not given the measurement configuration";
+  ASSERT_TRUE(ue_ctxt_mod.serving_cell_mo_present)
+      << "Without a servingCellMO the UE does not act on its measurement configuration";
+  const uint16_t serving_cell_mo = ue_ctxt_mod.serving_cell_mo;
+
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_modification_response(du_ue_id, cu_ue_id, crnti));
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu)) << "No Bearer Context Modification Request was sent";
+  get_cu_up(cu_up_idx).push_tx_pdu(ocucp::generate_bearer_context_modification_response(cu_cp_e1ap_id, cu_up_e1ap_id));
+
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu)) << "No RRC Reconfiguration was sent";
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer(f1ap_pdu));
+  const byte_buffer packed_dl_dcch = test_helpers::extract_dl_dcch_msg(test_helpers::get_rrc_container(f1ap_pdu));
+  asn1::cbit_ref    bref{packed_dl_dcch};
+  asn1::rrc_nr::dl_dcch_msg_s dl_dcch_msg;
+  ASSERT_EQ(asn1::unpack(dl_dcch_msg, bref), asn1::OCUDUASN_SUCCESS);
+
+  // The UE gets the measurement configuration the DU was given, and the serving measurement object is part of it.
+  const auto& recfg_ies = dl_dcch_msg.msg.c1().rrc_recfg().crit_exts.rrc_recfg();
+  ASSERT_TRUE(recfg_ies.meas_cfg_present) << "The UE was left without a measurement configuration";
+  const auto& meas_cfg = recfg_ies.meas_cfg;
+  ASSERT_NE(meas_cfg.meas_id_to_add_mod_list.size(), 0);
+  ASSERT_TRUE(std::any_of(meas_cfg.meas_obj_to_add_mod_list.begin(),
+                          meas_cfg.meas_obj_to_add_mod_list.end(),
+                          [serving_cell_mo](const auto& meas_obj) { return meas_obj.meas_obj_id == serving_cell_mo; }))
+      << "The servingCellMO is not a measurement object of the UE";
+
+  // The UE released its measurement configuration, so there is nothing to remove.
+  ASSERT_EQ(meas_cfg.meas_obj_to_rem_list.size(), 0);
+  ASSERT_EQ(meas_cfg.report_cfg_to_rem_list.size(), 0);
+  ASSERT_EQ(meas_cfg.meas_id_to_rem_list.size(), 0);
+
+  ASSERT_TRUE(ue_sends_rrc_reconfiguration_complete());
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu)) << "No Path Switch Request was sent";
+  ASSERT_TRUE(test_helpers::is_valid_path_switch_request(ngap_pdu));
+  const auto& path_switch = *ngap_pdu.pdu.init_msg().value.path_switch_request();
+  get_amf().push_tx_pdu(generate_path_switch_request_ack(uint_to_amf_ue_id(peer_reported_amf_ue_id),
+                                                         uint_to_ran_ue_id(path_switch.ran_ue_ngap_id)));
+  ASSERT_TRUE(this->wait_for_xnap_tx_pdu(xnc_peer_idx, xnap_pdu)) << "No UE Context Release was sent to the peer";
+  ASSERT_TRUE(
+      test_helpers::is_pdu_type(xnap_pdu, asn1::xnap::xnap_elem_procs_o::init_msg_c::types::ue_context_release));
+}
+
 TEST_F(cu_cp_inter_cu_ue_context_retrieval_test, when_path_is_switched_then_ul_nas_is_sent_to_the_amf)
 {
   ASSERT_TRUE(retrieve_ue_context());
