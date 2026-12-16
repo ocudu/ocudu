@@ -225,13 +225,13 @@ void rlc_rx_um_entity::handle_pdu(byte_buffer_slice buf)
      *   - stop and reset t-Reassembly.
      */
     bool stop_reassembly_timer = false;
-    if (st.rx_timer_trigger <= st.rx_next_reassembly) {
+    if (rx_mod_base(st.rx_timer_trigger) <= rx_mod_base(st.rx_next_reassembly)) {
       stop_reassembly_timer = true;
     }
     if (not sn_in_reassembly_window(st.rx_timer_trigger) && st.rx_timer_trigger != st.rx_next_highest) {
       stop_reassembly_timer = true;
     }
-    if (st.rx_next_highest == st.rx_next_reassembly + 1) {
+    if (st.rx_next_highest == (st.rx_next_reassembly + 1) % mod) {
       if (not rx_window.has_sn(st.rx_next_reassembly) || not rx_window[st.rx_next_reassembly].has_gap) {
         stop_reassembly_timer = true;
       }
