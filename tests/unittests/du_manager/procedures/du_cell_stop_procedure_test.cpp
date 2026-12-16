@@ -8,6 +8,7 @@
 #include "ocudu/du/du_cell_config_helpers.h"
 #include "ocudu/du/du_high/du_manager/du_manager_factory.h"
 #include "ocudu/support/async/eager_async_task.h"
+#include "ocudu/support/async/manual_event.h"
 #include "ocudu/support/enum_utils.h"
 #include <gtest/gtest.h>
 
@@ -70,6 +71,9 @@ public:
 };
 
 class du_cell_lock_test : public du_cell_lock_tester, public ::testing::Test
+{};
+
+class du_manager_stop_test : public du_cell_lock_tester, public ::testing::Test
 {};
 
 } // namespace
@@ -382,4 +386,28 @@ TEST_F(du_cell_lock_test, when_cu_activates_a_cell_that_is_already_active_then_t
   ASSERT_TRUE(act_launcher.result.value().cells_failed_to_activate.empty())
       << "an active cell must not fail to activate";
   ASSERT_EQ(dependencies.mac.mac_cell.start_count, nof_starts) << "the active cell must not be restarted";
+}
+
+TEST_F(du_manager_stop_test, when_main_loop_is_full_then_stop_waits_for_room_and_stops_the_cells)
+{
+  // Fill the DU manager main loop: one running task and a full queue behind it, all blocked on the same event.
+  manual_event_flag blocker;
+  for (unsigned i = 0; i != 200; ++i) {
+    du_mng->get_f1ap_event_handler().schedule_async_task(launch_async([&blocker](coro_context<async_task<void>>& ctx) {
+      CORO_BEGIN(ctx);
+      CORO_AWAIT(blocker);
+      CORO_RETURN();
+    }));
+  }
+  const unsigned stop_count_before = dependencies.mac.mac_cell.stop_count;
+
+  async_task<void>         stop_task = du_mng->get_controller().stop(dependencies.worker);
+  lazy_task_launcher<void> launcher(stop_task);
+  pump(100);
+  ASSERT_FALSE(launcher.ready()) << "The stop completed without running the DU stop procedure";
+
+  blocker.set();
+  pump_until(1000, [&]() { return launcher.ready(); });
+  ASSERT_TRUE(launcher.ready()) << "The stop did not complete once the main loop had room";
+  ASSERT_GT(dependencies.mac.mac_cell.stop_count, stop_count_before) << "The DU stop procedure did not stop the cells";
 }
