@@ -589,8 +589,8 @@ void rlc_rx_am_entity::handle_changed_status_report()
     // Defer the update so that the RX window is visited only once for all PDUs that are handled in the same batch
     pending_status_report_update = true;
     if (not ue_executor.defer([this]() { update_status_report(); })) {
-      logger.log_warning("Failed to enqueue update of status report");
-      pending_status_report_update = false;
+      logger.log_warning("Failed to enqueue update of status report. Updating the status report synchronously.");
+      update_status_report();
     }
   } else {
     logger.log_debug("Avoiding redundant update of status report");
