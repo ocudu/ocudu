@@ -848,11 +848,15 @@ void pdu_session_manager_impl::disconnect_pdu_session(pdu_session_id_t pdu_sessi
 
   // Disconnect all UL tunnels for this PDU session.
   auto& pdu_session = pdu_sessions.at(pdu_session_id);
+  bool  was_stopped = pdu_session->stopped;
   pdu_session->stop();
-  for (const auto& drb : pdu_session->drbs) {
-    if (!f1u_teid_allocator.release_teid(drb.second->f1u_ul_teid)) {
-      logger.log_error(
-          "{} could not remove ul_teid at session termination. ul_teid={}", pdu_session_id, drb.second->f1u_ul_teid);
+  // Only release TEIDs on first disconnect; stop() is idempotent but TEID release is not.
+  if (!was_stopped) {
+    for (const auto& drb : pdu_session->drbs) {
+      if (!f1u_teid_allocator.release_teid(drb.second->f1u_ul_teid)) {
+        logger.log_error(
+            "{} could not remove ul_teid at session termination. ul_teid={}", pdu_session_id, drb.second->f1u_ul_teid);
+      }
     }
   }
   logger.log_info("Disconnecting PDU session with {}", pdu_session_id);
