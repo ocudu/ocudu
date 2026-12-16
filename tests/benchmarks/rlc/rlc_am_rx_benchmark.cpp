@@ -287,8 +287,9 @@ static void benchmark_rx_pdu(const bench_params& params, rx_order order, timer_m
   }
   ue_worker.run_pending_tasks();
 
-  auto measure = [&rlc_rx, &i, &pdus]() mutable {
+  auto measure = [&rlc_rx, &ue_worker, &i, &pdus]() mutable {
     rlc_rx->handle_pdu(std::move(pdus[i]));
+    ue_worker.run_pending_tasks(); // Update of status report is deferred.
     i++;
   };
   bm->new_measure("RX RLC AM PDU", 1500 * 8, measure);

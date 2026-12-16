@@ -287,6 +287,7 @@ protected:
       // write PDU into lower end
       byte_buffer_slice pdu = byte_buffer_slice::create(std::move(pdu_buf)).value();
       rlc->handle_pdu(std::move(pdu));
+      ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
       if (not reverse_sdus) {
         // According to 5.2.3.2.3, when transmitting in order:
@@ -372,6 +373,7 @@ protected:
         byte_buffer_slice pdu = byte_buffer_slice::create(std::move(pdu_buf)).value();
         rlc->handle_pdu(std::move(pdu));
       }
+      ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
       if (not reverse_sdus) {
         // According to 5.2.3.2.3, when transmitting in order:
@@ -743,6 +745,7 @@ TEST_P(rlc_rx_am_test, rx_polling_bit_sn_inside_rx_window)
   // Push into RLC
   byte_buffer_slice pdu = byte_buffer_slice::create(std::move(pdu_list.front())).value();
   rlc->handle_pdu(std::move(pdu));
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   // Check if polling bit of PDU was properly considered
   EXPECT_TRUE(rlc->status_report_required());
@@ -766,6 +769,7 @@ TEST_P(rlc_rx_am_test, status_report_never_older_than_previous_read)
     byte_buffer                     sdu;
     ASSERT_NO_FATAL_FAILURE(create_pdus(pdu_list, sdu, sn, sdu_size, sdu_size, sn, true));
     rlc->handle_pdu(byte_buffer_slice::create(std::move(pdu_list.front())).value());
+    ue_worker.run_pending_tasks(); // Update of status report is deferred.
   };
 
   ASSERT_NO_FATAL_FAILURE(rx_polled_pdu(0));
@@ -866,6 +870,7 @@ TEST_P(rlc_rx_am_test_concurrent_tx, status_report_not_required_after_reset)
   byte_buffer                     sdu;
   ASSERT_NO_FATAL_FAILURE(create_pdus(pdu_list, sdu, 0, sdu_size, sdu_size, 0, /*poll=*/true));
   rlc->handle_pdu(byte_buffer_slice::create(std::move(pdu_list.front())).value());
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   ASSERT_TRUE(rlc->status_report_required());
 
@@ -898,6 +903,7 @@ TEST_P(rlc_rx_am_test, rx_polling_bit_sn_outside_rx_window)
   // Push into RLC
   byte_buffer_slice pdu = byte_buffer_slice::create(std::move(pdu_list.front())).value();
   rlc->handle_pdu(std::move(pdu));
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   // Check if polling bit was considered, despite out-of-window SN
   EXPECT_TRUE(rlc->status_report_required());
@@ -925,6 +931,7 @@ TEST_P(rlc_rx_am_test, rx_sdu_duplicate_with_one_polling_bit)
   // Push into RLC
   byte_buffer_slice pdu = byte_buffer_slice::create(pdu_list.front()).value();
   rlc->handle_pdu(std::move(pdu));
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   // Check if polling bit has not changed
   EXPECT_FALSE(rlc->status_report_required());
@@ -942,6 +949,7 @@ TEST_P(rlc_rx_am_test, rx_sdu_duplicate_with_one_polling_bit)
   // Push into RLC
   pdu = byte_buffer_slice::create(pdu_list.front()).value();
   rlc->handle_pdu(std::move(pdu));
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   // Check if polling bit was considered, despite duplicate SN
   EXPECT_TRUE(rlc->status_report_required());
@@ -972,6 +980,7 @@ TEST_P(rlc_rx_am_test, rx_sdu_duplicate_two_polling_bits)
   // Push into RLC
   byte_buffer_slice pdu = byte_buffer_slice::create(pdu_list.front()).value();
   rlc->handle_pdu(std::move(pdu));
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   // Check if polling bit has not changed
   EXPECT_TRUE(rlc->status_report_required());
@@ -992,6 +1001,7 @@ TEST_P(rlc_rx_am_test, rx_sdu_duplicate_two_polling_bits)
   // Push into RLC
   pdu = byte_buffer_slice::create(pdu_list.front()).value();
   rlc->handle_pdu(std::move(pdu));
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   // Check if polling bit was considered, despite duplicate SN
   EXPECT_TRUE(rlc->status_report_required());
@@ -1002,6 +1012,44 @@ TEST_P(rlc_rx_am_test, rx_sdu_duplicate_two_polling_bits)
 
   // Check if duplicate SDU was properly ignored
   ASSERT_EQ(tester->sdu_queue.size(), 0);
+}
+
+/// Verify that the status report is updated only once for a batch of PDUs (e.g. all PDUs of the same transport block),
+/// regardless of the number of PDUs with polling bit.
+TEST_P(rlc_rx_am_test, rx_batch_of_polling_bits_updates_status_report_once)
+{
+  EXPECT_FALSE(rlc->status_report_required());
+
+  uint32_t sn_state = 0;
+  uint32_t sdu_size = 4;
+  uint32_t n_pdus   = 10;
+
+  // Create SDU and PDU with full SDU
+  std::list<std::vector<uint8_t>> pdu_list = {};
+  byte_buffer                     sdu;
+  ASSERT_NO_FATAL_FAILURE(create_pdus(pdu_list, sdu, sn_state, sdu_size, sdu_size, sn_state, true));
+
+  // Push PDU and its duplicates into RLC
+  for (uint32_t i = 0; i < n_pdus; i++) {
+    byte_buffer_slice pdu = byte_buffer_slice::create(pdu_list.front()).value();
+    rlc->handle_pdu(std::move(pdu));
+  }
+
+  // The update of the status report is still pending
+  EXPECT_FALSE(rlc->status_report_required());
+  EXPECT_EQ(tester->status_trigger_counter, 0);
+
+  // Only one update is queued for execution
+  EXPECT_TRUE(ue_worker.try_run_next());
+  EXPECT_FALSE(ue_worker.has_pending_tasks());
+
+  // Check if polling bits were considered
+  EXPECT_TRUE(rlc->status_report_required());
+  EXPECT_EQ(rlc->get_status_pdu().ack_sn, 1);
+  EXPECT_EQ(tester->status_trigger_counter, 1);
+
+  // Check if duplicate SDUs were properly ignored
+  ASSERT_EQ(tester->sdu_queue.size(), 1);
 }
 
 /// Verify handling of PDUs with SDU segment duplicates:
@@ -1624,6 +1672,7 @@ TEST_P(rlc_rx_am_test, status_report)
   // Push into RLC
   byte_buffer_slice pdu = byte_buffer_slice::create(std::move(pdu_list.front())).value();
   rlc->handle_pdu(std::move(pdu));
+  ue_worker.run_pending_tasks(); // Update of status report is deferred.
 
   EXPECT_FALSE(rlc->status_report_required()); // status prohibit timer is not yet expired, regardless we read status
   EXPECT_EQ(tester->status_trigger_counter, 1);

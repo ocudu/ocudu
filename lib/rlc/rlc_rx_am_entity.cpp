@@ -112,8 +112,7 @@ void rlc_rx_am_entity::handle_data_pdu(byte_buffer_slice buf)
       status_request_id++;
     }
     if (stored || status_requested) {
-      refresh_status_report();
-      notify_status_report_changed();
+      handle_changed_status_report();
     }
   });
 
@@ -586,6 +585,31 @@ expected<byte_buffer_chain> rlc_rx_am_entity::reassemble_sdu(rlc_rx_am_sdu_info&
   }
 
   return sdu;
+}
+
+void rlc_rx_am_entity::handle_changed_status_report()
+{
+  if (not pending_status_report_update) {
+    logger.log_debug("Triggering update of status report");
+    // Defer the update so that the RX window is visited only once for all PDUs that are handled in the same batch
+    pending_status_report_update = true;
+    if (not ue_executor.defer([this]() { update_status_report(); })) {
+      logger.log_warning("Failed to enqueue update of status report");
+      pending_status_report_update = false;
+    }
+  } else {
+    logger.log_debug("Avoiding redundant update of status report");
+  }
+}
+
+void rlc_rx_am_entity::update_status_report()
+{
+  pending_status_report_update = false;
+  if (stopped) {
+    return;
+  }
+  refresh_status_report();
+  notify_status_report_changed();
 }
 
 void rlc_rx_am_entity::refresh_status_report()

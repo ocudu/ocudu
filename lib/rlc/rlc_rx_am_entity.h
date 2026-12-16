@@ -112,6 +112,9 @@ private:
   /// get_status_pdu().
   std::atomic<uint32_t> status_report_id{0};
 
+  /// Indicates that \c update_status_report is already queued for execution. Access from ue_executor.
+  bool pending_status_report_update = false;
+
   std::atomic<bool> status_prohibit_timer_is_running{false};
 
   /// \brief t-StatusProhibit
@@ -289,6 +292,16 @@ private:
   /// \param sn Sequence number (for logging).
   /// \return The reassembled SDU in case of success, default_error_t{} otherwise.
   expected<byte_buffer_chain> reassemble_sdu(rlc_rx_am_sdu_info& sdu_info, uint32_t sn);
+
+  /// Called whenever a received PDU has changed the rx_window or has requested a status report so that the cached
+  /// status_report is outdated. This function defers the actual update \c update_status_report to ue_executor. The
+  /// request is discarded if another update is already queued for execution. In this way the status_report is rebuilt
+  /// once per batch of received PDUs (e.g. all PDUs of a transport block) rather than once per PDU.
+  void handle_changed_status_report();
+
+  /// Immediately rebuilds the cached status_report and informs the Tx entity. This function must be called from
+  /// ue_executor.
+  void update_status_report();
 
   /// Rebuilds the cached status_report according to missing SDUs and SDU segments in rx_window
   /// and resets the rx_window_changed flag
