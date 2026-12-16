@@ -25,6 +25,7 @@ namespace {
 
 /// Mocking class of the surrounding layers invoked by the RLC AM Rx entity.
 class rlc_rx_am_test_frame : public rlc_rx_upper_layer_data_notifier,
+                             public rlc_rx_upper_layer_control_notifier,
                              public rlc_tx_am_status_handler,
                              public rlc_tx_am_status_notifier,
                              public rlc_metrics_notifier
@@ -44,6 +45,9 @@ public:
 
   // rlc_rx_upper_layer_data_notifier interface
   void on_new_sdu(byte_buffer_chain sdu) override {}
+
+  // rlc_rx_upper_layer_control_notifier interface
+  void on_protocol_failure(rb_id_t rb_id) override {}
 
   // rlc_tx_am_status_handler interface
   void on_status_pdu(rlc_am_status_pdu status_) override {}
@@ -355,6 +359,7 @@ void rlc_instances(const bench_params& params)
                                                          drb_id_t::drb1,
                                                          rx_am_12_cfg,
                                                          *rx_am_12_tester,
+                                                         *rx_am_12_tester,
                                                          *rx_am_12_tester->metrics_collector,
                                                          pcap,
                                                          ue_worker,
@@ -373,6 +378,7 @@ void rlc_instances(const bench_params& params)
                                                          du_ue_index_t::MIN_DU_UE_INDEX,
                                                          drb_id_t::drb1,
                                                          rx_am_18_cfg,
+                                                         *rx_am_18_tester,
                                                          *rx_am_18_tester,
                                                          *rx_am_18_tester->metrics_collector,
                                                          pcap,

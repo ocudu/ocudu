@@ -15,7 +15,8 @@ namespace ocudu {
 class f1ap_dummy : public pdcp_tx_lower_notifier,
                    public rlc_tx_upper_layer_data_notifier,
                    public rlc_tx_upper_layer_control_notifier,
-                   public rlc_rx_upper_layer_data_notifier
+                   public rlc_rx_upper_layer_data_notifier,
+                   public rlc_rx_upper_layer_control_notifier
 {
   rlc_bearer_logger logger;
 

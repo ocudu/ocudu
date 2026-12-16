@@ -33,7 +33,7 @@
 namespace ocudu {
 
 /***************************************
- * Interfaces/notifiers for upper layers
+ * Interfaces/notifiers for lower layers
  ***************************************/
 /// This interface represents the data entry point of the receiving side of a RLC entity.
 /// The lower-layers will use this class to pass PDUs into the RLC.
@@ -52,7 +52,7 @@ public:
 };
 
 /***************************************
- * Interfaces/notifiers for lower layers
+ * Interfaces/notifiers for upper layers
  ***************************************/
 /// This interface represents the data exit point of the receiving side of a RLC entity.
 /// The RLC will use this class to pass SDUs to the upper-layers.
@@ -63,6 +63,21 @@ public:
 
   /// This method is called to pass the SDU to the upper layers
   virtual void on_new_sdu(byte_buffer_chain pdu) = 0;
+};
+
+/// This interface represents the control upper layer that the
+/// RX RLC bearer must notify in case of protocol errors.
+class rlc_rx_upper_layer_control_notifier
+{
+public:
+  rlc_rx_upper_layer_control_notifier()                                                      = default;
+  virtual ~rlc_rx_upper_layer_control_notifier()                                             = default;
+  rlc_rx_upper_layer_control_notifier(const rlc_rx_upper_layer_control_notifier&)            = delete;
+  rlc_rx_upper_layer_control_notifier& operator=(const rlc_rx_upper_layer_control_notifier&) = delete;
+  rlc_rx_upper_layer_control_notifier(rlc_rx_upper_layer_control_notifier&&)                 = delete;
+  rlc_rx_upper_layer_control_notifier& operator=(rlc_rx_upper_layer_control_notifier&&)      = delete;
+
+  virtual void on_protocol_failure(rb_id_t rb_id) = 0;
 };
 
 } // namespace ocudu

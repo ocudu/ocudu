@@ -127,23 +127,26 @@ private:
   /// Ref: TS 38.322 Sec. 7.3
   unique_timer reassembly_timer;
 
-  task_executor& ue_executor;
+  task_executor&                       ue_executor;
+  rlc_rx_upper_layer_control_notifier& upper_cn;
+  const rb_id_t                        rb_id;
 
   pcap_rlc_pdu_context pcap_context;
 
   bool stopped = false;
 
 public:
-  rlc_rx_am_entity(gnb_du_id_t                       gnb_du_id,
-                   du_ue_index_t                     ue_index,
-                   rb_id_t                           rb_id,
-                   const rlc_rx_am_config&           config,
-                   rlc_rx_upper_layer_data_notifier& upper_dn_,
-                   rlc_bearer_metrics_collector&     metrics_coll_,
-                   rlc_pcap&                         pcap_,
-                   task_executor&                    ue_executor_,
-                   timer_manager&                    timers,
-                   rlc_drb_am_rx_window_seg_pool&    window_seg_pool);
+  rlc_rx_am_entity(gnb_du_id_t                          gnb_du_id,
+                   du_ue_index_t                        ue_index,
+                   rb_id_t                              rb_id_,
+                   const rlc_rx_am_config&              config,
+                   rlc_rx_upper_layer_data_notifier&    upper_dn_,
+                   rlc_rx_upper_layer_control_notifier& upper_cn_,
+                   rlc_bearer_metrics_collector&        metrics_coll_,
+                   rlc_pcap&                            pcap_,
+                   task_executor&                       ue_executor_,
+                   timer_manager&                       timers,
+                   rlc_drb_am_rx_window_seg_pool&       window_seg_pool);
 
   void stop() final
   {

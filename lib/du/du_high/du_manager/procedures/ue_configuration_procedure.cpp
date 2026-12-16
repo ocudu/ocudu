@@ -130,7 +130,8 @@ void ue_configuration_procedure::update_ue_context()
                                                                         srb,
                                                                         srb_cfg.rlc_cfg,
                                                                         du_params.services,
-                                                                        ue->get_rlc_rlf_notifier(),
+                                                                        ue->get_rlc_tx_rlf_notifier(),
+                                                                        ue->get_rlc_rx_rlf_notifier(),
                                                                         du_params.rlc,
                                                                         du_mem_resources.rlc));
   }
@@ -194,7 +195,8 @@ void ue_configuration_procedure::update_ue_context()
                                                                   ue_mng.get_f1u_teid_pool(),
                                                                   du_params,
                                                                   du_mem_resources,
-                                                                  ue->get_rlc_rlf_notifier()});
+                                                                  ue->get_rlc_tx_rlf_notifier(),
+                                                                  ue->get_rlc_rx_rlf_notifier()});
     if (drb == nullptr) {
       failed_drbs.push_back(drbtoadd.drb_id);
       proc_logger.log_proc_warning("Failed to create {}. Cause: Failed to allocate DU UE resources.", drbtoadd.drb_id);
@@ -231,7 +233,8 @@ void ue_configuration_procedure::update_ue_context()
                                                                     ue_mng.get_f1u_teid_pool(),
                                                                     du_params,
                                                                     du_mem_resources,
-                                                                    ue->get_rlc_rlf_notifier()});
+                                                                    ue->get_rlc_tx_rlf_notifier(),
+                                                                    ue->get_rlc_rx_rlf_notifier()});
       if (drb == nullptr) {
         proc_logger.log_proc_warning("Failed to create {}. Cause: Failed to allocate DU UE resources.",
                                      drbtomod.drb_id);

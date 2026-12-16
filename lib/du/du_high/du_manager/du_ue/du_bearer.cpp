@@ -195,7 +195,8 @@ std::unique_ptr<du_ue_drb> ocudu::odu::create_drb(const drb_creation_info& drb_i
                                                                        *drb,
                                                                        drb_info.rlc_cfg,
                                                                        drb_info.du_params.services,
-                                                                       drb_info.rlc_rlf_notifier,
+                                                                       drb_info.rlc_tx_rlf_notifier,
+                                                                       drb_info.rlc_rx_rlf_notifier,
                                                                        drb_info.du_params.rlc,
                                                                        drb_info.du_mem_resources.rlc));
   if (drb->rlc_bearer == nullptr) {

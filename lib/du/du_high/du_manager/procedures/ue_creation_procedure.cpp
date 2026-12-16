@@ -197,7 +197,8 @@ void ue_creation_procedure::create_rlc_srbs()
                                                                        srb0,
                                                                        make_default_srb0_rlc_config(),
                                                                        du_params.services,
-                                                                       ue_ctx->get_rlc_rlf_notifier(),
+                                                                       ue_ctx->get_rlc_tx_rlf_notifier(),
+                                                                       ue_ctx->get_rlc_rx_rlf_notifier(),
                                                                        du_params.rlc,
                                                                        du_mem_resources.rlc));
 
@@ -211,7 +212,8 @@ void ue_creation_procedure::create_rlc_srbs()
                                                            srb1,
                                                            ue_ctx->resources->srbs[srb_id_t::srb1].rlc_cfg,
                                                            du_params.services,
-                                                           ue_ctx->get_rlc_rlf_notifier(),
+                                                           ue_ctx->get_rlc_tx_rlf_notifier(),
+                                                           ue_ctx->get_rlc_rx_rlf_notifier(),
                                                            du_params.rlc,
                                                            du_mem_resources.rlc));
   }

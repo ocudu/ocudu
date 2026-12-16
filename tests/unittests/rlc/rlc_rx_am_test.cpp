@@ -41,6 +41,7 @@ rlc_rx_am_config cfg_18bit_status_limit = {/*sn_field_length=*/rlc_am_sn_size::s
 
 /// Mocking class of the surrounding layers invoked by the RLC AM Rx entity.
 class rlc_rx_am_test_frame : public rlc_rx_upper_layer_data_notifier,
+                             public rlc_rx_upper_layer_control_notifier,
                              public rlc_tx_am_status_handler,
                              public rlc_tx_am_status_notifier,
                              public rlc_metrics_notifier
@@ -52,6 +53,8 @@ public:
   rlc_am_status_pdu             status;
   uint32_t                      status_trigger_counter = 0;
 
+  bool protocol_failure_triggered = false;
+
   rlc_rx_am_test_frame(rlc_am_sn_size sn_size_) : sn_size(sn_size_), status(sn_size_) {}
 
   // rlc_rx_upper_layer_data_notifier interface
@@ -60,6 +63,9 @@ public:
     sdu_queue.push(std::move(sdu));
     sdu_counter++;
   }
+
+  // rlc_rx_upper_layer_control_notifier interface
+  void on_protocol_failure(rb_id_t rb_id) override { protocol_failure_triggered = true; }
 
   // rlc_tx_am_status_handler interface
   void on_status_pdu(rlc_am_status_pdu status_) override { this->status = std::move(status_); }
@@ -123,6 +129,7 @@ protected:
                                              du_ue_index_t::MIN_DU_UE_INDEX,
                                              srb_id_t::srb0,
                                              config,
+                                             *tester,
                                              *tester,
                                              *metrics_coll,
                                              pcap,

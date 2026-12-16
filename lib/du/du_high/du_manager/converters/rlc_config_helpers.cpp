@@ -17,7 +17,8 @@ static void fill_rlc_entity_creation_message_common(rlc_entity_creation_message&
                                                     Bearer&                                        bearer,
                                                     const rlc_config&                              rlc_cfg,
                                                     const du_manager_params::service_params&       du_services,
-                                                    rlc_tx_upper_layer_control_notifier&           rlc_rlf_notifier,
+                                                    rlc_tx_upper_layer_control_notifier&           rlc_tx_rlf_notifier,
+                                                    rlc_rx_upper_layer_control_notifier&           rlc_rx_rlf_notifier,
                                                     const du_manager_params::rlc_config_params&    rlc_params,
                                                     const du_manager_mem_resources::rlc_resources& rlc_resources)
 {
@@ -25,8 +26,9 @@ static void fill_rlc_entity_creation_message_common(rlc_entity_creation_message&
   msg.ue_index       = ue_index;
   msg.config         = rlc_cfg;
   msg.rx_upper_dn    = &bearer.connector.rlc_rx_sdu_notif;
+  msg.rx_upper_cn    = &rlc_rx_rlf_notifier;
   msg.tx_upper_dn    = &bearer.connector.rlc_tx_data_notif;
-  msg.tx_upper_cn    = &rlc_rlf_notifier;
+  msg.tx_upper_cn    = &rlc_tx_rlf_notifier;
   msg.tx_lower_dn    = &bearer.connector.rlc_tx_buffer_state_notif;
   msg.timers         = &du_services.timers;
   msg.pcell_executor = &du_services.cell_execs.rlc_lower_executor(pcell_index);
@@ -48,13 +50,23 @@ ocudu::odu::make_rlc_entity_creation_message(gnb_du_id_t                        
                                              du_ue_srb&                                     bearer,
                                              const rlc_config&                              rlc_cfg,
                                              const du_manager_params::service_params&       du_services,
-                                             rlc_tx_upper_layer_control_notifier&           rlc_rlf_notifier,
+                                             rlc_tx_upper_layer_control_notifier&           rlc_tx_rlf_notifier,
+                                             rlc_rx_upper_layer_control_notifier&           rlc_rx_rlf_notifier,
                                              const du_manager_params::rlc_config_params&    rlc_params,
                                              const du_manager_mem_resources::rlc_resources& rlc_resources)
 {
   rlc_entity_creation_message msg;
-  fill_rlc_entity_creation_message_common(
-      msg, gnb_du_id, ue_index, pcell_index, bearer, rlc_cfg, du_services, rlc_rlf_notifier, rlc_params, rlc_resources);
+  fill_rlc_entity_creation_message_common(msg,
+                                          gnb_du_id,
+                                          ue_index,
+                                          pcell_index,
+                                          bearer,
+                                          rlc_cfg,
+                                          du_services,
+                                          rlc_tx_rlf_notifier,
+                                          rlc_rx_rlf_notifier,
+                                          rlc_params,
+                                          rlc_resources);
   msg.rb_id             = bearer.srb_id;
   msg.rlc_metrics_notif = rlc_params.rlc_metrics_notif;
   return msg;
@@ -68,13 +80,23 @@ ocudu::odu::make_rlc_entity_creation_message(gnb_du_id_t                        
                                              du_ue_drb&                                     bearer,
                                              const rlc_config&                              rlc_cfg,
                                              const du_manager_params::service_params&       du_services,
-                                             rlc_tx_upper_layer_control_notifier&           rlc_rlf_notifier,
+                                             rlc_tx_upper_layer_control_notifier&           rlc_tx_rlf_notifier,
+                                             rlc_rx_upper_layer_control_notifier&           rlc_rx_rlf_notifier,
                                              const du_manager_params::rlc_config_params&    rlc_params,
                                              const du_manager_mem_resources::rlc_resources& rlc_resources)
 {
   rlc_entity_creation_message msg;
-  fill_rlc_entity_creation_message_common(
-      msg, gnb_du_id, ue_index, pcell_index, bearer, rlc_cfg, du_services, rlc_rlf_notifier, rlc_params, rlc_resources);
+  fill_rlc_entity_creation_message_common(msg,
+                                          gnb_du_id,
+                                          ue_index,
+                                          pcell_index,
+                                          bearer,
+                                          rlc_cfg,
+                                          du_services,
+                                          rlc_tx_rlf_notifier,
+                                          rlc_rx_rlf_notifier,
+                                          rlc_params,
+                                          rlc_resources);
   msg.rb_id             = bearer.drb_id;
   msg.rlc_metrics_notif = rlc_params.rlc_metrics_notif;
   if (msg.rlc_metrics_notif == nullptr) {

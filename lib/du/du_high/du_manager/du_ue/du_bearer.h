@@ -17,6 +17,7 @@
 #include "ocudu/ran/up_transport_layer_info.h"
 #include "ocudu/rlc/rlc_config.h"
 #include "ocudu/rlc/rlc_entity.h"
+#include "ocudu/rlc/rlc_rx.h"
 #include <map>
 
 namespace ocudu {
@@ -121,7 +122,8 @@ struct drb_creation_info {
   gtpu_teid_pool&                      teid_pool;
   const du_manager_params&             du_params;
   const du_manager_mem_resources&      du_mem_resources;
-  rlc_tx_upper_layer_control_notifier& rlc_rlf_notifier;
+  rlc_tx_upper_layer_control_notifier& rlc_tx_rlf_notifier;
+  rlc_rx_upper_layer_control_notifier& rlc_rx_rlf_notifier;
 };
 
 /// \brief Creates a DRB instance for the whole DU.

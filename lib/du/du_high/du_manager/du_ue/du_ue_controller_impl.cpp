@@ -7,6 +7,7 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/du/du_high/du_manager/du_manager_params.h"
 #include "ocudu/mac/mac_ue_configurator.h"
+#include "ocudu/rlc/rlc_rx.h"
 #include "ocudu/support/async/async_no_op_task.h"
 #include "ocudu/support/async/execute_on_blocking.h"
 
@@ -78,8 +79,11 @@ private:
   du_ue_manager_repository& ue_db;
 };
 
-/// Adapter between RLC and DU manager RLF detection handler.
-class rlc_rlf_du_adapter : public rlc_tx_upper_layer_control_notifier
+} // namespace
+
+/// Adapter between RLC TX/RX and DU manager RLF detection handler.
+class du_ue_controller_impl::rlc_rlf_du_adapter : public rlc_tx_upper_layer_control_notifier,
+                                                  public rlc_rx_upper_layer_control_notifier
 {
 public:
   rlc_rlf_du_adapter(du_ue_index_t ue_index_, du_ue_manager_repository& ue_db_, task_executor& ctrl_exec_) :
@@ -124,8 +128,6 @@ private:
   std::atomic<bool>         rlf_triggered{false};
   ocudulog::basic_logger&   logger = ocudulog::fetch_basic_logger("DU-MNG");
 };
-
-} // namespace
 
 // -------------
 
@@ -279,6 +281,16 @@ du_ue_controller_impl::du_ue_controller_impl(const du_ue_context&         contex
 }
 
 du_ue_controller_impl::~du_ue_controller_impl() {}
+
+rlc_tx_upper_layer_control_notifier& du_ue_controller_impl::get_rlc_tx_rlf_notifier()
+{
+  return *rlc_rlf_notifier;
+}
+
+rlc_rx_upper_layer_control_notifier& du_ue_controller_impl::get_rlc_rx_rlf_notifier()
+{
+  return *rlc_rlf_notifier;
+}
 
 void du_ue_controller_impl::disable_rlf_detection()
 {

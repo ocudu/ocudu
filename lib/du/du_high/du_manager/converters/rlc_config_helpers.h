@@ -34,7 +34,8 @@ make_rlc_entity_creation_message(gnb_du_id_t                                    
                                  du_ue_srb&                                     bearer,
                                  const rlc_config&                              rlc_cfg,
                                  const du_manager_params::service_params&       du_services,
-                                 rlc_tx_upper_layer_control_notifier&           rlc_rlf_notifier,
+                                 rlc_tx_upper_layer_control_notifier&           rlc_tx_rlf_notifier,
+                                 rlc_rx_upper_layer_control_notifier&           rlc_rx_rlf_notifier,
                                  const du_manager_params::rlc_config_params&    rlc_params,
                                  const du_manager_mem_resources::rlc_resources& rlc_resources);
 
@@ -46,7 +47,8 @@ make_rlc_entity_creation_message(gnb_du_id_t                                    
                                  du_ue_drb&                                     bearer,
                                  const rlc_config&                              rlc_cfg,
                                  const du_manager_params::service_params&       du_services,
-                                 rlc_tx_upper_layer_control_notifier&           rlc_rlf_notifier,
+                                 rlc_tx_upper_layer_control_notifier&           rlc_tx_rlf_notifier,
+                                 rlc_rx_upper_layer_control_notifier&           rlc_rx_rlf_notifier,
                                  const du_manager_params::rlc_config_params&    rlc_params,
                                  const du_manager_mem_resources::rlc_resources& rlc_resources);
 

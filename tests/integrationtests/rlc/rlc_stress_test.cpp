@@ -88,6 +88,7 @@ stress_stack::stress_stack(const stress_test_args& args_, uint32_t id, rb_id_t r
   rlc_msg.ue_index                    = static_cast<du_ue_index_t>(stack_id);
   rlc_msg.rb_id                       = rb_id;
   rlc_msg.rx_upper_dn                 = f1ap.get();
+  rlc_msg.rx_upper_cn                 = f1ap.get();
   rlc_msg.tx_upper_cn                 = f1ap.get();
   rlc_msg.tx_upper_dn                 = f1ap.get();
   rlc_msg.tx_lower_dn                 = mac.get();

@@ -66,6 +66,7 @@ public:
 
 /// Mocking class of the surrounding layers invoked by the RLC AM Rx entity.
 class rlc_rx_am_test_frame : public rlc_rx_upper_layer_data_notifier,
+                             public rlc_rx_upper_layer_control_notifier,
                              public rlc_tx_am_status_handler,
                              public rlc_tx_am_status_notifier,
                              public rlc_metrics_notifier
@@ -75,6 +76,9 @@ public:
 
   // rlc_rx_upper_layer_data_notifier interface
   void on_new_sdu(byte_buffer_chain sdu) override {}
+
+  // rlc_rx_upper_layer_control_notifier interface
+  void on_protocol_failure(rb_id_t rb_id) override {}
 
   // rlc_tx_am_status_handler interface
   void on_status_pdu(rlc_am_status_pdu status_) override {}
@@ -261,6 +265,7 @@ static void benchmark_rx_pdu(const bench_params& params, rx_order order, timer_m
                                          du_ue_index_t::MIN_DU_UE_INDEX,
                                          drb_id_t::drb1,
                                          config,
+                                         *tester,
                                          *tester,
                                          *metrics_agg,
                                          pcap,

@@ -12,6 +12,7 @@
 #include "ocudu/f1ap/f1ap_ue_id_types.h"
 #include "ocudu/ran/du_types.h"
 #include "ocudu/ran/rnti.h"
+#include "ocudu/rlc/rlc_rx.h"
 
 namespace ocudu {
 
@@ -93,8 +94,11 @@ public:
   /// \brief Access to the MAC RLF notifier for this UE.
   virtual mac_ue_radio_link_notifier& get_mac_rlf_notifier() = 0;
 
-  /// \brief Access to the RLC RLF notifier for this UE.
-  virtual rlc_tx_upper_layer_control_notifier& get_rlc_rlf_notifier() = 0;
+  /// \brief Access to the RLC TX RLF notifier for this UE.
+  virtual rlc_tx_upper_layer_control_notifier& get_rlc_tx_rlf_notifier() = 0;
+
+  /// \brief Access to the RLC RX RLF notifier for this UE.
+  virtual rlc_rx_upper_layer_control_notifier& get_rlc_rx_rlf_notifier() = 0;
 };
 
 class du_ue : public du_ue_context, public du_ue_controller

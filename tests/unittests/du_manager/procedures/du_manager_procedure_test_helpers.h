@@ -15,7 +15,10 @@
 namespace ocudu {
 namespace odu {
 
-class du_ue_dummy : public du_ue, public mac_ue_radio_link_notifier, public rlc_tx_upper_layer_control_notifier
+class du_ue_dummy : public du_ue,
+                    public mac_ue_radio_link_notifier,
+                    public rlc_tx_upper_layer_control_notifier,
+                    public rlc_rx_upper_layer_control_notifier
 {
 public:
   bool                         ue_notifiers_disconnected = false;
@@ -46,7 +49,8 @@ public:
   mac_ue_radio_link_notifier&          get_mac_rlf_notifier() override { return *this; }
   void                                 on_rlf_detected(mac_rlf_cause cause) override {}
   void                                 on_crnti_ce_received() override {}
-  rlc_tx_upper_layer_control_notifier& get_rlc_rlf_notifier() override { return *this; }
+  rlc_tx_upper_layer_control_notifier& get_rlc_tx_rlf_notifier() override { return *this; }
+  rlc_rx_upper_layer_control_notifier& get_rlc_rx_rlf_notifier() override { return *this; }
   void                                 on_protocol_failure(rb_id_t rb_id) override
   {
     this->handle_rlf_detection(rlf_cause::rlc_protocol_failure, rb_id);

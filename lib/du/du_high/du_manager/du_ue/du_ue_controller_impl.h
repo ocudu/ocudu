@@ -7,6 +7,7 @@
 
 #include "du_ue_manager_repository.h"
 #include "ocudu/ocudulog/ocudulog.h"
+#include "ocudu/rlc/rlc_rx.h"
 
 namespace ocudu {
 namespace odu {
@@ -35,10 +36,12 @@ public:
   void handle_crnti_ce_detection() override;
 
   mac_ue_radio_link_notifier&          get_mac_rlf_notifier() override { return *mac_rlf_notifier; }
-  rlc_tx_upper_layer_control_notifier& get_rlc_rlf_notifier() override { return *rlc_rlf_notifier; }
+  rlc_tx_upper_layer_control_notifier& get_rlc_tx_rlf_notifier() override;
+  rlc_rx_upper_layer_control_notifier& get_rlc_rx_rlf_notifier() override;
 
 private:
   class rlf_state_machine;
+  class rlc_rlf_du_adapter;
 
   async_task<void> run_in_ue_executor(unique_task task);
   async_task<void> handle_rb_stop_request(bool stop_srbs);
@@ -47,9 +50,9 @@ private:
   const du_manager_params&  cfg;
   ocudulog::basic_logger&   logger = ocudulog::fetch_basic_logger("DU-MNG");
 
-  std::unique_ptr<rlf_state_machine>                   rlf_handler;
-  std::unique_ptr<mac_ue_radio_link_notifier>          mac_rlf_notifier;
-  std::unique_ptr<rlc_tx_upper_layer_control_notifier> rlc_rlf_notifier;
+  std::unique_ptr<rlf_state_machine>          rlf_handler;
+  std::unique_ptr<mac_ue_radio_link_notifier> mac_rlf_notifier;
+  std::unique_ptr<rlc_rlf_du_adapter>         rlc_rlf_notifier;
 };
 
 } // namespace odu

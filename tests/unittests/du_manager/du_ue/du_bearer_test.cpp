@@ -17,7 +17,7 @@ using namespace odu;
 
 namespace {
 
-class dummy_rlc_rlf_notifier : public rlc_tx_upper_layer_control_notifier
+class dummy_rlc_rlf_notifier : public rlc_tx_upper_layer_control_notifier, public rlc_rx_upper_layer_control_notifier
 {
 public:
   void on_protocol_failure(rb_id_t rb_id) override {}
@@ -72,6 +72,7 @@ protected:
                                         teid_pool,
                                         du_mng->params,
                                         du_mng->mem_resources,
+                                        rlf_notifier,
                                         rlf_notifier});
   }
 };

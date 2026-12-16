@@ -79,7 +79,8 @@ std::vector<mac_sdu> parse_mac_sdus(span<const uint8_t> pdu_buffer)
 class du_high_ue_simulator::rlc_bearer_adapter : public rlc_tx_lower_layer_notifier,
                                                  public rlc_tx_upper_layer_control_notifier,
                                                  public rlc_tx_upper_layer_data_notifier,
-                                                 public rlc_rx_upper_layer_data_notifier
+                                                 public rlc_rx_upper_layer_data_notifier,
+                                                 public rlc_rx_upper_layer_control_notifier
 {
 public:
   void on_buffer_state_update(const rlc_buffer_state& bsr) override { last_reported_bo = bsr; }
@@ -132,6 +133,7 @@ du_high_ue_simulator::du_high_ue_simulator(const du_high_ue_simulator_config& cf
       msg.rb_id             = rb_id_t{srb_id};
       msg.config            = srb_cfg.rlc;
       msg.rx_upper_dn       = bc.adapter.get();
+      msg.rx_upper_cn       = bc.adapter.get();
       msg.tx_upper_dn       = bc.adapter.get();
       msg.tx_upper_cn       = bc.adapter.get();
       msg.tx_lower_dn       = bc.adapter.get();

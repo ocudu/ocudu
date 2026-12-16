@@ -288,7 +288,7 @@ bool rlc_rx_um_entity::handle_segment_data_sdu(const rlc_um_pdu_header& header, 
   // Limit the number of buffered segments to avoid depletion of byte_buffer pool.
   if (nof_stored_segments >= cfg.max_nof_stored_segments) {
     logger.log_warning(
-        "Dropped SDU segment, too many segments stored. nof_stored_segments={} {}", nof_stored_segments, header);
+        "Maximum number of stored segments exceeded. nof_stored_segments={} {}", nof_stored_segments, header);
     metrics.metrics_add_lost_pdus(1);
     return false;
   }

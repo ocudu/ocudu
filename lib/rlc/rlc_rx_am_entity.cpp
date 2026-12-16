@@ -9,17 +9,18 @@
 
 using namespace ocudu;
 
-rlc_rx_am_entity::rlc_rx_am_entity(gnb_du_id_t                       gnb_du_id,
-                                   du_ue_index_t                     ue_index,
-                                   rb_id_t                           rb_id,
-                                   const rlc_rx_am_config&           config,
-                                   rlc_rx_upper_layer_data_notifier& upper_dn_,
-                                   rlc_bearer_metrics_collector&     metrics_coll_,
-                                   rlc_pcap&                         pcap_,
-                                   task_executor&                    ue_executor_,
-                                   timer_manager&                    timers,
-                                   rlc_drb_am_rx_window_seg_pool&    window_seg_pool) :
-  rlc_rx_entity(gnb_du_id, ue_index, rb_id, upper_dn_, metrics_coll_, pcap_, ue_executor_, timers),
+rlc_rx_am_entity::rlc_rx_am_entity(gnb_du_id_t                          gnb_du_id,
+                                   du_ue_index_t                        ue_index,
+                                   rb_id_t                              rb_id_,
+                                   const rlc_rx_am_config&              config,
+                                   rlc_rx_upper_layer_data_notifier&    upper_dn_,
+                                   rlc_rx_upper_layer_control_notifier& upper_cn_,
+                                   rlc_bearer_metrics_collector&        metrics_coll_,
+                                   rlc_pcap&                            pcap_,
+                                   task_executor&                       ue_executor_,
+                                   timer_manager&                       timers,
+                                   rlc_drb_am_rx_window_seg_pool&       window_seg_pool) :
+  rlc_rx_entity(gnb_du_id, ue_index, rb_id_, upper_dn_, metrics_coll_, pcap_, ue_executor_, timers),
   cfg(config),
   mod(cardinality(to_number(cfg.sn_field_length))),
   am_window_size(window_size(to_number(cfg.sn_field_length))),
@@ -28,7 +29,9 @@ rlc_rx_am_entity::rlc_rx_am_entity(gnb_du_id_t                       gnb_du_id,
   status_prohibit_timer(ue_timer_factory.create_timer()),
   reassembly_timer(ue_timer_factory.create_timer()),
   ue_executor(ue_executor_),
-  pcap_context(ue_index, rb_id, config)
+  upper_cn(upper_cn_),
+  rb_id(rb_id_),
+  pcap_context(ue_index, rb_id_, config)
 {
   metrics.metrics_set_mode(rlc_mode::am);
 
@@ -362,9 +365,13 @@ bool rlc_rx_am_entity::handle_segment_data_sdu(const rlc_am_pdu_header& header, 
 
   // Limit the number of buffered segments to avoid depletion of byte_buffer pool.
   if (nof_stored_segments >= cfg.max_nof_stored_segments) {
-    logger.log_warning(
-        "Dropped SDU segment, too many segments stored. nof_stored_segments={} {}", nof_stored_segments, header);
     metrics.metrics_add_lost_pdus(1);
+    logger.log_warning("Maximum number of stored segments exceeded, triggering RLF. nof_stored_segments={} "
+                       "max_nof_stored_segments={} {}",
+                       nof_stored_segments,
+                       cfg.max_nof_stored_segments,
+                       header);
+    upper_cn.on_protocol_failure(rb_id);
     return false;
   }
 

@@ -377,15 +377,15 @@ public:
 
   void rlf_detected(rlf_cause cause)
   {
-    auto& mac_rlf_notifier = *mac_dummy.last_ue_create_msg->rlf_notifier;
-    auto& rlc_rlf_notifier = ue_mng.find_ue(test_ue_index)->get_rlc_rlf_notifier();
+    auto& mac_rlf_notifier    = *mac_dummy.last_ue_create_msg->rlf_notifier;
+    auto& rlc_tx_rlf_notifier = ue_mng.find_ue(test_ue_index)->get_rlc_tx_rlf_notifier();
 
     if (is_mac_rlf_cause(cause)) {
       mac_rlf_notifier.on_rlf_detected(to_mac_rlf_cause(cause));
     } else if (cause == rlf_cause::max_rlc_retxs_reached) {
-      rlc_rlf_notifier.on_max_retx(drb_id_t::drb1);
+      rlc_tx_rlf_notifier.on_max_retx(drb_id_t::drb1);
     } else {
-      rlc_rlf_notifier.on_protocol_failure(drb_id_t::drb1);
+      rlc_tx_rlf_notifier.on_protocol_failure(drb_id_t::drb1);
     }
   }
 
