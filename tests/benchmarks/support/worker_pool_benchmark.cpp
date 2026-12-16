@@ -199,13 +199,11 @@ benchmark_result run_throughput_benchmark(benchmark_environment& env, const benc
 
 void run_benchmarks(const bench_params& params)
 {
-  std::vector<unsigned> nof_workers_list{1};
-  while (true) {
-    unsigned next_nof_workers = std::min(nof_workers_list.back() * 2, nof_workers_list.back() + 4);
-    if (next_nof_workers > params.max_workers) {
-      break;
+  std::vector<unsigned> nof_workers_list;
+  for (unsigned nof_workers : {1U, 2U, 4U, params.max_workers}) {
+    if (nof_workers <= params.max_workers and (nof_workers_list.empty() or nof_workers > nof_workers_list.back())) {
+      nof_workers_list.push_back(nof_workers);
     }
-    nof_workers_list.push_back(next_nof_workers);
   }
   std::vector<concurrent_queue_policy>   policies = {concurrent_queue_policy::lockfree_mpmc,
                                                      concurrent_queue_policy::moodycamel_lockfree_mpmc,
