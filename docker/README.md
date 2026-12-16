@@ -389,6 +389,9 @@ No changes needed. The default `.env` already uses Docker DNS (`gnb:8001`):
 docker compose -f docker/docker-compose.yml -f docker/docker-compose.ui.yml up
 ```
 
+The split setup (`docker-compose.split.yml`) works with the same `WS_URL`: its `gnb` service only builds the image and
+exits, and the `du` service, which serves the metrics, answers to `gnb` on the `metrics` network.
+
 ##### Scenario B: gNB on Host Machine
 
 When the gNB runs directly on the host (not in Docker), Telegraf inside the container needs to reach the host network
