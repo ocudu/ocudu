@@ -151,7 +151,8 @@ async_task<void> du_high_impl::stop(task_executor& continuation_exec)
 {
   return launch_async([this, &continuation_exec](coro_context<async_task<void>>& ctx) {
     CORO_BEGIN(ctx);
-    // A stop of a stopped DU-high must not depend on its executors, which may already be gone.
+    // A stopped DU-high completes the stop on the continuation executor alone, as its executors may already be gone.
+    // The defer only falls back to the DU-high timers if the continuation executor is full, which a run_loop never is.
     if (not std::exchange(is_running, false)) {
       CORO_AWAIT(defer_on_blocking(continuation_exec, timers));
       CORO_EARLY_RETURN();
