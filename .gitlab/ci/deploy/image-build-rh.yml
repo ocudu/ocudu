@@ -28,7 +28,7 @@
     REGISTRY_AUTH_USERNAME: ${DOCKERHUB_USERNAME}
     REGISTRY_AUTH_PASSWORD: ${DOCKERHUB_WRITE_TOKEN}
     OS: registry.access.redhat.com/ubi10
-    OS_VERSION: "10.1"
+    OS_VERSION: ${RH_OS_VERSION}
     IMAGE_TAG_OS: ubi10
     IMAGE_TAG_DRIVER: "true"
   before_script:

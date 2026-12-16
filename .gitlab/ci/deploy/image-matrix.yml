@@ -147,6 +147,12 @@
     - if: $CI_PIPELINE_SCHEDULE_DESCRIPTION =~ /Nightly/
     - if: $ON_MAIN
 
+# UBI 10 minor release of the Red Hat images: the base image, its builder and the image tag.
+# update_rpm_pkgs lifts the image to the newest minor release in the repos, so keep this
+# on the current one, or the tag names an older release than the image holds.
+variables:
+  RH_OS_VERSION: "10.3"
+
 # Prepend to the rules of every Red Hat job. They need the non-cloud ocudu-rhel-* runners
 # and Docker Hub credentials, so they only run where RH_DOCKERHUB_REGISTRY_URI is set (not in forks),
 # and never in MRs: the Nightly builds the images, main builds, promotes and preflights them.

@@ -212,7 +212,7 @@ promote-stable:ubuntu:ru-emulator:
     REGISTRY_AUTH_USERNAME: ${DOCKERHUB_USERNAME}
     REGISTRY_AUTH_PASSWORD: ${DOCKERHUB_WRITE_TOKEN}
     IMAGE_TAG_OS: ubi10
-    OS_VERSION: "10.1"
+    OS_VERSION: ${RH_OS_VERSION}
     IMAGE_TAG_DRIVER: "true"
   before_script:
     - *simd-label
@@ -298,7 +298,7 @@ promote-stable:rh:ru-emulator:
     REGISTRY_AUTH_USERNAME: ${DOCKERHUB_USERNAME}
     REGISTRY_AUTH_PASSWORD: ${DOCKERHUB_READ_TOKEN}
     IMAGE_TAG_OS: ubi10
-    OS_VERSION: "10.1"
+    OS_VERSION: ${RH_OS_VERSION}
     IMAGE_TAG_DRIVER: "true"
   before_script:
     - *simd-label
