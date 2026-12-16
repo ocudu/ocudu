@@ -19,6 +19,12 @@ struct cpu_affinities_appconfig {
 
 /// Main thread configuration for the application.
 struct main_thread_pool_appconfig {
+  /// Minimum number of threads.
+  ///
+  /// A single thread deadlocks when a main pool task blocks waiting for another main pool task, e.g. a DU-high control
+  /// task dispatching to a synchronous cell executor.
+  static constexpr unsigned min_nof_threads = 2;
+
   /// Number of threads for processing of upper phy, DU-high, CU-CP and CU-UP.
   std::optional<unsigned> nof_threads;
   /// Task worker pool queue size.

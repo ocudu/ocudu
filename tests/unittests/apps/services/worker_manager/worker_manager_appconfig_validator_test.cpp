@@ -44,9 +44,17 @@ TEST_F(worker_manager_appconfig_validator_test, as_many_threads_as_main_pool_cpu
 
 TEST_F(worker_manager_appconfig_validator_test, fewer_threads_than_main_pool_cpus_is_valid)
 {
-  expert_execution_appconfig config    = make_config_with_two_cpu_mask();
-  config.threads.main_pool.nof_threads = 1;
+  expert_execution_appconfig config = make_config_with_two_cpu_mask();
+  config.affinities.main_pool_cpu_cfg.mask.set(2);
+  config.threads.main_pool.nof_threads = 2;
   ASSERT_TRUE(validate_expert_execution_appconfig(config));
+}
+
+TEST_F(worker_manager_appconfig_validator_test, single_main_pool_thread_is_invalid)
+{
+  expert_execution_appconfig config;
+  config.threads.main_pool.nof_threads = 1;
+  ASSERT_FALSE(validate_expert_execution_appconfig(config));
 }
 
 TEST_F(worker_manager_appconfig_validator_test, more_threads_than_main_pool_cpus_is_invalid)

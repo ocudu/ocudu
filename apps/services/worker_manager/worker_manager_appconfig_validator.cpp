@@ -10,6 +10,14 @@ using namespace ocudu;
 
 bool ocudu::validate_expert_execution_appconfig(const expert_execution_appconfig& config)
 {
+  if (config.threads.main_pool.nof_threads.has_value() &&
+      (*config.threads.main_pool.nof_threads < main_thread_pool_appconfig::min_nof_threads)) {
+    fmt::print("Invalid expert execution config: the main pool number of threads (i.e., {}) must be at least {}\n",
+               *config.threads.main_pool.nof_threads,
+               main_thread_pool_appconfig::min_nof_threads);
+    return false;
+  }
+
   // Ensure the number of non-real time threads does not exceed the number of CPU cores.
   auto&    cpu_desc  = cpu_architecture_info::get();
   uint32_t nof_cores = cpu_desc.get_host_nof_available_cpus();

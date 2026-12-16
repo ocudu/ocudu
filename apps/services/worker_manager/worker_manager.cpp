@@ -4,6 +4,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "worker_manager.h"
+#include "worker_manager_appconfig.h"
 #include "ocudu/adt/byte_buffer.h"
 #include "ocudu/adt/mpmc_queue.h"
 #include "ocudu/ocudulog/ocudulog.h"
@@ -302,6 +303,10 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
   if (worker_cfg.nof_main_pool_threads.has_value()) {
     unsigned nof_requested_workers = *worker_cfg.nof_main_pool_threads;
 
+    ocudu_assert(nof_requested_workers >= main_thread_pool_appconfig::min_nof_threads,
+                 "The number of requested main pool threads (i.e., {}) is below the minimum (i.e., {}).",
+                 nof_requested_workers,
+                 main_thread_pool_appconfig::min_nof_threads);
     // No manual thread pool configuration that over-provisions workers should reach the worker manager.
     ocudu_assert(
         nof_requested_workers <= nof_available_cpus,
@@ -347,42 +352,79 @@ static unsigned get_nof_main_pool_workers(const worker_manager_config& worker_cf
   nof_workers += 2;
 
   // If the main thread pool affinity mask is set, the user chose the CPUs of the main pool, so only cap the number of
-  // workers to the number of CPUs in the mask.
-  if (main_pool_mask.any()) {
-    unsigned nof_mask_cpus = main_pool_mask.count();
-    if (nof_workers > nof_mask_cpus) {
-      std::string reduction_message =
-          fmt::format("Reducing the automatic number of main pool threads (i.e., {}) to the number of CPUs "
-                      "in the main thread pool affinity mask (i.e., {}).",
-                      nof_workers,
-                      nof_mask_cpus);
-      ocudulog::fetch_basic_logger("CONFIG").info("{}", reduction_message);
-      fmt::print("{}\n", reduction_message);
-      return nof_mask_cpus;
-    }
+  // workers to the number of CPUs in the mask. Otherwise, reserve the spare CPUs for other tasks.
+  constexpr unsigned min_nof_workers = main_thread_pool_appconfig::min_nof_threads;
+  unsigned nof_cap_cpus = main_pool_mask.any() ? static_cast<unsigned>(main_pool_mask.count()) : nof_unreserved_cpus;
+  if (nof_workers <= nof_cap_cpus) {
     return nof_workers;
   }
 
-  // Otherwise, reserve the spare CPUs for other tasks.
-  if (nof_workers > nof_unreserved_cpus) {
-    std::string reduction_message =
-        (nof_spare_cpus == 0)
-            ? fmt::format("Reducing the automatic number of main pool threads from {} to {}, the number of available "
-                          "CPUs.",
-                          nof_workers,
-                          nof_unreserved_cpus)
-            : fmt::format("Reducing the automatic number of main pool threads from {} to {}, as {} of the {} "
-                          "available CPUs are reserved for other tasks.",
-                          nof_workers,
-                          nof_unreserved_cpus,
-                          nof_spare_cpus,
-                          nof_available_cpus);
+  if (nof_cap_cpus >= min_nof_workers) {
+    std::string reduction_message;
+    if (main_pool_mask.any()) {
+      reduction_message = fmt::format("Reducing the automatic number of main pool threads (i.e., {}) to the number of "
+                                      "CPUs in the main thread pool affinity mask (i.e., {}).",
+                                      nof_workers,
+                                      nof_cap_cpus);
+    } else if (nof_spare_cpus == 0) {
+      reduction_message =
+          fmt::format("Reducing the automatic number of main pool threads from {} to {}, the number of available CPUs.",
+                      nof_workers,
+                      nof_cap_cpus);
+    } else {
+      reduction_message = fmt::format("Reducing the automatic number of main pool threads from {} to {}, as {} of the "
+                                      "{} available CPUs are reserved for other tasks.",
+                                      nof_workers,
+                                      nof_cap_cpus,
+                                      nof_spare_cpus,
+                                      nof_available_cpus);
+    }
     ocudulog::fetch_basic_logger("CONFIG").info("{}", reduction_message);
     fmt::print("{}\n", reduction_message);
-    return nof_unreserved_cpus;
+    return nof_cap_cpus;
   }
 
-  return nof_workers;
+  // Too few CPUs for the minimum number of workers, which is kept at the cost of oversubscribing the CPUs.
+  std::string oversubscription_message;
+  if (main_pool_mask.any()) {
+    oversubscription_message =
+        fmt::format("Reducing the automatic number of main pool threads from {} to {}, the minimum supported, which "
+                    "exceeds the {} CPU(s) in the main thread pool affinity mask.",
+                    nof_workers,
+                    min_nof_workers,
+                    nof_cap_cpus);
+  } else if (min_nof_workers < nof_available_cpus) {
+    oversubscription_message =
+        fmt::format("Reducing the automatic number of main pool threads from {} to {}, the minimum supported, which "
+                    "only leaves {} of the {} available CPUs for other tasks.",
+                    nof_workers,
+                    min_nof_workers,
+                    nof_available_cpus - min_nof_workers,
+                    nof_available_cpus);
+  } else if (min_nof_workers == nof_available_cpus) {
+    oversubscription_message =
+        fmt::format("Reducing the automatic number of main pool threads from {} to {}, the minimum supported, which "
+                    "uses all available CPUs, leaving none for other tasks.",
+                    nof_workers,
+                    min_nof_workers);
+  } else {
+    oversubscription_message =
+        fmt::format("Reducing the automatic number of main pool threads from {} to {}, the minimum supported, which "
+                    "exceeds the {} available CPU(s).",
+                    nof_workers,
+                    min_nof_workers,
+                    nof_available_cpus);
+  }
+  // Oversubscription only degrades a real-time deployment.
+  bool is_rt_mode = worker_cfg.du_hi_cfg.has_value() and worker_cfg.du_hi_cfg->is_rt_mode_enabled;
+  if (is_rt_mode) {
+    ocudulog::fetch_basic_logger("CONFIG").warning("{}", oversubscription_message);
+    fmt::print("Warning: {}\n", oversubscription_message);
+  } else {
+    ocudulog::fetch_basic_logger("CONFIG").info("{}", oversubscription_message);
+    fmt::print("{}\n", oversubscription_message);
+  }
+  return min_nof_workers;
 }
 
 /// Helper to calculate an upper bound on the number of preallocated producers for the main worker pool.
