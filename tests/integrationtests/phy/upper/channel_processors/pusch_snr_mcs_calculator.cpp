@@ -16,19 +16,25 @@
 ///   below half the requested resolution.
 ///
 /// Each MCS starts from the result of the previous one, shifted by the Shannon SINR difference of the two MCS.
+///
+/// One table is derived for each combination of receive port count and PRB allocation.
 
 #include "pxsch_bler_test_parse.h"
 #include "pxsch_bler_test_runner.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/phy/upper/equalization/equalization_factories.h"
 #include "ocudu/ran/pdsch/pdsch_mcs.h"
 #include "ocudu/ran/precoding/precoding_constants.h"
 #include "ocudu/ran/resource_block.h"
 #include "CLI/CLI11.hpp"
+#include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <string_view>
 
 using namespace ocudu;
 
@@ -37,9 +43,10 @@ namespace {
 /// Calculator options.
 struct calculator_configuration {
   pxsch_bler_test_configuration link;
-  float                         target_bler  = 0.1F;
-  unsigned                      mcs_min      = 0;
-  unsigned                      mcs_max      = 28;
+  float                         target_bler = 0.1F;
+  std::vector<unsigned>         mcs_indices;
+  std::vector<unsigned>         rx_ports     = {1};
+  std::vector<unsigned>         nof_prbs     = {52};
   float                         resolution   = 0.03F;
   unsigned                      batch_size   = 8;
   unsigned                      max_nof_tb   = 100000;
@@ -107,28 +114,69 @@ std::optional<pdsch_mcs_table> to_mcs_table(const std::string& str)
   return std::nullopt;
 }
 
+/// Parses a decimal value in [min_value, max_value].
+std::optional<unsigned> parse_bounded_value(std::string_view str, unsigned min_value, unsigned max_value)
+{
+  unsigned long value          = 0;
+  const char*   str_end        = str.data() + str.size();
+  auto [parse_end, error_code] = std::from_chars(str.data(), str_end, value);
+  if ((error_code != std::errc()) || (parse_end != str_end) || (value < min_value) || (value > max_value)) {
+    return std::nullopt;
+  }
+  return static_cast<unsigned>(value);
+}
+
+/// \brief Parses a comma-separated list of values and ranges such as "1,2" or "1-4" into sorted unique values.
+///
+/// Every value must be in [min_value, max_value].
+std::optional<std::vector<unsigned>> parse_value_list(std::string_view str, unsigned min_value, unsigned max_value)
+{
+  std::vector<unsigned> values;
+  std::size_t           start = 0;
+  while (start <= str.size()) {
+    std::size_t             end   = std::min(str.find(',', start), str.size());
+    std::string_view        item  = str.substr(start, end - start);
+    std::size_t             dash  = item.find('-');
+    std::optional<unsigned> first = parse_bounded_value(item.substr(0, dash), min_value, max_value);
+    std::optional<unsigned> last  = first;
+    if (dash != std::string_view::npos) {
+      last = parse_bounded_value(item.substr(dash + 1), min_value, max_value);
+    }
+    if (!first.has_value() || !last.has_value() || (*first > *last)) {
+      return std::nullopt;
+    }
+    for (unsigned value = *first; value <= *last; ++value) {
+      values.push_back(value);
+    }
+    start = end + 1;
+  }
+  std::sort(values.begin(), values.end());
+  values.erase(std::unique(values.begin(), values.end()), values.end());
+  return values;
+}
+
 std::optional<calculator_configuration> parse(int argc, char** argv, int& exit_code)
 {
   CLI::App                 app{"PUSCH SINR to MCS table calculator"};
   calculator_configuration cfg;
-  // Reference link: AWGN, single receive port, 52 PRB, first transmission only.
-  cfg.link.nof_rx_ports    = 1;
-  cfg.link.bwp_size_rb     = 52;
+  // Reference link: AWGN, first transmission only.
   cfg.link.rep_rv_sequence = {0};
 
   app.add_option("-t,--target-bler", cfg.target_bler, "Target first-transmission BLER")
       ->check(CLI::Range(0.001F, 0.5F));
-  app.add_option("--mcs-min", cfg.mcs_min, "First MCS index")->check(CLI::Range(0U, 31U));
-  app.add_option("--mcs-max", cfg.mcs_max, "Last MCS index")->check(CLI::Range(0U, 31U));
+  std::string mcs_str = "0-28";
+  app.add_option("--mcs", mcs_str, "MCS indices, e.g. 0-28 or 0,5,10-12")->capture_default_str();
   app.add_option_function<std::string>(
          "-M,--mcs-table",
          [&cfg](const std::string& value) { cfg.link.mcs_table = to_mcs_table(value).value(); },
          "MCS table")
       ->check(CLI::IsMember({"qam64", "qam256", "qam64LowSe", "qam1024"}));
-  app.add_option("-B,--bwp-size-rb", cfg.link.bwp_size_rb, "Number of allocated PRBs")
+  app.add_option("-B,--bwp-size-rb", cfg.nof_prbs, "Comma-separated numbers of allocated PRBs, one table each")
+      ->delimiter(',')
       ->check(CLI::Range(1U, static_cast<unsigned>(MAX_NOF_PRBS)));
-  app.add_option("-P,--rx-ports", cfg.link.nof_rx_ports, "Number of receive ports")
-      ->check(CLI::Range(1U, precoding_constants::MAX_NOF_LAYERS));
+  std::string rx_ports_str = "1";
+  app.add_option("-P,--rx-ports", rx_ports_str, "Numbers of receive ports, one table each, e.g. 1,2,4 or 1-2")
+      ->capture_default_str();
   app.add_option("-L,--layers", cfg.link.nof_layers, "Number of transmit layers")
       ->check(CLI::Range(1U, precoding_constants::MAX_NOF_LAYERS));
   app.add_option("-C,--channel-delay-profile", cfg.link.channel_delay_profile, "Channel delay profile")
@@ -150,11 +198,12 @@ std::optional<calculator_configuration> parse(int argc, char** argv, int& exit_c
       ->check(CLI::Range(1U, 16U));
   app.add_option("--resolution", cfg.resolution, "Target 95% confidence half-width in dB")
       ->check(CLI::Range(0.005F, 5.0F));
-  app.add_option("--max-tb", cfg.max_nof_tb, "Maximum number of transport blocks per MCS")
+  app.add_option("--max-tb", cfg.max_nof_tb, "Maximum number of transport blocks per MCS, rounded up to whole batches")
       ->check(CLI::Range(100U, 100000000U));
   app.add_option("--min-nack", cfg.min_nof_nack, "Minimum number of NACKs before the fit can stop the refinement")
       ->check(CLI::Range(5U, 100000U));
-  app.add_option("--sinr-start", cfg.sinr_start_dB, "Initial SINR in dB of the first MCS");
+  app.add_option("--sinr-start", cfg.sinr_start_dB, "Initial SINR in dB of the first MCS")
+      ->check(CLI::Range(sinr_min_dB, sinr_max_dB));
   app.add_option("--seed", cfg.seed, "Random seed");
   app.add_option("--csv", cfg.csv_path, "Output CSV file path");
   app.add_option("-l,--log-level", cfg.link.log_level, "Log level");
@@ -170,10 +219,51 @@ std::optional<calculator_configuration> parse(int argc, char** argv, int& exit_c
     exit_code = EXIT_FAILURE;
     return std::nullopt;
   }
-  if (cfg.mcs_min > cfg.mcs_max) {
-    fmt::print(stderr, "Invalid MCS range.\n");
+  // The range check accepts NaN.
+  if (cfg.sinr_start_dB.has_value() && !std::isfinite(*cfg.sinr_start_dB)) {
+    fmt::print(stderr, "Invalid initial SINR.\n");
     exit_code = EXIT_FAILURE;
     return std::nullopt;
+  }
+  std::optional<std::vector<unsigned>> mcs_indices = parse_value_list(mcs_str, 0, 31);
+  if (!mcs_indices.has_value()) {
+    fmt::print(stderr, "Invalid MCS indices '{}'. Valid values are 0 to 31.\n", mcs_str);
+    exit_code = EXIT_FAILURE;
+    return std::nullopt;
+  }
+  cfg.mcs_indices     = std::move(*mcs_indices);
+  bool has_usable_mcs = false;
+  for (unsigned mcs : cfg.mcs_indices) {
+    // Reserved MCS indices have no code rate.
+    has_usable_mcs |= pdsch_mcs_get_config(cfg.link.mcs_table, mcs).target_code_rate > 0;
+  }
+  if (!has_usable_mcs) {
+    fmt::print(stderr, "No usable MCS among the selected indices.\n");
+    exit_code = EXIT_FAILURE;
+    return std::nullopt;
+  }
+  std::optional<std::vector<unsigned>> rx_ports =
+      parse_value_list(rx_ports_str, 1, static_cast<unsigned>(precoding_constants::MAX_NOF_LAYERS));
+  if (!rx_ports.has_value()) {
+    fmt::print(stderr,
+               "Invalid receive ports '{}'. Valid values are 1 to {}.\n",
+               rx_ports_str,
+               static_cast<unsigned>(precoding_constants::MAX_NOF_LAYERS));
+    exit_code = EXIT_FAILURE;
+    return std::nullopt;
+  }
+  cfg.rx_ports = std::move(*rx_ports);
+  std::unique_ptr<channel_equalizer> equalizer =
+      create_channel_equalizer_generic_factory(cfg.link.equalizer_algorithm)->create();
+  for (unsigned nof_rx_ports : cfg.rx_ports) {
+    if (!equalizer->is_supported(nof_rx_ports, cfg.link.nof_layers)) {
+      fmt::print(stderr,
+                 "The channel equalizer does not support {} receive ports with {} layers.\n",
+                 nof_rx_ports,
+                 cfg.link.nof_layers);
+      exit_code = EXIT_FAILURE;
+      return std::nullopt;
+    }
   }
   return cfg;
 }
@@ -339,6 +429,7 @@ public:
       x    = previous->sinr_dB + shannon_dB - shannon_sinr_dB(previous->mcs);
       step = bracket_step_warm_dB;
     }
+    x                  = std::clamp(x, sinr_min_dB, sinr_max_dB);
     int      last_dir  = 0;
     unsigned reversals = 0;
     while (nof_tb < cfg.max_nof_tb) {
@@ -395,11 +486,11 @@ public:
     }
 
     unsigned nof_steps    = samples.size() / cfg.batch_size;
-    result.sample_mean_dB = static_cast<float>(sample_sum / std::max(1U, nof_steps));
+    result.sample_mean_dB = (nof_steps != 0) ? static_cast<float>(sample_sum / nof_steps) : NAN;
     if (!fit.has_value()) {
       fit = fit_logistic(samples, cfg.target_bler, prior);
     }
-    result.sinr_dB            = fit.has_value() ? fit->sinr_dB : result.sample_mean_dB;
+    result.sinr_dB            = fit.has_value() ? fit->sinr_dB : NAN;
     result.stderr_dB          = fit.has_value() ? fit->stderr_dB : NAN;
     result.slope_per_dB       = fit.has_value() ? fit->slope_per_dB : NAN;
     result.logit_slope_per_dB = fit.has_value() ? fit->logit_slope_per_dB : NAN;
@@ -447,39 +538,24 @@ private:
   std::vector<tb_sample>          samples;
 };
 
-} // namespace
-
-int main(int argc, char** argv)
+/// Derives the table of one link configuration, writes its rows and returns the number of TBs used.
+uint64_t derive_table(const calculator_configuration& cfg, std::FILE* csv, const std::string& csv_prefix)
 {
-  int                                     exit_code = EXIT_SUCCESS;
-  std::optional<calculator_configuration> cfg       = parse(argc, argv, exit_code);
-  if (!cfg.has_value()) {
-    return exit_code;
-  }
-
-  std::FILE* csv = nullptr;
-  if (!cfg->csv_path.empty()) {
-    csv = std::fopen(cfg->csv_path.c_str(), "w");
-    if (csv == nullptr) {
-      fmt::print(stderr, "Cannot open {}.\n", cfg->csv_path);
-      return EXIT_FAILURE;
-    }
-    fmt::print(csv, "mcs,snr_injected_dB,snr_est_mean_dB,nof_tb,wall_s\n");
-  }
-
-  auto               t_start = std::chrono::steady_clock::now();
-  snr_mcs_calculator calculator(*cfg);
+  snr_mcs_calculator calculator(cfg);
   fmt::print("mcs  tbs_bits  ncb  snr_inj_dB  stderr_dB  slope/dB  sample_mean_dB  snr_est_dB  bracket_tb  nof_tb  "
              "wall_s  converged\n");
   std::optional<mcs_result> previous;
   uint64_t                  total_tb = 0;
-  for (unsigned mcs = cfg->mcs_min; mcs <= cfg->mcs_max; ++mcs) {
+  for (unsigned mcs : cfg.mcs_indices) {
     // Reserved MCS indices have no code rate.
-    if (!(pdsch_mcs_get_config(cfg->link.mcs_table, mcs).target_code_rate > 0)) {
+    if (!(pdsch_mcs_get_config(cfg.link.mcs_table, mcs).target_code_rate > 0)) {
       continue;
     }
     mcs_result r = calculator.derive(mcs, previous.has_value() ? &*previous : nullptr);
-    previous     = r;
+    // A result without a fit cannot seed the next MCS.
+    if (std::isfinite(r.sinr_dB)) {
+      previous = r;
+    }
     total_tb += r.nof_tb;
     fmt::print(
         "{:>3}  {:>8}  {:>3}  {:>10.3f}  {:>9.3f}  {:>8.3f}  {:>14.3f}  {:>10.3f}  {:>10}  {:>6}  {:>6.2f}  {}\n",
@@ -496,16 +572,70 @@ int main(int argc, char** argv)
         r.wall_s,
         r.converged ? "yes" : "no");
     std::fflush(stdout);
+    // The CSV only holds thresholds that reached the requested resolution.
     if (csv != nullptr) {
-      fmt::print(csv, "{},{:.3f},{:.3f},{},{:.3f}\n", r.mcs, r.sinr_dB, r.sinr_est_dB, r.nof_tb, r.wall_s);
+      fmt::print(csv,
+                 "{}{},{:.3f},{:.3f},{},{:.3f}\n",
+                 csv_prefix,
+                 r.mcs,
+                 r.converged ? r.sinr_dB : NAN,
+                 r.converged ? r.sinr_est_dB : NAN,
+                 r.nof_tb,
+                 r.wall_s);
       std::fflush(csv);
+    }
+  }
+  return total_tb;
+}
+
+} // namespace
+
+int main(int argc, char** argv)
+{
+  int                                     exit_code = EXIT_SUCCESS;
+  std::optional<calculator_configuration> cfg       = parse(argc, argv, exit_code);
+  if (!cfg.has_value()) {
+    return exit_code;
+  }
+
+  // A single table keeps the output without the table columns.
+  bool multi_table = (cfg->rx_ports.size() > 1) || (cfg->nof_prbs.size() > 1);
+
+  std::FILE* csv = nullptr;
+  if (!cfg->csv_path.empty()) {
+    csv = std::fopen(cfg->csv_path.c_str(), "w");
+    if (csv == nullptr) {
+      fmt::print(stderr, "Cannot open {}.\n", cfg->csv_path);
+      return EXIT_FAILURE;
+    }
+    fmt::print(csv, "{}mcs,snr_injected_dB,snr_est_mean_dB,nof_tb,wall_s\n", multi_table ? "rx_ports,nof_prb," : "");
+  }
+
+  auto     t_start  = std::chrono::steady_clock::now();
+  uint64_t total_tb = 0;
+  for (unsigned nof_rx_ports : cfg->rx_ports) {
+    for (unsigned nof_prb : cfg->nof_prbs) {
+      calculator_configuration table_cfg = *cfg;
+      table_cfg.link.nof_rx_ports        = nof_rx_ports;
+      table_cfg.link.bwp_size_rb         = nof_prb;
+      if (multi_table) {
+        fmt::print("Table: rx_ports={} nof_prb={}\n", nof_rx_ports, nof_prb);
+      }
+      std::string csv_prefix = multi_table ? fmt::format("{},{},", nof_rx_ports, nof_prb) : std::string();
+      total_tb += derive_table(table_cfg, csv, csv_prefix);
     }
   }
   double total_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count();
   fmt::print("Total: {} TBs in {:.2f} s.\n", total_tb, total_s);
 
+  // Write errors are sticky, so one check covers every row.
   if (csv != nullptr) {
-    std::fclose(csv);
+    bool write_failed = (std::ferror(csv) != 0);
+    write_failed |= (std::fclose(csv) != 0);
+    if (write_failed) {
+      fmt::print(stderr, "Failed to write {}.\n", cfg->csv_path);
+      return EXIT_FAILURE;
+    }
   }
   return EXIT_SUCCESS;
 }
