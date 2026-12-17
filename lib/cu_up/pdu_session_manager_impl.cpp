@@ -533,9 +533,9 @@ drb_setup_result pdu_session_manager_impl::handle_drb_to_setup_item(pdu_session&
       new_drb->gtpu_forwarding_to_pdcp_adapter.connect_pdcp(new_drb->pdcp->get_tx_upper_data_interface());
 
       expected<std::unique_ptr<gtpu_demux_dispatch_queue>> expected_dispatch_queue =
-          xnu_gtpu_rx_demux.add_tunnel(new_drb->ingress_dl_data_forwarding_tnl_info->gtp_teid,
-                                       ue_dl_exec,
-                                       new_drb->gtpu_fwd_target->get_rx_upper_layer_interface());
+          new_drb->fwd_demux.add_tunnel(new_drb->ingress_dl_data_forwarding_tnl_info->gtp_teid,
+                                        ue_dl_exec,
+                                        new_drb->gtpu_fwd_target->get_rx_upper_layer_interface());
       new_drb->dispatch_queue = std::move(expected_dispatch_queue.value());
 
       // Both forwarded SDUs and new NG-U SDUs will be buffered. The buffering of forwarding SDUs will stop when the

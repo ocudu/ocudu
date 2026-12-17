@@ -92,6 +92,8 @@ TEST_F(pdu_session_manager_test, when_dl_data_forwarding_is_requested_then_tunne
   ASSERT_EQ(drb_fwd.tp_address, session_fwd.tp_address);
   ASSERT_NE(session_fwd.tp_address, setup_result.gtp_tunnel.tp_address);
   ASSERT_NE(session_fwd.gtp_teid, drb_fwd.gtp_teid);
+  ASSERT_EQ(xnu_gtpu_rx_demux->created_teid_list.size(), 1);
+  ASSERT_EQ(xnu_gtpu_rx_demux->created_teid_list.front(), drb_fwd.gtp_teid);
 
   // Removing the session releases both forwarding TEIDs back to the Xn-U pool.
   ASSERT_FALSE(xnu_allocator->was_teid_released(session_fwd.gtp_teid));
@@ -133,6 +135,9 @@ TEST_F(pdu_session_manager_test, when_no_direct_forwarding_path_is_signalled_the
       setup_result.drb_setup_results[0].data_forwarding_info->dl_data_forwarding.value();
   ASSERT_EQ(session_fwd.tp_address, setup_result.gtp_tunnel.tp_address);
   ASSERT_EQ(drb_fwd.tp_address, setup_result.gtp_tunnel.tp_address);
+  ASSERT_TRUE(xnu_gtpu_rx_demux->created_teid_list.empty());
+  ASSERT_EQ(ngu_gtpu_rx_demux->created_teid_list.size(), 2);
+  ASSERT_EQ(ngu_gtpu_rx_demux->created_teid_list.back(), drb_fwd.gtp_teid);
 
   pdu_session_mng->remove_pdu_session(psi);
   ASSERT_TRUE(ngu_allocator->was_teid_released(session_fwd.gtp_teid));
