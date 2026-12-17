@@ -127,6 +127,28 @@ TEST_F(f1ap_cu_gnb_cu_configuration_update_test,
   ASSERT_TRUE(was_gnb_cu_configuration_update_response_received());
 }
 
+TEST_F(f1ap_cu_gnb_cu_configuration_update_test,
+       when_cell_failed_to_activate_has_invalid_plmn_then_the_cell_is_left_out)
+{
+  // Start GNB CU CONFIGURATION UPDATE procedure. The DU answers with two cells failed to be activated, one of them with
+  // a PLMN that is not BCD.
+  f1ap_gnb_cu_configuration_update req = create_gnb_cu_configuration_update();
+  this->start_procedure(req);
+  const f1ap_cell_failed_to_activate cell_failed{
+      nr_cell_global_id_t{plmn_identity::test_value(), nr_cell_identity::create(0).value()},
+      f1ap_cause_radio_network_t::cell_not_available};
+  f1ap_message response =
+      test_helpers::generate_gnb_cu_configuration_update_acknowledgement({cell_failed, cell_failed});
+  auto& ack = *response.pdu.successful_outcome().value.gnb_cu_cfg_upd_ack();
+  ack.cells_failed_to_be_activ_list[1]->cells_failed_to_be_activ_list_item().nr_cgi.plmn_id.from_string("ffffff");
+  f1ap->handle_message(response);
+
+  // The procedure completes and only reports the cell with a valid NR-CGI.
+  ASSERT_TRUE(was_gnb_cu_configuration_update_response_received());
+  ASSERT_EQ(t.get().cells_failed_to_be_activated_list.size(), 1);
+  EXPECT_EQ(t.get().cells_failed_to_be_activated_list[0].cgi.plmn_id, plmn_identity::test_value());
+}
+
 TEST_F(f1ap_cu_gnb_cu_configuration_update_test, when_ue_setup_failure_received_then_procedure_unsuccessful)
 {
   // Start GNB CU CONFIGURATION UPDATE procedure and return back the failure response from the DU.

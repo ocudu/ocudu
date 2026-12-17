@@ -409,8 +409,14 @@ static void fill_f1ap_ue_context_modification_response(f1ap_ue_context_modificat
     for (auto asn1_scell_failed_setup_mod_list_item : asn1_response->scell_failedto_setup_mod_list) {
       auto& asn1_scell_failed_item = asn1_scell_failed_setup_mod_list_item.value().scell_failedto_setup_mod_item();
 
+      auto cgi = cgi_from_asn1(asn1_scell_failed_item.scell_id);
+      // Leave out an SCell whose NR-CGI is invalid, e.g. with a PLMN that is not BCD.
+      if (not cgi.has_value()) {
+        continue;
+      }
+
       f1ap_scell_failed_to_setup_mod_item scell_failed_item;
-      scell_failed_item.scell_id = cgi_from_asn1(asn1_scell_failed_item.scell_id).value();
+      scell_failed_item.scell_id = cgi.value();
       if (asn1_scell_failed_item.cause_present) {
         scell_failed_item.cause = asn1_to_cause(asn1_scell_failed_item.cause);
       }

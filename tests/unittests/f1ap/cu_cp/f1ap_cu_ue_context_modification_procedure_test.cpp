@@ -284,6 +284,34 @@ TEST_F(f1ap_cu_ue_context_modification_test,
   EXPECT_EQ(t.get().drbs_failed_to_be_setup_list[0].drb_id, drb_id_t::drb1);
 }
 
+TEST_F(f1ap_cu_ue_context_modification_test, when_failed_scell_has_invalid_plmn_then_the_scell_is_left_out)
+{
+  // Preamble.
+  test_ue& ue = run_ue_context_setup();
+
+  // Start UE CONTEXT MODIFICATION procedure. The DU answers with two failed SCells, one of them with a PLMN that is not
+  // BCD.
+  this->start_procedure(generate_ue_context_modification_request(ue.ue_index));
+  f1ap_message ue_context_modification_response = test_helpers::generate_ue_context_modification_response(
+      ue.du_ue_id.value(), ue.cu_ue_id.value(), to_rnti(0x4601));
+  auto& resp = *ue_context_modification_response.pdu.successful_outcome().value.ue_context_mod_resp();
+  resp.scell_failedto_setup_mod_list_present = true;
+  resp.scell_failedto_setup_mod_list.resize(2);
+  for (auto& item : resp.scell_failedto_setup_mod_list) {
+    item.load_info_obj(ASN1_F1AP_ID_SCELL_FAILEDTO_SETUP_MOD_ITEM);
+    item->scell_failedto_setup_mod_item().scell_id.plmn_id.from_string("00f110");
+    item->scell_failedto_setup_mod_item().scell_id.nr_cell_id.from_number(0x66c000);
+  }
+  resp.scell_failedto_setup_mod_list[1]->scell_failedto_setup_mod_item().scell_id.plmn_id.from_string("ffffff");
+  f1ap->handle_message(ue_context_modification_response);
+
+  // The procedure completes and only reports the SCell with a valid NR-CGI.
+  ASSERT_TRUE(t.ready());
+  EXPECT_TRUE(t.get().success);
+  ASSERT_EQ(t.get().scell_failed_to_be_setup_list.size(), 1);
+  EXPECT_EQ(t.get().scell_failed_to_be_setup_list[0].scell_id.plmn_id, plmn_identity::test_value());
+}
+
 TEST_F(f1ap_cu_ue_context_modification_test,
        when_request_has_location_measurement_information_then_cu_to_du_rrc_information_includes_it)
 {

@@ -7,6 +7,8 @@
 #include "tests/test_doubles/f1ap/f1ap_test_messages.h"
 #include "tests/test_doubles/utils/test_rng.h"
 #include "ocudu/adt/format.h"
+#include "ocudu/asn1/f1ap/common.h"
+#include "ocudu/asn1/f1ap/f1ap_pdu_contents_ue.h"
 #include "ocudu/support/async/async_test_utils.h"
 #include <gtest/gtest.h>
 
@@ -99,6 +101,53 @@ TEST_F(f1ap_cu_ue_context_setup_test, when_ue_setup_failure_received_then_proced
 
   // The F1AP-CU removed the UE context that the procedure created.
   ASSERT_EQ(f1ap->get_nof_ues(), 0);
+}
+
+TEST_F(f1ap_cu_ue_context_setup_test, when_failed_scell_has_invalid_plmn_then_the_scell_is_left_out)
+{
+  // Start UE CONTEXT SETUP procedure. The DU answers with two failed SCells, one of them with a PLMN that is not BCD.
+  this->start_procedure(create_ue_context_setup_request({drb_id_t::drb1}));
+  f1ap_message response = test_helpers::generate_ue_context_setup_response(
+      int_to_gnb_cu_ue_f1ap_id(0), int_to_gnb_du_ue_f1ap_id(test_rng::uniform_int<uint32_t>()));
+  auto& resp                             = *response.pdu.successful_outcome().value.ue_context_setup_resp();
+  resp.scell_failedto_setup_list_present = true;
+  resp.scell_failedto_setup_list.resize(2);
+  for (auto& item : resp.scell_failedto_setup_list) {
+    item.load_info_obj(ASN1_F1AP_ID_SCELL_FAILEDTO_SETUP_ITEM);
+    item->scell_failedto_setup_item().scell_id.plmn_id.from_string("00f110");
+    item->scell_failedto_setup_item().scell_id.nr_cell_id.from_number(0x66c000);
+  }
+  resp.scell_failedto_setup_list[1]->scell_failedto_setup_item().scell_id.plmn_id.from_string("ffffff");
+  f1ap->handle_message(response);
+
+  // The procedure completes and only reports the SCell with a valid NR-CGI.
+  ASSERT_TRUE(was_ue_context_setup_response_received());
+  ASSERT_EQ(t.get().scell_failed_to_setup_list.size(), 1);
+  EXPECT_EQ(t.get().scell_failed_to_setup_list[0].scell_id.plmn_id, plmn_identity::test_value());
+}
+
+TEST_F(f1ap_cu_ue_context_setup_test, when_potential_spcell_has_invalid_plmn_then_the_cell_is_left_out)
+{
+  // Start UE CONTEXT SETUP procedure. The DU fails it and lists two potential SpCells, one of them with a PLMN that is
+  // not BCD.
+  this->start_procedure(create_ue_context_setup_request({drb_id_t::drb1}));
+  f1ap_message response = test_helpers::generate_ue_context_setup_failure(
+      int_to_gnb_cu_ue_f1ap_id(0), int_to_gnb_du_ue_f1ap_id(test_rng::uniform_int<uint32_t>()));
+  auto& fail                          = *response.pdu.unsuccessful_outcome().value.ue_context_setup_fail();
+  fail.potential_sp_cell_list_present = true;
+  fail.potential_sp_cell_list.resize(2);
+  for (auto& item : fail.potential_sp_cell_list) {
+    item.load_info_obj(ASN1_F1AP_ID_POTENTIAL_SP_CELL_ITEM);
+    item->potential_sp_cell_item().potential_sp_cell_id.plmn_id.from_string("00f110");
+    item->potential_sp_cell_item().potential_sp_cell_id.nr_cell_id.from_number(0x66c000);
+  }
+  fail.potential_sp_cell_list[1]->potential_sp_cell_item().potential_sp_cell_id.plmn_id.from_string("ffffff");
+  f1ap->handle_message(response);
+
+  // The procedure fails as requested by the DU and only reports the potential SpCell with a valid NR-CGI.
+  ASSERT_TRUE(was_ue_context_setup_failure_received());
+  ASSERT_EQ(t.get().potential_sp_cell_list.size(), 1);
+  EXPECT_EQ(t.get().potential_sp_cell_list[0].potential_sp_cell_id.plmn_id, plmn_identity::test_value());
 }
 
 TEST_F(f1ap_cu_ue_context_setup_test, when_ue_setup_procedure_timeouts_then_procedure_unsuccessful)

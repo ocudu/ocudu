@@ -416,8 +416,12 @@ static void fill_f1ap_ue_context_setup_response(f1ap_ue_context_setup_response& 
     f1ap_potential_sp_cell_item potential_sp_cell_item;
 
     for (const auto& asn1_potential_sp_cell_item : asn1_failure->potential_sp_cell_list) {
-      potential_sp_cell_item.potential_sp_cell_id =
-          cgi_from_asn1(asn1_potential_sp_cell_item->potential_sp_cell_item().potential_sp_cell_id).value();
+      auto cgi = cgi_from_asn1(asn1_potential_sp_cell_item->potential_sp_cell_item().potential_sp_cell_id);
+      // Leave out a cell whose NR-CGI is invalid, e.g. with a PLMN that is not BCD.
+      if (not cgi.has_value()) {
+        continue;
+      }
+      potential_sp_cell_item.potential_sp_cell_id = cgi.value();
 
       response.potential_sp_cell_list.push_back(potential_sp_cell_item);
     }
@@ -496,8 +500,12 @@ static void fill_f1ap_ue_context_setup_response(f1ap_ue_context_setup_response& 
       f1ap_scell_failed_to_setup_mod_item scell_failed_to_setup_item;
 
       // scell id
-      scell_failed_to_setup_item.scell_id =
-          cgi_from_asn1(asn1_scell_failed_to_setup_item->scell_failedto_setup_item().scell_id).value();
+      auto cgi = cgi_from_asn1(asn1_scell_failed_to_setup_item->scell_failedto_setup_item().scell_id);
+      // Leave out an SCell whose NR-CGI is invalid, e.g. with a PLMN that is not BCD.
+      if (not cgi.has_value()) {
+        continue;
+      }
+      scell_failed_to_setup_item.scell_id = cgi.value();
 
       // cause
       if (asn1_scell_failed_to_setup_item->scell_failedto_setup_item().cause_present) {

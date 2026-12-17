@@ -115,3 +115,26 @@ TEST_F(f1ap_cu_positioning_measurement_test, when_response_carries_an_unsupporte
   ASSERT_EQ(res.value().trp_meas_resp_list[0].trp_id, uint_to_trp_id(1));
   ASSERT_EQ(res.value().trp_meas_resp_list[0].meas_result.size(), 1);
 }
+
+TEST_F(f1ap_cu_positioning_measurement_test, when_trp_has_nr_cgi_with_invalid_plmn_then_the_nr_cgi_is_left_out)
+{
+  start_procedure(make_request());
+  ASSERT_TRUE(was_request_sent());
+
+  // The DU reports the NR-CGI of the TRP with a PLMN that is not BCD.
+  f1ap_message pdu = test_helpers::generate_positioning_measurement_response_with_aoa(
+      lmf_meas_id_t::min, ran_meas_id_t::min, {uint_to_trp_id(1)}, 1800, sent_transaction_id());
+  auto& trp_item                  = pdu.pdu.successful_outcome().value.positioning_meas_resp()->pos_meas_result_list[0];
+  trp_item.ie_exts_present        = true;
+  trp_item.ie_exts.nr_cgi_present = true;
+  trp_item.ie_exts.nr_cgi.plmn_id.from_string("ffffff");
+  trp_item.ie_exts.nr_cgi.nr_cell_id.from_number(0x66c000);
+  f1ap->handle_message(pdu);
+
+  // The procedure completes and reports the TRP without the NR-CGI.
+  ASSERT_TRUE(t.ready());
+  const auto& res = t.get();
+  ASSERT_TRUE(res.has_value());
+  ASSERT_EQ(res.value().trp_meas_resp_list.size(), 1);
+  EXPECT_FALSE(res.value().trp_meas_resp_list[0].cgi_nr.has_value());
+}

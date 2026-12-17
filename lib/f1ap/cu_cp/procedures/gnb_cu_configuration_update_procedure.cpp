@@ -219,8 +219,14 @@ static void fill_f1ap_gnb_cu_configuration_update_response(f1ap_gnb_cu_configura
   // Fill cells failed to be activated list.
   if (asn1_ack->cells_failed_to_be_activ_list_present) {
     for (const auto& asn1_cell_failed : asn1_ack->cells_failed_to_be_activ_list) {
+      auto cgi = cgi_from_asn1(asn1_cell_failed->cells_failed_to_be_activ_list_item().nr_cgi);
+      // Leave out a cell whose NR-CGI is invalid, e.g. with a PLMN that is not BCD.
+      if (not cgi.has_value()) {
+        continue;
+      }
+
       f1ap_cell_failed_to_activate cell_failed;
-      cell_failed.cgi   = cgi_from_asn1(asn1_cell_failed->cells_failed_to_be_activ_list_item().nr_cgi).value();
+      cell_failed.cgi   = cgi.value();
       cell_failed.cause = asn1_to_cause(asn1_cell_failed->cells_failed_to_be_activ_list_item().cause);
 
       response.cells_failed_to_be_activated_list.push_back(cell_failed);

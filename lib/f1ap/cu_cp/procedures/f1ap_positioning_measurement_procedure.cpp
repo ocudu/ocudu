@@ -553,9 +553,12 @@ create_positioning_measurement_response(const asn1::f1ap::positioning_meas_resp_
       // Fill TRP ID.
       trp_meas_resp_item.trp_id = uint_to_trp_id(asn1_trp_meas_resp_item.trp_id);
 
-      // Fill CGI NR.
+      // Fill CGI NR. An invalid NR-CGI, e.g. with a PLMN that is not BCD, is left out.
       if (asn1_trp_meas_resp_item.ie_exts_present and asn1_trp_meas_resp_item.ie_exts.nr_cgi_present) {
-        trp_meas_resp_item.cgi_nr = cgi_from_asn1(asn1_trp_meas_resp_item.ie_exts.nr_cgi).value();
+        auto cgi = cgi_from_asn1(asn1_trp_meas_resp_item.ie_exts.nr_cgi);
+        if (cgi.has_value()) {
+          trp_meas_resp_item.cgi_nr = cgi.value();
+        }
       }
 
       resp.trp_meas_resp_list.push_back(trp_meas_resp_item);
