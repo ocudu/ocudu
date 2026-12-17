@@ -753,6 +753,11 @@ static check_outcome check_prach_config(const du_cell_config& cell_cfg, const sc
             fmt::underlying(ocudu::prach_format_type::invalid),
             "The PRACH format is invalid");
 
+  // The preambles of a RACH occasion are split evenly among its SSBs. See TS 38.331, totalNumberOfRA-Preambles.
+  CHECK_EQ(rach_cfg.total_nof_ra_preambles % get_nof_ssb_per_ro(rach_cfg.nof_ssb_per_ro),
+           0,
+           "remainder of the total number of RA preambles divided by the number of SSBs per RACH occasion");
+
   // MsgA PUSCH occasions are selected from the preamble index alone, which cannot tell the occasions of a slot apart.
   if (rach_cfg.two_step_rach_cfg.has_value()) {
     CHECK_EQ_OR_BELOW(

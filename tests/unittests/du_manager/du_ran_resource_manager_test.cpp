@@ -1536,3 +1536,29 @@ TEST(ra_resource_manager_test, when_two_step_rach_is_enabled_then_cfra_preambles
     ASSERT_EQ(allocated.size(), nof_cf_preambles) << "Not every contention-free preamble is available to CFRA";
   }
 }
+
+/// The preambles past the preamble sets of the SSBs of a RACH occasion have no CFRA entry in the MAC, so CFRA must not
+/// hand them out.
+TEST(ra_resource_manager_test, when_total_nof_preambles_is_not_split_evenly_then_cfra_preambles_belong_to_an_ssb)
+{
+  du_cell_config cell_cfg                 = config_helpers::make_default_du_cell_config();
+  cell_cfg.ran.init_bwp.rach.cfra_enabled = true;
+  rach_config_common& rach                = cell_cfg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common.value();
+  rach.nof_ssb_per_ro                     = ssb_per_rach_occasions::four;
+  rach.total_nof_ra_preambles             = 62;
+  rach.nof_cb_preambles_per_ssb           = 1;
+  const unsigned nof_ssb_preambles        = ra_helper::get_preambles_per_ssb(rach) * 4;
+
+  ra_resource_manager ra_mng(span<const du_cell_config>(&cell_cfg, 1));
+  for (unsigned count = 0; count != rach.total_nof_ra_preambles; ++count) {
+    du_ue_resource_config ue_res;
+    ue_res.cell_group.cells.emplace(SERVING_PCELL_IDX,
+                                    config_helpers::make_default_ue_cell_config(cell_cfg.ran, to_du_cell_index(0)));
+    ra_mng.allocate_cfra_resources(ue_res);
+    if (not ue_res.cfra.has_value()) {
+      break;
+    }
+    ASSERT_LT(ue_res.cfra->preamble_id, nof_ssb_preambles) << fmt::format(
+        "CFRA was given the preamble {} outside the preamble sets of the SSBs", ue_res.cfra->preamble_id);
+  }
+}

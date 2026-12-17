@@ -38,9 +38,12 @@ ra_resource_manager::ra_resource_manager(span<const du_cell_config> cell_cfg_lis
       // Store the preambles used for CFRA.
       // Note: The contention-based preambles of 4-step and of 2-step RACH are reserved in the preamble set of each SSB,
       // so the contention-free preambles do not form one range when 2-step RACH is enabled or when several SSBs share
-      // a RACH occasion.
-      cells[i].free_preamble_idx_list.reserve(rach_common.total_nof_ra_preambles);
-      for (unsigned preamble_id = 0; preamble_id != rach_common.total_nof_ra_preambles; ++preamble_id) {
+      // a RACH occasion. Preambles past the preamble sets of the SSBs of the RACH occasion are not used, as the MAC
+      // holds no CFRA entry for them.
+      const unsigned nof_ssb_preambles =
+          ra_helper::get_preambles_per_ssb(rach_common) * get_nof_ssb_per_ro(rach_common.nof_ssb_per_ro);
+      cells[i].free_preamble_idx_list.reserve(nof_ssb_preambles);
+      for (unsigned preamble_id = 0; preamble_id != nof_ssb_preambles; ++preamble_id) {
         if (ra_helper::is_msg1_cf_preamble(rach_common, preamble_id)) {
           cells[i].free_preamble_idx_list.push_back(preamble_id);
         }

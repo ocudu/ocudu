@@ -76,3 +76,14 @@ TEST_F(du_cell_config_prach_validation_test, fractional_ssb_per_rach_occasion_is
             std::string::npos)
       << result.error();
 }
+
+TEST_F(du_cell_config_prach_validation_test, total_nof_preambles_not_split_evenly_among_the_ssbs_is_rejected)
+{
+  auto& rach_cfg                  = *cell_cfg.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
+  rach_cfg.nof_ssb_per_ro         = ssb_per_rach_occasions::four;
+  rach_cfg.total_nof_ra_preambles = 62;
+
+  const auto result = is_du_cell_config_valid(cell_cfg, config_helpers::make_default_scheduler_expert_config());
+  ASSERT_FALSE(result.has_value());
+  ASSERT_NE(result.error().find("number of SSBs per RACH occasion"), std::string::npos) << result.error();
+}
