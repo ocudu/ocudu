@@ -5,14 +5,27 @@
 #include "ocudu/support/benchmark_utils.h"
 #include "ocudu/support/cpu_architecture_info.h"
 #include "ocudu/support/executors/task_worker_pool.h"
+#include <algorithm>
 #include <getopt.h>
 #include <variant>
 
 using namespace ocudu;
 
+static unsigned default_max_workers()
+{
+  unsigned nof_cpus = cpu_architecture_info::get().get_host_nof_available_cpus();
+#ifdef ENABLE_TSAN
+  // Beyond 15 producers, moodycamel resizes its producer hash, and under TSan the spinning producers can starve the
+  // resize forever.
+  return std::min(nof_cpus, 8U);
+#else
+  return nof_cpus;
+#endif
+}
+
 struct bench_params {
   std::chrono::milliseconds duration{0};
-  unsigned                  max_workers = cpu_architecture_info::get().get_host_nof_available_cpus();
+  unsigned                  max_workers = default_max_workers();
   std::string               output_file{"stdout"};
 };
 
