@@ -46,7 +46,11 @@ private:
   /// return The measurement response PDU.
   asn1::nrppa::nr_ppa_pdu_c create_measurement_response();
 
+  /// Logs the failure of the procedure and sends a Measurement Failure to the CU-CP.
+  void send_measurement_failure();
+
   /// \brief Create the measurement context for this measurement request.
+  /// \return False if the LMF Meas ID is already in use or no RAN Meas ID is available, true otherwise.
   bool create_measurement_context();
 
   /// \brief Prepare the DU measurement information requests.

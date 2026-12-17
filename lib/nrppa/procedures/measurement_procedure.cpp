@@ -44,15 +44,15 @@ void measurement_procedure::operator()(coro_context<async_task<void>>& ctx)
 
   // NOTE: create_measurement_context() must run first, as it allocates the RAN Meas ID that
   // prepare_du_measurement_information_requests() stamps onto every per-DU request.
-  if (!create_measurement_context() or !prepare_du_measurement_information_requests()) {
-    logger.warning("\"{}\" failed", name());
-    // Send failure to CU-CP.
-    send_ul_nrppa_pdu(logger,
-                      cu_cp_notifier,
-                      create_measurement_failure(nrppa_cause_protocol_t::msg_not_compatible_with_receiver_state),
-                      "MeasResponse",
-                      "MeasFailure",
-                      amf_index);
+  if (!create_measurement_context()) {
+    send_measurement_failure();
+    CORO_EARLY_RETURN();
+  }
+
+  if (!prepare_du_measurement_information_requests()) {
+    // Release the measurement context, as no DU response will ever complete it.
+    meas_ctxt_list.remove_measurement_context(meas_request.lmf_meas_id);
+    send_measurement_failure();
     CORO_EARLY_RETURN();
   }
 
@@ -75,8 +75,27 @@ void measurement_procedure::operator()(coro_context<async_task<void>>& ctx)
   CORO_RETURN();
 }
 
+void measurement_procedure::send_measurement_failure()
+{
+  logger.warning("\"{}\" failed", name());
+  // Send failure to CU-CP.
+  send_ul_nrppa_pdu(logger,
+                    cu_cp_notifier,
+                    create_measurement_failure(nrppa_cause_protocol_t::msg_not_compatible_with_receiver_state),
+                    "MeasResponse",
+                    "MeasFailure",
+                    amf_index);
+}
+
 bool measurement_procedure::create_measurement_context()
 {
+  // Reject a request whose LMF Meas ID is in use by an ongoing measurement. Its context is left as it is.
+  if (meas_ctxt_list.contains(meas_request.lmf_meas_id)) {
+    logger.warning("lmf_meas_id={}: Measurement with the same LMF meas ID is ongoing",
+                   fmt::underlying(meas_request.lmf_meas_id));
+    return false;
+  }
+
   // Allocate RAN MEAS ID.
   expected<ran_meas_id_t, std::string> ret = meas_ctxt_list.allocate_ran_meas_id();
   if (!ret.has_value()) {
