@@ -1036,16 +1036,21 @@ inline bool target_to_source_transport_container_to_asn1(byte_buffer& asn1_conta
 
 /// \brief Convert an NGAP ASN.1 Handover Command Transfer to \c cu_cp_data_forwarding_info_from_target_ng_ran_node.
 /// \param[in] asn1_ho_cmd_transfer The ASN.1 Handover Command Transfer (TS 38.413 section 9.3.4.10).
-/// \return The forwarding tunnels the source shall send the data it still holds for the UE to.
-inline cu_cp_data_forwarding_info_from_target_ng_ran_node
+/// \return The forwarding tunnels the source shall send the data it still holds for the UE to, or std::nullopt if a
+/// tunnel cannot be read.
+inline std::optional<cu_cp_data_forwarding_info_from_target_ng_ran_node>
 asn1_to_data_forwarding_info_from_target(const asn1::ngap::ho_cmd_transfer_s& asn1_ho_cmd_transfer)
 {
   cu_cp_data_forwarding_info_from_target_ng_ran_node data_forwarding_info;
 
   // Fill PDU session level DL forwarding UP TNL info.
   if (asn1_ho_cmd_transfer.dl_forwarding_up_tnl_info_present) {
-    data_forwarding_info.pdu_session_level_dl_data_forwarding_info =
+    expected<up_transport_layer_info> tnl_info =
         asn1_to_up_transport_layer_info(asn1_ho_cmd_transfer.dl_forwarding_up_tnl_info);
+    if (not tnl_info.has_value()) {
+      return std::nullopt;
+    }
+    data_forwarding_info.pdu_session_level_dl_data_forwarding_info = tnl_info.value();
   }
 
   // Fill QoS flows to be forwarded over the PDU session level tunnel.
@@ -1059,10 +1064,20 @@ asn1_to_data_forwarding_info_from_target(const asn1::ngap::ho_cmd_transfer_s& as
     cu_cp_data_forwarding_resp_drb_item drb_item;
     drb_item.drb_id = uint_to_drb_id(asn1_drb_item.drb_id);
     if (asn1_drb_item.dl_forwarding_up_tnl_info_present) {
-      drb_item.dl_forwarding_up_tnl = asn1_to_up_transport_layer_info(asn1_drb_item.dl_forwarding_up_tnl_info);
+      expected<up_transport_layer_info> tnl_info =
+          asn1_to_up_transport_layer_info(asn1_drb_item.dl_forwarding_up_tnl_info);
+      if (not tnl_info.has_value()) {
+        return std::nullopt;
+      }
+      drb_item.dl_forwarding_up_tnl = tnl_info.value();
     }
     if (asn1_drb_item.ul_forwarding_up_tnl_info_present) {
-      drb_item.ul_forwarding_up_tnl = asn1_to_up_transport_layer_info(asn1_drb_item.ul_forwarding_up_tnl_info);
+      expected<up_transport_layer_info> tnl_info =
+          asn1_to_up_transport_layer_info(asn1_drb_item.ul_forwarding_up_tnl_info);
+      if (not tnl_info.has_value()) {
+        return std::nullopt;
+      }
+      drb_item.ul_forwarding_up_tnl = tnl_info.value();
     }
     data_forwarding_info.data_forwarding_resp_drb_item_list.push_back(drb_item);
   }

@@ -369,11 +369,43 @@ inline void fill_asn1_bearer_context_setup_request(asn1::e1ap::bearer_context_se
   }
 }
 
+namespace detail {
+
+/// \brief Converts a UP TNL Information received from the CU-UP.
+/// \param[out] valid Set to false if the TNL Information is not an IPv4 or IPv6 GTP tunnel; left unchanged otherwise.
+template <typename Asn1Type>
+up_transport_layer_info up_tnl_info_from_cu_up(const Asn1Type& asn1_tnl_info, bool& valid)
+{
+  expected<up_transport_layer_info> tnl_info = asn1_to_up_transport_layer_info(asn1_tnl_info);
+  if (not tnl_info.has_value()) {
+    valid = false;
+    return {};
+  }
+  return tnl_info.value();
+}
+
+/// \brief Converts a Data Forwarding Information received from the CU-UP.
+/// \param[out] valid Set to false if a forwarding tunnel is not an IPv4 or IPv6 GTP tunnel; left unchanged otherwise.
+inline e1ap_data_forwarding_info data_forwarding_info_from_cu_up(const asn1::e1ap::data_forwarding_info_s& asn1_info,
+                                                                 bool&                                     valid)
+{
+  std::optional<e1ap_data_forwarding_info> info = e1ap_asn1_to_data_forwarding_info(asn1_info);
+  if (not info.has_value()) {
+    valid = false;
+    return {};
+  }
+  return std::move(info.value());
+}
+
+} // namespace detail
+
 [[nodiscard]] inline e1ap_bearer_context_setup_response
 make_e1ap_bearer_context_setup_response(const asn1::e1ap::bearer_context_setup_resp_s& asn1_bearer_context_setup_resp,
                                         ocudulog::basic_logger&                        logger)
 {
   e1ap_bearer_context_setup_response res;
+  // Set to false if the CU-UP sent a tunnel that is not an IPv4 or IPv6 GTP tunnel.
+  bool tnl_info_valid = true;
 
   // Fail if E-UTRAN bearer context setup is returned.
   if (asn1_bearer_context_setup_resp->sys_bearer_context_setup_resp.type() ==
@@ -392,7 +424,8 @@ make_e1ap_bearer_context_setup_response(const asn1::e1ap::bearer_context_setup_r
       res_setup_item.pdu_session_id = uint_to_pdu_session_id(asn1_res_setup_item.pdu_session_id);
 
       // Fill NG DL UP TNL info.
-      res_setup_item.ng_dl_up_tnl_info = asn1_to_up_transport_layer_info(asn1_res_setup_item.ng_dl_up_tnl_info);
+      res_setup_item.ng_dl_up_tnl_info =
+          detail::up_tnl_info_from_cu_up(asn1_res_setup_item.ng_dl_up_tnl_info, tnl_info_valid);
 
       // Fill DRB setup list NG RAN.
       for (const auto& asn1_drb_setup_item : asn1_res_setup_item.drb_setup_list_ng_ran) {
@@ -402,7 +435,8 @@ make_e1ap_bearer_context_setup_response(const asn1::e1ap::bearer_context_setup_r
         // Fill UL UP transport params.
         for (const auto& asn1_ul_up_transport_param : asn1_drb_setup_item.ul_up_transport_params) {
           e1ap_up_params_item ue_params_item;
-          ue_params_item.up_tnl_info   = asn1_to_up_transport_layer_info(asn1_ul_up_transport_param.up_tnl_info);
+          ue_params_item.up_tnl_info =
+              detail::up_tnl_info_from_cu_up(asn1_ul_up_transport_param.up_tnl_info, tnl_info_valid);
           ue_params_item.cell_group_id = asn1_ul_up_transport_param.cell_group_id;
 
           drb_setup_item.ul_up_transport_params.push_back(ue_params_item);
@@ -428,8 +462,8 @@ make_e1ap_bearer_context_setup_response(const asn1::e1ap::bearer_context_setup_r
 
         // Fill DRB data forwarding info response.
         if (asn1_drb_setup_item.drb_data_forwarding_info_resp_present) {
-          drb_setup_item.drb_data_forwarding_info_resp =
-              e1ap_asn1_to_data_forwarding_info(asn1_drb_setup_item.drb_data_forwarding_info_resp);
+          drb_setup_item.drb_data_forwarding_info_resp = detail::data_forwarding_info_from_cu_up(
+              asn1_drb_setup_item.drb_data_forwarding_info_resp, tnl_info_valid);
         }
 
         res_setup_item.drb_setup_list_ng_ran.emplace(drb_setup_item.drb_id, drb_setup_item);
@@ -451,8 +485,8 @@ make_e1ap_bearer_context_setup_response(const asn1::e1ap::bearer_context_setup_r
 
       // Fill PDU session data forwarding info response.
       if (asn1_res_setup_item.pdu_session_data_forwarding_info_resp_present) {
-        res_setup_item.pdu_session_data_forwarding_info_resp =
-            e1ap_asn1_to_data_forwarding_info(asn1_res_setup_item.pdu_session_data_forwarding_info_resp);
+        res_setup_item.pdu_session_data_forwarding_info_resp = detail::data_forwarding_info_from_cu_up(
+            asn1_res_setup_item.pdu_session_data_forwarding_info_resp, tnl_info_valid);
       }
 
       // Fill NG DL UP unchanged.
@@ -475,6 +509,13 @@ make_e1ap_bearer_context_setup_response(const asn1::e1ap::bearer_context_setup_r
         res.pdu_session_resource_failed_list.emplace(failed_item.pdu_session_id, failed_item);
       }
     }
+  }
+
+  if (not tnl_info_valid) {
+    logger.warning("Invalid BearerContextSetupResponse. Cause: Unsupported UP TNL Information");
+    res         = {};
+    res.success = false;
+    res.cause   = cause_protocol_t::semantic_error;
   }
 
   return res;
@@ -719,7 +760,9 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
     ocudulog::basic_logger&                      logger)
 {
   e1ap_bearer_context_modification_response res;
-  res.success = true;
+  // Set to false if the CU-UP sent a tunnel that is not an IPv4 or IPv6 GTP tunnel.
+  bool tnl_info_valid = true;
+  res.success         = true;
   if (asn1_bearer_context_modification_resp->sys_bearer_context_mod_resp_present) {
     // Fail if E-UTRAN bearer context setup is returned.
     if (asn1_bearer_context_modification_resp->sys_bearer_context_mod_resp.type() ==
@@ -739,7 +782,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
           res_mod_item.pdu_session_id = uint_to_pdu_session_id(asn1_res_mod_item.pdu_session_id);
 
           // Fill NG DL UP TNL info.
-          res_mod_item.ng_dl_up_tnl_info = asn1_to_up_transport_layer_info(asn1_res_mod_item.ng_dl_up_tnl_info);
+          res_mod_item.ng_dl_up_tnl_info =
+              detail::up_tnl_info_from_cu_up(asn1_res_mod_item.ng_dl_up_tnl_info, tnl_info_valid);
 
           // Fill DRB setup list NG RAN.
           for (const auto& asn1_drb_setup_item : asn1_res_mod_item.drb_setup_mod_list_ng_ran) {
@@ -749,7 +793,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
             // Fill UL UP transport params.
             for (const auto& asn1_ul_up_transport_param : asn1_drb_setup_item.ul_up_transport_params) {
               e1ap_up_params_item ue_params_item;
-              ue_params_item.up_tnl_info   = asn1_to_up_transport_layer_info(asn1_ul_up_transport_param.up_tnl_info);
+              ue_params_item.up_tnl_info =
+                  detail::up_tnl_info_from_cu_up(asn1_ul_up_transport_param.up_tnl_info, tnl_info_valid);
               ue_params_item.cell_group_id = asn1_ul_up_transport_param.cell_group_id;
 
               drb_setup_item.ul_up_transport_params.push_back(ue_params_item);
@@ -775,8 +820,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
 
             // Fill DRB data forwarding info response.
             if (asn1_drb_setup_item.drb_data_forwarding_info_resp_present) {
-              drb_setup_item.drb_data_forwarding_info_resp =
-                  e1ap_asn1_to_data_forwarding_info(asn1_drb_setup_item.drb_data_forwarding_info_resp);
+              drb_setup_item.drb_data_forwarding_info_resp = detail::data_forwarding_info_from_cu_up(
+                  asn1_drb_setup_item.drb_data_forwarding_info_resp, tnl_info_valid);
             }
 
             res_mod_item.drb_setup_list_ng_ran.emplace(drb_setup_item.drb_id, drb_setup_item);
@@ -798,8 +843,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
 
           // Fill PDU session data forwarding info response.
           if (asn1_res_mod_item.pdu_session_data_forwarding_info_resp_present) {
-            res_mod_item.pdu_session_data_forwarding_info_resp =
-                e1ap_asn1_to_data_forwarding_info(asn1_res_mod_item.pdu_session_data_forwarding_info_resp);
+            res_mod_item.pdu_session_data_forwarding_info_resp = detail::data_forwarding_info_from_cu_up(
+                asn1_res_mod_item.pdu_session_data_forwarding_info_resp, tnl_info_valid);
           }
 
           res.pdu_session_resource_setup_list.emplace(res_mod_item.pdu_session_id, res_mod_item);
@@ -827,7 +872,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
 
           // Fill NG DL UP TNL info.
           if (asn1_res_mod_item.ng_dl_up_tnl_info_present) {
-            res_mod_item.ng_dl_up_tnl_info = asn1_to_up_transport_layer_info(asn1_res_mod_item.ng_dl_up_tnl_info);
+            res_mod_item.ng_dl_up_tnl_info =
+                detail::up_tnl_info_from_cu_up(asn1_res_mod_item.ng_dl_up_tnl_info, tnl_info_valid);
           }
 
           // Fill DRB setup list NG RAN.
@@ -838,7 +884,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
             // Fill UL UP transport params.
             for (const auto& asn1_ul_up_transport_param : asn1_drb_setup_item.ul_up_transport_params) {
               e1ap_up_params_item ue_params_item;
-              ue_params_item.up_tnl_info   = asn1_to_up_transport_layer_info(asn1_ul_up_transport_param.up_tnl_info);
+              ue_params_item.up_tnl_info =
+                  detail::up_tnl_info_from_cu_up(asn1_ul_up_transport_param.up_tnl_info, tnl_info_valid);
               ue_params_item.cell_group_id = asn1_ul_up_transport_param.cell_group_id;
 
               drb_setup_item.ul_up_transport_params.push_back(ue_params_item);
@@ -864,8 +911,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
 
             // Fill DRB data forwarding info response.
             if (asn1_drb_setup_item.drb_data_forwarding_info_resp_present) {
-              drb_setup_item.drb_data_forwarding_info_resp =
-                  e1ap_asn1_to_data_forwarding_info(asn1_drb_setup_item.drb_data_forwarding_info_resp);
+              drb_setup_item.drb_data_forwarding_info_resp = detail::data_forwarding_info_from_cu_up(
+                  asn1_drb_setup_item.drb_data_forwarding_info_resp, tnl_info_valid);
             }
 
             res_mod_item.drb_setup_list_ng_ran.emplace(drb_setup_item.drb_id, drb_setup_item);
@@ -888,7 +935,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
             // Fill UL UP transport params.
             for (const auto& asn1_ul_up_transport_param : asn1_drb_mod_item.ul_up_transport_params) {
               e1ap_up_params_item ue_params_item;
-              ue_params_item.up_tnl_info   = asn1_to_up_transport_layer_info(asn1_ul_up_transport_param.up_tnl_info);
+              ue_params_item.up_tnl_info =
+                  detail::up_tnl_info_from_cu_up(asn1_ul_up_transport_param.up_tnl_info, tnl_info_valid);
               ue_params_item.cell_group_id = asn1_ul_up_transport_param.cell_group_id;
 
               drb_mod_item.ul_up_transport_params.push_back(ue_params_item);
@@ -947,8 +995,8 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
 
           // Fill PDU session data forwarding info response.
           if (asn1_res_mod_item.pdu_session_data_forwarding_info_resp_present) {
-            res_mod_item.pdu_session_data_forwarding_info_resp =
-                e1ap_asn1_to_data_forwarding_info(asn1_res_mod_item.pdu_session_data_forwarding_info_resp);
+            res_mod_item.pdu_session_data_forwarding_info_resp = detail::data_forwarding_info_from_cu_up(
+                asn1_res_mod_item.pdu_session_data_forwarding_info_resp, tnl_info_valid);
           }
 
           res.pdu_session_resource_modified_list.emplace(res_mod_item.pdu_session_id, res_mod_item);
@@ -967,6 +1015,13 @@ inline void fill_asn1_bearer_context_modification_request(asn1::e1ap::bearer_con
         }
       }
     }
+  }
+
+  if (not tnl_info_valid) {
+    logger.warning("Invalid BearerContextModificationResponse. Cause: Unsupported UP TNL Information");
+    res         = {};
+    res.success = false;
+    res.cause   = cause_protocol_t::semantic_error;
   }
 
   return res;

@@ -210,6 +210,40 @@ TEST_F(f1ap_du_ue_context_setup_test, when_request_has_invalid_srb_ids_then_srbs
   ASSERT_EQ(resp->srbs_failed_to_be_setup_list[1]->srbs_failed_to_be_setup_item().srb_id, 0);
 }
 
+TEST_F(f1ap_du_ue_context_setup_test, when_drb_has_invalid_ul_up_tnl_info_then_drb_is_reported_as_failed)
+{
+  du_creates_f1_logical_connection();
+  f1ap_message msg =
+      test_helpers::generate_ue_context_setup_request(gnb_cu_ue_f1ap_id_t{0},
+                                                      gnb_du_ue_f1ap_id_t{0},
+                                                      1,
+                                                      {drb_id_t::drb1},
+                                                      config_helpers::make_default_du_cell_config().nr_cgi);
+  // The UP TNL Information may carry the choice extension instead of a GTP tunnel.
+  msg.pdu.init_msg()
+      .value.ue_context_setup_request()
+      ->drbs_to_be_setup_list[0]
+      ->drbs_to_be_setup_item()
+      .ul_up_tnl_info_to_be_setup_list[0]
+      .ul_up_tnl_info.set_choice_ext();
+  start_procedure(msg);
+
+  // The DU is not asked to set up the DRB.
+  ASSERT_TRUE(this->f1ap_du_cfg_handler.last_ue_context_update_req.has_value());
+  ASSERT_TRUE(this->f1ap_du_cfg_handler.last_ue_context_update_req->drbs_to_setup.empty());
+
+  this->f1c_gw.clear_tx_pdus();
+  on_rrc_container_transmitted(1);
+
+  // The response reports the DRB as failed to be setup.
+  ASSERT_EQ(this->f1c_gw.last_tx_pdu().pdu.type().value, f1ap_pdu_c::types_opts::successful_outcome);
+  const ue_context_setup_resp_s& resp =
+      this->f1c_gw.last_tx_pdu().pdu.successful_outcome().value.ue_context_setup_resp();
+  ASSERT_TRUE(resp->drbs_failed_to_be_setup_list_present);
+  ASSERT_EQ(resp->drbs_failed_to_be_setup_list.size(), 1);
+  ASSERT_EQ(resp->drbs_failed_to_be_setup_list[0]->drbs_failed_to_be_setup_item().drb_id, 1);
+}
+
 TEST_F(f1ap_du_ue_context_setup_test, when_f1ap_receives_request_then_the_rrc_container_is_sent_dl_via_srb1)
 {
   du_creates_f1_logical_connection();

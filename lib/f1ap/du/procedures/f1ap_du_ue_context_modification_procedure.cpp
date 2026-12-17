@@ -139,13 +139,31 @@ bool f1ap_du_ue_context_modification_procedure::create_du_request(const asn1::f1
 
   // >> Pass DRBs to setup.
   for (const auto& drb : msg->drbs_to_be_setup_mod_list) {
-    du_request.drbs_to_setup.push_back(make_drb_to_setup(drb.value().drbs_to_be_setup_mod_item()));
+    const drbs_to_be_setup_mod_item_s& drb_item     = drb.value().drbs_to_be_setup_mod_item();
+    expected<f1ap_drb_to_setup>        drb_to_setup = make_drb_to_setup(drb_item);
+    if (not drb_to_setup.has_value()) {
+      logger.warning("{}: Failed to setup DRB{}. Cause: Invalid UL UP TNL Information",
+                     f1ap_log_prefix{ue.context, name()},
+                     drb_item.drb_id);
+      failed_drb_setups.push_back({uint_to_drb_id(drb_item.drb_id), cause_protocol_t::semantic_error});
+      continue;
+    }
+    du_request.drbs_to_setup.push_back(std::move(drb_to_setup.value()));
   }
 
   // >> Pass DRBs to modify.
   // Note: This field is used during RRC Reestablishment.
   for (const auto& drb : msg->drbs_to_be_modified_list) {
-    du_request.drbs_to_mod.push_back(make_drb_to_modify(drb.value().drbs_to_be_modified_item()));
+    const drbs_to_be_modified_item_s& drb_item      = drb.value().drbs_to_be_modified_item();
+    expected<f1ap_drb_to_modify>      drb_to_modify = make_drb_to_modify(drb_item);
+    if (not drb_to_modify.has_value()) {
+      logger.warning("{}: Failed to modify DRB{}. Cause: Invalid UL UP TNL Information",
+                     f1ap_log_prefix{ue.context, name()},
+                     drb_item.drb_id);
+      failed_drb_mods.push_back({uint_to_drb_id(drb_item.drb_id), cause_protocol_t::semantic_error});
+      continue;
+    }
+    du_request.drbs_to_mod.push_back(std::move(drb_to_modify.value()));
   }
 
   // >> Pass DRBs to remove
@@ -216,13 +234,16 @@ void f1ap_du_ue_context_modification_procedure::send_ue_context_modification_res
   resp->drbs_setup_mod_list         = make_drbs_setup_mod_list(du_response.drbs_setup);
   resp->drbs_setup_mod_list_present = resp->drbs_setup_mod_list.size() > 0;
   // DRBs-FailedToBeSetupMod-List
-  resp->drbs_failed_to_be_setup_mod_list = make_drbs_failed_to_be_setup_mod_list(du_response.failed_drbs_setups);
+  failed_drb_setups.insert(
+      failed_drb_setups.end(), du_response.failed_drbs_setups.begin(), du_response.failed_drbs_setups.end());
+  resp->drbs_failed_to_be_setup_mod_list         = make_drbs_failed_to_be_setup_mod_list(failed_drb_setups);
   resp->drbs_failed_to_be_setup_mod_list_present = resp->drbs_failed_to_be_setup_mod_list.size() > 0;
   // DRBs-Modified-List
   resp->drbs_modified_list         = make_drbs_modified_list(du_response.drbs_mod);
   resp->drbs_modified_list_present = resp->drbs_modified_list.size() > 0;
   // DRBs-FailedToBeModified-List
-  resp->drbs_failed_to_be_modified_list         = make_drbs_failed_to_be_modified_list(du_response.failed_drb_mods);
+  failed_drb_mods.insert(failed_drb_mods.end(), du_response.failed_drb_mods.begin(), du_response.failed_drb_mods.end());
+  resp->drbs_failed_to_be_modified_list         = make_drbs_failed_to_be_modified_list(failed_drb_mods);
   resp->drbs_failed_to_be_modified_list_present = resp->drbs_failed_to_be_modified_list.size() > 0;
 
   resp->scell_failedto_setup_mod_list_present = false;

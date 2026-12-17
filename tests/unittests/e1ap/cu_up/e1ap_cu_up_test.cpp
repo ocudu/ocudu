@@ -255,6 +255,46 @@ TEST_F(e1ap_cu_up_test,
             e1ap_gw.last_tx_e1ap_pdu.pdu.unsuccessful_outcome().value.type());
 }
 
+/// Returns the NG UL UP TNL Information of the first PDU session of a Bearer Context Setup Request.
+static asn1::e1ap::up_tnl_info_c& first_pdu_session_ng_ul_up_tnl_info(e1ap_message& bearer_context_setup)
+{
+  return bearer_context_setup.pdu.init_msg()
+      .value.bearer_context_setup_request()
+      ->sys_bearer_context_setup_request.ng_ran_bearer_context_setup_request()
+      .pdu_session_res_to_setup_list[0]
+      .ng_ul_up_tnl_info;
+}
+
+TEST_F(
+    e1ap_cu_up_test,
+    when_bearer_context_setup_with_too_long_transport_layer_address_received_then_bearer_context_setup_failure_is_sent)
+{
+  run_e1_setup_procedure();
+
+  // The TransportLayerAddress is extensible, so a peer may send more than 160 bits.
+  e1ap_message bearer_context_setup = generate_bearer_context_setup_request(9);
+  first_pdu_session_ng_ul_up_tnl_info(bearer_context_setup).gtp_tunnel().transport_layer_address.resize(168);
+  e1ap->handle_message(bearer_context_setup);
+
+  ASSERT_EQ(asn1::e1ap::e1ap_pdu_c::types_opts::options::unsuccessful_outcome, e1ap_gw.last_tx_e1ap_pdu.pdu.type());
+  ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::options::bearer_context_setup_fail,
+            e1ap_gw.last_tx_e1ap_pdu.pdu.unsuccessful_outcome().value.type());
+}
+
+TEST_F(e1ap_cu_up_test,
+       when_bearer_context_setup_with_up_tnl_info_choice_extension_received_then_bearer_context_setup_failure_is_sent)
+{
+  run_e1_setup_procedure();
+
+  e1ap_message bearer_context_setup = generate_bearer_context_setup_request(9);
+  first_pdu_session_ng_ul_up_tnl_info(bearer_context_setup).set_choice_ext();
+  e1ap->handle_message(bearer_context_setup);
+
+  ASSERT_EQ(asn1::e1ap::e1ap_pdu_c::types_opts::options::unsuccessful_outcome, e1ap_gw.last_tx_e1ap_pdu.pdu.type());
+  ASSERT_EQ(asn1::e1ap::e1ap_elem_procs_o::unsuccessful_outcome_c::types_opts::options::bearer_context_setup_fail,
+            e1ap_gw.last_tx_e1ap_pdu.pdu.unsuccessful_outcome().value.type());
+}
+
 TEST_F(e1ap_cu_up_test, when_bearer_context_modification_without_integrity_algorithm_received_then_response_is_sent)
 {
   run_e1_setup_procedure();

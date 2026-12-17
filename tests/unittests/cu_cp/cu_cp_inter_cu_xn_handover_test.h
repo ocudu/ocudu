@@ -275,9 +275,9 @@ public:
     // The peer has to learn which AMF serves the UE, so that it can address the same one over NG-C
     // (TS 38.423 section 9.2.1.13).
     const auto& asn1_ue_context_info = xnap_pdu.pdu.init_msg().value.ho_request()->ue_context_info_ho_request;
-    report_fatal_error_if_not(tla_from_asn1_bitstring(asn1_ue_context_info.cp_tnl_info_source.endpoint_ip_address()) ==
-                                  amf_addr,
-                              "The Handover Request does not carry the address of the AMF association");
+    report_fatal_error_if_not(
+        tla_from_asn1_bitstring(asn1_ue_context_info.cp_tnl_info_source.endpoint_ip_address()).value() == amf_addr,
+        "The Handover Request does not carry the address of the AMF association");
 
     local_xnap_ue_id =
         uint_to_local_xnap_ue_id(xnap_pdu.pdu.init_msg().value.ho_request()->source_ng_ran_node_ue_xnap_id);

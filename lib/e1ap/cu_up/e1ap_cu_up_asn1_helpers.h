@@ -269,8 +269,13 @@ make_e1ap_bearer_context_setup_request(const asn1::e1ap::bearer_context_setup_re
     pdu_session_res_item.snssai = e1ap_asn1_to_snssai(asn1_pdu_session_res_item.snssai);
 
     // Fill NG UL UP transport layer information.
-    pdu_session_res_item.ng_ul_up_tnl_info =
+    expected<up_transport_layer_info> ng_ul_up_tnl_info =
         asn1_to_up_transport_layer_info(asn1_pdu_session_res_item.ng_ul_up_tnl_info);
+    if (not ng_ul_up_tnl_info.has_value()) {
+      logger.warning("{}: Unsupported NG UL UP TNL Information", pdu_session_res_item.pdu_session_id);
+      return std::nullopt;
+    }
+    pdu_session_res_item.ng_ul_up_tnl_info = ng_ul_up_tnl_info.value();
 
     // Fill security indication.
     pdu_session_res_item.security_ind = asn1_to_security_indication(asn1_pdu_session_res_item.security_ind, logger);
@@ -304,8 +309,14 @@ make_e1ap_bearer_context_setup_request(const asn1::e1ap::bearer_context_setup_re
 
     // Fill existing allocated NG DL UP TNL info.
     if (asn1_pdu_session_res_item.existing_allocated_ng_dl_up_tnl_info_present) {
-      pdu_session_res_item.existing_allocated_ng_dl_up_tnl_info =
+      expected<up_transport_layer_info> ng_dl_up_tnl_info =
           asn1_to_up_transport_layer_info(asn1_pdu_session_res_item.existing_allocated_ng_dl_up_tnl_info);
+      if (not ng_dl_up_tnl_info.has_value()) {
+        logger.warning("{}: Unsupported existing allocated NG DL UP TNL Information",
+                       pdu_session_res_item.pdu_session_id);
+        return std::nullopt;
+      }
+      pdu_session_res_item.existing_allocated_ng_dl_up_tnl_info = ng_dl_up_tnl_info.value();
     }
 
     // Fill network instance.
@@ -488,8 +499,13 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
         }
 
         // Fill NG UL UP TNL info.
-        pdu_session_res_to_setup_mod_item.ng_ul_up_tnl_info =
+        expected<up_transport_layer_info> ng_ul_up_tnl_info =
             asn1_to_up_transport_layer_info(asn1_res_to_setup_mod_item.ng_ul_up_tnl_info);
+        if (not ng_ul_up_tnl_info.has_value()) {
+          logger.warning("{}: Unsupported NG UL UP TNL Information", pdu_session_res_to_setup_mod_item.pdu_session_id);
+          return std::nullopt;
+        }
+        pdu_session_res_to_setup_mod_item.ng_ul_up_tnl_info = ng_ul_up_tnl_info.value();
 
         // Fill PDU session data forwarding info request.
         if (asn1_res_to_setup_mod_item.pdu_session_data_forwarding_info_request_present) {
@@ -571,14 +587,23 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
 
         // Fill NG UL UP transport layer information (updated UPF endpoint, e.g. after Xn path switch).
         if (asn1_res_to_mod_item.ng_ul_up_tnl_info_present) {
-          pdu_session_res_to_mod_item.ng_ul_up_tnl_info =
+          expected<up_transport_layer_info> ng_ul_up_tnl_info =
               asn1_to_up_transport_layer_info(asn1_res_to_mod_item.ng_ul_up_tnl_info);
+          if (not ng_ul_up_tnl_info.has_value()) {
+            logger.warning("{}: Unsupported NG UL UP TNL Information", pdu_session_res_to_mod_item.pdu_session_id);
+            return std::nullopt;
+          }
+          pdu_session_res_to_mod_item.ng_ul_up_tnl_info = ng_ul_up_tnl_info.value();
         }
 
         // Fill PDU session data forwarding info.
         if (asn1_res_to_mod_item.pdu_session_data_forwarding_info_present) {
           pdu_session_res_to_mod_item.pdu_session_data_forwarding_info =
               e1ap_asn1_to_data_forwarding_info(asn1_res_to_mod_item.pdu_session_data_forwarding_info);
+          if (not pdu_session_res_to_mod_item.pdu_session_data_forwarding_info.has_value()) {
+            logger.warning("{}: Unsupported data forwarding tunnel", pdu_session_res_to_mod_item.pdu_session_id);
+            return std::nullopt;
+          }
         }
 
         // Fill DRB to set up list.
@@ -616,6 +641,10 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
           if (asn1_drb_to_mod_item.drb_data_forwarding_info_present) {
             drb_to_mod_item.drb_data_forwarding_info =
                 e1ap_asn1_to_data_forwarding_info(asn1_drb_to_mod_item.drb_data_forwarding_info);
+            if (not drb_to_mod_item.drb_data_forwarding_info.has_value()) {
+              logger.warning("{}: Unsupported data forwarding tunnel", drb_to_mod_item.drb_id);
+              return std::nullopt;
+            }
           }
           // Fill PDCP SN status request.
           if (asn1_drb_to_mod_item.pdcp_sn_status_request_present) {
@@ -631,10 +660,14 @@ make_e1ap_bearer_context_modification_request(const asn1::e1ap::bearer_context_m
               asn1_drb_to_mod_item.ie_exts_present and asn1_drb_to_mod_item.ie_exts.pdcp_count_reset_present;
           // Fill DL UP params.
           for (const auto& asn1_dl_up_param : asn1_drb_to_mod_item.dl_up_params) {
-            e1ap_up_params_item dl_up_params{.up_tnl_info =
-                                                 asn1_to_up_transport_layer_info(asn1_dl_up_param.up_tnl_info),
-                                             .cell_group_id = asn1_dl_up_param.cell_group_id};
-            drb_to_mod_item.dl_up_params.push_back(dl_up_params);
+            expected<up_transport_layer_info> up_tnl_info =
+                asn1_to_up_transport_layer_info(asn1_dl_up_param.up_tnl_info);
+            if (not up_tnl_info.has_value()) {
+              logger.warning("{}: Unsupported DL UP TNL Information", drb_to_mod_item.drb_id);
+              return std::nullopt;
+            }
+            drb_to_mod_item.dl_up_params.push_back(e1ap_up_params_item{
+                .up_tnl_info = up_tnl_info.value(), .cell_group_id = asn1_dl_up_param.cell_group_id});
           }
           // Fill cell group to add.
           for (const auto& asn1_cell_group_item_to_add : asn1_drb_to_mod_item.cell_group_to_add) {

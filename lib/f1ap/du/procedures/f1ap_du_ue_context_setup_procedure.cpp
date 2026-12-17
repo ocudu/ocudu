@@ -36,6 +36,10 @@ validate_drb_to_be_setup_item(const asn1::f1ap::drbs_to_be_setup_item_s& drb_to_
   if (not drb_to_be_setup_item.ie_exts_present) {
     return make_unexpected(cause);
   }
+  // Check that every UL UP TNL Information is an IPv4 or IPv6 GTP tunnel.
+  if (not make_drb_to_setup(drb_to_be_setup_item).has_value()) {
+    return make_unexpected(cause);
+  }
   return default_success_t{};
 }
 
@@ -280,7 +284,7 @@ async_task<f1ap_ue_context_update_response> f1ap_du_ue_context_setup_procedure::
     expected<default_success_t, asn1::f1ap::cause_c> drb_valid =
         validate_drb_to_be_setup_item(drb->drbs_to_be_setup_item());
     if (drb_valid.has_value()) {
-      du_request.drbs_to_setup.push_back(make_drb_to_setup(drb.value().drbs_to_be_setup_item()));
+      du_request.drbs_to_setup.push_back(make_drb_to_setup(drb.value().drbs_to_be_setup_item()).value());
     } else {
       f1ap_drb_failed_to_setupmod failed_drb = {uint_to_drb_id(drb->drbs_to_be_setup_item().drb_id),
                                                 asn1_to_cause(drb_valid.error())};

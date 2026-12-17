@@ -462,8 +462,15 @@ static void fill_f1ap_ue_context_setup_response(f1ap_ue_context_setup_response& 
   // drbs setup list
   if (asn1_response->drbs_setup_list_present) {
     for (auto asn1_drbs_setup_list_item : asn1_response->drbs_setup_list) {
-      auto& asn1_drb_mod_item = asn1_drbs_setup_list_item.value().drbs_setup_item();
-      response.drbs_setup_list.push_back(make_drb_setupmod(asn1_drb_mod_item));
+      auto&                       asn1_drb_mod_item = asn1_drbs_setup_list_item.value().drbs_setup_item();
+      expected<f1ap_drb_setupmod> drb_setup         = make_drb_setupmod(asn1_drb_mod_item);
+      if (not drb_setup.has_value()) {
+        // The DL UP TNL Information is not an IPv4 or IPv6 GTP tunnel, so the DRB cannot be used.
+        response.drbs_failed_to_be_setup_list.push_back(
+            {uint_to_drb_id(asn1_drb_mod_item.drb_id), cause_protocol_t::semantic_error});
+        continue;
+      }
+      response.drbs_setup_list.push_back(std::move(drb_setup.value()));
     }
   }
 

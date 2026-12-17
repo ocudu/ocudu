@@ -48,6 +48,9 @@ private:
   f1ap_ue_context_update_request             du_request;
   /// SRB IDs of the request that the DU cannot set up.
   std::vector<uint8_t> failed_srbs;
+  /// DRBs of the request that the DU cannot set up or modify.
+  std::vector<f1ap_drb_failed_to_setupmod> failed_drb_setups;
+  std::vector<f1ap_drb_failed_to_setupmod> failed_drb_mods;
 
   f1ap_ue_context_update_response du_response;
 

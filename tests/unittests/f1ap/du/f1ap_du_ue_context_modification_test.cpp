@@ -134,6 +134,45 @@ TEST_F(f1ap_du_ue_context_modification_test, when_request_has_srb_id_beyond_srb3
   EXPECT_EQ(resp->srbs_failed_to_be_setup_mod_list[0]->srbs_failed_to_be_setup_mod_item().srb_id, 4);
 }
 
+TEST_F(f1ap_du_ue_context_modification_test, when_drbs_have_invalid_ul_up_tnl_info_then_drbs_are_reported_as_failed)
+{
+  this->f1ap_du_cfg_handler.next_ue_context_update_response.result = true;
+  f1ap_message msg = test_helpers::generate_ue_context_modification_request(
+      gnb_du_ue_f1ap_id_t{0}, gnb_cu_ue_f1ap_id_t{0}, {drb_id_t::drb1}, {drb_id_t::drb2});
+  auto& request = *msg.pdu.init_msg().value.ue_context_mod_request();
+  // The TransportLayerAddress is extensible, so a peer may send more than 160 bits.
+  request.drbs_to_be_setup_mod_list[0]
+      ->drbs_to_be_setup_mod_item()
+      .ul_up_tnl_info_to_be_setup_list[0]
+      .ul_up_tnl_info.gtp_tunnel()
+      .transport_layer_address.resize(168);
+  // The UP TNL Information may carry the choice extension instead of a GTP tunnel.
+  request.drbs_to_be_modified_list[0]->drbs_to_be_modified_item().ul_up_tnl_info_to_be_setup_list.resize(1);
+  request.drbs_to_be_modified_list[0]
+      ->drbs_to_be_modified_item()
+      .ul_up_tnl_info_to_be_setup_list[0]
+      .ul_up_tnl_info.set_choice_ext();
+
+  f1ap_du_cfg_handler.last_ue_context_update_req.reset();
+  f1ap->handle_message(msg);
+
+  // The DU is not asked to set up or modify the DRBs.
+  ASSERT_TRUE(f1ap_du_cfg_handler.last_ue_context_update_req.has_value());
+  EXPECT_TRUE(f1ap_du_cfg_handler.last_ue_context_update_req->drbs_to_setup.empty());
+  EXPECT_TRUE(f1ap_du_cfg_handler.last_ue_context_update_req->drbs_to_mod.empty());
+
+  // The response reports the DRBs as failed to be setup and modified.
+  ASSERT_TRUE(f1c_gw.tx_pdus_sent());
+  ASSERT_EQ(f1c_gw.last_tx_pdu().pdu.type().value, f1ap_pdu_c::types_opts::successful_outcome);
+  const auto& resp = f1c_gw.last_tx_pdu().pdu.successful_outcome().value.ue_context_mod_resp();
+  ASSERT_TRUE(resp->drbs_failed_to_be_setup_mod_list_present);
+  ASSERT_EQ(resp->drbs_failed_to_be_setup_mod_list.size(), 1);
+  EXPECT_EQ(resp->drbs_failed_to_be_setup_mod_list[0]->drbs_failed_to_be_setup_mod_item().drb_id, 1);
+  ASSERT_TRUE(resp->drbs_failed_to_be_modified_list_present);
+  ASSERT_EQ(resp->drbs_failed_to_be_modified_list.size(), 1);
+  EXPECT_EQ(resp->drbs_failed_to_be_modified_list[0]->drbs_failed_to_be_modified_item().drb_id, 2);
+}
+
 TEST_F(f1ap_du_ue_context_modification_test, when_request_with_tx_action_stop_succeeds_then_drbs_are_deactivated)
 {
   f1ap_message msg =
@@ -333,7 +372,8 @@ TEST_F(f1ap_du_ue_context_modification_test,
       int_to_gtpu_teid(drb_setup.dl_up_tnl_info_to_be_setup_list[0].dl_up_tnl_info.gtp_tunnel().gtp_teid.to_number()),
       this->f1ap_du_cfg_handler.next_ue_context_update_response.drbs_setup[0].dluptnl_info_list[0].gtp_teid);
   ASSERT_EQ(tla_from_asn1_bitstring(
-                drb_setup.dl_up_tnl_info_to_be_setup_list[0].dl_up_tnl_info.gtp_tunnel().transport_layer_address),
+                drb_setup.dl_up_tnl_info_to_be_setup_list[0].dl_up_tnl_info.gtp_tunnel().transport_layer_address)
+                .value(),
             this->f1ap_du_cfg_handler.next_ue_context_update_response.drbs_setup[0].dluptnl_info_list[0].tp_address);
   ASSERT_EQ(resp->du_to_cu_rrc_info.cell_group_cfg,
             this->f1ap_du_cfg_handler.next_ue_context_update_response.cell_group_cfg);

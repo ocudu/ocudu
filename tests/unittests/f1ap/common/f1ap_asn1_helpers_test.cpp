@@ -94,7 +94,7 @@ TEST(f1ap_asn1_helpers_test, test_up_transport_layer_converter)
 
   ASSERT_EQ(up_tp_layer_info.gtp_teid, int_to_gtpu_teid(asn1_transport_layer_info.gtp_tunnel().gtp_teid.to_number()));
   ASSERT_EQ(up_tp_layer_info.tp_address,
-            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address));
+            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address).value());
 }
 
 TEST(transport_layer_address_test, ipv6_transport_layer_address_to_asn1)
@@ -108,7 +108,7 @@ TEST(transport_layer_address_test, ipv6_transport_layer_address_to_asn1)
 
   ASSERT_EQ(up_tp_layer_info.gtp_teid, int_to_gtpu_teid(asn1_transport_layer_info.gtp_tunnel().gtp_teid.to_number()));
   ASSERT_EQ(up_tp_layer_info.tp_address,
-            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address));
+            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address).value());
 }
 
 TEST(transport_layer_address_test, asn1_to_ipv4_transport_layer_address)
@@ -118,11 +118,11 @@ TEST(transport_layer_address_test, asn1_to_ipv4_transport_layer_address)
   asn1_transport_layer_info.set_gtp_tunnel().transport_layer_address.from_string(generate_random_ipv4_bitstring());
 
   // ASN1 -> internal representation.
-  up_transport_layer_info up_tp_layer_info = asn1_to_up_transport_layer_info(asn1_transport_layer_info);
+  up_transport_layer_info up_tp_layer_info = asn1_to_up_transport_layer_info(asn1_transport_layer_info).value();
 
   ASSERT_EQ(up_tp_layer_info.gtp_teid, int_to_gtpu_teid(asn1_transport_layer_info.gtp_tunnel().gtp_teid.to_number()));
   ASSERT_EQ(up_tp_layer_info.tp_address,
-            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address));
+            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address).value());
 }
 
 TEST(transport_layer_address_test, asn1_to_ipv6_transport_layer_address)
@@ -131,11 +131,50 @@ TEST(transport_layer_address_test, asn1_to_ipv6_transport_layer_address)
   asn1_transport_layer_info.set_gtp_tunnel().gtp_teid.from_number(0x1);
   asn1_transport_layer_info.set_gtp_tunnel().transport_layer_address.from_string(generate_random_ipv6_bitstring());
 
-  up_transport_layer_info up_tp_layer_info = asn1_to_up_transport_layer_info(asn1_transport_layer_info);
+  up_transport_layer_info up_tp_layer_info = asn1_to_up_transport_layer_info(asn1_transport_layer_info).value();
 
   ASSERT_EQ(up_tp_layer_info.gtp_teid, int_to_gtpu_teid(asn1_transport_layer_info.gtp_tunnel().gtp_teid.to_number()));
   ASSERT_EQ(up_tp_layer_info.tp_address,
-            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address));
+            tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address).value());
+}
+
+/// A peer may send a TransportLayerAddress of any length, since the type is extensible. Only IPv4 and IPv6 addresses
+/// are supported, so every other length must be rejected instead of aborting the node.
+TEST(transport_layer_address_test, asn1_address_that_is_neither_ipv4_nor_ipv6_is_rejected)
+{
+  for (unsigned nof_bits : {1U, 31U, 33U, 127U, 160U, 168U, 1024U}) {
+    asn1::f1ap::up_transport_layer_info_c asn1_transport_layer_info;
+    asn1_transport_layer_info.set_gtp_tunnel().gtp_teid.from_number(0x1);
+    asn1_transport_layer_info.gtp_tunnel().transport_layer_address.resize(nof_bits);
+
+    ASSERT_FALSE(tla_from_asn1_bitstring(asn1_transport_layer_info.gtp_tunnel().transport_layer_address).has_value())
+        << nof_bits << " bits";
+    ASSERT_FALSE(asn1_to_up_transport_layer_info(asn1_transport_layer_info).has_value()) << nof_bits << " bits";
+  }
+}
+
+/// The UP Transport Layer Information may carry the choice extension instead of a GTP tunnel. Reading it as a GTP
+/// tunnel would reinterpret the union, so it must be rejected.
+TEST(transport_layer_address_test, asn1_up_tnl_info_with_choice_extension_is_rejected)
+{
+  asn1::f1ap::up_transport_layer_info_c asn1_transport_layer_info;
+  asn1_transport_layer_info.set_choice_ext();
+
+  ASSERT_FALSE(asn1_to_up_transport_layer_info(asn1_transport_layer_info).has_value());
+}
+
+/// A DRB to setup whose UL UP TNL Information cannot be read is rejected as a whole.
+TEST(f1ap_asn1_helpers_test, drb_to_setup_with_invalid_ul_up_tnl_info_is_rejected)
+{
+  asn1::f1ap::drbs_to_be_setup_item_s asn1_drb_item;
+  asn1_drb_item.drb_id   = 1;
+  asn1_drb_item.rlc_mode = asn1::f1ap::rlc_mode_opts::rlc_am;
+  auto& asn1_drb_info    = asn1_drb_item.qos_info.set_choice_ext().value().drb_info();
+  asn1_drb_info.drb_qos.qos_characteristics.set_non_dyn_5qi().five_qi = 9;
+  asn1_drb_item.ul_up_tnl_info_to_be_setup_list.resize(1);
+  asn1_drb_item.ul_up_tnl_info_to_be_setup_list[0].ul_up_tnl_info.set_gtp_tunnel().transport_layer_address.resize(168);
+
+  ASSERT_FALSE(make_drb_to_setup(asn1_drb_item).has_value());
 }
 
 /// Test that the GBR QoS Flow Information of a GBR DRB is converted into the common type.
@@ -161,7 +200,7 @@ TEST(f1ap_asn1_helpers_test, gbr_qos_flow_information_of_gbr_drb_is_converted)
   asn1_gbr_qos_info.max_packet_loss_rate_ul_present = true;
   asn1_gbr_qos_info.max_packet_loss_rate_ul         = 10;
 
-  f1ap_drb_to_setup drb = make_drb_to_setup(asn1_drb_item);
+  f1ap_drb_to_setup drb = make_drb_to_setup(asn1_drb_item).value();
 
   ASSERT_TRUE(drb.qos_info.drb_qos.gbr_qos_info.has_value());
   const gbr_qos_flow_information& gbr_qos_info = drb.qos_info.drb_qos.gbr_qos_info.value();

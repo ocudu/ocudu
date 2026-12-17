@@ -575,6 +575,37 @@ TEST_F(xnap_handover_preparation_procedure_test,
             asn1::xnap::xnap_elem_procs_o::successful_outcome_c::types_opts::ho_request_ack);
 }
 
+/// A Handover Request whose CP TNL Information carries the choice extension, or whose UL NG-U UP TNL Information
+/// carries an address of more than 160 bits, must be rejected instead of aborting the CU-CP.
+TEST_F(xnap_handover_preparation_procedure_test,
+       when_handover_request_with_invalid_tnl_info_received_then_handover_failure_is_sent)
+{
+  run_xn_setup(xnap_peer_cfg);
+  set_handover_procedure_outcome(true);
+
+  xnap_message cp_tnl_choice_ext = ::generate_handover_request(local_xnap_ue_id_t::min);
+  auto&        cp_tnl_choice_ext_ue_context_info =
+      cp_tnl_choice_ext.pdu.init_msg().value.ho_request()->ue_context_info_ho_request;
+  cp_tnl_choice_ext_ue_context_info.cp_tnl_info_source.set_choice_ext();
+
+  xnap_message too_long_ul_tnl          = ::generate_handover_request(local_xnap_ue_id_t::min);
+  auto& too_long_ul_tnl_ue_context_info = too_long_ul_tnl.pdu.init_msg().value.ho_request()->ue_context_info_ho_request;
+  too_long_ul_tnl_ue_context_info.pdu_session_res_to_be_setup_list[0]
+      .ul_ng_u_tnl_at_up_f.gtp_tunnel()
+      .tnl_address.resize(168);
+
+  for (const xnap_message* request : {&cp_tnl_choice_ext, &too_long_ul_tnl}) {
+    pop_sent_messages();
+    xnap->handle_message(*request);
+
+    std::vector<xnap_message> sent = pop_sent_messages();
+    ASSERT_EQ(sent.size(), 1U);
+    ASSERT_EQ(sent[0].pdu.type(), asn1::xnap::xnap_pdu_c::types_opts::unsuccessful_outcome);
+    ASSERT_EQ(sent[0].pdu.unsuccessful_outcome().value.type(),
+              asn1::xnap::xnap_elem_procs_o::unsuccessful_outcome_c::types_opts::ho_prep_fail);
+  }
+}
+
 /// Test that stopping XNAP waits for a UE procedure that is suspended on a CU-CP notifier. Cancelling the XNAP
 /// transactions does not resume such a procedure, and the caller removes the XNAP instance as soon as stop() returns.
 TEST_F(xnap_handover_preparation_procedure_test, when_ue_procedure_is_in_flight_then_stop_awaits_its_completion)

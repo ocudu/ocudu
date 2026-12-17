@@ -469,23 +469,31 @@ e1ap_data_forwarding_info_request_to_asn1(const e1ap_data_forwarding_info_reques
 
 /// \brief Converts E1AP ASN.1 Data Forwarding Information to \c e1ap_data_forwarding_info type.
 /// \param[in] asn1_data_forwarding_info The E1AP ASN.1 Data Forwarding Information.
-/// \return The \c e1ap_data_forwarding_info object where the result of the conversion is stored.
-[[nodiscard]] inline e1ap_data_forwarding_info
+/// \return The \c e1ap_data_forwarding_info object where the result of the conversion is stored, or std::nullopt if a
+/// forwarding tunnel is not an IPv4 or IPv6 GTP tunnel.
+[[nodiscard]] inline std::optional<e1ap_data_forwarding_info>
 e1ap_asn1_to_data_forwarding_info(const asn1::e1ap::data_forwarding_info_s& asn1_data_forwarding_info)
 {
-  return e1ap_data_forwarding_info{
-      .ul_data_forwarding = details::convert_if_present(asn1_data_forwarding_info.ul_data_forwarding_present,
-                                                        [&asn1_data_forwarding_info] {
-                                                          return asn1_to_up_transport_layer_info(
-                                                              asn1_data_forwarding_info.ul_data_forwarding);
-                                                        }),
-      .dl_data_forwarding = details::convert_if_present(asn1_data_forwarding_info.dl_data_forwarding_present,
-                                                        [&asn1_data_forwarding_info] {
-                                                          return asn1_to_up_transport_layer_info(
-                                                              asn1_data_forwarding_info.dl_data_forwarding);
-                                                        }),
-      .data_forwarding_to_ng_ran_qos_flow_info_list =
-          details::e1ap_asn1_to_data_forwarding_qos_flow_ids(asn1_data_forwarding_info.ie_exts)};
+  e1ap_data_forwarding_info data_forwarding_info;
+  if (asn1_data_forwarding_info.ul_data_forwarding_present) {
+    expected<up_transport_layer_info> tnl_info =
+        asn1_to_up_transport_layer_info(asn1_data_forwarding_info.ul_data_forwarding);
+    if (not tnl_info.has_value()) {
+      return std::nullopt;
+    }
+    data_forwarding_info.ul_data_forwarding = tnl_info.value();
+  }
+  if (asn1_data_forwarding_info.dl_data_forwarding_present) {
+    expected<up_transport_layer_info> tnl_info =
+        asn1_to_up_transport_layer_info(asn1_data_forwarding_info.dl_data_forwarding);
+    if (not tnl_info.has_value()) {
+      return std::nullopt;
+    }
+    data_forwarding_info.dl_data_forwarding = tnl_info.value();
+  }
+  data_forwarding_info.data_forwarding_to_ng_ran_qos_flow_info_list =
+      details::e1ap_asn1_to_data_forwarding_qos_flow_ids(asn1_data_forwarding_info.ie_exts);
+  return data_forwarding_info;
 }
 
 /// \brief Converts \c e1ap_data_forwarding_info type to E1AP ASN.1 Data Forwarding Information.

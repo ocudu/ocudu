@@ -218,7 +218,12 @@ inline bool asn1_to_retrieve_ue_context_response(xnap_retrieve_ue_context_respon
       asn1::xnap::cp_transport_layer_info_c::types_opts::endpoint_ip_address) {
     return false;
   }
-  ue_context_info.amf_addr = tla_from_asn1_bitstring(asn1_ue_context_info.sig_tnl_at_source.endpoint_ip_address());
+  expected<transport_layer_address> amf_addr =
+      tla_from_asn1_bitstring(asn1_ue_context_info.sig_tnl_at_source.endpoint_ip_address());
+  if (not amf_addr.has_value()) {
+    return false;
+  }
+  ue_context_info.amf_addr = amf_addr.value();
   asn1_to_security_context(
       ue_context_info.security_context, asn1_ue_context_info.ue_security_cap, asn1_ue_context_info.security_info);
   ue_context_info.ue_ambr.dl = asn1_ue_context_info.ue_ambr.dl_ue_ambr;
@@ -233,10 +238,12 @@ inline bool asn1_to_retrieve_ue_context_response(xnap_retrieve_ue_context_respon
       pdu_session_item.pdu_session_aggregate_maximum_bit_rate_dl = asn1_pdu_session.pdu_session_ambr.dl_session_ambr;
       pdu_session_item.pdu_session_aggregate_maximum_bit_rate_ul = asn1_pdu_session.pdu_session_ambr.ul_session_ambr;
     }
-    if (asn1_pdu_session.ul_ng_u_tnl_at_up_f.type() != asn1::xnap::up_transport_layer_info_c::types_opts::gtp_tunnel) {
+    expected<up_transport_layer_info> ul_ngu_up_tnl_info =
+        asn1_to_up_transport_layer_info(asn1_pdu_session.ul_ng_u_tnl_at_up_f);
+    if (not ul_ngu_up_tnl_info.has_value()) {
       return false;
     }
-    pdu_session_item.ul_ngu_up_tnl_info = asn1_to_up_transport_layer_info(asn1_pdu_session.ul_ng_u_tnl_at_up_f);
+    pdu_session_item.ul_ngu_up_tnl_info = ul_ngu_up_tnl_info.value();
     pdu_session_item.pdu_session_type   = asn1_to_pdu_session_type(asn1_pdu_session.pdu_session_type);
     if (asn1_pdu_session.security_ind_present) {
       pdu_session_item.security_ind.emplace();

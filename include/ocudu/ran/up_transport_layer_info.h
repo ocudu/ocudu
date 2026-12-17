@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "ocudu/adt/expected.h"
 #include "ocudu/ran/gtpu/gtpu_teid.h"
 #include "ocudu/support/error_handling.h"
 #include "ocudu/support/io/transport_layer_address.h"
@@ -16,14 +17,16 @@ namespace ocudu {
 /// \brief Creates a transport_layer_address from an ASN.1 TransportLayerAddress bitstring field.
 /// The ASN.1 bitstring stores bytes in reverse of network byte order (octets_[0] holds the lowest-index bits), so the
 /// bytes are reversed into the network-order layout expected by transport_layer_address.
+/// \return The transport layer address, or an error if the bitstring is neither an IPv4 (32 bits) nor an IPv6 (128
+/// bits) address. The bitstring comes from a peer, which may send any length (the type is extensible), and the
+/// combined IPv4 and IPv6 address of TS 38.414 (160 bits) is not supported.
 template <typename Asn1Bitstring>
-transport_layer_address tla_from_asn1_bitstring(const Asn1Bitstring& bs)
+expected<transport_layer_address> tla_from_asn1_bitstring(const Asn1Bitstring& bs)
 {
-  std::array<uint8_t, 20> ip_bytes{};
-  report_fatal_error_if_not(bs.nof_octets() <= ip_bytes.size(),
-                            "Bitstring octet count {} exceeds maximum supported size {}",
-                            bs.nof_octets(),
-                            ip_bytes.size());
+  if (bs.length() != 32 and bs.length() != 128) {
+    return make_unexpected(default_error_t{});
+  }
+  std::array<uint8_t, 16> ip_bytes{};
 #ifndef __clang__
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wstringop-overflow"
@@ -84,12 +87,19 @@ void up_transport_layer_info_to_asn1(Asn1Type& asn1obj, const up_transport_layer
 
 /// \brief Converts ASN.1 type into \c up_transport_layer_info.
 /// \param asn1obj ASN.1 object which is going to be converted.
-/// \return UP Transport Layer Info object where the result of the conversion is stored.
+/// \return UP Transport Layer Info object where the result of the conversion is stored, or an error if the peer chose
+/// the choice extension instead of a GTP tunnel or sent an unsupported transport layer address.
 template <typename Asn1Type>
-up_transport_layer_info asn1_to_up_transport_layer_info(const Asn1Type& asn1obj)
+expected<up_transport_layer_info> asn1_to_up_transport_layer_info(const Asn1Type& asn1obj)
 {
-  return {tla_from_asn1_bitstring(asn1obj.gtp_tunnel().transport_layer_address),
-          int_to_gtpu_teid(asn1obj.gtp_tunnel().gtp_teid.to_number())};
+  if (asn1obj.type() != Asn1Type::types_opts::gtp_tunnel) {
+    return make_unexpected(default_error_t{});
+  }
+  expected<transport_layer_address> tp_address = tla_from_asn1_bitstring(asn1obj.gtp_tunnel().transport_layer_address);
+  if (not tp_address.has_value()) {
+    return make_unexpected(default_error_t{});
+  }
+  return up_transport_layer_info{tp_address.value(), int_to_gtpu_teid(asn1obj.gtp_tunnel().gtp_teid.to_number())};
 }
 
 } // namespace ocudu

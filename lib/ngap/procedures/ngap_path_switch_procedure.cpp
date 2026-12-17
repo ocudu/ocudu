@@ -247,8 +247,12 @@ bool ngap_path_switch_procedure::asn1_to_path_switch_request_ack(
 
     // Convert UL NGU UP TNL info if present.
     if (path_switch_request_ack_transfer.ul_ngu_up_tnl_info_present) {
-      switched_item.ul_ngu_up_tnl_info =
+      expected<up_transport_layer_info> ul_ngu_up_tnl_info =
           asn1_to_up_transport_layer_info(path_switch_request_ack_transfer.ul_ngu_up_tnl_info);
+      if (not ul_ngu_up_tnl_info.has_value()) {
+        return false;
+      }
+      switched_item.ul_ngu_up_tnl_info = ul_ngu_up_tnl_info.value();
     }
     // Convert Security Indication if present.
     if (path_switch_request_ack_transfer.security_ind_present) {

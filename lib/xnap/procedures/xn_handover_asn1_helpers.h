@@ -21,7 +21,16 @@ inline bool asn1_to_ue_context_info_ho_request(xnap_ue_context_info_ho_request& 
   // > Fill NG-C UE associated signalling reference (AMF UE NGAP ID).
   request.amf_ue_id = asn1_request.ng_c_ue_ref;
   // > Fill CP TNL info source (AMF SCTP IP address).
-  request.amf_addr = tla_from_asn1_bitstring(asn1_request.cp_tnl_info_source.endpoint_ip_address());
+  if (asn1_request.cp_tnl_info_source.type() !=
+      asn1::xnap::cp_transport_layer_info_c::types_opts::endpoint_ip_address) {
+    return false;
+  }
+  expected<transport_layer_address> amf_addr =
+      tla_from_asn1_bitstring(asn1_request.cp_tnl_info_source.endpoint_ip_address());
+  if (not amf_addr.has_value()) {
+    return false;
+  }
+  request.amf_addr = amf_addr.value();
   // > Fill security context.
   asn1_to_security_context(request.security_context, asn1_request.ue_security_cap, asn1_request.security_info);
   // > Fill UE aggregated max bit rate.
@@ -42,10 +51,12 @@ inline bool asn1_to_ue_context_info_ho_request(xnap_ue_context_info_ho_request& 
       pdu_session_item.pdu_session_aggregate_maximum_bit_rate_ul = asn1_pdu_session.pdu_session_ambr.ul_session_ambr;
     }
     // Fill UL NGU UP TNL info.
-    if (asn1_pdu_session.ul_ng_u_tnl_at_up_f.type() != asn1::xnap::up_transport_layer_info_c::types_opts::gtp_tunnel) {
+    expected<up_transport_layer_info> ul_ngu_up_tnl_info =
+        asn1_to_up_transport_layer_info(asn1_pdu_session.ul_ng_u_tnl_at_up_f);
+    if (not ul_ngu_up_tnl_info.has_value()) {
       return false;
     }
-    pdu_session_item.ul_ngu_up_tnl_info = asn1_to_up_transport_layer_info(asn1_pdu_session.ul_ng_u_tnl_at_up_f);
+    pdu_session_item.ul_ngu_up_tnl_info = ul_ngu_up_tnl_info.value();
     // Fill PDU session type.
     pdu_session_item.pdu_session_type = asn1_to_pdu_session_type(asn1_pdu_session.pdu_session_type);
     // Fill Security indication.

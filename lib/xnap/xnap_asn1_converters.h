@@ -441,16 +441,23 @@ inline void up_transport_layer_info_to_asn1(asn1::xnap::up_transport_layer_info_
   tla_to_asn1_bitstring(asn1_up_tp_layer_info.gtp_tunnel().tnl_address, up_tp_layer_info.tp_address);
 }
 
-/// \brief Converts type \c up_transport_layer_info to an ASN.1 type.
-/// \param[in] asn1_up_tp_layer_info ASN.1 object where the result of the conversion is stored.
-/// \returns the converted UP Transport Layer Info object.
-inline up_transport_layer_info
+/// \brief Converts an ASN.1 UP Transport Layer Information to type \c up_transport_layer_info.
+/// \param[in] asn1_up_tp_layer_info ASN.1 object to convert.
+/// \returns the converted UP Transport Layer Info object, or an error if the peer chose the choice extension instead
+/// of a GTP tunnel or sent an unsupported transport layer address.
+inline expected<up_transport_layer_info>
 asn1_to_up_transport_layer_info(const asn1::xnap::up_transport_layer_info_c& asn1_up_tp_layer_info)
 {
-  up_transport_layer_info up_tp_layer_info;
-  up_tp_layer_info.tp_address = tla_from_asn1_bitstring(asn1_up_tp_layer_info.gtp_tunnel().tnl_address);
-  up_tp_layer_info.gtp_teid   = gtpu_teid_t(asn1_up_tp_layer_info.gtp_tunnel().gtp_teid.to_number());
-  return up_tp_layer_info;
+  if (asn1_up_tp_layer_info.type() != asn1::xnap::up_transport_layer_info_c::types_opts::gtp_tunnel) {
+    return make_unexpected(default_error_t{});
+  }
+  expected<transport_layer_address> tp_address =
+      tla_from_asn1_bitstring(asn1_up_tp_layer_info.gtp_tunnel().tnl_address);
+  if (not tp_address.has_value()) {
+    return make_unexpected(default_error_t{});
+  }
+  return up_transport_layer_info{tp_address.value(),
+                                 gtpu_teid_t(asn1_up_tp_layer_info.gtp_tunnel().gtp_teid.to_number())};
 }
 
 /// \brief Convert common type PDU session resource admitted item to ASN.1.
@@ -545,8 +552,9 @@ inline bool pdu_session_res_admitted_item_to_asn1(asn1::xnap::pdu_session_res_ad
 /// \c cu_cp_data_forwarding_info_from_target_ng_ran_node.
 /// \param[in] asn1_data_forwarding_info The ASN.1 Data Forwarding Info from target NG-RAN node
 /// (TS 38.423 section 9.2.1.19).
-/// \return The forwarding tunnels the source shall send the data it still holds for the UE to.
-inline cu_cp_data_forwarding_info_from_target_ng_ran_node asn1_to_data_forwarding_info_from_target(
+/// \return The forwarding tunnels the source shall send the data it still holds for the UE to, or std::nullopt if a
+/// tunnel cannot be read.
+inline std::optional<cu_cp_data_forwarding_info_from_target_ng_ran_node> asn1_to_data_forwarding_info_from_target(
     const asn1::xnap::data_forwarding_info_from_target_ngran_node_s& asn1_data_forwarding_info)
 {
   cu_cp_data_forwarding_info_from_target_ng_ran_node data_forwarding_info;
@@ -559,14 +567,22 @@ inline cu_cp_data_forwarding_info_from_target_ng_ran_node asn1_to_data_forwardin
 
   // Fill PDU session level DL data forwarding info.
   if (asn1_data_forwarding_info.pdu_session_level_dl_data_forwarding_info_present) {
-    data_forwarding_info.pdu_session_level_dl_data_forwarding_info =
+    expected<up_transport_layer_info> tnl_info =
         asn1_to_up_transport_layer_info(asn1_data_forwarding_info.pdu_session_level_dl_data_forwarding_info);
+    if (not tnl_info.has_value()) {
+      return std::nullopt;
+    }
+    data_forwarding_info.pdu_session_level_dl_data_forwarding_info = tnl_info.value();
   }
 
   // Fill PDU session level UL data forwarding info.
   if (asn1_data_forwarding_info.pdu_session_level_ul_data_forwarding_info_present) {
-    data_forwarding_info.pdu_session_level_ul_data_forwarding_info =
+    expected<up_transport_layer_info> tnl_info =
         asn1_to_up_transport_layer_info(asn1_data_forwarding_info.pdu_session_level_ul_data_forwarding_info);
+    if (not tnl_info.has_value()) {
+      return std::nullopt;
+    }
+    data_forwarding_info.pdu_session_level_ul_data_forwarding_info = tnl_info.value();
   }
 
   // Fill data forwarding response DRB list.
@@ -574,10 +590,18 @@ inline cu_cp_data_forwarding_info_from_target_ng_ran_node asn1_to_data_forwardin
     cu_cp_data_forwarding_resp_drb_item drb_item;
     drb_item.drb_id = uint_to_drb_id(asn1_drb_item.drb_id);
     if (asn1_drb_item.dl_forwarding_up_tnl_present) {
-      drb_item.dl_forwarding_up_tnl = asn1_to_up_transport_layer_info(asn1_drb_item.dl_forwarding_up_tnl);
+      expected<up_transport_layer_info> tnl_info = asn1_to_up_transport_layer_info(asn1_drb_item.dl_forwarding_up_tnl);
+      if (not tnl_info.has_value()) {
+        return std::nullopt;
+      }
+      drb_item.dl_forwarding_up_tnl = tnl_info.value();
     }
     if (asn1_drb_item.ul_forwarding_up_tnl_present) {
-      drb_item.ul_forwarding_up_tnl = asn1_to_up_transport_layer_info(asn1_drb_item.ul_forwarding_up_tnl);
+      expected<up_transport_layer_info> tnl_info = asn1_to_up_transport_layer_info(asn1_drb_item.ul_forwarding_up_tnl);
+      if (not tnl_info.has_value()) {
+        return std::nullopt;
+      }
+      drb_item.ul_forwarding_up_tnl = tnl_info.value();
     }
     data_forwarding_info.data_forwarding_resp_drb_item_list.push_back(drb_item);
   }

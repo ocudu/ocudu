@@ -120,10 +120,16 @@ void xnap_source_handover_preparation_procedure::operator()(
     if (not asn1_admitted_item.pdu_session_res_admitted_info.data_forwarding_info_from_target_present) {
       continue;
     }
-    response.data_forwarding_info_from_target.emplace(
-        uint_to_pdu_session_id(asn1_admitted_item.pdu_session_id),
+    std::optional<cu_cp_data_forwarding_info_from_target_ng_ran_node> data_forwarding_info =
         asn1_to_data_forwarding_info_from_target(
-            asn1_admitted_item.pdu_session_res_admitted_info.data_forwarding_info_from_target));
+            asn1_admitted_item.pdu_session_res_admitted_info.data_forwarding_info_from_target);
+    if (not data_forwarding_info.has_value()) {
+      logger.log_warning("Ignoring data forwarding info of psi={}. Cause: Invalid forwarding tunnel",
+                         asn1_admitted_item.pdu_session_id);
+      continue;
+    }
+    response.data_forwarding_info_from_target.emplace(uint_to_pdu_session_id(asn1_admitted_item.pdu_session_id),
+                                                      std::move(data_forwarding_info.value()));
   }
 
   if (!request.is_conditional_handover) {

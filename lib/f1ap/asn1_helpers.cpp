@@ -134,24 +134,32 @@ static void fill_drb_setup_mod_common(ASN1Type& asn1obj, const f1ap_drb_setupmod
   }
 }
 
-static std::vector<up_transport_layer_info>
+static expected<std::vector<up_transport_layer_info>>
 make_ul_up_tnl_info_list(const asn1::f1ap::ul_up_tnl_info_to_be_setup_list_l& asn1_list)
 {
   std::vector<up_transport_layer_info> uluptnl_info_list;
   uluptnl_info_list.reserve(asn1_list.size());
   for (const auto& tnl_info : asn1_list) {
-    uluptnl_info_list.push_back(asn1_to_up_transport_layer_info(tnl_info.ul_up_tnl_info));
+    expected<up_transport_layer_info> uluptnl_info = asn1_to_up_transport_layer_info(tnl_info.ul_up_tnl_info);
+    if (not uluptnl_info.has_value()) {
+      return make_unexpected(default_error_t{});
+    }
+    uluptnl_info_list.push_back(uluptnl_info.value());
   }
   return uluptnl_info_list;
 }
 
-static std::vector<up_transport_layer_info>
+static expected<std::vector<up_transport_layer_info>>
 make_dl_up_tnl_info_list(const asn1::f1ap::dl_up_tnl_info_to_be_setup_list_l& asn1_list)
 {
   std::vector<up_transport_layer_info> uptnl_info_list;
   uptnl_info_list.reserve(asn1_list.size());
   for (const auto& tnl_info : asn1_list) {
-    uptnl_info_list.push_back(asn1_to_up_transport_layer_info(tnl_info.dl_up_tnl_info));
+    expected<up_transport_layer_info> uptnl_info = asn1_to_up_transport_layer_info(tnl_info.dl_up_tnl_info);
+    if (not uptnl_info.has_value()) {
+      return make_unexpected(default_error_t{});
+    }
+    uptnl_info_list.push_back(uptnl_info.value());
   }
   return uptnl_info_list;
 }
@@ -471,28 +479,38 @@ f1ap_srb_failed_to_setup ocudu::make_srb_failed_to_setupmod(const srbs_failed_to
 
 // Helper method common to DRBs-toBeSetup-Item and DRBs-toBeSetupMod-Item.
 template <typename T, typename ASN1Type>
-static void fill_drb_setup_common_fields(T& drb_obj, const ASN1Type& asn1_type)
+static bool fill_drb_setup_common_fields(T& drb_obj, const ASN1Type& asn1_type)
 {
+  expected<std::vector<up_transport_layer_info>> uluptnl_info_list =
+      make_ul_up_tnl_info_list(asn1_type.ul_up_tnl_info_to_be_setup_list);
+  if (not uluptnl_info_list.has_value()) {
+    return false;
+  }
   drb_obj.drb_id            = uint_to_drb_id(asn1_type.drb_id);
   drb_obj.mode              = get_rlc_mode(asn1_type.rlc_mode);
-  drb_obj.uluptnl_info_list = make_ul_up_tnl_info_list(asn1_type.ul_up_tnl_info_to_be_setup_list);
+  drb_obj.uluptnl_info_list = std::move(uluptnl_info_list.value());
   drb_obj.qos_info          = drb_info_from_f1ap_asn1(asn1_type.qos_info);
+  return true;
 }
 
-f1ap_drb_to_setup ocudu::make_drb_to_setup(const asn1::f1ap::drbs_to_be_setup_item_s& drb_item)
+expected<f1ap_drb_to_setup> ocudu::make_drb_to_setup(const asn1::f1ap::drbs_to_be_setup_item_s& drb_item)
 {
   f1ap_drb_to_setup drb_obj;
-  fill_drb_setup_common_fields(drb_obj, drb_item);
+  if (not fill_drb_setup_common_fields(drb_obj, drb_item)) {
+    return make_unexpected(default_error_t{});
+  }
   if (drb_item.ie_exts_present) {
     drb_obj.pdcp_sn_len = pdcp_sn_size_from_f1ap_asn1(drb_item.ie_exts.dl_pdcp_sn_len);
   }
   return drb_obj;
 }
 
-f1ap_drb_to_setup ocudu::make_drb_to_setup(const asn1::f1ap::drbs_to_be_setup_mod_item_s& drb_item)
+expected<f1ap_drb_to_setup> ocudu::make_drb_to_setup(const asn1::f1ap::drbs_to_be_setup_mod_item_s& drb_item)
 {
   f1ap_drb_to_setup drb_obj;
-  fill_drb_setup_common_fields(drb_obj, drb_item);
+  if (not fill_drb_setup_common_fields(drb_obj, drb_item)) {
+    return make_unexpected(default_error_t{});
+  }
   if (drb_item.ie_exts_present) {
     if (drb_item.ie_exts.dl_pdcp_sn_len_present) {
       drb_obj.pdcp_sn_len = pdcp_sn_size_from_f1ap_asn1(drb_item.ie_exts.dl_pdcp_sn_len);
@@ -501,11 +519,16 @@ f1ap_drb_to_setup ocudu::make_drb_to_setup(const asn1::f1ap::drbs_to_be_setup_mo
   return drb_obj;
 }
 
-f1ap_drb_to_modify ocudu::make_drb_to_modify(const asn1::f1ap::drbs_to_be_modified_item_s& drb_item)
+expected<f1ap_drb_to_modify> ocudu::make_drb_to_modify(const asn1::f1ap::drbs_to_be_modified_item_s& drb_item)
 {
+  expected<std::vector<up_transport_layer_info>> uluptnl_info_list =
+      make_ul_up_tnl_info_list(drb_item.ul_up_tnl_info_to_be_setup_list);
+  if (not uluptnl_info_list.has_value()) {
+    return make_unexpected(default_error_t{});
+  }
   f1ap_drb_to_modify drb_obj;
   drb_obj.drb_id            = uint_to_drb_id(drb_item.drb_id);
-  drb_obj.uluptnl_info_list = make_ul_up_tnl_info_list(drb_item.ul_up_tnl_info_to_be_setup_list);
+  drb_obj.uluptnl_info_list = std::move(uluptnl_info_list.value());
   return drb_obj;
 }
 
@@ -607,35 +630,36 @@ asn1::f1ap::drbs_modified_list_l ocudu::make_drbs_modified_list(span<const f1ap_
   return list;
 }
 
-template <typename T, typename ASN1Type>
-void fill_common_drb_setup(T& out, const ASN1Type& asn1type)
+template <typename ASN1Type>
+static expected<f1ap_drb_setupmod> make_common_drb_setup(const ASN1Type& asn1type)
 {
+  expected<std::vector<up_transport_layer_info>> dluptnl_info_list =
+      make_dl_up_tnl_info_list(asn1type.dl_up_tnl_info_to_be_setup_list);
+  if (not dluptnl_info_list.has_value()) {
+    return make_unexpected(default_error_t{});
+  }
+  f1ap_drb_setupmod out;
   out.drb_id = uint_to_drb_id(asn1type.drb_id);
   if (asn1type.lcid_present) {
     out.lcid = uint_to_lcid(asn1type.lcid);
   }
-  out.dluptnl_info_list = make_dl_up_tnl_info_list(asn1type.dl_up_tnl_info_to_be_setup_list);
+  out.dluptnl_info_list = std::move(dluptnl_info_list.value());
+  return out;
 }
 
-f1ap_drb_setupmod ocudu::make_drb_setupmod(const asn1::f1ap::drbs_setup_item_s& drb)
+expected<f1ap_drb_setupmod> ocudu::make_drb_setupmod(const asn1::f1ap::drbs_setup_item_s& drb)
 {
-  f1ap_drb_setupmod drb_obj;
-  fill_common_drb_setup(drb_obj, drb);
-  return drb_obj;
+  return make_common_drb_setup(drb);
 }
 
-f1ap_drb_setupmod ocudu::make_drb_setupmod(const asn1::f1ap::drbs_setup_mod_item_s& drb)
+expected<f1ap_drb_setupmod> ocudu::make_drb_setupmod(const asn1::f1ap::drbs_setup_mod_item_s& drb)
 {
-  f1ap_drb_setupmod drb_obj;
-  fill_common_drb_setup(drb_obj, drb);
-  return drb_obj;
+  return make_common_drb_setup(drb);
 }
 
-f1ap_drb_setupmod ocudu::make_drb_setupmod(const asn1::f1ap::drbs_modified_item_s& drb)
+expected<f1ap_drb_setupmod> ocudu::make_drb_setupmod(const asn1::f1ap::drbs_modified_item_s& drb)
 {
-  f1ap_drb_setupmod drb_obj;
-  fill_common_drb_setup(drb_obj, drb);
-  return drb_obj;
+  return make_common_drb_setup(drb);
 }
 
 template <typename ASN1Type>

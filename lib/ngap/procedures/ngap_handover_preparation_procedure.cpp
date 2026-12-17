@@ -285,8 +285,15 @@ cu_cp_rrc_handover_command ngap_handover_preparation_procedure::get_rrc_handover
       logger.log_warning("Couldn't unpack Handover Command Transfer of psi={}", asn1_pdu_session.pdu_session_id);
       continue;
     }
+    std::optional<cu_cp_data_forwarding_info_from_target_ng_ran_node> data_forwarding_info =
+        asn1_to_data_forwarding_info_from_target(asn1_ho_cmd_transfer);
+    if (not data_forwarding_info.has_value()) {
+      logger.log_warning("Ignoring Handover Command Transfer of psi={}. Cause: Invalid forwarding tunnel",
+                         asn1_pdu_session.pdu_session_id);
+      continue;
+    }
     ho_command.data_forwarding_info_from_target.emplace(uint_to_pdu_session_id(asn1_pdu_session.pdu_session_id),
-                                                        asn1_to_data_forwarding_info_from_target(asn1_ho_cmd_transfer));
+                                                        std::move(data_forwarding_info.value()));
   }
 
   return ho_command;
