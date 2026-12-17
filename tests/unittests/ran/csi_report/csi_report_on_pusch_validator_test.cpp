@@ -8,6 +8,7 @@
 #include "ocudu/ran/csi_report/csi_report_data.h"
 #include "ocudu/ran/csi_report/csi_report_formatters.h"
 #include "ocudu/ran/csi_report/csi_report_on_pusch_helpers.h"
+#include "ocudu/ran/precoding/precoding_codebook_type2_helpers.h"
 #include "fmt/ostream.h"
 #include <gtest/gtest.h>
 #include <random>
@@ -270,5 +271,59 @@ TEST(CsiReportPuschValidatorTest, onePortWithoutRiRestrictionIsValid)
   configuration.ri_restriction           = {};
 
   ASSERT_TRUE(validate_pusch_csi_payload(base_csi1_packed, csi_report_packed(0), configuration));
+}
+TEST(CsiReportPuschValidatorTest, typeIIBeamGroupSelectionOutOfRangeIsInvalid)
+{
+  // With (N1, N2) = (2, 2) and two combined beams, there are C(4, 2) = 6 beam group combinations, and i_1_2 is 3 bit.
+  const pmi_codebook_typeII codebook = {
+      pmi_codebook_single_panel_config::two_two, 2, pmi_codebook_typeII_phase_size::qpsk, false};
+  csi_report_configuration configuration = base_csi_configuration;
+  configuration.pmi_codebook             = codebook;
+  configuration.quantities               = csi_report_quantities::cri_ri_pmi_cqi;
+  configuration.ri_restriction           = ri_restriction_type({true, false});
+
+  // Report a single non-zero wideband amplitude coefficient, which results in the smallest CSI Part 2.
+  const csi_report_size        csi_size    = get_csi_report_pusch_size(configuration);
+  const csi_report_packed      csi1_packed = csi_report_packed(csi_size.part1_size.value());
+  csi_report_packed            csi2_packed = csi_report_packed(csi_size.part2_min_size.value());
+  const pmi_typeII_param_sizes sizes       = get_pmi_sizes_typeII(codebook, {1});
+  ASSERT_EQ(sizes.i_1_2, 3);
+  ASSERT_TRUE(validate_pusch_csi_payload(csi1_packed, csi2_packed, configuration));
+
+  // Only the beam group combinations below six are valid.
+  for (unsigned i_1_2 : {5U, 6U, 7U}) {
+    for (unsigned i_bit = 0; i_bit != sizes.i_1_2; ++i_bit) {
+      // The fields are packed MSB first.
+      if ((i_1_2 >> (sizes.i_1_2 - 1 - i_bit)) & 1U) {
+        csi2_packed.set(sizes.i_1_1 + i_bit);
+      } else {
+        csi2_packed.reset(sizes.i_1_1 + i_bit);
+      }
+    }
+    ASSERT_EQ(validate_pusch_csi_payload(csi1_packed, csi2_packed, configuration), i_1_2 < 6) << "i_1_2=" << i_1_2;
+  }
+}
+
+TEST(CsiReportPuschValidatorTest, rsrpReportIsValidatedAndUnpacked)
+{
+  for (csi_report_quantities quantities : {csi_report_quantities::cri_rsrp, csi_report_quantities::ssb_index_rsrp}) {
+    csi_report_configuration configuration = base_csi_configuration;
+    configuration.nof_csi_rs_resources     = 4;
+    configuration.pmi_codebook             = std::monostate{};
+    configuration.ri_restriction           = {};
+    configuration.quantities               = quantities;
+
+    const unsigned          csi1_size   = get_csi_report_pusch_size(configuration).part1_size.value();
+    const csi_report_packed csi1_packed = csi_report_packed(csi1_size);
+
+    // A report of the expected size is valid and unpacked.
+    ASSERT_TRUE(validate_pusch_csi_payload(csi1_packed, csi_report_packed(0), configuration));
+    const csi_report_data data = csi_report_unpack_pusch(csi1_packed, csi_report_packed(0), configuration);
+    ASSERT_EQ(data.rsrp_dBm.size(), 1);
+
+    // A report of another size, or with a CSI Part 2, is invalid.
+    ASSERT_FALSE(validate_pusch_csi_payload(csi_report_packed(csi1_size + 1), csi_report_packed(0), configuration));
+    ASSERT_FALSE(validate_pusch_csi_payload(csi1_packed, csi_report_packed(1), configuration));
+  }
 }
 } // namespace

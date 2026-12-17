@@ -73,8 +73,8 @@ precoding_matrix_indicator csi_report_unpack_pmi(const csi_report_packed&     pa
 /// \param[in] nof_amplitudes Number of non-zero wideband amplitude coefficients \f$M_l\f$ for each of the reported
 ///                           layers.
 ///
-/// \return \c true if the strongest coefficient indicators are within range and the number of non-zero wideband
-/// amplitudes of each layer matches \c nof_amplitudes, \c false otherwise.
+/// \return \c true if the beam rotation, the beam group selection and the strongest coefficient indicators are within
+/// range and the number of non-zero wideband amplitudes of each layer matches \c nof_amplitudes, \c false otherwise.
 bool csi_report_validate_pmi_typeII(const csi_report_packed&     packed,
                                     const pmi_codebook_typeII&   codebook,
                                     const typeII_nof_amplitudes& nof_amplitudes);

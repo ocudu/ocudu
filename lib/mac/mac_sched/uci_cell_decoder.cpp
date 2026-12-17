@@ -55,12 +55,27 @@ static auto convert_mac_harq_bits_to_sched_harq_values(bool harq_status,
   return harqs;
 }
 
+/// Discards a CSI report whose payload contents, chosen by the UE, are not valid for its CSI report configuration.
+static csi_report_data discard_invalid_csi_payload(ocudulog::basic_logger&        logger,
+                                                   du_cell_index_t                cell_index,
+                                                   const uci_indication::uci_pdu& uci_pdu)
+{
+  logger.info("cell={} ue={} rnti={}: Discarding CSI report. Cause: CSI payload not valid for its CSI report config.",
+              cell_index,
+              uci_pdu.ue_index,
+              uci_pdu.crnti);
+  return csi_report_data{.valid = false};
+}
+
 static std::optional<csi_report_data> decode_csi_bits(const mac_uci_pdu::pucch_f2_or_f3_or_f4_type& pucch,
-                                                      const csi_report_configuration&               csi_rep_cfg)
+                                                      const csi_report_configuration&               csi_rep_cfg,
+                                                      ocudulog::basic_logger&                       logger,
+                                                      du_cell_index_t                               cell_index,
+                                                      const uci_indication::uci_pdu&                uci_pdu)
 {
   // The payload contents are chosen by the UE. Discard the report if they are not valid for the CSI report config.
   if (not validate_pucch_csi_payload(pucch.csi_part1_info->payload, csi_rep_cfg)) {
-    return csi_report_data{.valid = false};
+    return discard_invalid_csi_payload(logger, cell_index, uci_pdu);
   }
 
   // TODO: Handle CSI part 2.
@@ -73,13 +88,17 @@ static bool is_csi_part2_expected(const csi_report_configuration& csi_rep_cfg)
   return get_csi_report_pusch_size(csi_rep_cfg).part2_max_size.value() != 0;
 }
 
-static std::optional<csi_report_data>
-decode_csi_bits(const mac_uci_pdu::pusch_type& pusch, const csi_report_configuration& csi_rep_cfg, bool is_aperiodic)
+static std::optional<csi_report_data> decode_csi_bits(const mac_uci_pdu::pusch_type&  pusch,
+                                                      const csi_report_configuration& csi_rep_cfg,
+                                                      bool                            is_aperiodic,
+                                                      ocudulog::basic_logger&         logger,
+                                                      du_cell_index_t                 cell_index,
+                                                      const uci_indication::uci_pdu&  uci_pdu)
 {
   if (not is_aperiodic) {
     // The payload contents are chosen by the UE. Discard the report if they are not valid for the CSI report config.
     if (not validate_pucch_csi_payload(pusch.csi_part1_info->payload, csi_rep_cfg)) {
-      return csi_report_data{.valid = false};
+      return discard_invalid_csi_payload(logger, cell_index, uci_pdu);
     }
 
     // TODO: Handle CSI part 2.
@@ -101,7 +120,7 @@ decode_csi_bits(const mac_uci_pdu::pusch_type& pusch, const csi_report_configura
 
   // The payload contents are chosen by the UE. Discard the report if they are not valid for the CSI report config.
   if (not validate_pusch_csi_payload(pusch.csi_part1_info->payload, csi2_bits, csi_rep_cfg)) {
-    return csi_report_data{.valid = false};
+    return discard_invalid_csi_payload(logger, cell_index, uci_pdu);
   }
 
   return csi_report_unpack_pusch(pusch.csi_part1_info->payload, csi2_bits, csi_rep_cfg);
@@ -215,7 +234,8 @@ uci_indication uci_cell_decoder::decode_uci(const mac_uci_indication_message& ms
           // Search for CSI report config with matching RNTI.
           for (const auto& expected_slot_uci : *slot_ucis_rd) {
             if (expected_slot_uci.rnti == uci_pdu.crnti) {
-              pdu.csi = decode_csi_bits(*pusch, expected_slot_uci.csi_rep_cfg, aperiodic_csi_report);
+              pdu.csi = decode_csi_bits(
+                  *pusch, expected_slot_uci.csi_rep_cfg, aperiodic_csi_report, logger, cell_index, uci_pdu);
               break;
             }
           }
@@ -262,7 +282,7 @@ uci_indication uci_cell_decoder::decode_uci(const mac_uci_indication_message& ms
           // Search for CSI report config with matching RNTI.
           for (const auto& expected_slot_uci : *slot_ucis_rd) {
             if (expected_slot_uci.rnti == uci_pdu.crnti) {
-              pdu.csi = decode_csi_bits(*pucch_f2f3f4, expected_slot_uci.csi_rep_cfg);
+              pdu.csi = decode_csi_bits(*pucch_f2f3f4, expected_slot_uci.csi_rep_cfg, logger, cell_index, uci_pdu);
               break;
             }
           }

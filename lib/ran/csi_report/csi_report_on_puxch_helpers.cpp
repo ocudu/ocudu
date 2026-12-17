@@ -500,11 +500,25 @@ bool ocudu::csi_report_validate_pmi_typeII(const csi_report_packed&     packed,
                                            const pmi_codebook_typeII&   codebook,
                                            const typeII_nof_amplitudes& nof_amplitudes)
 {
-  unsigned                     nof_coefficients = 2 * codebook.nof_beams.value();
-  const pmi_typeII_param_sizes sizes            = get_pmi_sizes_typeII(codebook, nof_amplitudes);
+  const pmi_typeII_param_sizes  sizes  = get_pmi_sizes_typeII(codebook, nof_amplitudes);
+  const pmi_typeII_param_ranges ranges = get_pmi_ranges_typeII(codebook, nof_amplitudes.size());
 
-  // Skip the beam rotation and beam group selection.
-  unsigned count = sizes.i_1_1 + sizes.i_1_2;
+  // One combining coefficient per beam and polarization.
+  const unsigned nof_coefficients = ranges.i_1_3_1;
+
+  unsigned count = 0;
+
+  // The beam rotation exceeds the number of oversampled beams of a beam group.
+  if ((sizes.i_1_1 > 0) && (packed.extract(count, sizes.i_1_1) >= ranges.i_1_1)) {
+    return false;
+  }
+  count += sizes.i_1_1;
+
+  // The beam group selection exceeds the number of beam group combinations.
+  if ((sizes.i_1_2 > 0) && (packed.extract(count, sizes.i_1_2) >= ranges.i_1_2)) {
+    return false;
+  }
+  count += sizes.i_1_2;
 
   const std::array<unsigned, max_nof_typeII_layers> i_1_3_sizes = {sizes.i_1_3_1, sizes.i_1_3_2};
   for (unsigned i_layer = 0, nof_layers = nof_amplitudes.size(); i_layer != nof_layers; ++i_layer) {

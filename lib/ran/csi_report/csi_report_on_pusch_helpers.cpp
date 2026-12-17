@@ -391,6 +391,15 @@ bool ocudu::validate_pusch_csi_payload(const csi_report_packed&        csi1_pack
     return false;
   }
 
+  // cri-RSRP and ssb-Index-RSRP reports have no codebook, RI or CSI Part 2, and only their size can be checked.
+  if ((config.quantities == csi_report_quantities::cri_rsrp) ||
+      (config.quantities == csi_report_quantities::ssb_index_rsrp)) {
+    return std::holds_alternative<std::monostate>(config.pmi_codebook) && config.ri_restriction.empty() &&
+           !config.subband.has_value() && csi2_packed.empty() &&
+           (csi1_packed.size() ==
+            get_csi_report_size_cri_ssbri_rsrp(config.nof_csi_rs_resources, config.nof_reported_rs).part1_size.value());
+  }
+
   // If the PMI codebook type is for more than a single CSI-RS port and the CSI report quantities include PMI and/or LI,
   // The CSI Part 2 payload must be present.
   if ((!std::holds_alternative<pmi_codebook_one_port>(config.pmi_codebook) &&
@@ -449,6 +458,14 @@ csi_report_data ocudu::csi_report_unpack_pusch(const csi_report_packed&        c
                                                const csi_report_configuration& config)
 {
   ocudu_assert(!config.subband.has_value(), "Subbands CSI reports are not supported on PUSCH.");
+
+  // cri-RSRP and ssb-Index-RSRP reports have no PMI codebook.
+  if ((config.quantities == csi_report_quantities::cri_rsrp) ||
+      (config.quantities == csi_report_quantities::ssb_index_rsrp)) {
+    ocudu_assert(csi2_packed.empty(), "CSI Part 2 is not expected for this quantity.");
+    return csi_report_unpack_cri_ssbri_rsrp(csi1_packed, config.nof_csi_rs_resources, config.nof_reported_rs);
+  }
+
   ocudu_assert(!std::holds_alternative<std::monostate>(config.pmi_codebook), "Unsupported PMI codebook type.");
 
   [[maybe_unused]] bool is_pmi_codebook_one_port = std::holds_alternative<pmi_codebook_one_port>(config.pmi_codebook);
@@ -476,10 +493,6 @@ csi_report_data ocudu::csi_report_unpack_pusch(const csi_report_packed&        c
     case csi_report_quantities::cri_ri_cqi:
     case csi_report_quantities::cri_ri_li_pmi_cqi:
       return unpack_pusch_csi_cri_ri_li_pmi_cqi(csi1_packed, csi2_packed, config);
-    case csi_report_quantities::cri_rsrp:
-    case csi_report_quantities::ssb_index_rsrp:
-      ocudu_assert(csi2_packed.empty(), "CSI Part 2 is not expected for this quantity.");
-      return csi_report_unpack_cri_ssbri_rsrp(csi1_packed, config.nof_csi_rs_resources, config.nof_reported_rs);
     case csi_report_quantities::other:
     default:
       report_error("Invalid CSI report quantities.");
