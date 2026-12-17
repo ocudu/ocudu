@@ -80,7 +80,7 @@ expected<pxsch_bler_test_configuration, int> parse_configuration(int argc, char*
 
   app.add_flag("-D,--enable-dc-position", cfg.enable_dc_position, "Enable DC position");
 
-  app.add_option("-S,--sinr-db", cfg.sinr_dB, "SINR in dB")->check(CLI::Range(0.0F, 100.0F));
+  app.add_option("-S,--sinr-db", cfg.sinr_dB, "SINR in dB")->check(CLI::Range(-20.0F, 100.0F));
 
   app.add_option("-N,--corrupted-re", cfg.nof_corrupted_re_per_ofdm_symbol, "Number of corrupted RE per OFDM symbol")
       ->check(CLI::Range(0u, static_cast<unsigned>(MAX_NOF_SUBCARRIERS)));

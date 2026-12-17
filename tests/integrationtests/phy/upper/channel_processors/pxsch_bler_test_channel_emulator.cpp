@@ -187,12 +187,15 @@ channel_emulator::channel_emulator(std::string        delay_profile,
                                    unsigned           nof_symbols,
                                    unsigned           max_nof_threads,
                                    subcarrier_spacing scs,
-                                   task_executor&     executor_) :
+                                   task_executor&     executor_,
+                                   unsigned           seed) :
   nof_ofdm_symbols(nof_symbols),
+  noise_stddev(convert_dB_to_amplitude(-sinr_dB)),
+  rgen(std::mt19937::default_seed + seed),
   nof_tx_ports(nof_tx_ports_),
   nof_rx_ports(nof_rx_ports_),
   temp_uncorrelated(nof_tx_ports_ * nof_rx_ports_),
-  emulators(max_nof_threads, sinr_dB, nof_corrupted_re_per_symbol, nof_subc),
+  emulators(max_nof_threads, nof_corrupted_re_per_symbol, nof_subc, seed * (1U << 16U)),
   executor(executor_)
 {
   // Select fading channel taps.
@@ -380,8 +383,14 @@ void channel_emulator::run(resource_grid_writer& rx_grid, const resource_grid_re
       bool success = executor.execute([this, &rx_grid, &tx_grid, i_rx_port, i_symbol, token = sync.get_token()]() {
         auto emulator = emulators.get();
         report_fatal_error_if_not(emulator, "Failed to retrieve channel emulator.");
-        emulator->run(
-            rx_grid, tx_grid, taps_channel_response, tap_channel_coeffs, cfo_coeffs[i_symbol], i_rx_port, i_symbol);
+        emulator->run(rx_grid,
+                      tx_grid,
+                      taps_channel_response,
+                      tap_channel_coeffs,
+                      cfo_coeffs[i_symbol],
+                      noise_stddev,
+                      i_rx_port,
+                      i_symbol);
       });
       report_fatal_error_if_not(success, "Failed to enqueue concurrent channel emulate.");
     }
@@ -396,6 +405,7 @@ void channel_emulator::concurrent_channel_emulator::run(resource_grid_writer&   
                                                         const tensor<2, cf_t>&      taps_response,
                                                         const tensor<4, cf_t>&      tap_coeffs,
                                                         cf_t                        time_coeff,
+                                                        float                       awgn_stddev,
                                                         unsigned                    i_rx_port,
                                                         unsigned                    i_symbol)
 {
@@ -442,7 +452,10 @@ void channel_emulator::concurrent_channel_emulator::run(resource_grid_writer&   
   ocuduvec::sc_prod(temp_ofdm_symbol, temp_ofdm_symbol, time_coeff);
 
   // Apply AWGN.
-  std::generate(temp_single_ofdm_symbol.begin(), temp_single_ofdm_symbol.end(), [this]() { return dist_awgn(rgen); });
+  complex_normal_distribution<cf_t>::param_type awgn_param(cf_t(), awgn_stddev);
+  std::generate(temp_single_ofdm_symbol.begin(), temp_single_ofdm_symbol.end(), [this, &awgn_param]() {
+    return dist_awgn(rgen, awgn_param);
+  });
   ocuduvec::add(temp_ofdm_symbol, temp_single_ofdm_symbol, temp_ofdm_symbol);
 
   // Corrupt REs.

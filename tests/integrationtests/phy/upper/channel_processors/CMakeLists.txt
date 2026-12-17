@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: BSD-3-Clause-Open-MPI
 # Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
-
 set_directory_properties(PROPERTIES LABELS "phy;tsan;NO_MEMCHECK")
 
 add_executable(pxsch_bler_test pxsch_bler_test.cpp)
@@ -25,7 +24,8 @@ endif (ENABLE_PDSCH_HWACC AND ENABLE_PUSCH_HWACC)
 add_library(ocudu_pxsch_bler_test_helpers STATIC
         pxsch_bler_test_channel_emulator.cpp
         pxsch_bler_test_factories.cpp
-        pxsch_bler_test_parse.cpp)
+        pxsch_bler_test_parse.cpp
+        pxsch_bler_test_runner.cpp)
 target_link_libraries(ocudu_pxsch_bler_test_helpers ${PXSCH_BLER_TEST_LIBRARIES})
 
 target_link_libraries(pxsch_bler_test ocudu_pxsch_bler_test_helpers)
@@ -38,6 +38,9 @@ add_test(pxsch_bler_test_manyCBs_4rep pxsch_bler_test -m 28 -R 10 -V [0,2,3,1] -
 add_test(pxsch_bler_test_1024QAM pxsch_bler_test -M qam1024 -m 25 -R 10 -V [0,2,3,1] -j 1)
 # BLER test - TDLA with Doppler and medium MIMO correlation.
 add_test(pxsch_bler_test_tdla_doppler pxsch_bler_test -C TDLA -F rayleigh --doppler-hz 10 --mimo-correlation medium -R 10)
+
+add_executable(pusch_snr_mcs_calculator pusch_snr_mcs_calculator.cpp)
+target_link_libraries(pusch_snr_mcs_calculator ocudu_pxsch_bler_test_helpers)
 
 add_executable(pxsch_chain_test pxsch_chain_test.cpp)
 target_link_libraries(pxsch_chain_test

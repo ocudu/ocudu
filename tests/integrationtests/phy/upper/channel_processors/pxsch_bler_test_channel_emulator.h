@@ -64,6 +64,7 @@ public:
   /// \param[in] max_nof_threads             Maximum number of threads used by the asynchronous executor.
   /// \param[in] scs                         Resource grid subcarrier spacing.
   /// \param[in] executor_                   Asynchronous task execution.
+  /// \param[in] seed                        Random seed offset.
   channel_emulator(std::string        delay_profile,
                    std::string        fading_distribution,
                    float              sinr_dB,
@@ -77,7 +78,8 @@ public:
                    unsigned           nof_symbols,
                    unsigned           max_nof_threads,
                    subcarrier_spacing scs,
-                   task_executor&     executor_);
+                   task_executor&     executor_,
+                   unsigned           seed = 0);
 
   /// \brief Runs the channel emulator.
   ///
@@ -86,14 +88,16 @@ public:
   /// \param[in]  i_slot  Slot index, which sets the channel time.
   void run(resource_grid_writer& rx_grid, const resource_grid_reader& tx_grid, uint64_t i_slot);
 
+  /// Sets the SINR of the subsequent runs without altering the fading state.
+  void set_sinr(float sinr_dB) { noise_stddev = convert_dB_to_amplitude(-sinr_dB); }
+
 private:
   /// Internal concurrent channel emulator.
   class concurrent_channel_emulator
   {
   public:
-    concurrent_channel_emulator(float sinr_dB, unsigned nof_corrupted_re_, unsigned nof_subc) :
-      rgen(seed++),
-      dist_awgn(cf_t(), convert_dB_to_amplitude(-sinr_dB)),
+    concurrent_channel_emulator(unsigned nof_corrupted_re_, unsigned nof_subc, unsigned seed_offset) :
+      rgen(seed_offset + seed++),
       dist_corrupted_re(0, nof_subc - 1),
       nof_corrupted_re(nof_corrupted_re_),
       temp_ofdm_symbol(nof_subc),
@@ -109,6 +113,7 @@ private:
     /// \param[in]  taps_response Frequency domain response of each tap.
     /// \param[in]  tap_coeffs    Tap coefficients for each transmit port, receive port and OFDM symbol.
     /// \param[in]  time_coeff    Time domain coefficient.
+    /// \param[in]  awgn_stddev   AWGN standard deviation.
     /// \param[in]  i_port        Receive port index.
     /// \param[in]  i_symbol      OFDM symbol index within the slot.
     void run(resource_grid_writer&       rx_grid,
@@ -116,6 +121,7 @@ private:
              const tensor<2, cf_t>&      taps_response,
              const tensor<4, cf_t>&      tap_coeffs,
              cf_t                        time_coeff,
+             float                       awgn_stddev,
              unsigned                    i_port,
              unsigned                    i_symbol);
 
@@ -168,6 +174,8 @@ private:
   enum { invalid_distribution, rayleigh, uniform_phase, butler } fading_distribution = invalid_distribution;
   /// Number of OFDM symbols per slot.
   unsigned nof_ofdm_symbols;
+  /// AWGN standard deviation.
+  float noise_stddev;
   /// Random generator for taps phase and power.
   std::mt19937 rgen;
   /// Random distribution for uncorrelated tap weights.
