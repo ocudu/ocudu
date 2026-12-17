@@ -102,7 +102,7 @@ struct worker_manager {
     ocudu_assert(fapi_ctrl_exec != nullptr, "FAPI control executor is not available.");
     return *fapi_ctrl_exec;
   }
-  task_executor& get_trace_executor() const { return *non_rt_low_prio_exec; }
+  task_executor& get_trace_executor() const { return *non_rt_medium_prio_exec; }
 
 private:
   ocudulog::basic_logger& app_logger;

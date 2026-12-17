@@ -79,6 +79,9 @@ private:
   /// Called on every UL CRC event.
   void on_event_impl(const ul_crc_event& ev);
 
+  /// Logs one warning for the run of slot events dropped since the last report, if any.
+  void report_dropped_slots();
+
   /// The DU-specific index of this cell.
   const du_cell_index_t cell_index;
 
@@ -86,6 +89,12 @@ private:
   cell_event_channel* ev_queue = nullptr;
 
   ocudulog::basic_logger& logger;
+
+  /// Number of consecutive slot events dropped because the event queue was full.
+  unsigned nof_dropped_slots = 0;
+  /// First and last slots of the current run of dropped slot events.
+  slot_point first_dropped_slot;
+  slot_point last_dropped_slot;
 };
 
 /// \brief Create scheduler cell-specific trace producer.

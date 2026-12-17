@@ -56,6 +56,7 @@ cell_event_tracer::~cell_event_tracer()
   if (ev_queue == nullptr) {
     return;
   }
+  report_dropped_slots();
 
   flatbuffers::FlatBufferBuilder& fbb = ev_queue->next();
   finish_cell_event(fbb,
@@ -94,9 +95,28 @@ void cell_event_tracer::on_scheduler_result_impl(slot_point                sl,
 
   // Push the completed slot to the backend.
   if (not ev_queue->commit()) {
-    logger.warning(
-        "cell={} slot={}: Failed to push cell slot trace event. Cause: Event queue is full.", cell_index, sl);
+    // Drops come in bursts while the consumer is stalled, so warn once per burst instead of once per slot.
+    if (nof_dropped_slots == 0) {
+      first_dropped_slot = sl;
+    }
+    last_dropped_slot = sl;
+    ++nof_dropped_slots;
+    return;
   }
+  report_dropped_slots();
+}
+
+void cell_event_tracer::report_dropped_slots()
+{
+  if (nof_dropped_slots == 0) {
+    return;
+  }
+  logger.warning("cell={}: Discarded {} cell slot trace events in slots [{}, {}]. Cause: Event queue is full.",
+                 cell_index,
+                 nof_dropped_slots,
+                 first_dropped_slot,
+                 last_dropped_slot);
+  nof_dropped_slots = 0;
 }
 
 void cell_event_tracer::on_event_impl(const rach_indication_message& msg)
