@@ -93,6 +93,12 @@ public:
     return ue->get_task_sched().get_executor();
   }
 
+  plmn_identity get_plmn() const override
+  {
+    ocudu_assert(ue != nullptr, "CU-CP UE must not be nullptr");
+    return ue->get_plmn();
+  }
+
   /// \brief Get the AS configuration for the RRC domain.
   security::sec_as_config get_rrc_as_config() override
   {

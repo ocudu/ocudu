@@ -36,8 +36,7 @@ public:
   rnti_t                         c_rnti;   // current C-RNTI
   rrc_cell_context               cell;     // current cell
   const rrc_ue_cfg_t             cfg;
-  plmn_identity                  plmn_id = plmn_identity::test_value(); // PLMN identity of the UE
-  rrc_state                      state   = rrc_state::idle;
+  rrc_state                      state = rrc_state::idle;
   std::optional<rrc_meas_cfg>    meas_cfg;
   std::optional<uint8_t>         serving_cell_mo;
   std::optional<five_g_s_tmsi_t> five_g_s_tmsi;

@@ -41,12 +41,15 @@ public:
   {
     logger.info("Received UL NAS Transport message");
     ++nof_ul_nas_transport_msgs;
+    last_ul_nas_transport_location = msg.user_location_info;
     return true;
   }
 
   bool initial_ue_msg_received = false;
   /// Number of UL NAS Transport messages the RRC UE forwarded.
   unsigned nof_ul_nas_transport_msgs = 0;
+  /// User Location Information of the last UL NAS Transport message the RRC UE forwarded.
+  std::optional<cu_cp_user_location_info_nr> last_ul_nas_transport_location;
 
 private:
   bool                    ue_context_release_outcome = false;

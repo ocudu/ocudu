@@ -34,6 +34,10 @@ public:
   /// \brief Get the Xn-C peer index of the UE.
   virtual xnc_peer_index_t get_xnc_peer_index() const = 0;
 
+  /// \brief Get the PLMN identity of the UE: the PLMN selected at RRC setup, or the one taken over from the source of
+  /// a handover, a reestablishment or a context retrieval.
+  virtual plmn_identity get_plmn() const = 0;
+
   /// \brief Get the UP resource manager of the UE.
   virtual up_resource_manager& get_up_resource_manager() = 0;
 

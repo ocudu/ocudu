@@ -224,6 +224,9 @@ public:
   [[nodiscard]] cu_cp_du_index_t get_du_index() const override { return ue_ctxt.du_idx; }
 
   // See interface for documentation.
+  [[nodiscard]] plmn_identity get_plmn() const override { return ue_ctxt.plmn; }
+
+  // See interface for documentation.
   [[nodiscard]] cu_cp_cu_up_index_t get_cu_up_index() const override { return ue_ctxt.cu_up_idx; }
 
   // See interface for documentation.

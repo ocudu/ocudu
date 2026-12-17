@@ -98,7 +98,7 @@ void rrc_setup_procedure::operator()(coro_context<async_task<void>>& ctx)
 
   rrc_setup_complete_msg = transaction.response().msg.c1().rrc_setup_complete();
 
-  // Store selected PLMN in the RRC UE context and in the CU-CP UE.
+  // Store the selected PLMN in the CU-CP UE, which keeps it for the User Location Information of later messages.
   // Note: The selected PLMN starts at 1.
   sel_plmn_id = rrc_setup_complete_msg.crit_exts.rrc_setup_complete().sel_plmn_id;
   if (sel_plmn_id == 0 || sel_plmn_id > context.cell.plmn_identity_list.size()) {
@@ -118,9 +118,6 @@ void rrc_setup_procedure::operator()(coro_context<async_task<void>>& ctx)
     rrc_ue.on_ue_release_required(ngap_cause_radio_network_t::unspecified);
     CORO_EARLY_RETURN();
   }
-  // Store the selected PLMN in the RRC UE context.
-  context.plmn_id = selected_plmn;
-
   context.state = rrc_state::connected;
 
   if (is_reestablishment_fallback) {
@@ -178,8 +175,8 @@ void rrc_setup_procedure::send_initial_ue_msg()
   init_ue_msg.ue_index                    = context.ue_index;
   init_ue_msg.nas_pdu                     = rrc_setup_complete.ded_nas_msg.copy();
   init_ue_msg.establishment_cause         = context.connection_cause;
-  init_ue_msg.user_location_info.nr_cgi   = {context.plmn_id, context.cell.cgi.nci};
-  init_ue_msg.user_location_info.tai      = {context.plmn_id, context.cell.tac};
+  init_ue_msg.user_location_info.nr_cgi   = {selected_plmn, context.cell.cgi.nci};
+  init_ue_msg.user_location_info.tai      = {selected_plmn, context.cell.tac};
   init_ue_msg.user_location_info.tac_list = context.cell.tac_list;
 
   if (context.five_g_s_tmsi.has_value()) {

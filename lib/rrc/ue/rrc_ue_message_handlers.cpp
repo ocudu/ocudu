@@ -475,11 +475,13 @@ void rrc_ue_impl::handle_ul_info_transfer(const ul_info_transfer_s& msg)
 
 void rrc_ue_impl::on_ul_nas_pdu(byte_buffer nas_pdu)
 {
-  cu_cp_ul_nas_transport ul_nas_msg      = {};
-  ul_nas_msg.ue_index                    = context.ue_index;
-  ul_nas_msg.nas_pdu                     = std::move(nas_pdu);
-  ul_nas_msg.user_location_info.nr_cgi   = {context.plmn_id, context.cell.cgi.nci};
-  ul_nas_msg.user_location_info.tai      = {context.plmn_id, context.cell.tac};
+  cu_cp_ul_nas_transport ul_nas_msg = {};
+  ul_nas_msg.ue_index               = context.ue_index;
+  ul_nas_msg.nas_pdu                = std::move(nas_pdu);
+  // A UE that arrived by handover or reestablishment skipped the RRC setup, so the PLMN comes from the CU-CP UE.
+  const plmn_identity plmn               = cu_cp_ue_notifier.get_plmn();
+  ul_nas_msg.user_location_info.nr_cgi   = {plmn, context.cell.cgi.nci};
+  ul_nas_msg.user_location_info.tai      = {plmn, context.cell.tac};
   ul_nas_msg.user_location_info.tac_list = context.cell.tac_list;
   fill_ue_derived_location(ul_nas_msg.user_location_info);
 
@@ -1084,8 +1086,9 @@ rrc_ue_release_context rrc_ue_impl::get_rrc_ue_release_context(bool             
 {
   // Prepare location info to return.
   rrc_ue_release_context release_context;
-  release_context.user_location_info.nr_cgi   = {context.plmn_id, context.cell.cgi.nci};
-  release_context.user_location_info.tai      = {context.plmn_id, context.cell.tac};
+  const plmn_identity    plmn                 = cu_cp_ue_notifier.get_plmn();
+  release_context.user_location_info.nr_cgi   = {plmn, context.cell.cgi.nci};
+  release_context.user_location_info.tai      = {plmn, context.cell.tac};
   release_context.user_location_info.tac_list = context.cell.tac_list;
   fill_ue_derived_location(release_context.user_location_info);
 

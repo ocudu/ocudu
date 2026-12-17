@@ -446,6 +446,9 @@ public:
   /// \brief Get the task executor for the UE.
   virtual task_executor& get_executor() = 0;
 
+  /// \brief Get the PLMN identity of the UE, for the User Location Information of the UE-associated NGAP messages.
+  virtual plmn_identity get_plmn() const = 0;
+
   /// \brief Schedule an async task for the UE.
   virtual bool schedule_async_task(async_task<void> task) = 0;
 
