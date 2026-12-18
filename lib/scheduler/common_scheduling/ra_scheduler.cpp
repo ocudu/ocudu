@@ -1846,6 +1846,8 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
     // -- Find PDSCH time domain resource and available CRBs that maximizes the number of MsgB allocations --
     // Note: a successRAR subPDU (TS 38.321, 6.1.5a/6.2.3a) is larger than a fallbackRAR subPDU, so the CRBs are
     // searched for the actual mix of RARs. If they do not fit, the larger successRARs are left for a later MsgB first.
+    // Best candidate over all PDSCH time resources: the time resource that fits the most RARs, its CRBs, its number of
+    // RARs and how many of them are successRARs and fallbackRARs.
     unsigned     pdsch_time_res_index = pdsch_td_list.size();
     unsigned     max_alloc_preambles  = 0;
     unsigned     max_alloc_success    = 0;
@@ -1873,22 +1875,23 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
       const auto       available_crbs = rb_helper::find_empty_interval_of_length(
           used_crbs, get_nof_msgb_pdsch_prbs_required(time_resource, nof_fallback, nof_success).nof_prbs);
 
-      unsigned max_success_allocs  = nof_success;
-      unsigned max_fallback_allocs = nof_fallback;
-      while (max_success_allocs + max_fallback_allocs != 0 and
-             get_nof_msgb_pdsch_prbs_required(time_resource, max_fallback_allocs, max_success_allocs).nof_prbs >
+      // SuccessRARs and fallbackRARs that fit in the CRBs of this time resource.
+      unsigned fit_success  = nof_success;
+      unsigned fit_fallback = nof_fallback;
+      while (fit_success + fit_fallback != 0 and
+             get_nof_msgb_pdsch_prbs_required(time_resource, fit_fallback, fit_success).nof_prbs >
                  available_crbs.length()) {
-        if (max_success_allocs != 0) {
-          --max_success_allocs;
+        if (fit_success != 0) {
+          --fit_success;
         } else {
-          --max_fallback_allocs;
+          --fit_fallback;
         }
       }
 
-      if (max_success_allocs + max_fallback_allocs > max_alloc_preambles) {
-        max_alloc_preambles  = max_success_allocs + max_fallback_allocs;
-        max_alloc_success    = max_success_allocs;
-        max_alloc_fallback   = max_fallback_allocs;
+      if (fit_success + fit_fallback > max_alloc_preambles) {
+        max_alloc_preambles  = fit_success + fit_fallback;
+        max_alloc_success    = fit_success;
+        max_alloc_fallback   = fit_fallback;
         msgb_crbs            = available_crbs;
         pdsch_time_res_index = time_resource;
       }
