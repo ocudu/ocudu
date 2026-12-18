@@ -128,9 +128,30 @@ protected:
                              pdu_len);
       }
     }
+
+    if (pdu.hdr.message_type == GTPU_MSG_END_MARKER) {
+      std::optional<qos_flow_id_t> qfi;
+      if (have_pdu_session_info) {
+        if (pdu_session_info.qos_flow_id == qos_flow_id_t::invalid) {
+          logger.log_warning("Ignoring GTP-U end marker. Cause: invalid QoS flow id");
+          return;
+        }
+        qfi = pdu_session_info.qos_flow_id;
+        logger.log_info("Received GTP-U end marker. qos={}", *qfi);
+      } else {
+        logger.log_info("Received GTP-U end marker without QFI. teid={}", teid);
+      }
+
+      if (reordering_timer.is_running()) {
+        deliver_all_sdus(qfi);
+      }
+      lower_dn.on_end_marker_received(qfi);
+      return;
+    }
+
     if (!have_pdu_session_info) {
       logger.log_warning(
-          "Incomplete PDU at NG-U interface: missing or invalid PDU session container. pdu_len={} teid={}",
+          "Incomplete PDU at NG-U interface: missing PDU session container. pdu_len={} teid={}",
           pdu_len,
           teid);
       // As per TS 29.281 Sec. 5.2.2.7 the (...) PDU Session Container (...) shall be transmitted in a G-PDU over the
@@ -139,21 +160,6 @@ protected:
     }
 
     logger.log_debug(pdu.buf.begin(), pdu.buf.end(), "RX PDU. pdu_len={} rx_state=[{}]", pdu_len, rx_state);
-
-    // Handle End-Marker if received.
-    if (pdu.hdr.message_type == GTPU_MSG_END_MARKER) {
-      if (pdu_session_info.qos_flow_id == qos_flow_id_t::invalid) {
-        logger.log_warning("Ignoring GTP-U end marker. Cause: invalid QoS flow id", pdu_session_info.qos_flow_id);
-        return;
-      }
-
-      logger.log_info("Received GTP-U end marker. qos={}", pdu_session_info.qos_flow_id);
-      if (reordering_timer.is_running()) {
-        deliver_all_sdus(pdu_session_info.qos_flow_id);
-      }
-      lower_dn.on_end_marker_received(pdu_session_info.qos_flow_id);
-      return;
-    }
 
     if (!pdu.hdr.flags.seq_number || config.t_reordering.count() == 0) {
       // Forward this SDU straight away.
@@ -274,7 +280,7 @@ protected:
     }
   }
 
-  void deliver_all_sdus(qos_flow_id_t qfi)
+  void deliver_all_sdus(std::optional<qos_flow_id_t> qfi)
   {
     if (!rx_state.has_value()) {
       logger.log_error("Invalid state to deliver all SDUs. rx_state=[{}]", rx_state);
@@ -282,11 +288,11 @@ protected:
     }
     auto& st = *rx_state;
 
-    // Forward all SDUs of a QFI. Do not touch the state or the reordering timer.
+    // The end-marker does not advance the reordering window or stop the timer.
     for (uint16_t sn = st.rx_deliv; sn != st.rx_next; ++sn) {
       if (rx_window.has_sn(sn)) {
         gtpu_rx_sdu_info& sdu_info = rx_window[sn];
-        if (sdu_info.qos_flow_id == qfi) {
+        if (!qfi.has_value() || sdu_info.qos_flow_id == *qfi) {
           deliver_sdu(sdu_info);
           rx_window.remove_sn(sn);
         }

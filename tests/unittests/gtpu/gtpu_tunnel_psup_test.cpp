@@ -24,7 +24,7 @@ class gtpu_tunnel_rx_lower_dummy final : public gtpu_tunnel_psup_rx_lower_layer_
     last_rx_qos_flow_id = qos_flow_id;
   }
 
-  void on_end_marker_received(qos_flow_id_t qos_flow_id) override {}
+  void on_end_marker_received(std::optional<qos_flow_id_t> qos_flow_id) override {}
 
 public:
   byte_buffer   last_rx;

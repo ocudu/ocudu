@@ -63,7 +63,7 @@ public:
   }
 
   // See interface for documentation.
-  void on_end_marker_received(qos_flow_id_t qos_flow_id) override
+  void on_end_marker_received(std::optional<qos_flow_id_t> qos_flow_id) override
   {
     ocudu_assert(sdap_handler != nullptr, "SDAP handler must not be nullptr");
     if (sdap_handler == nullptr) {
@@ -71,7 +71,7 @@ public:
       return;
     }
 
-    sdap_handler->handle_end_marker_received(qos_flow_id);
+    sdap_handler->handle_end_marker_received(qos_flow_id.value_or(qos_flow_id_t::invalid));
   }
 
 private:

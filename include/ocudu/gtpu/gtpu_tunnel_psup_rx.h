@@ -7,6 +7,7 @@
 
 #include "ocudu/adt/byte_buffer.h"
 #include "ocudu/ran/cu_types.h"
+#include <optional>
 
 struct sockaddr_storage;
 
@@ -52,8 +53,8 @@ public:
 
   /// \brief Interface for the GTP-U to notify the lower layers of the reception of the end-marker and the need to stop
   /// forwarding.
-  /// \param qfi QoS flow ID for which forwarding has finished.
-  virtual void on_end_marker_received(qos_flow_id_t qfi) = 0;
+  /// \param qfi QoS flow ID or std::nullopt if the end-marker has no QFI.
+  virtual void on_end_marker_received(std::optional<qos_flow_id_t> qfi) = 0;
 };
 
 } // namespace ocudu

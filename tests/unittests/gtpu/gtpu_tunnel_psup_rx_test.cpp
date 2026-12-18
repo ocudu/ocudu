@@ -114,7 +114,10 @@ class gtpu_tunnel_rx_lower_dummy final : public gtpu_tunnel_psup_rx_lower_layer_
     rx_qfis.push_back(qos_flow_id);
   }
 
-  void on_end_marker_received(qos_flow_id_t qos_flow_id) override { rx_end_marker_qfis.push_back(qos_flow_id); }
+  void on_end_marker_received(std::optional<qos_flow_id_t> qos_flow_id) override
+  {
+    rx_end_marker_qfis.push_back(qos_flow_id);
+  }
 
 public:
   void clear()
@@ -123,9 +126,9 @@ public:
     rx_qfis.clear();
   }
 
-  std::vector<byte_buffer>   rx_sdus;
-  std::vector<qos_flow_id_t> rx_qfis;
-  std::vector<qos_flow_id_t> rx_end_marker_qfis;
+  std::vector<byte_buffer>                  rx_sdus;
+  std::vector<qos_flow_id_t>                rx_qfis;
+  std::vector<std::optional<qos_flow_id_t>> rx_end_marker_qfis;
 };
 
 class gtpu_tunnel_rx_upper_dummy : public gtpu_tunnel_common_rx_upper_layer_interface
@@ -721,6 +724,8 @@ TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_end_marker_without_qfi_flushes_all_fl
   ASSERT_TRUE(rx->is_reordering_timer_running());
 
   receive_end_marker();
+  ASSERT_EQ(rx_lower.rx_end_marker_qfis.size(), 1U);
+  EXPECT_EQ(rx_lower.rx_end_marker_qfis.front(), std::nullopt);
   expect_delivered_sdus({0, 2, 3});
 
   tick_all(10);
@@ -763,7 +768,8 @@ TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_end_marker)
   receive_end_marker(qos_flow_id_t{1});
 
   EXPECT_EQ(rx_lower.rx_sdus.size(), 0);
-  EXPECT_EQ(rx_lower.rx_end_marker_qfis.size(), 1);
+  ASSERT_EQ(rx_lower.rx_end_marker_qfis.size(), 1U);
+  EXPECT_EQ(rx_lower.rx_end_marker_qfis.front(), qos_flow_id_t{1});
   EXPECT_FALSE(rx->is_reordering_timer_running());
 
   // Check warnings or errors
