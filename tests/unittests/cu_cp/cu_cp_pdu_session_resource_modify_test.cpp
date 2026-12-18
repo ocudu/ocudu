@@ -943,3 +943,28 @@ TEST(pdu_session_resource_modification_routine_test,
   EXPECT_EQ(manager.get_nof_drbs(), 2);
   EXPECT_EQ(manager.get_total_nof_qos_flows(), 2);
 }
+
+TEST_F(cu_cp_pdu_session_resource_modify_test,
+       when_qos_flow_to_release_belongs_to_another_pdu_session_then_pdu_session_modify_fails)
+{
+  // Setup a second PDU session with its own QoS flow and DRB.
+  ASSERT_TRUE(cu_cp_test_environment::setup_pdu_session(du_idx,
+                                                        cu_up_idx,
+                                                        du_ue_id,
+                                                        crnti,
+                                                        cu_up_e1ap_id,
+                                                        psi2,
+                                                        drb_id_t::drb2,
+                                                        qfi2,
+                                                        generate_rrc_reconfiguration_complete_pdu(0, 8),
+                                                        false));
+
+  // Inject PDU Session Resource Modify Request for the first PDU session that releases the QoS flow of the second one.
+  get_amf().push_tx_pdu(generate_valid_pdu_session_resource_modify_request_message(
+      amf_ue_id, ue_ctx->ran_ue_id.value(), psi, {}, {qfi2}));
+
+  // The modification of the first PDU session fails.
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+  ASSERT_TRUE(is_expected_pdu_session_resource_modify_response({}, {psi}));
+}

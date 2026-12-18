@@ -938,6 +938,40 @@ TEST_F(up_resource_manager_test, modification_rejects_a_bearer_that_belongs_to_a
   EXPECT_EQ(manager.get_nof_drbs(), 2U);
 }
 
+TEST_F(up_resource_manager_test, modification_rejects_the_release_of_a_qos_flow_of_another_session)
+{
+  // PDU session 1 with QoS flow 1 and PDU session 2 with QoS flow 2.
+  auto                    request = generate_pdu_session_resource_setup(cu_cp_ue_index_t::min, 2, 1);
+  auto                    update  = manager.calculate_update(request.pdu_session_res_setup_items, {});
+  up_config_update_result result;
+  for (const auto& session : update.pdu_sessions_to_setup_list) {
+    result.pdu_sessions_added_list.push_back(session.second);
+  }
+  manager.apply_config_update(result);
+  ASSERT_EQ(manager.get_total_nof_qos_flows(), 2U);
+
+  // A modification of PDU session 1 that releases QoS flow 2 is rejected.
+  ASSERT_FALSE(manager.validate_request(
+      generate_pdu_session_resource_modification_with_qos_flow_removal(uint_to_qos_flow_id(2))));
+}
+
+TEST_F(up_resource_manager_test, modification_rejects_the_release_of_the_last_qos_flow_of_a_session)
+{
+  // PDU session 1 with QoS flow 1 and PDU session 2 with QoS flow 2.
+  auto                    request = generate_pdu_session_resource_setup(cu_cp_ue_index_t::min, 2, 1);
+  auto                    update  = manager.calculate_update(request.pdu_session_res_setup_items, {});
+  up_config_update_result result;
+  for (const auto& session : update.pdu_sessions_to_setup_list) {
+    result.pdu_sessions_added_list.push_back(session.second);
+  }
+  manager.apply_config_update(result);
+  ASSERT_EQ(manager.get_total_nof_qos_flows(), 2U);
+
+  // A modification of PDU session 1 that releases its only QoS flow is rejected, although the UE has another one.
+  ASSERT_FALSE(manager.validate_request(
+      generate_pdu_session_resource_modification_with_qos_flow_removal(uint_to_qos_flow_id(1))));
+}
+
 TEST_F(up_resource_manager_test, capability_policy_does_not_change_configured_pdcp_defaults)
 {
   for (auto& qos : cfg.five_qi_config) {

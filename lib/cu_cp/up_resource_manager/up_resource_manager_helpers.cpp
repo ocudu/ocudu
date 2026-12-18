@@ -174,19 +174,30 @@ bool ocudu::ocucp::is_valid(const ngap_pdu_session_resource_modify_request& pdu,
       }
     }
 
-    // Reject request if QoS flow to remove doesn't exist.
-    for (const auto& qos_flow : pdu_session.transfer.qos_flow_to_release_list) {
-      if (context.qos_flow_map.find(qos_flow.qos_flow_id) == context.qos_flow_map.end()) {
-        logger.warning("{} doesn't exist", qos_flow.qos_flow_id);
+    // Reject request if a QoS flow to remove is not mapped on a DRB of this PDU session.
+    const up_pdu_session_context& session_ctxt    = context.pdu_sessions.at(pdu_session.pdu_session_id);
+    const auto&                   flows_to_remove = pdu_session.transfer.qos_flow_to_release_list;
+    for (const auto& qos_flow : flows_to_remove) {
+      auto flow_it = context.qos_flow_map.find(qos_flow.qos_flow_id);
+      auto drb_it =
+          flow_it != context.qos_flow_map.end() ? session_ctxt.drbs.find(flow_it->second) : session_ctxt.drbs.end();
+      if (drb_it == session_ctxt.drbs.end() or
+          drb_it->second.qos_flows.find(qos_flow.qos_flow_id) == drb_it->second.qos_flows.end()) {
+        logger.warning("{} doesn't exist in {}", qos_flow.qos_flow_id, pdu_session.pdu_session_id);
         return false;
       }
     }
 
-    // Reject request if it removes all exisiting QoS flows.
-    if (pdu_session.transfer.qos_flow_to_release_list.size() >= context.qos_flow_map.size()) {
-      logger.warning("Modification request tries to remove {} from {} existing QoS flows",
-                     pdu_session.transfer.qos_flow_to_release_list.size(),
-                     context.qos_flow_map.size());
+    // Reject request if it removes all existing QoS flows of the PDU session.
+    size_t nof_session_flows = 0;
+    for (const auto& [drb_id, drb] : session_ctxt.drbs) {
+      nof_session_flows += drb.qos_flows.size();
+    }
+    if (flows_to_remove.size() >= nof_session_flows) {
+      logger.warning("Modification request tries to remove {} from {} existing QoS flows of {}",
+                     flows_to_remove.size(),
+                     nof_session_flows,
+                     pdu_session.pdu_session_id);
       return false;
     }
   }
