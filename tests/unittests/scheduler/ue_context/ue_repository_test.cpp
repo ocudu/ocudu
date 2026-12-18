@@ -330,6 +330,62 @@ TEST_P(ue_cell_rach_less_ho_crc_test, crc_of_a_rach_less_ho_grant_does_not_drive
 
 INSTANTIATE_TEST_SUITE_P(rach_less_ho_crc, ue_cell_rach_less_ho_crc_test, ::testing::Bool());
 
+/// A CRC report for a dynamic grant PUSCH, together with whether its SINR should update the PUSCH SINR of the UE.
+struct crc_sinr_update_test_params {
+  std::string name;
+  bool        crc_ok;
+  float       sinr_dB;
+  bool        sinr_updated;
+};
+
+void PrintTo(const crc_sinr_update_test_params& value, ::std::ostream* os)
+{
+  *os << value.name;
+}
+
+class ue_cell_crc_sinr_update_test : public sched_ue_test,
+                                     public ::testing::WithParamInterface<crc_sinr_update_test_params>
+{};
+
+TEST_P(ue_cell_crc_sinr_update_test, sinr_of_a_crc_ko_at_the_noise_floor_is_discarded)
+{
+  // The SINR values of the test cases are chosen around the default noise floor.
+  ASSERT_EQ(cell_cfg.expert_cfg.ue.pusch_sinr_noise_floor_dB, -15.0F);
+
+  ue_cell&         ue_cc = ue_db[to_du_ue_index(0)].get_pcell();
+  const slot_point pdcch_slot{cell_cfg.scs_common(), 0};
+  const slot_point pusch_slot = pdcch_slot + 4;
+  auto             h_ul       = ue_cc.harqs.alloc_ul_harq(pdcch_slot, pusch_slot, 0);
+  ASSERT_TRUE(h_ul.has_value());
+  pusch_information pusch{};
+  pusch.rnti          = ue_cc.rnti();
+  pusch.harq_id       = h_ul->id();
+  pusch.tb_size_bytes = units::bytes{34};
+  pusch.symbols       = {0, 14};
+  h_ul->save_grant_params(ul_harq_alloc_context{.dci_cfg_type = dci_ul_rnti_config_type::c_rnti_f0_1}, pusch);
+
+  const float                 sinr_before = ue_cc.channel_state_manager().get_pusch_snr();
+  const ul_crc_pdu_indication crc{.rnti           = ue_cc.rnti(),
+                                  .ue_index       = ue_cc.ue_index,
+                                  .harq_id        = h_ul->id(),
+                                  .tb_crc_success = GetParam().crc_ok,
+                                  .ul_sinr_dB     = GetParam().sinr_dB};
+  ASSERT_TRUE(ue_cc.handle_crc_pdu(pusch_slot, crc).has_value());
+
+  EXPECT_EQ(ue_cc.channel_state_manager().get_pusch_snr(), GetParam().sinr_updated ? GetParam().sinr_dB : sinr_before);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    crc_report,
+    ue_cell_crc_sinr_update_test,
+    ::testing::Values(
+        crc_sinr_update_test_params{"crc_ko_below_noise_floor", false, -25.0F, false},
+        crc_sinr_update_test_params{"crc_ko_nan_sinr", false, std::numeric_limits<float>::quiet_NaN(), false},
+        crc_sinr_update_test_params{"crc_ko_at_noise_floor", false, -15.0F, true},
+        crc_sinr_update_test_params{"crc_ko_above_noise_floor", false, 5.0F, true},
+        crc_sinr_update_test_params{"crc_ok_below_noise_floor", true, -25.0F, true}),
+    [](const auto& p) { return p.param.name; });
+
 class cfra_ue_repository_test : public ::testing::Test
 {
 protected:
