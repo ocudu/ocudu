@@ -116,6 +116,7 @@ protected:
             have_pdu_session_info = psup_packer.unpack(pdu_session_info, ext_hdr.container);
             if (!have_pdu_session_info) {
               logger.log_error("Failed to unpack PDU session container. pdu_len={}", pdu_len);
+              return;
             }
           } else {
             logger.log_warning("Ignoring multiple PDU session container. pdu_len={}", pdu_len);
