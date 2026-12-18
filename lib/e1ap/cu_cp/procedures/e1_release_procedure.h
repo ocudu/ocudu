@@ -13,6 +13,7 @@
 #include "ocudu/ran/cu_cp_types.h"
 #include "ocudu/ran/cu_cp_ue_context_release.h"
 #include "ocudu/support/async/async_task.h"
+#include <vector>
 
 namespace ocudu::ocucp {
 
@@ -44,9 +45,11 @@ private:
   e1ap_ue_context_list&                  ue_list;
   ocudulog::basic_logger&                logger;
 
-  unique_timer                                                          ue_release_wait_timer;
-  cu_cp_ue_context_release_request                                      release_request;
-  std::unordered_map<gnb_cu_cp_ue_e1ap_id_t, e1ap_ue_context>::iterator ue;
+  unique_timer                     ue_release_wait_timer;
+  cu_cp_ue_context_release_request release_request;
+  /// Indexes of the UEs to release, copied from \c ue_list before the first release.
+  std::vector<cu_cp_ue_index_t>                 ue_indexes;
+  std::vector<cu_cp_ue_index_t>::const_iterator ue_index_it;
 };
 
 } // namespace ocudu::ocucp

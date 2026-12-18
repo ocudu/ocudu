@@ -37,13 +37,18 @@ void e1_release_procedure::operator()(coro_context<async_task<void>>& ctx)
 
   logger.info("\"{}\" started...", name());
 
-  // If there are still active UEs, release them.
-  if (ue_list.size() > 0) {
-    for (ue = ue_list.begin(); ue != ue_list.end(); ++ue) {
-      release_request.ue_index = ue->second.ue_ids.ue_index;
-      release_request.cause    = ngap_cause_radio_network_t::release_due_to_ngran_generated_reason;
-      CORO_AWAIT(cu_cp_notifier.on_ue_release_required(release_request));
+  // If there are still active UEs, release them. A release can remove UEs from the list, so iterate over a copy of
+  // their indexes and skip the UEs that are already gone.
+  for (const auto& [e1ap_id, ue_ctxt] : ue_list) {
+    ue_indexes.push_back(ue_ctxt.ue_ids.ue_index);
+  }
+  for (ue_index_it = ue_indexes.begin(); ue_index_it != ue_indexes.end(); ++ue_index_it) {
+    if (not ue_list.contains(*ue_index_it)) {
+      continue;
     }
+    release_request.ue_index = *ue_index_it;
+    release_request.cause    = ngap_cause_radio_network_t::release_due_to_ngran_generated_reason;
+    CORO_AWAIT(cu_cp_notifier.on_ue_release_required(release_request));
   }
 
   // Wait until all UEs are released.

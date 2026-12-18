@@ -803,3 +803,21 @@ TEST_F(cu_cp_inter_cu_xn_handover_test, when_cho_candidate_is_cancelled_then_its
   ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
   ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
 }
+
+// A UE without NGAP context is removed in-line by the E1 Release procedure, which shall not use its context after that.
+TEST_F(cu_cp_inter_cu_xn_handover_test,
+       when_e1_release_request_is_received_during_handover_preparation_then_ue_is_released_and_release_response_is_sent)
+{
+  // The target UE has no NGAP context until the Path Switch.
+  ASSERT_TRUE(send_handover_request_and_await_bearer_context_setup_request(source_local_xnap_ue_id));
+
+  // CU-UP sends E1 Release Request.
+  get_cu_up(cu_up_idx).push_tx_pdu(generate_valid_e1_release_request());
+
+  ASSERT_TRUE(this->wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu, std::chrono::milliseconds{1000}))
+      << "E1 Release Response was not received by the CU-UP";
+  ASSERT_EQ(e1ap_pdu.pdu.type().value, asn1::e1ap::e1ap_pdu_c::types_opts::successful_outcome);
+  ASSERT_EQ(e1ap_pdu.pdu.successful_outcome().value.type().value,
+            asn1::e1ap::e1ap_elem_procs_o::successful_outcome_c::types_opts::e1_release_resp);
+  ASSERT_TRUE(get_cu_cp().get_metrics_handler().request_metrics_report().ues.empty());
+}
