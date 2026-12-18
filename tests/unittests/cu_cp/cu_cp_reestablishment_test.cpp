@@ -979,6 +979,73 @@ TEST_F(cu_cp_reestablishment_test,
   }
 }
 
+TEST_F(cu_cp_reestablishment_test, when_ue_context_is_transferred_then_ngap_procedures_pending_on_old_ue_are_dropped)
+{
+  // Attach UE 0x4601.
+  ASSERT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+  const ran_ue_id_t ran_ue_id = find_ue_context(du_idx, old_du_ue_id)->ran_ue_id.value();
+
+  // The old UE awaits the Bearer Context Modification Response of a PDU Session Resource Modification.
+  get_amf().push_tx_pdu(generate_valid_pdu_session_resource_modify_request_message(
+      amf_ue_id, ran_ue_id, pdu_session_id_t::min, {uint_to_qos_flow_id(2)}, {}));
+  e1ap_message e1ap_pdu;
+  ASSERT_TRUE(wait_for_e1ap_tx_pdu(cu_up_idx, e1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_bearer_context_modification_request(e1ap_pdu));
+
+  // The UE reestablishes. The transfer of the UE context waits in the task loop of the old UE.
+  const gnb_du_ue_f1ap_id_t new_du_ue_id = int_to_gnb_du_ue_f1ap_id(1);
+  const rnti_t              new_crnti    = to_rnti(0x4602);
+  send_rrc_reestablishment_request(du_idx, new_du_ue_id, new_crnti, old_crnti, old_pci);
+
+  // The AMF releases the PDU session and sends a NAS message. Both procedures wait behind the transfer.
+  get_amf().push_tx_pdu(
+      generate_valid_pdu_session_resource_release_command(amf_ue_id, ran_ue_id, pdu_session_id_t::min));
+  get_amf().push_tx_pdu(generate_downlink_nas_transport_message(amf_ue_id, ran_ue_id));
+
+  // The CU-UP rejects the modification, so that the old UE runs the transfer.
+  get_cu_up(cu_up_idx).push_tx_pdu(
+      generate_bearer_context_modification_failure(gnb_cu_cp_ue_e1ap_id_t::min, cu_up_e1ap_id));
+  ngap_message ngap_pdu;
+  ASSERT_TRUE(wait_for_ngap_tx_pdu(ngap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_pdu_session_resource_modify_response(ngap_pdu));
+
+  // The CU-CP sends the RRC Reestablishment to the new UE.
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(f1ap_pdu));
+
+  // The UE does not complete the reestablishment. The CU-CP releases the new UE, which removes the NGAP UE context,
+  // while the timers of the old UE run.
+  const std::chrono::milliseconds timeout =
+      rrc_test_timer_values.t311 + 2 * get_cu_cp_cfg().rrc.rrc_procedure_guard_time_ms + std::chrono::seconds{1};
+  bool new_ue_released = false;
+  for (unsigned i = 0; i != timeout.count(); ++i) {
+    tick();
+    while (get_amf().try_pop_rx_pdu(ngap_pdu)) {
+      ASSERT_FALSE(test_helpers::is_valid_pdu_session_resource_release_response(ngap_pdu))
+          << "A PDU Session Resource Release pending on the old UE ran after the transfer";
+      if (test_helpers::is_valid_ue_context_release_request(ngap_pdu)) {
+        get_amf().push_tx_pdu(generate_valid_ue_context_release_command_with_amf_ue_ngap_id(amf_ue_id));
+      }
+      if (test_helpers::is_valid_ue_context_release_complete(ngap_pdu)) {
+        new_ue_released = true;
+      }
+    }
+    while (get_cu_up(cu_up_idx).try_pop_rx_pdu(e1ap_pdu)) {
+      if (test_helpers::is_valid_bearer_context_release_command(e1ap_pdu)) {
+        get_cu_up(cu_up_idx).push_tx_pdu(
+            generate_bearer_context_release_complete(gnb_cu_cp_ue_e1ap_id_t::min, cu_up_e1ap_id));
+      }
+    }
+    while (get_du(du_idx).try_pop_dl_pdu(f1ap_pdu)) {
+      if (test_helpers::is_valid_ue_context_release_command(f1ap_pdu)) {
+        get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_release_complete(f1ap_pdu));
+      }
+    }
+  }
+  ASSERT_TRUE(new_ue_released);
+}
+
 TEST_F(
     cu_cp_reestablishment_test,
     when_reestablishment_cancels_pdu_session_setup_of_old_ue_then_new_bearers_are_removed_and_no_ue_release_is_requested)

@@ -963,6 +963,9 @@ async_task<bool> cu_cp_impl::handle_ue_context_transfer(cu_cp_ue_index_t ue_inde
     if (not ngap->update_ue_index(ue_index, old_ue_index, ue_mng.find_ue(ue_index)->get_ngap_cu_cp_ue_notifier())) {
       return false;
     }
+    // The pending tasks of the old UE include NGAP procedures that refer to the NGAP UE context, which the new UE now
+    // owns and removes. They must not run on the old UE.
+    ue_mng.get_task_sched().clear_pending_tasks(old_ue_index);
 
     if (not bind_ue_to_amf(ue_index, amf_index)) {
       return false;
@@ -1074,6 +1077,11 @@ async_task<bool> cu_cp_impl::handle_handover_ue_context_push(cu_cp_ue_index_t so
     // Transfer NGAP UE Context to new UE and remove the old context.
     if (!ngap->update_ue_index(target_ue_index, source_ue_index, ue->get_ngap_cu_cp_ue_notifier())) {
       return false;
+    }
+    // The pending tasks of the source UE include NGAP procedures that refer to the NGAP UE context, which the target
+    // UE now owns and removes. They must not run on the source UE.
+    if (source_ue_index != target_ue_index) {
+      ue_mng.get_task_sched().clear_pending_tasks(source_ue_index);
     }
     // Transfer the CU-UP and the E1AP UE context of the source UE, and remove the old context. A UE without PDU
     // sessions has no E1AP UE context. Its target UE gets no CU-UP, so that its next PDU session setup selects one.
