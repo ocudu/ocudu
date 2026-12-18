@@ -13,6 +13,11 @@ target_link_libraries(cu_up_test ocudu_cu_up ocudu_e1ap_cu_up ocudu_support ocud
 target_include_directories(cu_up_test PRIVATE ${CMAKE_SOURCE_DIR})
 gtest_discover_tests(cu_up_test)
 
+add_executable(cu_up_target_forwarding_test cu_up_target_forwarding_test.cpp)
+target_link_libraries(cu_up_target_forwarding_test ocudu_cu_up ocudu_e1ap_cu_up ocudu_support ocudulog e1ap_asn1 GTest::gtest gtest_main)
+target_include_directories(cu_up_target_forwarding_test PRIVATE ${CMAKE_SOURCE_DIR})
+gtest_discover_tests(cu_up_target_forwarding_test)
+
 add_executable(cu_up_ue_manager_test ue_manager_test.cpp)
 target_link_libraries(cu_up_ue_manager_test ocudu_cu_up ocudu_support ocudulog GTest::gtest gtest_main)
 target_include_directories(cu_up_ue_manager_test PRIVATE ${CMAKE_SOURCE_DIR})
