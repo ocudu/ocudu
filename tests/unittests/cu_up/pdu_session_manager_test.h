@@ -34,6 +34,7 @@ protected:
     ngu_allocator      = std::make_unique<dummy_gtpu_teid_pool>();
     xnu_allocator      = std::make_unique<dummy_gtpu_teid_pool>();
     f1u_allocator      = std::make_unique<dummy_gtpu_teid_pool>();
+    drb_limit          = std::make_unique<drb_limiter>(max_nof_drbs);
     xnu_session_mngr   = with_xnu_socket ? std::make_unique<dummy_xnu_session_manager>() : nullptr;
     cu_up_mngr_pdcp_if = std::make_unique<dummy_cu_up_manager_pdcp_interface>();
     e1ap               = std::make_unique<dummy_e1ap>(cu_up_e1_index_t{0});
@@ -78,6 +79,7 @@ protected:
                                                                      *xnu_allocator,
                                                                      xnu_session_mngr.get(),
                                                                      *f1u_allocator,
+                                                                     *drb_limit,
                                                                      *ngu_gtpu_rx_demux,
                                                                      *xnu_gtpu_rx_demux,
                                                                      teid_worker,
@@ -118,6 +120,8 @@ protected:
   bool                                                        with_xnu_socket        = true;
   bool                                                        direct_forwarding_path = false;
   std::unique_ptr<dummy_gtpu_teid_pool>                       f1u_allocator;
+  uint32_t                                                    max_nof_drbs = 1024;
+  std::unique_ptr<drb_limiter>                                drb_limit;
   std::unique_ptr<pdu_session_manager_ctrl>                   pdu_session_mng;
   null_dlt_pcap                                               ngu_gtpu_pcap;
   null_dlt_pcap                                               xnu_gtpu_pcap;
@@ -131,6 +135,18 @@ class pdu_session_manager_test : public pdu_session_manager_test_base, public ::
 {
 protected:
   void SetUp() override { init(); }
+  void TearDown() override { finish(); }
+};
+
+/// Fixture class for PDU session manager tests with a CU-UP that holds at most two DRBs.
+class pdu_session_manager_drb_limit_test : public pdu_session_manager_test_base, public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    max_nof_drbs = 2;
+    init();
+  }
   void TearDown() override { finish(); }
 };
 

@@ -9,6 +9,7 @@
 #include "adapters/gtpu_adapters.h"
 #include "adapters/gw_adapters.h"
 #include "adapters/pdcp_adapters.h"
+#include "drb_limiter.h"
 #include "qos_flow_context.h"
 #include "ocudu/f1u/cu_up/f1u_config.h"
 #include "ocudu/gtpu/gtpu_teid_pool.h"
@@ -25,13 +26,22 @@ namespace ocuup {
 
 /// \brief DRB context with map to all QoS flows.
 struct drb_context {
+  /// \param drb_limit_ DRB limit of the CU-UP, which already counts this DRB until the DRB is destroyed.
   drb_context(const drb_id_t&  drb_id_,
+              drb_limiter&     drb_limit_,
               gtpu_teid_pool&  dl_data_forwarding_teid_allocator_,
               gtpu_demux_ctrl& fwd_demux_) :
-    drb_id(drb_id_), dl_data_forwarding_teid_allocator(dl_data_forwarding_teid_allocator_), fwd_demux(fwd_demux_)
+    drb_id(drb_id_),
+    drb_limit(drb_limit_),
+    dl_data_forwarding_teid_allocator(dl_data_forwarding_teid_allocator_),
+    fwd_demux(fwd_demux_)
   {
   }
-  ~drb_context() { stop(); }
+  ~drb_context()
+  {
+    stop();
+    drb_limit.remove_drb();
+  }
 
   void stop()
   {
@@ -64,7 +74,11 @@ struct drb_context {
 
   bool stopped = false;
 
-  drb_id_t    drb_id;
+  drb_id_t drb_id;
+
+  /// DRB limit of the CU-UP.
+  drb_limiter& drb_limit;
+
   gtpu_teid_t f1u_ul_teid;
   f1u_config  f1u_cfg;
 

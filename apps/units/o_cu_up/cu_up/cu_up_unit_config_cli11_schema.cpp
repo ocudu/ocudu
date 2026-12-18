@@ -197,6 +197,11 @@ static void configure_cli11_cu_up_args(CLI::App& app, cu_up_unit_config& cu_up_p
       ->capture_default_str()
       ->range(static_cast<uint32_t>(1), MAX_NOF_CU_UP_UES);
 
+  add_option(
+      app, "--max_nof_drbs", cu_up_params.max_nof_drbs, "Maximum number of DRBs of all Bearer Contexts of the CU-UP")
+      ->capture_default_str()
+      ->check(CLI::PositiveNumber);
+
   auto plmn_is_valid = [](const std::string& value) -> std::string {
     return plmn_identity::parse(value).has_value() ? "" : "Invalid PLMN format";
   };

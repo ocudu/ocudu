@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "drb_limiter.h"
 #include "ngu_session_manager.h"
 #include "ue_manager_interfaces.h"
 #include "xnu_session_manager.h"
@@ -25,6 +26,7 @@ namespace ocuup {
 /// UE manager configuration.
 struct ue_manager_config {
   uint32_t                      max_nof_ues;
+  uint32_t                      max_nof_drbs;
   const ngu_interface_config&   ngu_config;
   const cu_up_test_mode_config& test_mode_config;
 };
@@ -104,6 +106,7 @@ private:
   gtpu_teid_pool&                                     xnu_teid_allocator;
   xnu_session_manager*                                xnu_session_mngr;
   gtpu_teid_pool&                                     f1u_teid_allocator;
+  drb_limiter                                         drb_limit;
   cu_up_executor_mapper&                              exec_pool;
   task_executor&                                      ctrl_executor;
   dlt_pcap&                                           ngu_gtpu_pcap;

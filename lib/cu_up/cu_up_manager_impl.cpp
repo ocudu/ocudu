@@ -16,10 +16,11 @@ using namespace ocuup;
 
 /// Helper functions
 static ue_manager_config generate_ue_manager_config(uint32_t                      max_nof_ues,
+                                                    uint32_t                      max_nof_drbs,
                                                     const ngu_interface_config&   ngu_config,
                                                     const cu_up_test_mode_config& test_mode_config)
 {
-  return {max_nof_ues, ngu_config, test_mode_config};
+  return {max_nof_ues, max_nof_drbs, ngu_config, test_mode_config};
 }
 
 static ue_manager_dependencies generate_ue_manager_dependencies(const cu_up_manager_impl_dependencies& dependencies,
@@ -62,8 +63,9 @@ cu_up_manager_impl::cu_up_manager_impl(const cu_up_manager_impl_config&       co
   cu_up_task_scheduler(dependencies.cu_up_task_scheduler)
 {
   /// Create UE manager.
-  ue_mng = std::make_unique<ue_manager>(generate_ue_manager_config(config.max_nof_ues, ngu_cfg, test_mode_cfg),
-                                        generate_ue_manager_dependencies(dependencies, *this, logger));
+  ue_mng = std::make_unique<ue_manager>(
+      generate_ue_manager_config(config.max_nof_ues, config.max_nof_drbs, ngu_cfg, test_mode_cfg),
+      generate_ue_manager_dependencies(dependencies, *this, logger));
 }
 
 async_task<void> cu_up_manager_impl::stop()

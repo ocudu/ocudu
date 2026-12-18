@@ -183,6 +183,7 @@ cu_up::cu_up(const cu_up_config& config_, cu_up_dependencies dependencies) :
           .cu_up_id      = cfg.cu_up_id,
           .cu_up_name    = cfg.cu_up_name,
           .max_nof_ues   = cfg.max_nof_ues,
+          .max_nof_drbs  = cfg.max_nof_drbs,
           .plmns         = cfg.plmns,
           .qos           = cfg.qos,
           .ngu_cfg       = cfg.ngu_cfg,

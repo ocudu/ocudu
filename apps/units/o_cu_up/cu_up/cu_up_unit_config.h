@@ -135,7 +135,9 @@ struct cu_up_unit_config {
   /// CU-UP identifier.
   gnb_cu_up_id_t gnb_cu_up_id = gnb_cu_up_id_t::min;
   /// CU-UP maximum number of bearer contexts allowed by the CU-UP.
-  uint32_t max_nof_ues = 16384;
+  uint32_t max_nof_ues = 4096;
+  /// Maximum number of DRBs of all bearer contexts of the CU-UP.
+  uint32_t max_nof_drbs = 4096;
   /// CU-UP warn if PDUs are dropped.
   bool warn_on_drop = false;
   /// NG-U configuration.

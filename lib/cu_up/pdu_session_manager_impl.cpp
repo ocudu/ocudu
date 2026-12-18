@@ -43,6 +43,7 @@ pdu_session_manager_impl::pdu_session_manager_impl(cu_up_ue_index_t             
   xnu_teid_allocator(dependencies.xnu_teid_allocator),
   xnu_session_mngr(dependencies.xnu_session_mngr),
   f1u_teid_allocator(dependencies.f1u_teid_allocator),
+  drb_limit(dependencies.drb_limit),
   ngu_gtpu_rx_demux(dependencies.ngu_gtpu_rx_demux),
   xnu_gtpu_rx_demux(dependencies.xnu_gtpu_rx_demux),
   ue_dl_exec(dependencies.ue_dl_exec),
@@ -295,10 +296,20 @@ drb_setup_result pdu_session_manager_impl::handle_drb_to_setup_item(pdu_session&
     return drb_result;
   }
 
+  if (not drb_limit.add_drb()) {
+    logger.log_warning("Cannot create {} for {}. The CU-UP already holds max_nof_drbs={}",
+                       drb_to_setup.drb_id,
+                       new_session.pdu_session_id,
+                       drb_limit.get_max_nof_drbs());
+    drb_result.cause = cause_misc_t::not_enough_user_plane_processing_res;
+    return drb_result;
+  }
+
   // get DRB from list and create context
   new_session.drbs.emplace(
       drb_to_setup.drb_id,
       std::make_unique<drb_context>(drb_to_setup.drb_id,
+                                    drb_limit,
                                     new_session.direct_forwarding_path ? xnu_teid_allocator : ngu_teid_allocator,
                                     new_session.direct_forwarding_path ? xnu_gtpu_rx_demux : ngu_gtpu_rx_demux));
   drb_context* new_drb = new_session.drbs.at(drb_to_setup.drb_id).get();

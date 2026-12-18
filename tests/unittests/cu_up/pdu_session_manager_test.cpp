@@ -522,6 +522,48 @@ TEST_F(pdu_session_manager_test, drb_create_with_two_qfi_of_which_one_is_already
   EXPECT_TRUE(f1u_gw->removed_ul_teid_list.empty());
 }
 
+TEST_F(pdu_session_manager_drb_limit_test, when_cu_up_holds_max_nof_drbs_then_new_drb_is_rejected_until_one_is_removed)
+{
+  auto setup_session = [this](unsigned id) {
+    return pdu_session_mng->setup_pdu_session(
+        generate_pdu_session_res_to_setup_item(
+            uint_to_pdu_session_id(id), uint_to_drb_id(id), uint_to_qos_flow_id(id), uint_to_five_qi(9)),
+        direct_forwarding_path);
+  };
+
+  // The first two DRBs fill the limit.
+  for (unsigned id = 1; id <= 2; ++id) {
+    pdu_session_setup_result result = setup_session(id);
+    ASSERT_TRUE(result.success);
+    ASSERT_EQ(result.drb_setup_results.size(), 1);
+    ASSERT_TRUE(result.drb_setup_results[0].success);
+  }
+  ASSERT_EQ(drb_limit->get_nof_drbs(), 2);
+
+  // A third DRB is rejected.
+  pdu_session_setup_result result = setup_session(3);
+  ASSERT_EQ(result.drb_setup_results.size(), 1);
+  ASSERT_FALSE(result.drb_setup_results[0].success);
+  ASSERT_EQ(result.drb_setup_results[0].cause, e1ap_cause_t{cause_misc_t::not_enough_user_plane_processing_res});
+  ASSERT_EQ(drb_limit->get_nof_drbs(), 2);
+  if (result.success) {
+    pdu_session_mng->remove_pdu_session(uint_to_pdu_session_id(3));
+  }
+
+  // The removal of a PDU session frees the slot of its DRB.
+  pdu_session_mng->remove_pdu_session(uint_to_pdu_session_id(1));
+  ASSERT_EQ(drb_limit->get_nof_drbs(), 1);
+  result = setup_session(3);
+  ASSERT_TRUE(result.success);
+  ASSERT_EQ(result.drb_setup_results.size(), 1);
+  ASSERT_TRUE(result.drb_setup_results[0].success);
+  ASSERT_EQ(drb_limit->get_nof_drbs(), 2);
+
+  // The removal of the UE frees all slots.
+  pdu_session_mng.reset();
+  ASSERT_EQ(drb_limit->get_nof_drbs(), 0);
+}
+
 TEST_F(pdu_session_manager_test, dtor_rm_all_sessions_and_bearers)
 {
   // no sessions added yet

@@ -107,7 +107,9 @@ struct cu_up_config {
   /// CU-UP identifier.
   gnb_cu_up_id_t cu_up_id = gnb_cu_up_id_t::min;
   /// CU-UP maximum number of allowed Bearer Contexts.
-  uint32_t max_nof_ues = 16384;
+  uint32_t max_nof_ues = 4096;
+  /// Maximum number of DRBs of all Bearer Contexts of the CU-UP.
+  uint32_t max_nof_drbs = 4096;
   /// CU-UP name.
   std::string cu_up_name = "ocuup_01";
   /// Whether to enable JSON logging of E1AP Tx and Rx messages.

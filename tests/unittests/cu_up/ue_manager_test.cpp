@@ -45,7 +45,7 @@ protected:
     ue_cfg = {security::sec_as_config{}, activity_notification_level_t::ue, std::chrono::seconds(0), {}, 1000000000};
 
     // create DUT object
-    ue_mng = std::make_unique<ue_manager>(ue_manager_config{max_nof_ues, ngu_config, test_mode_config},
+    ue_mng = std::make_unique<ue_manager>(ue_manager_config{max_nof_ues, max_nof_drbs, ngu_config, test_mode_config},
                                           ue_manager_dependencies{{*e1ap1, *e1ap2},
                                                                   timers,
                                                                   *f1u_gw,
@@ -103,7 +103,8 @@ protected:
   ocudulog::basic_logger&                                     test_logger = ocudulog::fetch_basic_logger("TEST", false);
   manual_task_worker                                          worker;
 
-  const uint32_t                          max_nof_ues = 16384;
+  const uint32_t                          max_nof_ues  = 16384;
+  const uint32_t                          max_nof_drbs = 1024;
   const std::chrono::seconds              inactivity_timeout{1};
   async_task<void>                        t;
   std::optional<lazy_task_launcher<void>> t_launcher;
