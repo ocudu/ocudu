@@ -121,10 +121,14 @@ cu_cp_cu_up_index_t cu_up_processor_repository::select_cu_up()
     return cu_cp_cu_up_index_t::invalid;
   }
 
-  // Equally distribute UEs among available CU-UPs.
+  // Equally distribute UEs among available CU-UPs. A peer only serves UEs once it completed the E1 Setup, which is
+  // when the CU-CP learns its identity (TS 38.463 section 8.2.3).
   unsigned            min_nof_ues    = 0;
   cu_cp_cu_up_index_t selected_cu_up = cu_cp_cu_up_index_t::invalid;
   for (const auto& [cu_up_idx, cu_up] : cu_up_db) {
+    if (not cu_up.processor->get_context().e1_setup_completed) {
+      continue;
+    }
     if (cu_up.processor->get_e1ap_statistics_handler().get_nof_ues() < min_nof_ues ||
         selected_cu_up == cu_cp_cu_up_index_t::invalid) {
       min_nof_ues    = cu_up.processor->get_e1ap_statistics_handler().get_nof_ues();

@@ -1107,6 +1107,36 @@ TEST_F(cu_cp_connectivity_test,
 //  UE connection handling                                                          //
 //----------------------------------------------------------------------------------//
 
+TEST_F(cu_cp_connectivity_test, when_cu_up_has_not_completed_e1_setup_then_it_is_not_selected_for_ues)
+{
+  // Run NG setup to completion.
+  run_ng_setup();
+
+  // Setup DU.
+  auto ret = connect_new_du();
+  ASSERT_TRUE(ret.has_value());
+  unsigned du_idx = ret.value();
+  ASSERT_TRUE(this->run_f1_setup(du_idx));
+
+  // A CU-UP connects first but does not complete the E1 Setup. It has no UEs, like the second one.
+  ret = connect_new_cu_up();
+  ASSERT_TRUE(ret.has_value());
+  unsigned no_setup_cu_up_idx = ret.value();
+
+  // A second CU-UP connects and completes the E1 Setup.
+  ret = connect_new_cu_up();
+  ASSERT_TRUE(ret.has_value());
+  unsigned cu_up_idx = ret.value();
+  ASSERT_TRUE(this->run_e1_setup(cu_up_idx));
+
+  // The UE is served by the CU-UP that completed the E1 Setup.
+  ASSERT_TRUE(
+      attach_ue(du_idx, cu_up_idx, gnb_du_ue_f1ap_id_t(0), to_rnti(0x4601), amf_ue_id_t(0), gnb_cu_up_ue_e1ap_id_t(0)));
+  e1ap_message e1ap_pdu;
+  ASSERT_FALSE(this->get_cu_up(no_setup_cu_up_idx).try_pop_rx_pdu(e1ap_pdu))
+      << "The CU-UP without E1 Setup must not receive a Bearer Context Setup Request";
+}
+
 TEST_F(cu_cp_connectivity_test, when_ng_f1_e1_are_setup_then_ues_can_attach)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-ARCH-INTF-9", "MVP-ARCH-INTF-11");
