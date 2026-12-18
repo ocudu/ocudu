@@ -10,8 +10,10 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/ran/du_types.h"
 #include <algorithm>
+#include <atomic>
 #include <gtest/gtest.h>
 #include <map>
+#include <thread>
 
 using namespace ocudu;
 using namespace asn1::e2sm;
@@ -813,6 +815,69 @@ TEST_F(e2sm_kpm_meas_provider_metrics_test, e2sm_kpm_drb_latency_does_not_overfl
       EXPECT_DOUBLE_EQ(meas_records[0].real().value, 10.0);
     }
   }
+}
+
+/// Reports metrics on one thread while another reads them, as the metrics executor and the E2 executor do.
+TEST_F(e2sm_kpm_meas_provider_metrics_test, e2sm_kpm_reports_and_reads_from_two_threads_do_not_race)
+{
+  const unsigned    nof_ues    = 8;
+  const unsigned    nof_rounds = 20000;
+  std::atomic<bool> writing{true};
+
+  std::thread writer([this, &writing]() {
+    scheduler_cell_metrics sched_metrics = generate_non_zero_sched_metrics();
+    for (unsigned round = 0; round != nof_rounds; ++round) {
+      for (unsigned ue = 0; ue != nof_ues; ++ue) {
+        metrics->report_metrics(generate_non_zero_rlc_metrics(ue, 1));
+      }
+      metrics->report_metrics(sched_metrics);
+      du_meas_provider->clear_rlc_metrics();
+    }
+    writing = false;
+  });
+
+  label_info_list_l label_info_list;
+  label_info_item_s label_info_item           = {};
+  label_info_item.meas_label.no_label_present = true;
+  label_info_item.meas_label.no_label         = meas_label_s::no_label_e_::true_value;
+  label_info_list.push_back(label_info_item);
+  std::optional<asn1::e2sm::cgi_c> cell_global_id = {};
+  std::vector<std::string>         names          = du_meas_provider->get_supported_metric_names(E2_NODE_LEVEL);
+  std::vector<std::string>         ue_names       = du_meas_provider->get_supported_metric_names(UE_LEVEL);
+  matching_cond_list_l             no_conditions;
+  unsigned                         reads = 0;
+  while (writing) {
+    // Node level: every supported metric, as one report does.
+    for (const auto& name : names) {
+      meas_type_c meas_type;
+      meas_type.set_meas_name().from_string(name);
+      std::vector<meas_record_item_c> items;
+      du_meas_provider->get_meas_data(meas_type, label_info_list, {}, cell_global_id, items);
+      // EXPECT, not ASSERT: the writer thread must be joined before the test returns.
+      EXPECT_EQ(items.size(), 1) << "Metric " << name;
+    }
+    // UE level: list the UEs, then read every supported metric for them.
+    std::vector<ue_id_c> ues;
+    EXPECT_TRUE(du_meas_provider->get_ues_matching_test_conditions(no_conditions, ues));
+    EXPECT_LE(ues.size(), nof_ues);
+    for (const auto& name : ue_names) {
+      meas_type_c meas_type;
+      meas_type.set_meas_name().from_string(name);
+      std::vector<meas_record_item_c> items;
+      du_meas_provider->get_meas_data(meas_type, label_info_list, ues, cell_global_id, items);
+    }
+    ++reads;
+  }
+  writer.join();
+  ASSERT_GT(reads, 0U);
+
+  // After the writer has finished the last report is readable and exact: one period of 8 UEs at 5000 bytes each.
+  meas_type_c meas_type;
+  meas_type.set_meas_name().from_string("DRB.RlcSduTransmittedVolumeUL");
+  std::vector<meas_record_item_c> items;
+  ASSERT_TRUE(du_meas_provider->get_meas_data(meas_type, label_info_list, {}, cell_global_id, items));
+  ASSERT_EQ(items.size(), 1);
+  ASSERT_EQ(items[0].integer(), nof_ues * 5000 * 8 / 1000);
 }
 
 class e2sm_kpm_cu_cp_meas_provider_metrics_test : public ::testing::Test

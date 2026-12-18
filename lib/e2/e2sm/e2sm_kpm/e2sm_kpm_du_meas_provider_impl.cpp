@@ -140,6 +140,7 @@ bool e2sm_kpm_du_meas_provider_impl::check_e2sm_kpm_metrics_definitions(span<con
 
 void e2sm_kpm_du_meas_provider_impl::report_metrics(const scheduler_cell_metrics& cell_metrics)
 {
+  std::lock_guard<std::mutex> lock(metrics_mutex);
   last_ue_metrics.clear();
   nof_cell_prbs          = cell_metrics.nof_prbs;
   nof_dl_slots           = cell_metrics.nof_dl_slots;
@@ -150,11 +151,12 @@ void e2sm_kpm_du_meas_provider_impl::report_metrics(const scheduler_cell_metrics
   }
   last_slice_metrics = cell_metrics.slice_metrics;
   // Scheduler metrics are always delivered, RLC only when UEs are present to clear RLC history.
-  clear_rlc_metrics();
+  clear_rlc_metrics_locked();
 }
 
 void e2sm_kpm_du_meas_provider_impl::report_metrics(const rlc_metrics& metrics)
 {
+  std::lock_guard<std::mutex> lock(metrics_mutex);
   logger.debug("Received RLC metrics: ue={} {}.", metrics.ue_index, metrics.rb_id.get_drb_id());
   ue_aggr_rlc_metrics[metrics.ue_index].push_back(metrics);
   if (ue_aggr_rlc_metrics[metrics.ue_index].size() > max_rlc_metrics) {
@@ -163,6 +165,12 @@ void e2sm_kpm_du_meas_provider_impl::report_metrics(const rlc_metrics& metrics)
 }
 
 void e2sm_kpm_du_meas_provider_impl::clear_rlc_metrics()
+{
+  std::lock_guard<std::mutex> lock(metrics_mutex);
+  clear_rlc_metrics_locked();
+}
+
+void e2sm_kpm_du_meas_provider_impl::clear_rlc_metrics_locked()
 {
   // Check if enough time has passed since last clear (at least 1 second)
   auto current_time = std::chrono::system_clock::now();
@@ -246,11 +254,8 @@ bool e2sm_kpm_du_meas_provider_impl::is_metric_supported(const asn1::e2sm::meas_
   return false;
 }
 
-bool e2sm_kpm_du_meas_provider_impl::get_ues_matching_test_conditions(
-    const asn1::e2sm::matching_cond_list_l& matching_cond_list,
-    std::vector<asn1::e2sm::ue_id_c>&       ues)
+void e2sm_kpm_du_meas_provider_impl::get_ues_with_rlc_metrics_locked(std::vector<asn1::e2sm::ue_id_c>& ues)
 {
-  // TODO: add test condition checking, now return all UEs
   for (const auto& ue : ue_aggr_rlc_metrics) {
     du_ue_index_t                      ue_index          = to_du_ue_index(ue.first);
     std::optional<gnb_cu_ue_f1ap_id_t> gnb_cu_ue_f1ap_id = f1ap_ue_id_provider.get_gnb_cu_ue_f1ap_id(ue_index);
@@ -264,7 +269,15 @@ bool e2sm_kpm_du_meas_provider_impl::get_ues_matching_test_conditions(
     ueid.set_gnb_du_ue_id()       = ueid_gnb_du;
     ues.push_back(ueid);
   }
+}
 
+bool e2sm_kpm_du_meas_provider_impl::get_ues_matching_test_conditions(
+    const asn1::e2sm::matching_cond_list_l& matching_cond_list,
+    std::vector<asn1::e2sm::ue_id_c>&       ues)
+{
+  // TODO: add test condition checking, now return all UEs
+  std::lock_guard<std::mutex> lock(metrics_mutex);
+  get_ues_with_rlc_metrics_locked(ues);
   return true;
 }
 
@@ -273,20 +286,8 @@ bool e2sm_kpm_du_meas_provider_impl::get_ues_matching_test_conditions(
     std::vector<asn1::e2sm::ue_id_c>&                  ues)
 {
   // TODO: add test condition checking, now return all UEs
-  for (const auto& ue : ue_aggr_rlc_metrics) {
-    du_ue_index_t                      ue_index          = to_du_ue_index(ue.first);
-    std::optional<gnb_cu_ue_f1ap_id_t> gnb_cu_ue_f1ap_id = f1ap_ue_id_provider.get_gnb_cu_ue_f1ap_id(ue_index);
-    if (not gnb_cu_ue_f1ap_id.has_value()) {
-      continue;
-    }
-    ue_id_c        ueid;
-    ue_id_gnb_du_s ueid_gnb_du{};
-    ueid_gnb_du.gnb_cu_ue_f1ap_id = to_underlying(gnb_cu_ue_f1ap_id.value());
-    ueid_gnb_du.ran_ue_id_present = false;
-    ueid.set_gnb_du_ue_id()       = ueid_gnb_du;
-    ues.push_back(ueid);
-  }
-
+  std::lock_guard<std::mutex> lock(metrics_mutex);
+  get_ues_with_rlc_metrics_locked(ues);
   return true;
 }
 
@@ -304,6 +305,7 @@ bool e2sm_kpm_du_meas_provider_impl::get_meas_data(const asn1::e2sm::meas_type_c
   }
   metric_meas_getter_func = it->second.func;
   ocudu_assert(metric_meas_getter_func != nullptr, "Metric getter function cannot be empty.");
+  std::lock_guard<std::mutex> lock(metrics_mutex);
   return (this->*metric_meas_getter_func)(label_info_list, ues, cell_global_id, items);
 }
 

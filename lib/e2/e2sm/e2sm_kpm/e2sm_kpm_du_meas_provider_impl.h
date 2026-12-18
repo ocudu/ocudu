@@ -15,10 +15,14 @@
 #include "ocudu/f1ap/du/f1ap_du.h"
 #include <deque>
 #include <map>
+#include <mutex>
 #include <numeric>
 
 namespace ocudu {
 
+/// \brief E2SM-KPM measurement provider of the DU.
+///
+/// The metrics reports and the E2 reads run on different executors. A mutex guards the metrics that both sides access.
 class e2sm_kpm_du_meas_provider_impl : public e2sm_kpm_meas_provider, public e2_du_metrics_notifier
 {
 public:
@@ -79,6 +83,12 @@ private:
 
   bool check_e2sm_kpm_metrics_definitions(span<const e2sm_kpm_metric_t> metrics_defs);
 
+  /// Erases the RLC metrics of the UEs that disconnected, at most once per second. The caller holds the mutex.
+  void clear_rlc_metrics_locked();
+
+  /// Appends the IDs of the UEs that have RLC metrics. The caller holds the mutex.
+  void get_ues_with_rlc_metrics_locked(std::vector<asn1::e2sm::ue_id_c>& ues);
+
   // Helper functions.
   double bytes_to_kbits(double value);
   bool   handle_no_meas_data_available(const std::vector<asn1::e2sm::ue_id_c>&        ues,
@@ -113,16 +123,18 @@ private:
 
   ocudulog::basic_logger&                            logger;
   odu::f1ap_ue_id_translator&                        f1ap_ue_id_provider;
-  unsigned                                           nof_cell_prbs          = 0;
-  unsigned                                           nof_dl_slots           = 0;
-  unsigned                                           nof_ul_slots           = 0;
-  unsigned                                           nof_ded_cell_preambles = 0;
-  std::vector<scheduler_ue_metrics>                  last_ue_metrics;
-  std::vector<scheduler_slice_metrics>               last_slice_metrics;
-  std::map<uint16_t, std::deque<rlc_metrics>>        ue_aggr_rlc_metrics;
-  std::chrono::system_clock::time_point              last_rlc_metrics_clear_time = std::chrono::system_clock::now();
-  size_t                                             max_rlc_metrics             = 1;
   std::map<std::string, e2sm_kpm_supported_metric_t> supported_metrics;
+  /// Guards the metrics below, which the metrics reports write and the E2 reads access.
+  std::mutex                                  metrics_mutex;
+  unsigned                                    nof_cell_prbs          = 0;
+  unsigned                                    nof_dl_slots           = 0;
+  unsigned                                    nof_ul_slots           = 0;
+  unsigned                                    nof_ded_cell_preambles = 0;
+  std::vector<scheduler_ue_metrics>           last_ue_metrics;
+  std::vector<scheduler_slice_metrics>        last_slice_metrics;
+  std::map<uint16_t, std::deque<rlc_metrics>> ue_aggr_rlc_metrics;
+  std::chrono::system_clock::time_point       last_rlc_metrics_clear_time = std::chrono::system_clock::now();
+  size_t                                      max_rlc_metrics             = 1;
 };
 
 } // namespace ocudu
