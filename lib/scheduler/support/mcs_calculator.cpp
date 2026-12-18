@@ -39,54 +39,43 @@ static constexpr int cqi_to_mcs_table[3][CQI_TABLE_SIZE] = {
     // clang-format on
 };
 
-// TODO: This table is temporary. Note that we might eventually change this table for a SNR vs Spectral Efficiency
-//       table.
-// TODO: Revise the tables if BLER is too high.
-// The ul_snr_mcs_table and ul_snr_256qam_mcs_table tables contain the minimum required SNR for a given MCS index; the
-// n-th (n = {0, ..., size - 1}) element of the table is the minimum SNR for MCS index n.
-//
-// The minimum required SNR for a given MCS index is derived by following steps:
-//  1. Connect gNB to UE over ZMQ and introduce an AWGN channel with varying UL SNR (gnuradio)
-//  2. Start UL traffic from UE to 5GC
-//  3. Observe the BLER at times when SNR remains constant (not during transition) and ensure BLER is 0% for the MCS
-//  chosen
-//  4. If the BLER is not 0% in step 3 then, increase the SNR value in the table corresponding to the MCS chosen
-//
-//  NOTE: Following values were computed using SISO configuration over 20Mhz Bandwidth and TDD configuration
+// Minimum estimated PUSCH SINR in dB for each MCS index, at a first transmission BLER of 10%; the n-th element is for
+// MCS index n. Derived with pusch_snr_mcs_calculator over AWGN, with 50 PRB, one receive port, one layer, DMRS
+// additional position 2 and 10 LDPC iterations. OLLA compensates for other channels.
 
 // For 64QAM PUSCH MCS table.
 static constexpr std::array<double, 29> ul_snr_mcs_table = {
     // clang-format off
-    /* MCS 0      1        2        3        4       5        6         7        8        9  */
-     -5.7998, -3.5500,  -2.925, -2.5625, -1.0500,  0.98266,  1.6250,  2.5425,  3.4175,  4.3548,
-    /* MCS 10    11       12       13       14      15       16        17       18       19  */
-      5.3695,  5.8250,  6.6375,  7.6375,  9.5875,  10.4000, 11.1540, 12.1070, 12.5250, 13.0625,
-    /* MCS 20    21       22       23       24      25       26        27       28 */
-     13.5250, 13.9375, 14.1160, 14.5525, 14.9725,  15.3450, 15.9175, 16.0425, 16.591
+    /* MCS      0       1       2       3       4       5       6       7       8       9 */
+      -5.17,  -4.07,  -3.15,  -1.88,  -0.85,   0.16,   1.04,   2.03,   2.84,   3.88,
+    /* MCS     10      11      12      13      14      15      16      17      18      19 */
+       4.23,   4.92,   5.96,   6.71,   7.83,   8.66,   9.34,  10.04,  10.53,  11.56,
+    /* MCS     20      21      22      23      24      25      26      27      28 */
+      12.53,  13.16,  14.23,  15.26,  16.18,  17.16,  18.28,  18.82,  20.45
     // clang-format on
 };
 
 // For 256QAM PUSCH MCS table.
 static constexpr std::array<double, 28> ul_snr_256qam_mcs_table = {
     // clang-format off
-    /* MCS 0      1        2        3        4       5        6         7        8        9  */
-      1.7998,  3.5500,   4.925,  5.5625,  6.0500, 7.98266,  8.6250,  9.5425, 10.4175,  11.3548,
-    /* MCS 10    11       12       13       14      15       16        17       18       19  */
-     12.3695, 12.8250, 13.1375, 13.8475, 14.6875,  15.554, 15.9540, 16.1070, 16.8250,  17.0625,
-    /* MCS 20    21       22       23       24      25       26        27   */
-     17.4250, 17.9375, 18.1160, 18.5525, 18.8725, 19.0150,  20.591,  21.691
+    /* MCS      0       1       2       3       4       5       6       7       8       9 */
+      -5.15,  -3.16,  -0.84,   1.05,   2.86,   4.89,   5.94,   6.72,   7.83,   8.65,
+    /* MCS     10      11      12      13      14      15      16      17      18      19 */
+       9.33,  10.51,  11.55,  12.55,  13.22,  14.30,  15.27,  16.19,  17.18,  18.27,
+    /* MCS     20      21      22      23      24      25      26      27 */
+      19.11,  20.02,  20.92,  21.88,  22.81,  24.18,  24.70,  26.09
     // clang-format on
 };
 
-// For 64QAM PUSCH MCS table.
+// For 64QAM low spectral efficiency PUSCH MCS table.
 static constexpr std::array<double, 29> ul_snr_qam64_lowse_mcs_table = {
     // clang-format off
-    /* MCS 0      1        2        3        4       5        6         7        8        9  */
-     -5.7998, -3.5500,  -2.925, -2.5625, -1.0500,  0.98266,  1.6250,  2.5425,  3.4175,  4.3548,
-    /* MCS 10    11       12       13       14      15       16        17       18       19  */
-      5.3695,  5.8250,  6.6375,  7.6375,  9.5875,  10.4000, 11.1540, 12.1070, 12.5250, 13.0625,
-    /* MCS 20    21       22       23       24      25       26        27       28 */
-     13.5250, 13.9375, 14.1160, 14.5525, 14.9725,  15.3450, 15.9175, 16.0425, 16.591
+    /* MCS      0       1       2       3       4       5       6       7       8       9 */
+     -12.12, -10.34,  -9.38,  -7.86,  -7.08,  -5.98,  -5.12,  -4.12,  -3.15,  -1.87,
+    /* MCS     10      11      12      13      14      15      16      17      18      19 */
+      -0.85,   0.15,   1.07,   2.02,   2.82,   4.23,   4.93,   5.96,   6.70,   7.83,
+    /* MCS     20      21      22      23      24      25      26      27      28 */
+       8.68,  10.05,  10.50,  11.55,  12.57,  13.19,  14.28,  15.22,  16.18
     // clang-format on
 };
 
