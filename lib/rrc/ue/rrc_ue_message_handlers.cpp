@@ -164,17 +164,16 @@ void rrc_ue_impl::handle_rrc_reest_request(const asn1::rrc_nr::rrc_reest_request
                                                       asn1_to_reest_cause(msg.rrc_reest_request.reest_cause.value));
 
     if (old_ue_reest_context.ue_index != cu_cp_ue_index_t::invalid) {
-      // Release a fully-attached old UE only if shortMAC-I verifies (TS 33.501, Section 6.11); release an unattached
-      // old UE as in the RRC Setup fallback.
+      // Release the old UE only if the ShortMAC-I verifies (TS 33.501 section 6.11), whether it is fully attached or
+      // not, as in the RRC Setup fallback.
       const bool release_old_ue =
           not old_ue_reest_context.reestablishment_ongoing and
-          (not old_ue_reest_context.old_ue_fully_attached or
-           verify_short_mac_i(to_short_mac_i(msg.rrc_reest_request.ue_id.short_mac_i.to_number()),
-                              msg.rrc_reest_request.ue_id.pci,
-                              to_rnti(msg.rrc_reest_request.ue_id.c_rnti),
-                              context.cell.cgi.nci,
-                              old_ue_reest_context.sec_context,
-                              logger));
+          verify_short_mac_i(to_short_mac_i(msg.rrc_reest_request.ue_id.short_mac_i.to_number()),
+                             msg.rrc_reest_request.ue_id.pci,
+                             to_rnti(msg.rrc_reest_request.ue_id.c_rnti),
+                             context.cell.cgi.nci,
+                             old_ue_reest_context.sec_context,
+                             logger);
       if (release_old_ue) {
         logger.log_debug("Requesting UE context release for old_ue={}", old_ue_reest_context.ue_index);
         cu_cp_notifier.on_rrc_reestablishment_failure(

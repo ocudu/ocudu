@@ -675,6 +675,10 @@ rrc_ue_reestablishment_context_response cu_cp_impl::handle_rrc_reestablishment_r
     return reest_context;
   }
 
+  // The RRC verifies the ShortMAC-I against the keys of the old UE before it acts on the old UE, also when the old UE
+  // is not fully attached (TS 33.501 section 6.11).
+  reest_context.sec_context = old_ue->get_security_manager().get_security_context();
+
   // Check if a DRB and SRB2 were set up.
   if (old_ue->get_up_resource_manager().get_drbs().empty()) {
     logger.debug("ue={}: No DRB setup for this UE - rejecting RRC reestablishment", old_ue_index);

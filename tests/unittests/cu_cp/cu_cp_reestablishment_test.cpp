@@ -459,9 +459,10 @@ TEST_F(cu_cp_reestablishment_test, when_old_ue_does_not_exist_then_reestablishme
   ASSERT_EQ(report.ues.size(), 2);
 }
 
-TEST_F(cu_cp_reestablishment_test, when_old_ue_has_no_ngap_context_then_reestablishment_fails_and_old_ue_is_removed)
+TEST_F(cu_cp_reestablishment_test,
+       when_old_ue_has_no_security_context_then_reestablishment_falls_back_and_old_ue_is_kept)
 {
-  // Connect UE 0x4601.
+  // Connect UE 0x4601. It has no NGAP context and no AS security context yet.
   EXPECT_TRUE(connect_new_ue(du_idx, old_du_ue_id, old_crnti));
 
   ASSERT_FALSE(
@@ -472,10 +473,6 @@ TEST_F(cu_cp_reestablishment_test, when_old_ue_has_no_ngap_context_then_reestabl
   auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
   ASSERT_EQ(report.dus[0].rrc_metrics.attempted_rrc_connection_reestablishments, 1);
 
-  // Old UE should not be removed at this stage.
-  report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
-  ASSERT_EQ(report.ues.size(), 2) << "Old UE should not be removed yet";
-
   // UE sends RRC Setup Complete.
   ASSERT_TRUE(this->ue_sends_rrc_setup_complete(int_to_gnb_du_ue_f1ap_id(1), int_to_gnb_cu_ue_f1ap_id(1)));
 
@@ -485,18 +482,37 @@ TEST_F(cu_cp_reestablishment_test, when_old_ue_has_no_ngap_context_then_reestabl
             1);
   ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_reestablishments_without_ue_context, 1);
 
-  // Given that the old UE still has no AMF-UE-ID, the CU-CP removes the UE context without sending the
-  // NGAP UE Context Release Request to the AMF.
-  f1ap_message ue_ctxt_rem_msg;
-  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, ue_ctxt_rem_msg))
-      << "F1AP UEContextReleaseCommand should have been sent for old UE";
-  this->get_du(du_idx).push_ul_pdu(test_helpers::generate_ue_context_release_complete(ue_ctxt_rem_msg));
+  // Without an AS security context, the request cannot prove that it comes from the old UE (TS 33.501 section 6.11),
+  // so the old UE is kept.
+  f1ap_message f1ap_pdu;
+  ASSERT_FALSE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu, std::chrono::milliseconds{100}))
+      << "No F1AP UEContextReleaseCommand expected for the old UE";
+  report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.ues.size(), 2);
+}
 
-  // Verify old UE is removed.
-  ASSERT_TRUE(this->tick_until(std::chrono::milliseconds{10}, [this, &report]() {
-    report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
-    return report.ues.size() == 1;
-  })) << "Old UE was not successfully removed";
+TEST_F(cu_cp_reestablishment_test,
+       when_old_ue_has_no_drb_and_short_mac_i_is_invalid_then_reestablishment_falls_back_and_old_ue_is_kept)
+{
+  // Connect UE 0x4601 and activate AS security, without setting up a DRB.
+  EXPECT_TRUE(connect_new_ue(du_idx, old_du_ue_id, old_crnti));
+  EXPECT_TRUE(authenticate_ue(du_idx, old_du_ue_id, amf_ue_id));
+  EXPECT_TRUE(setup_ue_security_and_ue_capabilities(du_idx, old_du_ue_id));
+
+  // A request for the old UE whose shortMAC-I does not verify falls back to RRC Setup.
+  ASSERT_FALSE(send_rrc_reest_request_and_wait_response(
+      int_to_gnb_du_ue_f1ap_id(1), to_rnti(0x4602), old_crnti, old_pci, "0000000000000000"))
+      << "RRC setup should have been sent";
+  ASSERT_TRUE(this->ue_sends_rrc_setup_complete(int_to_gnb_du_ue_f1ap_id(1), int_to_gnb_cu_ue_f1ap_id(1)));
+
+  // The old UE is kept: no UE Context Release Request is sent to the AMF for it.
+  ngap_message ngap_pdu;
+  while (this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{100})) {
+    ASSERT_FALSE(test_helpers::is_valid_ue_context_release_request(ngap_pdu))
+        << "No NGAP UEContextReleaseRequest expected for the old UE";
+  }
+  auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.ues.size(), 2);
 }
 
 TEST_F(cu_cp_reestablishment_test,
@@ -597,6 +613,37 @@ TEST_F(cu_cp_reestablishment_test,
 {
   // Attach UE 0x4601.
   EXPECT_TRUE(attach_ue(du_idx, cu_up_idx, old_du_ue_id, old_crnti, amf_ue_id, cu_up_e1ap_id));
+
+  // A request for the old UE whose shortMAC-I does not verify, without DU to CU RRC Container.
+  byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(
+      test_helpers::create_rrc_reestablishment_request(old_crnti, old_pci, "0000000000000000"));
+  gnb_du_ue_f1ap_id_t new_du_ue_id         = int_to_gnb_du_ue_f1ap_id(1);
+  f1ap_message        f1ap_init_ul_rrc_msg = test_helpers::generate_init_ul_rrc_message_transfer(
+      new_du_ue_id, to_rnti(0x4602), plmn_identity::test_value(), {}, std::move(rrc_container));
+  f1ap_init_ul_rrc_msg.pdu.init_msg().value.init_ul_rrc_msg_transfer()->du_to_cu_rrc_container_present = false;
+  f1ap_init_ul_rrc_msg.pdu.init_msg().value.init_ul_rrc_msg_transfer()->du_to_cu_rrc_container.clear();
+  get_du(du_idx).push_ul_pdu(f1ap_init_ul_rrc_msg);
+
+  // The new UE is rejected.
+  f1ap_message f1ap_pdu;
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_ue_context_release_command(f1ap_pdu));
+  ASSERT_EQ(int_to_gnb_du_ue_f1ap_id(f1ap_pdu.pdu.init_msg().value.ue_context_release_cmd()->gnb_du_ue_f1ap_id),
+            new_du_ue_id);
+
+  // The old UE is kept: no UE Context Release Request is sent to the AMF for it.
+  ngap_message ngap_pdu;
+  ASSERT_FALSE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{100}))
+      << "An unverified RRC Reestablishment Request released the old UE";
+}
+
+TEST_F(cu_cp_reestablishment_test,
+       when_unverified_reestablishment_request_for_ue_without_drb_has_no_du_to_cu_container_then_old_ue_is_kept)
+{
+  // Connect UE 0x4601 and activate AS security, without setting up a DRB.
+  EXPECT_TRUE(connect_new_ue(du_idx, old_du_ue_id, old_crnti));
+  EXPECT_TRUE(authenticate_ue(du_idx, old_du_ue_id, amf_ue_id));
+  EXPECT_TRUE(setup_ue_security_and_ue_capabilities(du_idx, old_du_ue_id));
 
   // A request for the old UE whose shortMAC-I does not verify, without DU to CU RRC Container.
   byte_buffer rrc_container = test_helpers::pack_ul_ccch_msg(

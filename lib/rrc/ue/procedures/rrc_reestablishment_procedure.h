@@ -54,6 +54,9 @@ private:
   /// \brief Get and verify the ShortMAC-I and update the keys.
   bool verify_security_context();
 
+  /// \brief Whether the ShortMAC-I of the request verifies against the security context of the old UE.
+  bool is_short_mac_i_valid();
+
   /// \brief Whether the UE context was retrieved from a peer NG-RAN node.
   bool is_context_retrieved() const { return context_retrieval_response.success; }
 

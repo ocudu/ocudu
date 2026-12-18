@@ -206,8 +206,10 @@ async_task<void> rrc_reestablishment_procedure::handle_rrc_reestablishment_fallb
                                                  true));
 
     if (old_ue_reest_context.ue_index != cu_cp_ue_index_t::invalid and
-        not old_ue_reest_context.reestablishment_ongoing and not old_ue_reest_context.old_ue_fully_attached) {
-      // The UE exists but still has not established an SRB2 and DRB. Request the release of the old UE.
+        not old_ue_reest_context.reestablishment_ongoing and not old_ue_reest_context.old_ue_fully_attached and
+        is_short_mac_i_valid()) {
+      // The UE exists but still has not established an SRB2 and DRB. Request the release of the old UE, but only if
+      // the request proves that it comes from that UE (TS 33.501 section 6.11).
       logger.log_debug("old_ue={} was not fully attached yet. Requesting UE context release",
                        old_ue_reest_context.ue_index);
       ue_context_release_request.ue_index = old_ue_reest_context.ue_index;
@@ -292,6 +294,11 @@ bool rrc_reestablishment_procedure::verify_security_context()
     return false;
   }
 
+  return is_short_mac_i_valid();
+}
+
+bool rrc_reestablishment_procedure::is_short_mac_i_valid()
+{
   return ocucp::verify_short_mac_i(
       to_short_mac_i(reestablishment_request.rrc_reest_request.ue_id.short_mac_i.to_number()),
       reestablishment_request.rrc_reest_request.ue_id.pci,
