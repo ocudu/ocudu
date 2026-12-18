@@ -71,6 +71,8 @@ struct rrc_resume_context_t {
   bool                                                       is_resume;
   std::optional<std::variant<short_i_rnti_t, full_i_rnti_t>> rrc_resume_id = std::nullopt;
   std::optional<resume_cause_t>                              resume_cause  = std::nullopt;
+  /// ResumeMAC-I of the request, which the CU-CP verifies before it resumes a local UE context.
+  security::sec_short_mac_i resume_mac_i = {};
 };
 
 /// Identify RRCReestablishmentRequest, which carries no extra fields.

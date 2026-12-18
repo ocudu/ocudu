@@ -610,6 +610,18 @@ du_processor_impl::handle_ue_rrc_context_creation_request(const ue_rrc_context_c
           // The RRC context of the UE is in the DU processor of another DU. The new UE falls back to RRC Setup
           // (TS 38.401 section 8.6.2). The CU-CP keeps the suspended UE until its release.
           logger.info("ue={}: RRC Resume through another DU. Falling back to RRC Setup", resume_ue_index);
+        } else if (resume_ue == nullptr) {
+          // The UE context is only resumed once the ResumeMAC-I is verified (TS 33.501 section 6.8.2.1.3). Each case
+          // that can't verify it leaves the suspended UE untouched, and the new UE falls back to RRC Setup.
+          logger.info("ue={}: RRC Resume Request for a UE without a DU context. Falling back to RRC Setup",
+                      resume_ue_index);
+        } else if (resume_ue->get_rrc_ue() == nullptr) {
+          logger.info("ue={}: RRC Resume Request for a UE without an RRC context. Falling back to RRC Setup",
+                      resume_ue_index);
+        } else if (not resume_ue->get_rrc_ue()->get_rrc_ue_control_message_handler().verify_resume_mac_i(
+                       resume_context->resume_mac_i, req.cgi.nci)) {
+          logger.info("ue={}: RRC Resume Request with an invalid ResumeMAC-I. Falling back to RRC Setup",
+                      resume_ue_index);
         } else if (cfg.force_resume_fallback) {
           // RRC Resume fallback forced - do not resume. The DU doesn't have a F1AP UE context, so we also remove it
           // here.

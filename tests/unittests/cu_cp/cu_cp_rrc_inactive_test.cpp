@@ -1319,7 +1319,8 @@ TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request1_for_unknown_ue_is_recei
   ASSERT_EQ(report.dus[0].rrc_metrics.attempted_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
 }
 
-TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request_with_invalid_resume_mac_is_received_then_release_is_sent)
+TEST_F(cu_cp_rrc_inactive_test,
+       when_rrc_resume_request_with_invalid_resume_mac_is_received_then_rrc_setup_is_sent_and_ue_stays_inactive)
 {
   // Connect UE with RRC Inactive support.
   connect_ue_with_rrc_inactive_support();
@@ -1327,38 +1328,22 @@ TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request_with_invalid_resume_mac_
   // Inject Inactivity Notification and handle it.
   ASSERT_TRUE(trigger_rrc_inactive(du_ue_id));
 
-  // Check metrics for RRC inactive transition.
+  // An RRC Resume Request with the I-RNTI of the suspended UE but an invalid ResumeMAC-I falls back to RRC Setup.
+  ASSERT_TRUE(send_init_ul_rrc_message_transfer_and_await_rrc_setup(0x4d8000, "0000000000000000"));
+
+  // The suspended UE is left untouched: it is still inactive and no release is requested for it.
   auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.ues.size(), 2);
   ASSERT_EQ(report.dus[0].rrc_metrics.mean_nof_inactive_rrc_connections, 1);
-  ASSERT_EQ(report.dus[0].rrc_metrics.max_nof_inactive_rrc_connections, 1);
+  ASSERT_FALSE(this->get_amf().try_pop_rx_pdu(ngap_pdu)) << "No NGAP message expected for the suspended UE";
 
-  // Send Initial UL RRC Message containing RRC Resume Request with invalid ResumeMAC-I and await NGAP UE Context
-  // Release Request.
+  // The UE that holds the keys can still resume.
+  gnb_du_ue_f1ap_id_t du_ue_id_3 = int_to_gnb_du_ue_f1ap_id(2);
+  rnti_t              crnti_3    = to_rnti(0x4603);
   ASSERT_TRUE(
-      send_init_ul_rrc_message_transfer_and_await_ngap_ue_context_release_request(0x4d8000, "0000000000000000"));
-
-  // Inject NGAP UE Context Release Command and await Bearer Context Release Command.
-  ASSERT_TRUE(send_ngap_ue_context_release_command_and_await_bearer_context_release_command());
-
-  // Inject Bearer Context Release Complete and await F1AP UE Context Release Command.
-  ASSERT_TRUE(send_bearer_context_release_complete_and_await_f1ap_ue_context_release_command());
-
-  // Inject F1AP UE Context Release Complete and await NGAP UE Context Release Complete.
-  ASSERT_TRUE(send_f1ap_ue_context_release_complete_and_await_ngap_ue_context_release_complete());
-
-  // STATUS: UE should be removed at this stage.
+      resume_ue(du_ue_id_3, crnti_3, 0x4d8000, "1111010001000010", make_byte_buffer("000020400033b01cab").value()));
   report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
-  ASSERT_EQ(report.ues.size(), 0) << "UE should be removed";
-  // Check metrics for RRC resume.
-  ASSERT_EQ(report.dus[0].rrc_metrics.attempted_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
-  ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 0);
-  ASSERT_EQ(
-      report.dus[0].rrc_metrics.rrc_connection_resumes_followed_by_network_release.get_count(resume_cause_t::mo_data),
-      1);
-  ASSERT_EQ(
-      report.dus[0].rrc_metrics.successful_rrc_connection_resumes_with_fallback.get_count(resume_cause_t::mo_data), 0);
-  // The release carries no suspendConfig, so it counts here too, regardless of the resume failure.
-  ASSERT_EQ(report.dus[0].rrc_metrics.idle_state_rrc_release_messages, 1);
+  ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
 }
 
 TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request1_with_valid_resume_mac_is_received_then_resume_succeeds)
@@ -1387,7 +1372,8 @@ TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request1_with_valid_resume_mac_i
   ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
 }
 
-TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request1_with_invalid_resume_mac_is_received_then_release_is_sent)
+TEST_F(cu_cp_rrc_inactive_test,
+       when_rrc_resume_request1_with_invalid_resume_mac_is_received_then_rrc_setup_is_sent_and_ue_stays_inactive)
 {
   // Connect UE with RRC Inactive support.
   connect_ue_with_rrc_inactive_support();
@@ -1395,36 +1381,34 @@ TEST_F(cu_cp_rrc_inactive_test, when_rrc_resume_request1_with_invalid_resume_mac
   // Inject Inactivity Notification and handle it.
   ASSERT_TRUE(trigger_rrc_inactive(du_ue_id));
 
-  // Check metrics for RRC inactive transition.
-  auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
-  ASSERT_EQ(report.dus[0].rrc_metrics.mean_nof_inactive_rrc_connections, 1);
-  ASSERT_EQ(report.dus[0].rrc_metrics.max_nof_inactive_rrc_connections, 1);
-
-  // Send Initial UL RRC Message containing the 64 bit RRC Resume Request 1 with the Full-I-RNTI of the suspended UE
-  // but an invalid ResumeMAC-I, and await NGAP UE Context Release Request. The request must not be taken for an RRC
-  // Setup Request on the suspended UE context.
-  ASSERT_TRUE(
-      send_init_ul_rrc_message_transfer_and_await_ngap_ue_context_release_request(test_helpers::pack_ul_ccch1_msg(
+  // An RRC Resume Request 1 with the Full-I-RNTI of the suspended UE but an invalid ResumeMAC-I falls back to RRC
+  // Setup on the new UE.
+  get_du(du_idx).push_ul_pdu(test_helpers::generate_init_ul_rrc_message_transfer(
+      du_ue_id_2,
+      crnti_2,
+      plmn_identity::test_value(),
+      {},
+      test_helpers::pack_ul_ccch1_msg(
           test_helpers::create_rrc_resume_request1(first_full_i_rnti(), "0000000000000000"))));
+  ASSERT_TRUE(this->wait_for_f1ap_tx_pdu(du_idx, f1ap_pdu));
+  ASSERT_TRUE(test_helpers::is_valid_dl_rrc_message_transfer_with_msg4(f1ap_pdu));
 
-  // Inject NGAP UE Context Release Command and await Bearer Context Release Command.
-  ASSERT_TRUE(send_ngap_ue_context_release_command_and_await_bearer_context_release_command());
+  // The suspended UE is left untouched: it is still inactive and no release is requested for it.
+  auto report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
+  ASSERT_EQ(report.ues.size(), 2);
+  ASSERT_EQ(report.dus[0].rrc_metrics.mean_nof_inactive_rrc_connections, 1);
+  ASSERT_FALSE(this->get_amf().try_pop_rx_pdu(ngap_pdu)) << "No NGAP message expected for the suspended UE";
 
-  // Inject Bearer Context Release Complete and await F1AP UE Context Release Command.
-  ASSERT_TRUE(send_bearer_context_release_complete_and_await_f1ap_ue_context_release_command());
-
-  // Inject F1AP UE Context Release Complete and await NGAP UE Context Release Complete.
-  ASSERT_TRUE(send_f1ap_ue_context_release_complete_and_await_ngap_ue_context_release_complete());
-
-  // STATUS: UE should be removed at this stage.
+  // The UE that holds the keys can still resume.
+  gnb_du_ue_f1ap_id_t du_ue_id_3 = int_to_gnb_du_ue_f1ap_id(2);
+  rnti_t              crnti_3    = to_rnti(0x4603);
+  ASSERT_TRUE(resume_ue(du_ue_id_3,
+                        crnti_3,
+                        test_helpers::pack_ul_ccch1_msg(
+                            test_helpers::create_rrc_resume_request1(first_full_i_rnti(), "1111010001000010")),
+                        make_byte_buffer("000020400033b01cab").value()));
   report = this->get_cu_cp().get_metrics_handler().request_metrics_report();
-  ASSERT_EQ(report.ues.size(), 0) << "UE should be removed";
-  // Check metrics for RRC resume.
-  ASSERT_EQ(report.dus[0].rrc_metrics.attempted_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
-  ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 0);
-  ASSERT_EQ(
-      report.dus[0].rrc_metrics.rrc_connection_resumes_followed_by_network_release.get_count(resume_cause_t::mo_data),
-      1);
+  ASSERT_EQ(report.dus[0].rrc_metrics.successful_rrc_connection_resumes.get_count(resume_cause_t::mo_data), 1);
 }
 
 TEST_F(cu_cp_rrc_inactive_test, when_ue_context_setup_for_rrc_resume_fails_then_release_is_sent)

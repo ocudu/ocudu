@@ -7,6 +7,7 @@
 #include "ue/rrc_asn1_converters.h"
 #include "ue/rrc_asn1_helpers.h"
 #include "ue/rrc_measurement_types_asn1_converters.h"
+#include "ue/rrc_ue_security_helpers.h"
 #include "ocudu/adt/expected.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/rrc_nr/cell_group_config.h"
@@ -300,6 +301,8 @@ std::optional<ul_ccch_msg_info_t> rrc_du_impl::parse_ul_ccch_msg(byte_buffer rrc
             .rrc_resume_id = resume_id.value(),
             .resume_cause =
                 asn1_to_resume_cause(ul_ccch_msg.msg.c1().rrc_resume_request().rrc_resume_request.resume_cause),
+            .resume_mac_i =
+                to_short_mac_i(ul_ccch_msg.msg.c1().rrc_resume_request().rrc_resume_request.resume_mac_i.to_number()),
         };
         return ul_ccch_msg_info_t{std::move(resume_context)};
       }
@@ -345,6 +348,8 @@ std::optional<ul_ccch_msg_info_t> rrc_du_impl::parse_ul_ccch_msg(byte_buffer rrc
       .rrc_resume_id = resume_id.value(),
       .resume_cause =
           asn1_to_resume_cause(ul_ccch1_msg.msg.c1().rrc_resume_request1().rrc_resume_request1.resume_cause),
+      .resume_mac_i =
+          to_short_mac_i(ul_ccch1_msg.msg.c1().rrc_resume_request1().rrc_resume_request1.resume_mac_i.to_number()),
   };
   return ul_ccch_msg_info_t{std::move(resume_context)};
 }
