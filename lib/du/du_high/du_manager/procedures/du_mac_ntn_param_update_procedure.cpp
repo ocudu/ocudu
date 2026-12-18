@@ -93,6 +93,11 @@ void du_mac_ntn_param_update_procedure::operator()(coro_context<async_task<du_nt
       continue;
     }
 
+    if (not cell_mng.is_cell_active(cell_index)) {
+      logger.debug("Skipping cell {} NTN update. Cause: Cell is not active.", current_cell_req->nr_cgi.nci);
+      continue;
+    }
+
     CORO_AWAIT_VALUE(mac_cell_reconfig_response macresp, handle_cell_update(*current_cell_req, cell_index));
     if (not macresp.si_pdus_enqueued) {
       logger.warning("Failed to update NTN params for cell {}", current_cell_req->nr_cgi.nci);
