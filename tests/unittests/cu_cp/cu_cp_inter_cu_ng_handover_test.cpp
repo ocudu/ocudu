@@ -845,6 +845,33 @@ TEST_F(cu_cp_inter_cu_ng_handover_test, when_no_cu_up_is_connected_then_handover
 }
 
 TEST_F(cu_cp_inter_cu_ng_handover_test,
+       when_handover_request_has_unconfigured_5qi_then_handover_fails_and_ue_is_removed)
+{
+  // Handover Request whose QoS flow uses a 5QI that has no configuration in the CU-CP.
+  auto  request = generate_valid_handover_request(amf_ue_id);
+  auto& encoded = request.pdu.init_msg().value.ho_request()->pdu_session_res_setup_list_ho_req[0].ho_request_transfer;
+  asn1::ngap::pdu_session_res_setup_request_transfer_s transfer;
+  asn1::cbit_ref                                       reader{encoded};
+  ASSERT_EQ(asn1::unpack(transfer, reader), asn1::OCUDUASN_SUCCESS);
+  transfer->qos_flow_setup_request_list[0].qos_flow_level_qos_params.qos_characteristics.non_dyn5qi().five_qi = 200;
+  byte_buffer   packed;
+  asn1::bit_ref writer{packed};
+  ASSERT_EQ(asn1::pack(writer, transfer), asn1::OCUDUASN_SUCCESS);
+  encoded = std::move(packed);
+
+  // The Handover Request fails.
+  get_amf(target_amf_idx).push_tx_pdu(request);
+  ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu, std::chrono::milliseconds{500}, target_amf_idx));
+  ASSERT_EQ(ngap_pdu.pdu.type(), asn1::ngap::ngap_pdu_c::types_opts::unsuccessful_outcome);
+  ASSERT_EQ(ngap_pdu.pdu.unsuccessful_outcome().value.type(),
+            asn1::ngap::ngap_elem_procs_o::unsuccessful_outcome_c::types_opts::ho_fail);
+
+  // The target UE is removed.
+  ASSERT_TRUE(tick_until(std::chrono::milliseconds{1000},
+                         [&]() { return get_cu_cp().get_metrics_handler().request_metrics_report().ues.empty(); }));
+}
+
+TEST_F(cu_cp_inter_cu_ng_handover_test,
        when_cu_up_reports_inactivity_of_target_ue_whose_bearer_setup_failed_then_notification_is_ignored)
 {
   // Inject Handover Request and await Bearer Context Setup Request.

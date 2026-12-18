@@ -2809,7 +2809,7 @@ cu_cp_impl::handle_inter_cu_handover_request(const cu_cp_inter_cu_handover_reque
   cu_up_processor* cu_up = cu_up_db.find_cu_up_processor(ue->get_cu_up_index());
   if (cu_up == nullptr) {
     logger.warning("ue={}: Could not find a CU-UP to serve the UE", request.ue_index);
-    // Remove the target UE, as inter_cu_handover_target_routine does on its failure paths.
+    // Remove the target UE, as on the failure paths of inter_cu_handover_target_routine.
     return launch_async([this, ue_index = request.ue_index](
                             coro_context<async_task<cu_cp_handover_resource_allocation_response>>& ctx) {
       CORO_BEGIN(ctx);
@@ -2833,24 +2833,31 @@ cu_cp_impl::handle_inter_cu_handover_request(const cu_cp_inter_cu_handover_reque
                                                      ngap->get_ngap_location_reporting_handler(),
                                                      cfg.security.default_security_indication,
                                                      logger);
-  if (request.is_conditional_handover) {
-    return target_routine;
+  if (not request.is_conditional_handover) {
+    // Notify mobility manager metrics handler about the requested handover resource allocation.
+    mobility_mng.get_metrics_handler().aggregate_requested_inter_gnb_handover_resource_allocation();
   }
 
-  // Notify mobility manager metrics handler about the requested handover resource allocation.
-  mobility_mng.get_metrics_handler().aggregate_requested_inter_gnb_handover_resource_allocation();
-
-  return launch_async(
-      [this, target_routine = std::move(target_routine), response = cu_cp_handover_resource_allocation_response{}](
-          coro_context<async_task<cu_cp_handover_resource_allocation_response>>& ctx) mutable {
-        CORO_BEGIN(ctx);
-        CORO_AWAIT_VALUE(response, target_routine);
-        if (std::holds_alternative<cu_cp_handover_request_ack>(response)) {
-          // Notify mobility manager metrics handler about the successful handover resource allocation.
-          mobility_mng.get_metrics_handler().aggregate_successful_inter_gnb_handover_resource_allocation();
-        }
-        CORO_RETURN(response);
-      });
+  return launch_async([this,
+                       ue_index                = request.ue_index,
+                       is_conditional_handover = request.is_conditional_handover,
+                       target_routine          = std::move(target_routine),
+                       response                = cu_cp_handover_resource_allocation_response{}](
+                          coro_context<async_task<cu_cp_handover_resource_allocation_response>>& ctx) mutable {
+    CORO_BEGIN(ctx);
+    CORO_AWAIT_VALUE(response, target_routine);
+    if (std::holds_alternative<cu_cp_handover_request_ack>(response)) {
+      if (not is_conditional_handover) {
+        // Notify mobility manager metrics handler about the successful handover resource allocation.
+        mobility_mng.get_metrics_handler().aggregate_successful_inter_gnb_handover_resource_allocation();
+      }
+    } else if (ue_mng.find_du_ue(ue_index) != nullptr) {
+      // Most failure paths of the routine leave the target UE in place. No peer refers to it, so nothing else would
+      // remove it.
+      CORO_AWAIT(handle_ue_removal_request(ue_index));
+    }
+    CORO_RETURN(response);
+  });
 }
 
 void cu_cp_impl::on_statistics_report_timer_expired()
