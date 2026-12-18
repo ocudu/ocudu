@@ -52,6 +52,7 @@ flexible_o_du_ru_config::cell_config make_cell_config()
   cell.scs                                  = subcarrier_spacing::kHz30;
   cell.cp                                   = cyclic_prefix::NORMAL;
   cell.bw                                   = bs_channel_bandwidth::MHz20;
+  cell.bw_rb                                = 51;
   cell.nof_rx_antennas                      = 1;
   cell.nof_tx_antennas                      = 1;
   cell.dl_arfcn                             = cell_arfcn;

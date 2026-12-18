@@ -6,20 +6,20 @@
 #pragma once
 
 #include "ru_sdr_config_validator.h"
+#include "ocudu/adt/to_array.h"
 #include "ocudu/ran/band_helper.h"
 #include "ocudu/ran/bs_channel_bandwidth.h"
 #include "ocudu/ran/phy_time_unit.h"
 #include "ocudu/ran/resource_block.h"
 #include "ocudu/ran/subcarrier_spacing.h"
-#include <array>
 #include <cmath>
 #include <optional>
 
 namespace ocudu {
 
 /// Common SDR sampling rates in MHz, in ascending order.
-inline constexpr std::array<double, 10> ru_sdr_standard_srates_MHz =
-    {7.68, 11.52, 15.36, 23.04, 30.72, 46.08, 61.44, 92.16, 122.88, 184.32};
+inline constexpr auto ru_sdr_standard_srates_MHz =
+    to_array<double>({7.68, 11.52, 15.36, 23.04, 30.72, 46.08, 61.44, 92.16, 122.88, 184.32, 245.76, 491.52});
 
 /// Shortest NR time unit that must be an integer number of samples.
 inline constexpr phy_time_unit ru_sdr_srate_reference_time = phy_time_unit::from_units_of_kappa(16);
@@ -49,7 +49,7 @@ inline bool does_srate_cover_bandwidth(double srate_MHz, const ru_sdr_cell_valid
 }
 
 /// Returns true if the DFT size is an integer larger than the number of occupied subcarriers.
-inline bool does_srate_fit_dft_size(double srate_MHz, const ru_sdr_cell_validation_config& cell, frequency_range fr)
+inline bool does_srate_fit_dft_size(double srate_MHz, const ru_sdr_cell_validation_config& cell)
 {
   int64_t srate_Hz = convert_srate_MHz_to_Hz(srate_MHz);
   int64_t scs_Hz   = scs_to_khz(cell.common_scs) * 1000;
@@ -57,16 +57,14 @@ inline bool does_srate_fit_dft_size(double srate_MHz, const ru_sdr_cell_validati
     return false;
   }
 
-  unsigned nof_subcarriers =
-      NOF_SUBCARRIERS_PER_RB * band_helper::get_n_rbs_from_bw(cell.channel_bw_mhz, cell.common_scs, fr);
-  return srate_Hz / scs_Hz > nof_subcarriers;
+  return srate_Hz / scs_Hz > static_cast<int64_t>(NOF_SUBCARRIERS_PER_RB) * cell.bw_rb;
 }
 
 /// Returns the lowest standard sampling rate in MHz that is valid for the given cell, if any.
-inline std::optional<double> derive_ru_sdr_srate_MHz(const ru_sdr_cell_validation_config& cell, frequency_range fr)
+inline std::optional<double> derive_ru_sdr_srate_MHz(const ru_sdr_cell_validation_config& cell)
 {
   for (double srate_MHz : ru_sdr_standard_srates_MHz) {
-    if (does_srate_cover_bandwidth(srate_MHz, cell) && does_srate_fit_dft_size(srate_MHz, cell, fr) &&
+    if (does_srate_cover_bandwidth(srate_MHz, cell) && does_srate_fit_dft_size(srate_MHz, cell) &&
         is_srate_sample_accurate(srate_MHz) && is_srate_prach_sample_accurate(srate_MHz, cell)) {
       return srate_MHz;
     }

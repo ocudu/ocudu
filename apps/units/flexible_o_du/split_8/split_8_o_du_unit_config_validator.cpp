@@ -61,6 +61,7 @@ static std::vector<ru_sdr_cell_validation_config> get_ru_sdr_validation_dependen
         prach_configuration_get(freq_range, dplx_mode, in_cell.prach_cfg.prach_config_index.value());
     out_cell.prach_format   = prach_info.format;
     out_cell.channel_bw_mhz = in_cell.channel_bw_mhz;
+    out_cell.bw_rb          = band_helper::get_n_rbs_from_bw(in_cell.channel_bw_mhz, in_cell.common_scs, freq_range);
     out_cell.dplx_mode      = dplx_mode;
     out_cell.preamble_info =
         is_long_preamble(prach_info.format)

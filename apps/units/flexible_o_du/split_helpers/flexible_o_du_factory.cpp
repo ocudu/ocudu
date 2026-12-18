@@ -136,6 +136,7 @@ static flexible_o_du_ru_config generate_o_du_ru_config(span<const odu::du_cell_c
     out_cell.bw                         = cell.ran.dl_carrier.carrier_bw;
     out_cell.band                       = cell.ran.dl_carrier.band;
     out_cell.freq_range                 = band_helper::get_freq_range(cell.ran.dl_carrier.band);
+    out_cell.bw_rb                      = band_helper::get_n_rbs_from_bw(out_cell.bw, scs_common, out_cell.freq_range);
     out_cell.cp                         = cell.ran.dl_cfg_common.init_dl_bwp.generic_params.cp;
     const rach_config_common& rach_cfg  = *cell.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
     out_cell.prach_format               = prach_configuration_get(out_cell.freq_range,

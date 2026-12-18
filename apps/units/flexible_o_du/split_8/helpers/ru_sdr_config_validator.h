@@ -25,6 +25,8 @@ struct ru_sdr_cell_validation_config {
   prach_preamble_information preamble_info;
   /// Channel bandwidth in MHz.
   bs_channel_bandwidth channel_bw_mhz;
+  /// Carrier bandwidth in resource blocks.
+  unsigned bw_rb;
   /// Duplex mode.
   duplex_mode dplx_mode;
   /// Number of transmit antennas.

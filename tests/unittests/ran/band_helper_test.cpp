@@ -608,6 +608,9 @@ TEST(test_get_n_rbs_from_bw, invalid_cases)
   ASSERT_EQ(0, get_n_rbs_from_bw(bs_channel_bandwidth::MHz400, subcarrier_spacing::kHz15, frequency_range::FR2));
   ASSERT_EQ(0, get_n_rbs_from_bw(bs_channel_bandwidth::MHz400, subcarrier_spacing::kHz240, frequency_range::FR2));
   ASSERT_EQ(0, get_n_rbs_from_bw(bs_channel_bandwidth::MHz100, subcarrier_spacing::kHz120, frequency_range::FR1));
+  // Bandwidths that are only defined for FR1 must not be looked up in the FR1 table when FR2 is requested.
+  ASSERT_EQ(0, get_n_rbs_from_bw(bs_channel_bandwidth::MHz20, subcarrier_spacing::kHz60, frequency_range::FR2));
+  ASSERT_EQ(0, get_n_rbs_from_bw(bs_channel_bandwidth::MHz5, subcarrier_spacing::kHz120, frequency_range::FR2));
 }
 
 TEST(test_get_min_channel_bw, invalid_cases)

@@ -18,11 +18,14 @@ using namespace ocudu;
 
 split6_flexible_o_du_low_session::~split6_flexible_o_du_low_session()
 {
-  // Stop RU.
-  ru->get_controller().get_operation_controller().stop();
+  // The dependencies are not set when the session creation fails before set_dependencies() is called.
+  if (ru) {
+    ru->get_controller().get_operation_controller().stop();
+  }
 
-  // Stop O-DU low.
-  odu_low->get_operation_controller().stop();
+  if (odu_low) {
+    odu_low->get_operation_controller().stop();
+  }
 }
 
 void split6_flexible_o_du_low_session::set_dependencies(

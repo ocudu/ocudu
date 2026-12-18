@@ -86,7 +86,9 @@ static std::vector<ru_sdr_cell_validation_config> get_ru_sdr_validation_dependen
                                                              in_cell.prach_cfg.prach_config_index.value());
     out_cell.prach_format          = prach_info.format;
     out_cell.channel_bw_mhz        = in_cell.channel_bw_mhz;
-    out_cell.dplx_mode             = band_helper::get_duplex_mode(in_cell.band.value());
+    out_cell.bw_rb                 = band_helper::get_n_rbs_from_bw(
+        in_cell.channel_bw_mhz, in_cell.common_scs, band_helper::get_freq_range(in_cell.band.value()));
+    out_cell.dplx_mode = band_helper::get_duplex_mode(in_cell.band.value());
     out_cell.preamble_info =
         is_long_preamble(prach_info.format)
             ? get_prach_preamble_long_info(prach_info.format)

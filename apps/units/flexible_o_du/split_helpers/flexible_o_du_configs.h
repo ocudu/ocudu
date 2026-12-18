@@ -45,6 +45,7 @@ struct flexible_o_du_ru_config {
     subcarrier_spacing                     scs;
     cyclic_prefix                          cp;
     bs_channel_bandwidth                   bw;
+    unsigned                               bw_rb;
     unsigned                               nof_rx_antennas;
     unsigned                               nof_tx_antennas;
     antenna_topology                       tx_ant_topology = antenna_topology::one_port;

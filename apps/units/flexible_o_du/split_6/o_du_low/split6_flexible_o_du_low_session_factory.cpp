@@ -231,6 +231,7 @@ static flexible_o_du_ru_config generate_o_du_ru_config(const fapi::cell_configur
   // The FAPI cell configuration carries no band. Split 6 only supports FR1, so deriving it from the ARFCN is safe.
   out_cell.band         = band_helper::get_band_from_dl_arfcn(out_cell.dl_arfcn);
   out_cell.bw           = MHz_to_bs_channel_bandwidth(config.carrier_cfg.dl_bandwidth);
+  out_cell.bw_rb        = config.carrier_cfg.dl_grid_size;
   out_cell.cp           = config.cp;
   out_cell.freq_range   = split6_du_low::freq_range;
   out_cell.prach_format = prach_configuration_get(split6_du_low::freq_range,
@@ -277,6 +278,7 @@ get_ru_sdr_validation_dependencies(const fapi::cell_configuration& config)
   // Validates the sampling rate is compatible with the PRACH sequence.
   out_cell.common_scs     = config.scs_common;
   out_cell.channel_bw_mhz = MHz_to_bs_channel_bandwidth(config.carrier_cfg.dl_bandwidth);
+  out_cell.bw_rb          = config.carrier_cfg.dl_grid_size;
   out_cell.dplx_mode      = config.duplex;
 
   prach_configuration prach_info = prach_configuration_get(
@@ -329,7 +331,7 @@ split6_flexible_o_du_low_session_factory::create_radio_unit(split6_flexible_o_du
 
     // Derive the sampling rate from the cell configuration unless the user configured it.
     if (unit_config.derive_sdr_srate) {
-      std::optional<double> srate_MHz = derive_ru_sdr_srate_MHz(ru_sdr_dependencies.front(), split6_du_low::freq_range);
+      std::optional<double> srate_MHz = derive_ru_sdr_srate_MHz(ru_sdr_dependencies.front());
       if (!srate_MHz) {
         fmt::println("No standard sampling rate is valid for the cell configuration. Configure 'ru_sdr.srate'.");
         return nullptr;

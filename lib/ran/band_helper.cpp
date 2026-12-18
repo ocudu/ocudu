@@ -1265,6 +1265,8 @@ unsigned ocudu::band_helper::get_n_rbs_from_bw(bs_channel_bandwidth bw, subcarri
         return bw_idx.n_rb_120kHz;
       }
     }
+    // The bandwidth is not defined for FR2.
+    return 0;
   }
 
   // Return an invalid value in case the input parameters are not valid.

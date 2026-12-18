@@ -61,7 +61,7 @@ static lower_phy_configuration generate_lower_phy_config(const flexible_o_du_ru_
   out_cfg.sector_id                  = sector_id;
   out_cfg.scs                        = config.scs;
   out_cfg.cp                         = cp;
-  out_cfg.bandwidth_rb               = band_helper::get_n_rbs_from_bw(config.bw, config.scs, config.freq_range);
+  out_cfg.bandwidth_rb               = config.bw_rb;
   out_cfg.dl_freq_hz                 = center_freqs.dl;
   out_cfg.ul_freq_hz                 = center_freqs.ul;
   out_cfg.tx_ant_topology            = config.tx_ant_topology;

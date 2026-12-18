@@ -9,6 +9,7 @@
 #include "ocudu/adt/interval.h"
 #include "ocudu/radio/radio_constants.h"
 #include "ocudu/ran/phy_time_unit.h"
+#include "ocudu/ran/resource_block.h"
 #include "ocudu/support/string_parsing_utils.h"
 #include <chrono>
 #include <sstream>
@@ -206,6 +207,15 @@ static bool validate_ru_sdr_appconfig(const ru_sdr_unit_config&                 
 
   const bool discontinuous_transmission = (config.expert_cfg.transmission_mode != "continuous");
   for (const auto& cell : cell_config) {
+    if (cell.bw_rb == 0 || cell.bw_rb > MAX_NOF_PRBS) {
+      fmt::print("Invalid carrier bandwidth of {} resource blocks for a channel bandwidth of {} MHz, it must be in the "
+                 "range [1, {}].\n",
+                 cell.bw_rb,
+                 bs_channel_bandwidth_to_MHz(cell.channel_bw_mhz),
+                 MAX_NOF_PRBS);
+      return false;
+    }
+
     if ((config.expert_cfg.transmission_mode == "same-port") && (cell.dplx_mode == duplex_mode::FDD)) {
       fmt::print("same-port transmission mode cannot be used with FDD cell configurations.\n");
       return false;
@@ -215,9 +225,10 @@ static bool validate_ru_sdr_appconfig(const ru_sdr_unit_config&                 
     if (!is_srate_prach_sample_accurate(config.srate_MHz, cell)) {
       std::vector<double> valid_sampling_rates;
       for (double sampling_rate : ru_sdr_standard_srates_MHz) {
-        // A valid alternative sampling rate must cover the cell bandwidth and be sample accurate with the preamble
-        // cyclic prefix.
-        if (does_srate_cover_bandwidth(sampling_rate, cell) && is_srate_prach_sample_accurate(sampling_rate, cell)) {
+        // A valid alternative sampling rate must cover the cell bandwidth, fit its DFT size and be sample accurate with
+        // the preamble cyclic prefix.
+        if (does_srate_cover_bandwidth(sampling_rate, cell) && does_srate_fit_dft_size(sampling_rate, cell) &&
+            is_srate_prach_sample_accurate(sampling_rate, cell)) {
           valid_sampling_rates.push_back(sampling_rate);
         }
       }
@@ -287,6 +298,17 @@ bool ocudu::validate_ru_sdr_config(const ru_sdr_unit_config&                 con
                config.srate_MHz,
                bs_channel_bandwidth_to_MHz(cell_config.front().channel_bw_mhz));
     return false;
+  }
+
+  // The carrier size may come from an external source, so it must fit the DFT size of the sampling rate.
+  for (const ru_sdr_cell_validation_config& cell : cell_config) {
+    if (!does_srate_fit_dft_size(config.srate_MHz, cell)) {
+      fmt::print("Sampling rate (i.e. {} MHz) gives a DFT size that does not fit the {} resource blocks of the "
+                 "carrier.\n",
+                 config.srate_MHz,
+                 cell.bw_rb);
+      return false;
+    }
   }
 
   return true;
