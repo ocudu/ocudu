@@ -1832,9 +1832,24 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
       continue;
     }
 
+    // Pending CRCs (nullopt) are treated as FallbackRAR at this point.
+    unsigned nof_success  = 0;
+    unsigned nof_fallback = 0;
+    for (const auto& p : msgb.preambles) {
+      if (p.crc_result.has_value() and *p.crc_result) {
+        ++nof_success;
+      } else {
+        ++nof_fallback;
+      }
+    }
+
     // -- Find PDSCH time domain resource and available CRBs that maximizes the number of MsgB allocations --
+    // Note: a successRAR subPDU (TS 38.321, 6.1.5a/6.2.3a) is larger than a fallbackRAR subPDU, so the CRBs are
+    // searched for the actual mix of RARs. If they do not fit, the larger successRARs are left for a later MsgB first.
     unsigned     pdsch_time_res_index = pdsch_td_list.size();
     unsigned     max_alloc_preambles  = 0;
+    unsigned     max_alloc_success    = 0;
+    unsigned     max_alloc_fallback   = 0;
     crb_interval msgb_crbs{};
     for (unsigned time_resource = 0; time_resource != pdsch_td_list.size(); ++time_resource) {
       const auto&                   pdsch_td_res = pdsch_td_list[time_resource];
@@ -1856,16 +1871,24 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
 
       const crb_bitmap used_crbs      = pdsch_alloc.dl_res_grid.used_crbs(dl_scs, ra_crb_lims, pdsch_td_res.symbols);
       const auto       available_crbs = rb_helper::find_empty_interval_of_length(
-          used_crbs, get_nof_pdsch_prbs_required(time_resource, msgb.preambles.size()).nof_prbs);
+          used_crbs, get_nof_msgb_pdsch_prbs_required(time_resource, nof_fallback, nof_success).nof_prbs);
 
-      unsigned max_preamble_allocs = msgb.preambles.size();
-      while (max_preamble_allocs != 0 and
-             get_nof_pdsch_prbs_required(time_resource, max_preamble_allocs).nof_prbs > available_crbs.length()) {
-        --max_preamble_allocs;
+      unsigned max_success_allocs  = nof_success;
+      unsigned max_fallback_allocs = nof_fallback;
+      while (max_success_allocs + max_fallback_allocs != 0 and
+             get_nof_msgb_pdsch_prbs_required(time_resource, max_fallback_allocs, max_success_allocs).nof_prbs >
+                 available_crbs.length()) {
+        if (max_success_allocs != 0) {
+          --max_success_allocs;
+        } else {
+          --max_fallback_allocs;
+        }
       }
 
-      if (max_preamble_allocs > max_alloc_preambles) {
-        max_alloc_preambles  = max_preamble_allocs;
+      if (max_success_allocs + max_fallback_allocs > max_alloc_preambles) {
+        max_alloc_preambles  = max_success_allocs + max_fallback_allocs;
+        max_alloc_success    = max_success_allocs;
+        max_alloc_fallback   = max_fallback_allocs;
         msgb_crbs            = available_crbs;
         pdsch_time_res_index = time_resource;
       }
@@ -1876,18 +1899,7 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
       continue;
     }
 
-    // Pending CRCs (nullopt) are treated as FallbackRAR at this point.
-    unsigned nof_success  = 0;
-    unsigned nof_fallback = 0;
-    for (const auto& p : msgb.preambles) {
-      if (p.crc_result.has_value() and *p.crc_result) {
-        ++nof_success;
-      } else {
-        ++nof_fallback;
-      }
-    }
-    nof_success  = std::min(max_alloc_preambles, nof_success);
-    nof_fallback = std::min(max_alloc_preambles, nof_fallback);
+    nof_fallback = max_alloc_fallback;
 
     // -- Find Msg3 PUSCH candidates for FallbackRAR preambles.
     static_vector<msg3_alloc_candidate, MAX_GRANTS_PER_RAR> msg3_candidates;
@@ -1937,9 +1949,15 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
       }
     }
 
-    // Determine the effective number of grants we can schedule.
-    nof_fallback        = msg3_candidates.size();
-    nof_success         = std::min(nof_success, max_alloc_preambles - nof_fallback);
+    // Determine the effective number of grants we can schedule. SuccessRARs may take the place of FallbackRARs without
+    // Msg3 resources, but only as many as still fit in the CRBs found above.
+    nof_fallback = msg3_candidates.size();
+    nof_success  = std::min(nof_success, max_alloc_preambles - nof_fallback);
+    while (nof_success > max_alloc_success and
+           get_nof_msgb_pdsch_prbs_required(pdsch_time_res_index, nof_fallback, nof_success).nof_prbs >
+               msgb_crbs.length()) {
+      --nof_success;
+    }
     max_alloc_preambles = nof_success + nof_fallback;
     if (max_alloc_preambles == 0) {
       logger.debug("msgb-rnti={}: MsgB postponed. Cause: No PUSCH resources available for Msg3", msgb.msgb_rnti);
@@ -2020,10 +2038,13 @@ void ra_scheduler::schedule_pending_msgbs(cell_resource_allocator& res_alloc, sl
     }
 
     // -- Fill DCI and PDSCH --
-    // Note: a successRAR subPDU (TS 38.321, 6.1.5a/6.2.3a) is larger than a fallbackRAR subPDU, so the two counts are
-    // sized separately rather than through get_nof_pdsch_prbs_required, which assumes uniformly-sized fallbackRAR
-    // subPDUs.
+    // The RARs were limited to the ones that fit in the CRBs found free, so the resize can only shrink the interval.
     const auto msgb_prbs_tbs = get_nof_msgb_pdsch_prbs_required(pdsch_time_res_index, nof_fallback, nof_success);
+    ocudu_sanity_check(msgb_prbs_tbs.nof_prbs <= msgb_crbs.length(),
+                       "msgb-rnti={}: MsgB of {} PRBs exceeds the free CRBs {}",
+                       msgb.msgb_rnti,
+                       msgb_prbs_tbs.nof_prbs,
+                       msgb_crbs);
     msgb_crbs.resize(msgb_prbs_tbs.nof_prbs);
 
     const unsigned msgb_resp_window_ms =

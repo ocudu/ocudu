@@ -16,6 +16,7 @@
 #include "tests/test_doubles/utils/test_rng.h"
 #include "tests/unittests/scheduler/test_utils/dummy_test_components.h"
 #include "tests/unittests/scheduler/test_utils/indication_generators.h"
+#include "tests/unittests/scheduler/test_utils/scheduler_output_test_helpers.h"
 #include "tests/unittests/scheduler/test_utils/scheduler_test_suite.h"
 #include "ocudu/ran/prach/prach_time_mapping.h"
 #include "ocudu/ran/prach/ra_helper.h"
@@ -1458,6 +1459,72 @@ TEST_F(ra_scheduler_two_step_rach_with_cfra_test, when_cf_preamble_follows_msga_
 
   ASSERT_EQ(msga_pusch_rapids, (std::set<unsigned>{msga_preamble_id}));
   ASSERT_EQ(rar_rapids, (std::set<unsigned>{cb_preamble_id, cf_preamble_id}));
+}
+
+/// Test fixture for a 2-step RACH cell with 8 MsgA preambles (IDs [56, 64)) per shared RACH occasion, so that the
+/// successRARs of one occasion do not fit in one MsgB PDSCH inside CORESET#0.
+class ra_scheduler_two_step_rach_many_msga_test : public ra_scheduler_setup, public ::testing::Test
+{
+public:
+  static constexpr unsigned NOF_CB_PREAMBLES   = 56;
+  static constexpr unsigned NOF_MSGA_PREAMBLES = 8;
+
+  ra_scheduler_two_step_rach_many_msga_test() :
+    ra_scheduler_setup(make_sched_req(), /*sched_csi=*/false, /*sched_sib1=*/false)
+  {
+    OCUDU_TEST_REQUIREMENTS("MVP-FUNC-RACH-16-2", "DU-GEN-2-a");
+  }
+
+  static sched_cell_configuration_request_message make_sched_req()
+  {
+    auto  req                     = ra_scheduler_two_step_rach_test::make_two_step_rach_req(two_step_test_params{4});
+    auto& rach                    = *req.ran.ul_cfg_common.init_ul_bwp.rach_cfg_common;
+    rach.nof_cb_preambles_per_ssb = NOF_CB_PREAMBLES;
+    rach.two_step_rach_cfg->cb_preambles_per_ssb_per_shared_ro = NOF_MSGA_PREAMBLES;
+    return req;
+  }
+};
+
+/// SuccessRAR subPDUs are larger than fallbackRAR ones. The MsgB PDSCH must be sized for them before its CRBs are
+/// chosen, so that it stays within CORESET#0 and the successRARs that do not fit go out in a later MsgB.
+TEST_F(ra_scheduler_two_step_rach_many_msga_test, when_success_rars_do_not_fit_in_one_msgb_then_they_are_split)
+{
+  std::vector<rach_indication_message::preamble> preambles;
+  for (unsigned i = 0; i != NOF_MSGA_PREAMBLES; ++i) {
+    preambles.push_back(test_helper::create_preamble(NOF_CB_PREAMBLES + i, to_rnti(0x4601 + i)));
+  }
+  handle_rach_indication(test_helper::create_rach_indication(cell_cfg, next_slot_rx(), preambles));
+  const slot_point msga_occasion_slot = next_slot_rx();
+
+  // All MsgA PUSCHs are decoded.
+  ASSERT_TRUE(run_slot_until([this]() { return not res_grid[0].result_reader().ul().puschs().empty(); }));
+  ul_crc_indication crc_ind;
+  crc_ind.cell_index = cell_cfg.cell_index;
+  crc_ind.sl_rx      = res_grid[0].slot;
+  for (unsigned i = 0; i != NOF_MSGA_PREAMBLES; ++i) {
+    auto& pdu          = crc_ind.crcs.emplace_back();
+    pdu.rnti           = test_helper::compute_ra_rnti(cell_cfg, msga_occasion_slot, 0, 0);
+    pdu.ue_index       = INVALID_DU_UE_INDEX;
+    pdu.harq_id        = to_harq_id(0);
+    pdu.rapid          = static_cast<uint8_t>(NOF_CB_PREAMBLES + i);
+    pdu.tb_crc_success = true;
+  }
+  handle_crc_indication(crc_ind);
+
+  // Every MsgB PDSCH stays within CORESET#0, and all successRARs are eventually sent.
+  const crb_interval cs0_crbs  = cell_cfg.params.dl_cfg_common.init_dl_bwp.pdcch_common.coreset0->coreset0_crbs();
+  unsigned           nof_msgbs = 0;
+  ASSERT_TRUE(run_slot_until([&]() {
+    for (const rar_information& rar : res_grid[0].result_reader().dl().rar_grants()) {
+      const grant_info grant = get_pdsch_grant_info(cell_cfg.params.dl_cfg_common.init_dl_bwp, rar);
+      EXPECT_TRUE(cs0_crbs.contains(grant.crbs))
+          << fmt::format("MsgB PDSCH {} exceeds CORESET#0 {}", grant.crbs, cs0_crbs);
+      ++nof_msgbs;
+    }
+    return tracker.nof_success_rars() == NOF_MSGA_PREAMBLES;
+  }));
+  ASSERT_GT(nof_msgbs, 1);
+  ASSERT_EQ(tracker.nof_fallback_rars(), 0);
 }
 
 /// Test fixture for CFRA-specific RA scheduler behaviour.
