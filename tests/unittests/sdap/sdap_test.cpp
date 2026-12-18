@@ -185,6 +185,29 @@ TEST_F(sdap_test, test_rx_known_mapping)
   EXPECT_TRUE(ul_sink->sdu_queue.empty());
 }
 
+TEST_F(sdap_test, end_marker_without_qfi_notifies_each_mapping)
+{
+  ASSERT_TRUE(sdap->add_mapping(qos_flow_id_t{1}, drb_id_t::drb1, {}, *dl_sink1));
+  ASSERT_TRUE(sdap->add_mapping(qos_flow_id_t{2}, drb_id_t::drb1, {}, *dl_sink1));
+  ASSERT_TRUE(sdap->add_mapping(qos_flow_id_t{3}, drb_id_t::drb29, {}, *dl_sink2));
+
+  sdap->handle_end_marker_received(std::nullopt);
+
+  EXPECT_EQ(dl_sink1->stop_count, 2U);
+  EXPECT_EQ(dl_sink2->stop_count, 1U);
+}
+
+TEST_F(sdap_test, end_marker_with_qfi_notifies_only_mapped_drb)
+{
+  ASSERT_TRUE(sdap->add_mapping(qos_flow_id_t::min, drb_id_t::drb1, {}, *dl_sink1));
+  ASSERT_TRUE(sdap->add_mapping(qos_flow_id_t::max, drb_id_t::drb2, {}, *dl_sink2));
+
+  sdap->handle_end_marker_received(qos_flow_id_t::min);
+
+  EXPECT_EQ(dl_sink1->stop_count, 1U);
+  EXPECT_EQ(dl_sink2->stop_count, 0U);
+}
+
 int main(int argc, char** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);

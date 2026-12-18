@@ -9,6 +9,7 @@
 #include "ocudu/ran/cu_types.h"
 #include "ocudu/ran/rb_id.h"
 #include "ocudu/sdap/sdap_config.h"
+#include <optional>
 
 namespace ocudu {
 
@@ -60,8 +61,8 @@ public:
   /// Handle the incoming SDU.
   virtual void handle_sdu(byte_buffer sdu, qos_flow_id_t qos_flow_id) = 0;
 
-  /// Handle reception of End-Marker.
-  virtual void handle_end_marker_received(qos_flow_id_t qos_flow_id) = 0;
+  /// Handles an end-marker for the mapped DRB or all TX mappings in the session if the QFI is absent.
+  virtual void handle_end_marker_received(std::optional<qos_flow_id_t> qfi) = 0;
 };
 
 /// Interface for the SDAP entity.

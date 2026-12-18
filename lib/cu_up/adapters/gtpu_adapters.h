@@ -71,7 +71,7 @@ public:
       return;
     }
 
-    sdap_handler->handle_end_marker_received(qos_flow_id.value_or(qos_flow_id_t::invalid));
+    sdap_handler->handle_end_marker_received(qos_flow_id);
   }
 
 private:

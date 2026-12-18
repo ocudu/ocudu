@@ -151,9 +151,7 @@ protected:
 
     if (!have_pdu_session_info) {
       logger.log_warning(
-          "Incomplete PDU at NG-U interface: missing PDU session container. pdu_len={} teid={}",
-          pdu_len,
-          teid);
+          "Incomplete PDU at NG-U interface: missing PDU session container. pdu_len={} teid={}", pdu_len, teid);
       // As per TS 29.281 Sec. 5.2.2.7 the (...) PDU Session Container (...) shall be transmitted in a G-PDU over the
       // N3 and N9 user plane interfaces (...).
       return;
