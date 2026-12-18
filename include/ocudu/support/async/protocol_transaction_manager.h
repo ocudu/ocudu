@@ -10,6 +10,7 @@
 #include "ocudu/support/async/manual_event.h"
 #include "ocudu/support/compiler.h"
 #include "ocudu/support/timers.h"
+#include <memory>
 #include <unordered_map>
 #include <variant>
 #include <vector>
@@ -184,13 +185,16 @@ public:
       ocudulog::fetch_basic_logger("ALL").error("Protocol transaction manager destroyed with {} running transactions",
                                                 running_transactions.size());
     }
-    // Tell an ongoing cancel_all() that its manager is gone.
-    if (destroyed_flag != nullptr) {
-      *destroyed_flag = true;
+    // Tell the ongoing cancel_all() calls that their manager is gone.
+    if (alive_flag != nullptr) {
+      *alive_flag = false;
     }
-    // Cancel what is still pending, also when the destruction happens within a stop() that did not get to it.
+    // Cancel what is still pending, also when the destruction happens within a stop() that did not get to it. Unlike
+    // cancel_all(), this needs no alive flag, since the manager cannot be destroyed a second time.
     running = false;
-    cancel_all();
+    for (protocol_transaction_id_t transaction_id : pending_transaction_ids()) {
+      cancel_transaction(transaction_id, protocol_transaction_failure::cancel);
+    }
   }
 
   /// \brief Cancels the pending transactions with the given cause. Transactions created afterwards are cancelled when
@@ -213,27 +217,22 @@ public:
   /// caller must not access the manager or its owner afterwards, unless it knows that the owner still exists.
   void cancel_all(protocol_transaction_failure cause = protocol_transaction_failure::cancel)
   {
-    // The map changes while the coroutines run, so the pending transactions are collected first.
-    std::vector<protocol_transaction_id_t> pending_ids;
-    for (const auto& [transaction_id, transaction] : running_transactions) {
-      if (not transaction.event.is_set()) {
-        pending_ids.push_back(transaction_id);
-      }
+    std::vector<protocol_transaction_id_t> pending_ids = pending_transaction_ids();
+    if (pending_ids.empty()) {
+      return;
     }
 
-    bool  destroyed = false;
-    bool* prev_flag = std::exchange(destroyed_flag, &destroyed);
+    if (alive_flag == nullptr) {
+      alive_flag = std::make_shared<bool>(true);
+    }
+    // Hold a reference, so that the flag can still be read once a cancellation destroyed the manager.
+    std::shared_ptr<const bool> alive = alive_flag;
     for (protocol_transaction_id_t transaction_id : pending_ids) {
       cancel_transaction(transaction_id, cause);
-      if (destroyed) {
-        // Pass the news on to an outer cancel_all(), which is also running on a destroyed manager.
-        if (prev_flag != nullptr) {
-          *prev_flag = true;
-        }
+      if (not *alive) {
         return;
       }
     }
-    destroyed_flag = prev_flag;
   }
 
   /// Creates a new protocol transaction with automatically assigned transaction ID and with a timeout, after which the
@@ -351,13 +350,32 @@ private:
     running_transactions.erase(it);
   }
 
+  /// \brief Returns the IDs of the transactions that have no outcome yet.
+  ///
+  /// The map changes while the cancelled coroutines run, so callers collect the pending transactions before cancelling
+  /// any of them.
+  std::vector<protocol_transaction_id_t> pending_transaction_ids() const
+  {
+    std::vector<protocol_transaction_id_t> pending_ids;
+    for (const auto& [transaction_id, transaction] : running_transactions) {
+      if (not transaction.event.is_set()) {
+        pending_ids.push_back(transaction_id);
+      }
+    }
+    return pending_ids;
+  }
+
   const protocol_transaction_id_t nof_transaction_ids;
   timer_factory                   timer_service;
 
   bool running{true};
 
-  /// Set by the innermost ongoing cancel_all() call, so that it learns about the destruction of the manager.
-  bool* destroyed_flag = nullptr;
+  /// \brief Cleared by the destructor, so that the ongoing cancel_all() calls learn about the destruction of the
+  /// manager.
+  ///
+  /// It is shared with these calls, as they read it after the manager is gone. It is created by the first cancel_all()
+  /// call that has transactions to cancel.
+  std::shared_ptr<bool> alive_flag;
 
   protocol_transaction_id_t next_transaction_id{0};
 
