@@ -22,7 +22,9 @@ gtpu_tunnel_pdcp_tx_impl::gtpu_tunnel_pdcp_tx_impl(cu_up_ue_index_t             
 {
   to_sockaddr(peer_sockaddr, cfg.peer_addr.c_str(), cfg.peer_port);
   logger.log_info("GTPU PDCP TX configured. {}", cfg);
-  ocudu_assert(cfg.lif == gtpu_logical_interface::xnu, "GTP-U PDCP TX node not correctly initialized. lif={}", cfg.lif);
+  ocudu_assert(cfg.lif == gtpu_logical_interface::xnu or cfg.lif == gtpu_logical_interface::ngu,
+               "GTP-U PDCP TX node not correctly initialized. lif={}",
+               cfg.lif);
   ocudu_assert(cfg.pdcp_sn_len == pdcp_sn_size::size12bits || cfg.pdcp_sn_len == pdcp_sn_size::size18bits,
                "GTP-U PDCP TX node not correctly initialized. pdcp_sn_len={}",
                cfg.pdcp_sn_len);

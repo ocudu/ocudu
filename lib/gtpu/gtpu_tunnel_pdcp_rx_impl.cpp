@@ -17,8 +17,9 @@ gtpu_tunnel_pdcp_rx_impl::gtpu_tunnel_pdcp_rx_impl(cu_up_ue_index_t             
   long_pdcp_pdu_number_packer(logger.get_basic_logger())
 {
   logger.log_info("GTP-U PDCP RX configured. {}", cfg);
-  ocudu_assert(
-      cfg_.lif == gtpu_logical_interface::xnu, "GTP-U PDCP RX node not correctly initialized. lif={}", cfg_.lif);
+  ocudu_assert(cfg_.lif == gtpu_logical_interface::xnu or cfg_.lif == gtpu_logical_interface::ngu,
+               "GTP-U PDCP RX node not correctly initialized. lif={}",
+               cfg_.lif);
   ocudu_assert(cfg_.pdcp_sn_len == pdcp_sn_size::size12bits || cfg_.pdcp_sn_len == pdcp_sn_size::size18bits,
                "GTP-U PDCP RX node not correctly initialized. pdcp_sn_len={}",
                cfg_.pdcp_sn_len);

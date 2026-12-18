@@ -510,12 +510,13 @@ drb_setup_result pdu_session_manager_impl::handle_drb_to_setup_item(pdu_session&
 
       // TODO TX GTP-U tunnel should only be created if UL forwarding is enabled.
       std::string dummy_xnu_addr = "127.0.50.1";
-      /// Create GTP-U tunnel for DL data forwarding.
+      const auto lif = new_session.direct_forwarding_path ? gtpu_logical_interface::xnu : gtpu_logical_interface::ngu;
+
       gtpu_tunnel_pdcp_config fwd_cfg = {
-          .rx = {.lif         = gtpu_logical_interface::xnu,
+          .rx = {.lif         = lif,
                  .local_teid  = new_drb->ingress_dl_data_forwarding_tnl_info->gtp_teid,
                  .pdcp_sn_len = new_drb->pdcp->get_tx_upper_control_interface().get_sn_size()},
-          .tx = {.lif         = gtpu_logical_interface::xnu,
+          .tx = {.lif         = lif,
                  .peer_teid   = {},
                  .peer_addr   = dummy_xnu_addr,
                  .peer_port   = GTPU_PORT,
@@ -523,7 +524,7 @@ drb_setup_result pdu_session_manager_impl::handle_drb_to_setup_item(pdu_session&
       auto gtpu_fwd_cfg = gtpu_tunnel_pdcp_creation_message{
           .ue_index  = ue_index,
           .cfg       = fwd_cfg,
-          .gtpu_pcap = &xnu_gtpu_pcap,
+          .gtpu_pcap = new_session.direct_forwarding_path ? &xnu_gtpu_pcap : &ngu_gtpu_pcap,
           .rx_lower  = &new_drb->gtpu_forwarding_to_pdcp_adapter,
           .tx_upper  = nullptr,
       };
