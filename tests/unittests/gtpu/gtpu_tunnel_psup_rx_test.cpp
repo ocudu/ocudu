@@ -235,7 +235,39 @@ class gtpu_tunnel_psup_rx_test_cfg_sn : public gtpu_tunnel_psup_rx_test,
                                         public ::testing::WithParamInterface<std::tuple<bool, uint16_t>>
 {
 public:
-  gtpu_tunnel_psup_rx_test_cfg_sn() {}
+  void receive_sdu(uint8_t sn_offset, qos_flow_id_t qfi)
+  {
+    uint16_t             sn      = std::get<uint16_t>(GetParam()) + sn_offset;
+    gtpu_tunnel_base_rx* rx_base = rx.get();
+    byte_buffer          sdu;
+    ASSERT_TRUE(sdu.append(sn_offset));
+    rx_base->handle_pdu(pdu_generator.create_gtpu_pdu(std::move(sdu), local_teid, qfi, sn), {});
+  }
+
+  void receive_end_marker(std::optional<qos_flow_id_t> qfi = std::nullopt)
+  {
+    byte_buffer marker;
+    if (qfi.has_value()) {
+      const std::array<uint8_t, 16> bytes = {0x34, 0xfe, 0, 8, 0, 0, 0, 1, 0, 0, 0, 0x85, 1, 0, to_underlying(*qfi), 0};
+      ASSERT_TRUE(marker.append(bytes));
+    } else {
+      const std::array<uint8_t, 8> bytes = {0x30, 0xfe, 0, 0, 0, 0, 0, 1};
+      ASSERT_TRUE(marker.append(bytes));
+    }
+    gtpu_tunnel_base_rx* rx_base = rx.get();
+    rx_base->handle_pdu(std::move(marker), {});
+  }
+
+  void expect_delivered_sdus(std::initializer_list<uint8_t> offsets)
+  {
+    ASSERT_EQ(rx_lower.rx_sdus.size(), offsets.size());
+    unsigned i = 0;
+    for (uint8_t offset : offsets) {
+      const auto& sdu = rx_lower.rx_sdus[i++];
+      ASSERT_EQ(sdu.length(), 1U);
+      EXPECT_EQ(sdu[0], offset);
+    }
+  }
 };
 
 /// \brief Test correct creation of Rx entity
@@ -679,6 +711,48 @@ TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_stop)
   EXPECT_EQ(test_spy.get_error_counter(), 0);
 }
 
+TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_end_marker_without_qfi_flushes_all_flows)
+{
+  create_gtpu_rx_entity(std::get<bool>(GetParam()));
+  receive_sdu(0, qos_flow_id_t{1});
+  receive_sdu(2, qos_flow_id_t{1});
+  receive_sdu(3, qos_flow_id_t{2});
+  expect_delivered_sdus({0});
+  ASSERT_TRUE(rx->is_reordering_timer_running());
+
+  receive_end_marker();
+  expect_delivered_sdus({0, 2, 3});
+
+  tick_all(10);
+  expect_delivered_sdus({0, 2, 3});
+  tick_all(10);
+  expect_delivered_sdus({0, 2, 3});
+  EXPECT_FALSE(rx->is_reordering_timer_running());
+}
+
+TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_end_marker_flushes_only_matching_qfi)
+{
+  create_gtpu_rx_entity(std::get<bool>(GetParam()));
+  receive_sdu(0, qos_flow_id_t{1});
+  receive_sdu(2, qos_flow_id_t{2});
+  receive_sdu(3, qos_flow_id_t{1});
+  receive_sdu(4, qos_flow_id_t{2});
+  expect_delivered_sdus({0});
+  ASSERT_TRUE(rx->is_reordering_timer_running());
+
+  receive_end_marker(qos_flow_id_t{1});
+  expect_delivered_sdus({0, 3});
+  EXPECT_TRUE(rx->is_reordering_timer_running());
+
+  tick_all(10);
+  expect_delivered_sdus({0, 3, 2});
+  EXPECT_TRUE(rx->is_reordering_timer_running());
+
+  tick_all(10);
+  expect_delivered_sdus({0, 3, 2, 4});
+  EXPECT_FALSE(rx->is_reordering_timer_running());
+}
+
 /// \brief Test in-order reception of PDUs
 TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_end_marker)
 {
@@ -686,13 +760,7 @@ TEST_P(gtpu_tunnel_psup_rx_test_cfg_sn, rx_end_marker)
   create_gtpu_rx_entity(warn_on_drop);
   ASSERT_NE(rx, nullptr);
 
-  std::array<uint8_t, 16> bytes = {0x34, 0xfe, 0x0, 0x8, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x85, 0x1, 0x0, 0x1, 0x0};
-  byte_buffer             sdu;
-  sockaddr_storage        src_addr = {};
-
-  EXPECT_TRUE(sdu.append(bytes));
-  gtpu_tunnel_base_rx* rx_base = rx.get();
-  rx_base->handle_pdu(std::move(sdu), src_addr);
+  receive_end_marker(qos_flow_id_t{1});
 
   EXPECT_EQ(rx_lower.rx_sdus.size(), 0);
   EXPECT_EQ(rx_lower.rx_end_marker_qfis.size(), 1);

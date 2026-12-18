@@ -288,7 +288,7 @@ protected:
         gtpu_rx_sdu_info& sdu_info = rx_window[sn];
         if (sdu_info.qos_flow_id == qfi) {
           deliver_sdu(sdu_info);
-          rx_window.remove_sn(st.rx_deliv);
+          rx_window.remove_sn(sn);
         }
       }
     }
