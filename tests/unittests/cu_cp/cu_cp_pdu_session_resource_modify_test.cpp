@@ -947,21 +947,26 @@ TEST(pdu_session_resource_modification_routine_test,
 TEST_F(cu_cp_pdu_session_resource_modify_test,
        when_qos_flow_to_release_belongs_to_another_pdu_session_then_pdu_session_modify_fails)
 {
+  // Add a second QoS flow to the first PDU session, so that releasing one QoS flow leaves it a QoS flow.
+  ASSERT_TRUE(
+      modify_pdu_session_and_add_qos_flow(psi, drb_id_t::drb2, qfi2, generate_rrc_reconfiguration_complete_pdu(0, 8)));
+
   // Setup a second PDU session with its own QoS flow and DRB.
+  const qos_flow_id_t qfi3 = uint_to_qos_flow_id(3);
   ASSERT_TRUE(cu_cp_test_environment::setup_pdu_session(du_idx,
                                                         cu_up_idx,
                                                         du_ue_id,
                                                         crnti,
                                                         cu_up_e1ap_id,
                                                         psi2,
-                                                        drb_id_t::drb2,
-                                                        qfi2,
-                                                        generate_rrc_reconfiguration_complete_pdu(0, 8),
+                                                        drb_id_t::drb3,
+                                                        qfi3,
+                                                        generate_rrc_reconfiguration_complete_pdu(1, 9),
                                                         false));
 
   // Inject PDU Session Resource Modify Request for the first PDU session that releases the QoS flow of the second one.
   get_amf().push_tx_pdu(generate_valid_pdu_session_resource_modify_request_message(
-      amf_ue_id, ue_ctx->ran_ue_id.value(), psi, {}, {qfi2}));
+      amf_ue_id, ue_ctx->ran_ue_id.value(), psi, {}, {qfi3}));
 
   // The modification of the first PDU session fails.
   ASSERT_TRUE(this->wait_for_ngap_tx_pdu(ngap_pdu));

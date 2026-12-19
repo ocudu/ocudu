@@ -940,19 +940,24 @@ TEST_F(up_resource_manager_test, modification_rejects_a_bearer_that_belongs_to_a
 
 TEST_F(up_resource_manager_test, modification_rejects_the_release_of_a_qos_flow_of_another_session)
 {
-  // PDU session 1 with QoS flow 1 and PDU session 2 with QoS flow 2.
-  auto                    request = generate_pdu_session_resource_setup(cu_cp_ue_index_t::min, 2, 1);
-  auto                    update  = manager.calculate_update(request.pdu_session_res_setup_items, {});
-  up_config_update_result result;
-  for (const auto& session : update.pdu_sessions_to_setup_list) {
-    result.pdu_sessions_added_list.push_back(session.second);
+  // PDU session 1 with QoS flows 1 and 2, so that releasing one QoS flow leaves it a QoS flow, and PDU session 2 with
+  // QoS flow 3.
+  for (const auto& request : {generate_pdu_session_resource_setup(cu_cp_ue_index_t::min, 1, 2),
+                              generate_pdu_session_resource_setup(
+                                  cu_cp_ue_index_t::min, uint_to_pdu_session_id(2), uint_to_qos_flow_id(3))}) {
+    auto                    update = manager.calculate_update(request.pdu_session_res_setup_items, {});
+    up_config_update_result result;
+    for (const auto& session : update.pdu_sessions_to_setup_list) {
+      result.pdu_sessions_added_list.push_back(session.second);
+    }
+    manager.apply_config_update(result);
   }
-  manager.apply_config_update(result);
-  ASSERT_EQ(manager.get_total_nof_qos_flows(), 2U);
+  ASSERT_EQ(manager.get_nof_pdu_sessions(), 2U);
+  ASSERT_EQ(manager.get_total_nof_qos_flows(), 3U);
 
-  // A modification of PDU session 1 that releases QoS flow 2 is rejected.
+  // A modification of PDU session 1 that releases QoS flow 3 is rejected.
   ASSERT_FALSE(manager.validate_request(
-      generate_pdu_session_resource_modification_with_qos_flow_removal(uint_to_qos_flow_id(2))));
+      generate_pdu_session_resource_modification_with_qos_flow_removal(uint_to_qos_flow_id(3))));
 }
 
 TEST_F(up_resource_manager_test, modification_rejects_the_release_of_the_last_qos_flow_of_a_session)
