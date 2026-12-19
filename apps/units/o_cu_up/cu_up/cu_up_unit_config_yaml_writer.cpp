@@ -121,6 +121,8 @@ static void fill_cu_up_log_section(YAML::Node node, const cu_up_unit_logger_conf
 
 static void fill_cu_up_section(YAML::Node node, const cu_up_unit_config& config)
 {
+  node["max_nof_ues"]  = config.max_nof_ues;
+  node["max_nof_drbs"] = config.max_nof_drbs;
   node["warn_on_drop"] = config.warn_on_drop;
   if (!config.plmn_list.empty()) {
     node["plmn_list"] = config.plmn_list;
