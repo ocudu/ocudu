@@ -823,8 +823,13 @@ TEST_F(e2sm_kpm_meas_provider_metrics_test, e2sm_kpm_reports_and_reads_from_two_
   const unsigned    nof_ues    = 8;
   const unsigned    nof_rounds = 20000;
   std::atomic<bool> writing{true};
+  std::atomic<bool> reading{false};
 
-  std::thread writer([this, &writing]() {
+  std::thread writer([this, &writing, &reading]() {
+    // Start writing once the reader runs, so that the two overlap.
+    while (not reading) {
+      std::this_thread::yield();
+    }
     scheduler_cell_metrics sched_metrics = generate_non_zero_sched_metrics();
     for (unsigned round = 0; round != nof_rounds; ++round) {
       for (unsigned ue = 0; ue != nof_ues; ++ue) {
@@ -846,7 +851,9 @@ TEST_F(e2sm_kpm_meas_provider_metrics_test, e2sm_kpm_reports_and_reads_from_two_
   std::vector<std::string>         ue_names       = du_meas_provider->get_supported_metric_names(UE_LEVEL);
   matching_cond_list_l             no_conditions;
   unsigned                         reads = 0;
-  while (writing) {
+
+  reading = true;
+  do {
     // Node level: every supported metric, as one report does.
     for (const auto& name : names) {
       meas_type_c meas_type;
@@ -867,7 +874,7 @@ TEST_F(e2sm_kpm_meas_provider_metrics_test, e2sm_kpm_reports_and_reads_from_two_
       du_meas_provider->get_meas_data(meas_type, label_info_list, ues, cell_global_id, items);
     }
     ++reads;
-  }
+  } while (writing);
   writer.join();
   ASSERT_GT(reads, 0U);
 
