@@ -47,9 +47,9 @@ private:
 
   unique_timer                     ue_release_wait_timer;
   cu_cp_ue_context_release_request release_request;
-  /// Indexes of the UEs to release, copied from \c ue_list before the first release.
-  std::vector<cu_cp_ue_index_t>                 ue_indexes;
-  std::vector<cu_cp_ue_index_t>::const_iterator ue_index_it;
+  /// E1AP IDs of the UEs to release, copied from \c ue_list before the first release.
+  std::vector<gnb_cu_cp_ue_e1ap_id_t>                 ue_e1ap_ids;
+  std::vector<gnb_cu_cp_ue_e1ap_id_t>::const_iterator ue_e1ap_id_it;
 };
 
 } // namespace ocudu::ocucp
