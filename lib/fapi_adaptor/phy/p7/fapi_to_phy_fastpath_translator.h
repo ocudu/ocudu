@@ -16,10 +16,12 @@
 #include "ocudu/fapi_adaptor/precoding_codebook_repository.h"
 #include "ocudu/fapi_adaptor/uci_part2_correspondence_repository.h"
 #include "ocudu/ocudulog/logger.h"
+#include "ocudu/phy/support/prach_buffer_context.h"
 #include "ocudu/phy/upper/channel_processors/pdsch/pdsch_processor.h"
 #include "ocudu/phy/upper/downlink_processor.h"
 #include "ocudu/phy/upper/uplink_pdu_slot_repository.h"
 #include "ocudu/ran/prach/rach_config_common.h"
+#include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include <atomic>
 
 namespace ocudu {
@@ -226,6 +228,50 @@ public:
   }
 
 private:
+  /// Downlink channel PHY PDUs.
+  struct downlink_pdus {
+    /// Clears all the PDU lists.
+    void clear()
+    {
+      pdcch.clear();
+      pdsch.clear();
+      ssb.clear();
+      csi_rs.clear();
+      prs.clear();
+    }
+
+    static_vector<pdcch_processor::pdu_t, MAX_DL_PDCCH_PDUS_PER_SLOT>       pdcch;
+    static_vector<pdsch_processor::pdu_t, MAX_PDSCH_PDUS_PER_SLOT>          pdsch;
+    static_vector<ssb_processor::pdu_t, MAX_SSB_PER_SLOT>                   ssb;
+    static_vector<nzp_csi_rs_generator::config_t, MAX_CSI_RS_PDUS_PER_SLOT> csi_rs;
+    static_vector<prs_generator_configuration, MAX_PRS_PDUS_PER_SLOT>       prs;
+  };
+
+  /// Uplink channel PHY PDUs.
+  struct uplink_pdus {
+    /// Clears all the PDU lists.
+    void clear()
+    {
+      pucch.clear();
+      pusch.clear();
+      prach.clear();
+      srs.clear();
+    }
+
+    static_vector<uplink_pdu_slot_repository::pucch_pdu, MAX_PUCCH_PDUS_PER_SLOT> pucch;
+    static_vector<uplink_pdu_slot_repository::pusch_pdu, MAX_PUSCH_PDUS_PER_SLOT> pusch;
+    static_vector<prach_buffer_context, MAX_PRACH_OCCASIONS_PER_SLOT>             prach;
+    static_vector<uplink_pdu_slot_repository::srs_pdu, MAX_SRS_PDUS_PER_SLOT>     srs;
+  };
+
+  /// \brief Translates and validates the PDUs of the given DL_TTI.request into \c dl_pdus.
+  /// \return \c true on success, \c false if a PDU fails the validation. The whole message is then dropped.
+  bool translate_dl_tti_pdus_to_phy_pdus(const fapi::dl_tti_request& msg);
+
+  /// \brief Translates and validates the PDUs of the given UL_TTI.request into \c ul_pdus.
+  /// \return \c true on success, \c false if a PDU fails the validation. The whole message is then dropped.
+  bool translate_ul_tti_pdus_to_phy_pdus(const fapi::ul_tti_request& msg);
+
   /// Returns true if the given message arrived in time, otherwise returns false.
   template <typename T>
   bool is_message_in_time(const T& msg) const;
@@ -279,6 +325,15 @@ private:
   const unsigned ntn_k_mac_slots;
   /// PDSCH PDU repository.
   pdsch_pdu_repository pdsch_repository;
+  /// \brief Downlink PHY PDUs translated from the last DL_TTI.request.
+  ///
+  /// Kept as a member and reused, as its size scales with \c MAX_NOF_PRBS and can exceed the thread stack size. The
+  /// translator must therefore not be built on the stack.
+  downlink_pdus dl_pdus;
+  /// \brief Uplink PHY PDUs translated from the last UL_TTI.request.
+  ///
+  /// Kept as a member and reused, as its size scales with \c MAX_NOF_PRBS and can exceed the thread stack size.
+  uplink_pdus ul_pdus;
 
   static_assert(std::atomic<decltype(current_slot_point)>::is_always_lock_free);
 };

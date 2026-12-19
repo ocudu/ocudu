@@ -23,6 +23,7 @@
 #include "ocudu/phy/upper/upper_phy_timing_context.h"
 #include "ocudu/support/executors/manual_task_worker.h"
 #include <gtest/gtest.h>
+#include <pthread.h>
 
 using namespace ocudu;
 using namespace fapi_adaptor;
@@ -334,6 +335,44 @@ TEST_F(fapi_to_phy_translator_fixture, dl_ssb_pdu_is_processed)
   ASSERT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
 }
 
+TEST_F(fapi_to_phy_translator_fixture, tti_requests_are_processed_within_a_small_thread_stack)
+{
+  // The translated PDU lists scale with MAX_NOF_PRBS and must stay off the stack. A 1 MiB stack catches it with the
+  // default MAX_NOF_PRBS, without requiring a MAX_NPRB=1100 build.
+  static constexpr size_t thread_stack_size_bytes = 1024 * 1024;
+
+  const fapi::dl_tti_request& dl_msg = build_valid_dl_tti_request();
+  fapi::ul_tti_request        ul_msg;
+  ul_msg.slot = dl_msg.slot;
+  ul_msg.pusch_pdus.push_back(unittest::build_valid_ul_pusch_pdu());
+  ul_msg.pucch_pdus.push_back(unittest::build_valid_ul_pucch_f1_pdu());
+  slot_point msg_slot(dl_msg.slot);
+  translator.handle_new_slot(msg_slot);
+
+  auto process = [&]() {
+    translator.send_dl_tti_request(dl_msg);
+    translator.send_ul_tti_request(ul_msg);
+  };
+  auto thread_entry = [](void* arg) -> void* {
+    (*static_cast<decltype(process)*>(arg))();
+    return nullptr;
+  };
+
+  pthread_attr_t attr;
+  ASSERT_EQ(0, pthread_attr_init(&attr));
+  ASSERT_EQ(0, pthread_attr_setstacksize(&attr, thread_stack_size_bytes));
+  pthread_t thread;
+  ASSERT_EQ(0, pthread_create(&thread, &attr, thread_entry, &process));
+  ASSERT_EQ(0, pthread_join(thread, nullptr));
+  pthread_attr_destroy(&attr);
+
+  EXPECT_TRUE(dl_processor_pool.processor(msg_slot).has_process_ssb_method_been_called());
+  EXPECT_EQ(1, pdu_repo.get_pusch_pdus().size());
+  EXPECT_EQ(1, pdu_repo.get_pucch_pdus().size());
+  EXPECT_TRUE(ul_request_processor.has_uplink_been_requested());
+  EXPECT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
+}
+
 TEST_F(fapi_to_phy_translator_fixture, dl_ssb_pdu_within_allowed_delay_is_processed)
 {
   const fapi::dl_tti_request& msg = build_valid_dl_tti_request();
@@ -466,25 +505,27 @@ TEST_F(fapi_to_phy_translator_fixture,
 
 TEST_F(fapi_to_phy_translator_fixture, empty_ul_tti_generates_request_when_allow_request_on_empty_slot_is_enabled)
 {
-  fapi_to_phy_fastpath_translator translator_allow(
-      {sector_id, headroom_in_slots, true, scs, prach_cfg, carrier_cfg, {0}},
-      {ocudulog::fetch_basic_logger("FAPI"),
-       dl_processor_pool,
-       rg_pool,
-       dl_pdu_validator,
-       ul_request_processor,
-       pdu_repo,
-       ul_pdu_validator,
-       std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
-           generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
-       std::move(
-           std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
+  // The translator is too large for the stack, so it is allocated on the heap.
+  auto translator_allow = std::make_unique<fapi_to_phy_fastpath_translator>(
+      fapi_to_phy_fastpath_translator_config{sector_id, headroom_in_slots, true, scs, prach_cfg, carrier_cfg, {0}},
+      fapi_to_phy_fastpath_translator_dependencies{
+          ocudulog::fetch_basic_logger("FAPI"),
+          dl_processor_pool,
+          rg_pool,
+          dl_pdu_validator,
+          ul_request_processor,
+          pdu_repo,
+          ul_pdu_validator,
+          std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
+              generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
+          std::move(
+              std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
 
   fapi::ul_tti_request msg;
   msg.slot = slot;
 
-  translator_allow.handle_new_slot(slot);
-  translator_allow.send_ul_tti_request(msg);
+  translator_allow->handle_new_slot(slot);
+  translator_allow->send_ul_tti_request(msg);
 
   ASSERT_TRUE(ul_request_processor.has_uplink_been_requested());
 }
@@ -596,30 +637,32 @@ TEST_F(fapi_to_phy_translator_fixture, ntn_k_mac_pusch_pdu_carries_the_uplink_sl
   // Build a translator with ntn_k_mac_slots = k_mac using the same shared infrastructure.
   fapi_to_phy_fastpath_translator_config ntn_cfg = config;
   ntn_cfg.ntn_k_mac_slots                        = k_mac;
-  fapi_to_phy_fastpath_translator ntn_translator(
+
+  auto ntn_translator = std::make_unique<fapi_to_phy_fastpath_translator>(
       ntn_cfg,
-      {ocudulog::fetch_basic_logger("FAPI"),
-       dl_processor_pool,
-       rg_pool,
-       dl_pdu_validator,
-       ul_request_processor,
-       pdu_repo,
-       ul_pdu_validator,
-       std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
-           generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
-       std::move(
-           std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
-  ntn_translator.set_error_indication_notifier(error_notifier_spy);
+      fapi_to_phy_fastpath_translator_dependencies{
+          ocudulog::fetch_basic_logger("FAPI"),
+          dl_processor_pool,
+          rg_pool,
+          dl_pdu_validator,
+          ul_request_processor,
+          pdu_repo,
+          ul_pdu_validator,
+          std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
+              generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
+          std::move(
+              std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
+  ntn_translator->set_error_indication_notifier(error_notifier_spy);
 
   // DL slot at which the FAPI message arrives (= DL clock time when samples reach gNB).
   const slot_point dl_slot{scs, 1, 0};
-  ntn_translator.handle_new_slot(dl_slot);
+  ntn_translator->handle_new_slot(dl_slot);
 
   // Build a minimal UL_TTI.request carrying one PUSCH PDU at the DL slot.
   fapi::ul_tti_request msg;
   msg.slot = dl_slot;
   msg.pusch_pdus.push_back(unittest::build_valid_ul_pusch_pdu());
-  ntn_translator.send_ul_tti_request(msg);
+  ntn_translator->send_ul_tti_request(msg);
 
   // The translator must have stored exactly one PUSCH PDU.
   const auto& pdus = pdu_repo.get_pusch_pdus();
@@ -638,28 +681,29 @@ TEST_F(fapi_to_phy_translator_fixture, terrestrial_pusch_pdu_slot_offset_is_zero
 {
   // Terrestrial: translator already has k_mac == 0 (default config).
   // The fixture translator was constructed first and consumed the move-only deps, so build inline.
-  fapi_to_phy_fastpath_translator terr_translator(
+  auto terr_translator = std::make_unique<fapi_to_phy_fastpath_translator>(
       config,
-      {ocudulog::fetch_basic_logger("FAPI"),
-       dl_processor_pool,
-       rg_pool,
-       dl_pdu_validator,
-       ul_request_processor,
-       pdu_repo,
-       ul_pdu_validator,
-       std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
-           generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
-       std::move(
-           std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
-  terr_translator.set_error_indication_notifier(error_notifier_spy);
+      fapi_to_phy_fastpath_translator_dependencies{
+          ocudulog::fetch_basic_logger("FAPI"),
+          dl_processor_pool,
+          rg_pool,
+          dl_pdu_validator,
+          ul_request_processor,
+          pdu_repo,
+          ul_pdu_validator,
+          std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
+              generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
+          std::move(
+              std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
+  terr_translator->set_error_indication_notifier(error_notifier_spy);
 
   const slot_point msg_slot{scs, 2, 0};
-  terr_translator.handle_new_slot(msg_slot);
+  terr_translator->handle_new_slot(msg_slot);
 
   fapi::ul_tti_request msg;
   msg.slot = msg_slot;
   msg.pusch_pdus.push_back(unittest::build_valid_ul_pusch_pdu());
-  terr_translator.send_ul_tti_request(msg);
+  terr_translator->send_ul_tti_request(msg);
 
   const auto& pdus = pdu_repo.get_pusch_pdus();
   ASSERT_EQ(pdus.size(), 1U);
@@ -735,28 +779,30 @@ TEST_F(fapi_to_phy_translator_fixture, ntn_k_mac_pucch_config_slot_is_shifted_to
 
   fapi_to_phy_fastpath_translator_config ntn_cfg = config;
   ntn_cfg.ntn_k_mac_slots                        = k_mac;
-  fapi_to_phy_fastpath_translator ntn_translator(
+
+  auto ntn_translator = std::make_unique<fapi_to_phy_fastpath_translator>(
       ntn_cfg,
-      {ocudulog::fetch_basic_logger("FAPI"),
-       dl_processor_pool,
-       rg_pool,
-       dl_pdu_validator,
-       ul_request_processor,
-       pdu_repo,
-       ul_pdu_validator,
-       std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
-           generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
-       std::move(
-           std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
-  ntn_translator.set_error_indication_notifier(error_notifier_spy);
+      fapi_to_phy_fastpath_translator_dependencies{
+          ocudulog::fetch_basic_logger("FAPI"),
+          dl_processor_pool,
+          rg_pool,
+          dl_pdu_validator,
+          ul_request_processor,
+          pdu_repo,
+          ul_pdu_validator,
+          std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
+              generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
+          std::move(
+              std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
+  ntn_translator->set_error_indication_notifier(error_notifier_spy);
 
   const slot_point dl_slot{scs, 3, 0};
-  ntn_translator.handle_new_slot(dl_slot);
+  ntn_translator->handle_new_slot(dl_slot);
 
   fapi::ul_tti_request msg;
   msg.slot = dl_slot;
   msg.pucch_pdus.push_back(unittest::build_valid_ul_pucch_f1_pdu());
-  ntn_translator.send_ul_tti_request(msg);
+  ntn_translator->send_ul_tti_request(msg);
 
   const auto& pdus = pdu_repo.get_pucch_pdus();
   ASSERT_EQ(pdus.size(), 1U);
@@ -779,28 +825,29 @@ TEST_F(fapi_to_phy_translator_fixture, ntn_k_mac_pucch_config_slot_is_shifted_to
 /// context.slot and config.slot equal the message slot.
 TEST_F(fapi_to_phy_translator_fixture, terrestrial_pucch_config_slot_offset_is_zero)
 {
-  fapi_to_phy_fastpath_translator terr_translator(
+  auto terr_translator = std::make_unique<fapi_to_phy_fastpath_translator>(
       config,
-      {ocudulog::fetch_basic_logger("FAPI"),
-       dl_processor_pool,
-       rg_pool,
-       dl_pdu_validator,
-       ul_request_processor,
-       pdu_repo,
-       ul_pdu_validator,
-       std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
-           generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
-       std::move(
-           std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
-  terr_translator.set_error_indication_notifier(error_notifier_spy);
+      fapi_to_phy_fastpath_translator_dependencies{
+          ocudulog::fetch_basic_logger("FAPI"),
+          dl_processor_pool,
+          rg_pool,
+          dl_pdu_validator,
+          ul_request_processor,
+          pdu_repo,
+          ul_pdu_validator,
+          std::move(std::get<std::unique_ptr<precoding_codebook_repository>>(
+              generate_precoding_codebooks(pmi_codebook_one_port{}, antenna_topology::one_port, 0))),
+          std::move(
+              std::get<std::unique_ptr<uci_part2_correspondence_repository>>(generate_uci_part2_correspondence(1)))});
+  terr_translator->set_error_indication_notifier(error_notifier_spy);
 
   const slot_point msg_slot{scs, 4, 0};
-  terr_translator.handle_new_slot(msg_slot);
+  terr_translator->handle_new_slot(msg_slot);
 
   fapi::ul_tti_request msg;
   msg.slot = msg_slot;
   msg.pucch_pdus.push_back(unittest::build_valid_ul_pucch_f1_pdu());
-  terr_translator.send_ul_tti_request(msg);
+  terr_translator->send_ul_tti_request(msg);
 
   const auto& pdus = pdu_repo.get_pucch_pdus();
   ASSERT_EQ(pdus.size(), 1U);
