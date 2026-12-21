@@ -104,10 +104,11 @@ static void configure_cli11_ephemeris_info_orbital(CLI::App& app, orbital_coordi
   add_option(app, "--eccentricity", ephemeris_info.eccentricity, "Eccentricity of the satellite [-]")
       ->required()
       ->range(0.0, 0.01500510825);
-  add_option(app, "--periapsis", ephemeris_info.periapsis, "Periapsis of the satellite [rad]")
+  add_option(app, "--periapsis", ephemeris_info.periapsis, "Argument of periapsis of the satellite orbit [rad]")
       ->required()
       ->range(0.0, 6.28407400155);
-  add_option(app, "--longitude", ephemeris_info.longitude, "Longitude of the satellites angle of ascending node [rad]")
+  add_option(
+      app, "--longitude", ephemeris_info.longitude, "Longitude of the ascending node of the satellite orbit [rad]")
       ->required()
       ->range(0.0, 6.28407400155);
   add_option(app, "--inclination", ephemeris_info.inclination, "Inclination of the satellite [rad]")

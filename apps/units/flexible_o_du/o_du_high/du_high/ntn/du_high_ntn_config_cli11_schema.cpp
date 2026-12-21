@@ -107,7 +107,7 @@ static void configure_cli11_sat_switch_with_resync(CLI::App& app, du_high_unit_s
   add_option(app,
              "--ntn_ul_sync_validity_dur",
              sat_switch_config.ntn_ul_sync_validity_dur,
-             "UL sync validity duration after switch. If not set, the serving cell value is used")
+             "UL sync validity duration [s] after switch. If not set, the serving cell value is used")
       ->enum_values({5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 120, 180, 240, 900});
 
   add_option_function<unsigned>(
@@ -167,7 +167,7 @@ static void configure_cli11_ntn_args(CLI::App&                             app,
   add_option(app,
              "--cell_specific_koffset",
              serv_cell_ntn_config.cell_specific_koffset,
-             "Cell-specific k-offset to be used for NTN [ms].")
+             "Cell-specific k-offset to be used for NTN [ms]")
       ->capture_default_str()
       ->range(1, 1023);
 
@@ -179,7 +179,7 @@ static void configure_cli11_ntn_args(CLI::App&                             app,
       ->range(1U, 512U);
 
   add_option(
-      app, "--ntn_ul_sync_validity_dur", serv_cell_ntn_config.ntn_ul_sync_validity_dur, "An UL sync validity duration")
+      app, "--ntn_ul_sync_validity_dur", serv_cell_ntn_config.ntn_ul_sync_validity_dur, "UL sync validity duration [s]")
       ->capture_default_str()
       ->enum_values({5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 120, 180, 240, 900});
 
@@ -191,24 +191,21 @@ static void configure_cli11_ntn_args(CLI::App&                             app,
       app,
       "--distance_threshold",
       serv_cell_ntn_config.distance_threshold,
-      "Distance from the serving cell reference location and is used in location-based measurement. Unit is meters.")
+      "Distance from the serving cell reference location used in location-based measurement [m]. Encoded in 50 m "
+      "steps, rounded down")
       ->capture_default_str()
       ->range(0, 3276250);
 
   // T-Service.
-  add_ntn_timestamp_option(
-      app,
-      "--t_service",
-      serv_cell_ntn_config.t_service,
-      "Indicates end of service for the current cell, in ms unit of Unix time or as UTC time string "
-      "(YYYY-MM-DDTHH:MM:SS[.mmm])")
+  add_ntn_timestamp_option(app,
+                           "--t_service",
+                           serv_cell_ntn_config.t_service,
+                           "End of service of the current cell, as Unix time in ms or as UTC time string "
+                           "(YYYY-MM-DDTHH:MM:SS[.mmm])")
       ->capture_default_str();
 
   // TA-report.
-  add_option(app,
-             "--ta_report",
-             serv_cell_ntn_config.ta_report,
-             " When this field is included in SIB19, it indicates reporting of timing advanced is enabled")
+  add_option(app, "--ta_report", serv_cell_ntn_config.ta_report, "Enable timing advance reporting, signalled in SIB19")
       ->capture_default_str();
 
   // TA reporting on T_TA variation (tar-Config).
@@ -274,9 +271,7 @@ static void configure_cli11_ntn_args(CLI::App&                             app,
   // NTN antenna polarization.
   static ntn_polarization_t ntn_polarization;
   CLI::App*                 ntn_polarization_subcmd = add_subcommand(
-      app,
-      "polarization",
-      "If present, it indicates polarization information for downlink/uplink transmission on service link.");
+      app, "polarization", "Polarization information for downlink/uplink transmission on the service link");
   configure_cli11_ntn_polarization(*ntn_polarization_subcmd, ntn_polarization);
   ntn_polarization_subcmd->parse_complete_callback([&]() {
     if (app.get_subcommand("polarization")->count() != 0) {

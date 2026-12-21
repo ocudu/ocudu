@@ -284,10 +284,10 @@ static void configure_cli11_pdsch_args(CLI::App& app, du_high_unit_pdsch_config&
         }
       },
       "Disable DL HARQ Feedback (only for NTN cells).\n"
-      "If set to true, applies the mask 0x0fffffff and disables HARQ feedback for all except the first four HARQs\n."
+      "If set to true, applies the mask 0x0fffffff and disables HARQ feedback for all except the first four HARQs.\n"
       "If set to a string, it must be a 32-bit bitmap (0x… or 0b…) of the HARQ processes to disable.\n"
-      "The bit set to 1 indicates HARQ processes with disabled DL HARQ feedback and the bit set to 0,\n"
-      "identify HARQ processes with enabled DL HARQ feedback."
+      "The bit set to 1 indicates HARQ processes with disabled DL HARQ feedback and the bit set to 0\n"
+      "identifies HARQ processes with enabled DL HARQ feedback.\n"
       "The leftmost bit corresponds to HARQ process ID 0; bits for unconfigured HARQ process IDs are ignored.\n")
       ->default_str("false")
       ->check(CLI::IsMember({"true", "false"}) | CLI::Validator(
@@ -319,7 +319,7 @@ static void configure_cli11_pdsch_args(CLI::App& app, du_high_unit_pdsch_config&
   add_option(app,
              "--max_consecutive_kos",
              pdsch_params.max_consecutive_kos,
-             "Maximum number of HARQ-ACK consecutive KOs before an Radio Link Failure is reported")
+             "Maximum number of HARQ-ACK consecutive KOs before a Radio Link Failure is reported")
       ->capture_default_str();
   add_option(app, "--rv_sequence", pdsch_params.rv_sequence, "Redundancy version sequence for PDSCH (e.g. [0 2 3 1])")
       ->capture_default_str()
@@ -338,7 +338,7 @@ static void configure_cli11_pdsch_args(CLI::App& app, du_high_unit_pdsch_config&
           report_fatal_error("PDSCH mcs_table={} not in {{qam64,qam256,qam64lowse}}.", value);
         }
       },
-      "MCS table to use PDSCH")
+      "MCS table to use for PDSCH")
       ->default_str("qam256")
       ->check(CLI::IsMember({"qam64", "qam256", "qam64lowse"}, CLI::ignore_case));
   add_option(app,
@@ -1081,7 +1081,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
   add_option(app,
              "--max_consecutive_kos",
              pusch_params.max_consecutive_kos,
-             "Maximum number of CRC consecutive KOs before an Radio Link Failure is reported")
+             "Maximum number of CRC consecutive KOs before a Radio Link Failure is reported")
       ->capture_default_str();
   add_option(app, "--rv_sequence", pusch_params.rv_sequence, "Redundancy version sequence for PUSCH (e.g. [0 2 3 1])")
       ->capture_default_str()
@@ -1100,7 +1100,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
           report_fatal_error("PUSCH mcs_table={} not in {{qam64,qam256,qam64lowse}}.", value);
         }
       },
-      "MCS table to use PUSCH")
+      "MCS table to use for PUSCH")
       ->default_str(pusch_mcs_table_to_string(pusch_params.mcs_table))
       ->check(CLI::IsMember({"qam64", "qam256", "qam64lowse"}, CLI::ignore_case));
   add_option(app,
@@ -1140,7 +1140,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
              "--p0_nominal_with_grant",
              pusch_params.p0_nominal_with_grant,
              "P0 value for PUSCH with grant (except msg3). Value in dBm. Valid values must be multiple of 2 and "
-             "within the [-202, 24] interval.  Default: -76")
+             "within the [-202, 24] interval. Default: -76")
       ->capture_default_str()
       ->range(-202, 24)
       ->multiple_of(2);
@@ -1148,7 +1148,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
              "--p0_nominal_without_grant",
              pusch_params.p0_nominal_without_grant,
              "P0 value for PUSCH without grant. Value in dBm. Valid values must be multiple of 2 and "
-             "within the [-202, 24] interval.  Default: -76")
+             "within the [-202, 24] interval. Default: -76")
       ->capture_default_str()
       ->range(-202, 24)
       ->multiple_of(2);
@@ -1494,7 +1494,7 @@ static void configure_cli11_pucch_args(CLI::App& app, du_high_unit_pucch_config&
   add_option(app,
              "--max_consecutive_kos",
              pucch_params.max_consecutive_kos,
-             "Maximum number of consecutive undecoded PUCCH F2 for CSI before an Radio Link Failure is reported")
+             "Maximum number of consecutive undecoded PUCCH F2 for CSI before a Radio Link Failure is reported")
       ->capture_default_str();
   add_option(app,
              "--sinr_threshold",
@@ -1618,7 +1618,7 @@ static void configure_cli11_srs_args(CLI::App& app, du_high_unit_srs_config& srs
              "--p0",
              srs_params.p0,
              "P0 value for SRS. Value in dBm. Valid values must be multiple of 2 and "
-             "within the [-202, 24] interval.  Default: -84")
+             "within the [-202, 24] interval. Default: -84")
       ->capture_default_str()
       ->range(-202, 24)
       ->multiple_of(2);
@@ -2001,14 +2001,14 @@ static void configure_cli11_inter_freq_carrier_freq_info_args(
   add_option(app,
              "--thresh_x_high_p",
              config.thresh_x_high_p,
-             "Rx level threshold in dB used when reselecting to a higher priority RAT/frequency in dB")
+             "Rx level threshold in dB used when reselecting to a higher priority RAT/frequency")
       ->capture_default_str()
       ->range(0, 62)
       ->multiple_of(2);
   add_option(app,
              "--thresh_x_low_p",
              config.thresh_x_low_p,
-             "Rx level threshold in dB used when reselecting to a lower priority RAT/frequency in dB")
+             "Rx level threshold in dB used when reselecting to a lower priority RAT/frequency")
       ->capture_default_str()
       ->range(0, 62)
       ->multiple_of(2);
@@ -2052,14 +2052,14 @@ configure_cli11_carrier_freq_eutra_args(CLI::App&                               
   add_option(app,
              "--thresh_x_high",
              config.thresh_x_high,
-             "Rx level threshold in dB used when reselecting to a higher priority RAT/frequency in dB")
+             "Rx level threshold in dB used when reselecting to a higher priority RAT/frequency")
       ->capture_default_str()
       ->range(0, 62)
       ->multiple_of(2);
   add_option(app,
              "--thresh_x_low",
              config.thresh_x_low,
-             "Rx level threshold in dB used when reselecting to a lower priority RAT/frequency in dB")
+             "Rx level threshold in dB used when reselecting to a lower priority RAT/frequency")
       ->capture_default_str()
       ->range(0, 62)
       ->multiple_of(2);
@@ -2748,7 +2748,7 @@ static void configure_cli11_common_cell_args(CLI::App& app, du_high_unit_base_ce
   add_option(app,
              "--pcg_p_nr_fr1",
              cell_params.pcg_cfg.p_nr_fr1,
-             "p-nr-fr1, maximum total TX power to be used by the UE in this NR cell group across in FR1")
+             "p-nr-fr1, maximum total TX power to be used by the UE in this NR cell group in FR1")
       ->capture_default_str()
       ->range(-30, 23);
 
@@ -2944,7 +2944,7 @@ static void configure_cli11_test_ue_mode_args(CLI::App& app, du_high_unit_test_m
 
 static void configure_cli11_test_mode_args(CLI::App& app, du_high_unit_test_mode_config& test_params)
 {
-  CLI::App* test_ue = add_subcommand(app, "test_ue", "automatically created UE for testing purposes");
+  CLI::App* test_ue = add_subcommand(app, "test_ue", "Automatically created UE for testing purposes");
   configure_cli11_test_ue_mode_args(*test_ue, test_params.test_ue);
 }
 
@@ -2958,7 +2958,7 @@ static void configure_cli11_pcap_args(CLI::App& app, du_high_unit_pcap_config& p
   add_option(app, "--rlc_rb_type", pcap_params.rlc.rb_type, "RLC PCAP RB type (all, srb, drb)")->capture_default_str();
   add_option(app, "--rlc_enable", pcap_params.rlc.enabled, "Enable RLC packet capture")->always_capture_default();
   add_option(app, "--mac_filename", pcap_params.mac.filename, "MAC PCAP file output path")->capture_default_str();
-  add_option(app, "--mac_type", pcap_params.mac.type, "MAC PCAP pcap type (dlt or udp)")->capture_default_str();
+  add_option(app, "--mac_type", pcap_params.mac.type, "MAC PCAP type (dlt or udp)")->capture_default_str();
   add_option(app, "--mac_enable", pcap_params.mac.enabled, "Enable MAC packet capture")->always_capture_default();
 }
 
@@ -3119,7 +3119,7 @@ static void configure_cli11_qos_args(CLI::App& app, du_high_unit_qos_config& qos
   CLI::App* trig_ul_subcmd =
       add_subcommand(*mac_subcmd, "triggered_ul_grant", "Proactive UL grant triggered by DL allocation")
           ->configurable();
-  add_option(*trig_ul_subcmd, "--delay", trig_cfg.delay, "Minimium delay between DL PDCCH and UL PDCCH in ms.")
+  add_option(*trig_ul_subcmd, "--delay", trig_cfg.delay, "Minimum delay between DL PDCCH and UL PDCCH in ms.")
       ->capture_default_str()
       ->range(1U, static_cast<unsigned>(SCHEDULER_MAX_TRIG_UL_DELAY.count()));
   add_option(*trig_ul_subcmd, "--grant_size", trig_cfg.grant_size, "Injected UL pending bytes to the BSR, max: 1500B.")

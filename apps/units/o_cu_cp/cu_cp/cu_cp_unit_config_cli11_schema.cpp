@@ -853,7 +853,7 @@ static void configure_cli11_cu_cp_args(CLI::App& app, cu_cp_unit_config& cu_cp_p
   add_option(app,
              "--t380",
              cu_cp_params.t380,
-             "RRC inactivity timer T380 in minutes. The timer is started when the UE receives a RRC Release message "
+             "RRC inactivity timer T380 in minutes. The timer is started when the UE receives an RRC Release message "
              "including a suspend config and is stopped on the reception of RRCResume.")
       ->capture_default_str()
       ->enum_values({5, 10, 20, 30, 60, 120, 360, 720});

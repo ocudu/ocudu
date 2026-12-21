@@ -35,8 +35,8 @@ static void configure_cli11_ru_sdr_expert_args(CLI::App& app, ru_sdr_unit_expert
              "--low_phy_dl_throttling",
              config.lphy_dl_throttling,
              "System time-based throttling.\n"
-             "Determines a minimum baseband processor period time between downlink packets. It is expressed as a \n"
-             "fraction of the time equivalent to the number of samples in the baseband buffer. Set to 0.9 to ensure \n"
+             "Determines a minimum baseband processor period time between downlink packets. It is expressed as a\n"
+             "fraction of the time equivalent to the number of samples in the baseband buffer. Set to 0.9 to ensure\n"
              "that the downlink packets are processed with a minimum period of 90% of the buffer duration.\n"
              "Set to zero to disable this feature.")
       ->capture_default_str();
@@ -53,7 +53,7 @@ static void configure_cli11_ru_sdr_expert_args(CLI::App& app, ru_sdr_unit_expert
   add_option(app,
              "--power_ramping_time_us",
              config.power_ramping_time_us,
-             "Specifies the power ramping time in microseconds, it proactively initiates the transmission and \n"
+             "Specifies the power ramping time in microseconds, it proactively initiates the transmission and\n"
              "mitigates transient effects.")
       ->capture_default_str();
 }

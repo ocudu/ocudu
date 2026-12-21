@@ -62,7 +62,7 @@ static void configure_cli11_fapi_dummy_args(CLI::App& app, fapi_dummy_unit_confi
 
 static void configure_cli11_ru_dummy_args(CLI::App& app, ru_dummy_unit_config& config)
 {
-  add_option(app, "--dl_processing_delay", config.dl_processing_delay, "DL processing processing delay in slots")
+  add_option(app, "--dl_processing_delay", config.dl_processing_delay, "DL processing delay in slots")
       ->capture_default_str();
   add_option(app,
              "--time_scaling",

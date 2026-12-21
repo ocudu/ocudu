@@ -148,7 +148,7 @@ static void configure_cli11_upper_phy_threads_args(CLI::App& app, du_low_unit_ex
              config.pdsch_cb_batch_length,
              "PDSCH flexible processor codeblock-batch size.\n"
              "Set it to 'auto' to adapt the batch length to the number of threads dedicated to downlink processing,\n"
-             "set it to 'synchronous' to disable batch-splitting and ensure that TB processing remains within the \n"
+             "set it to 'synchronous' to disable batch-splitting and ensure that TB processing remains within the\n"
              "calling thread without parallelization.")
       ->capture_default_str()
       ->transform(pdsch_cb_batch_length_transform);
@@ -164,7 +164,7 @@ static void configure_cli11_upper_phy_threads_args(CLI::App& app, du_low_unit_ex
              "--max_pusch_and_srs_concurrency",
              config.max_pusch_and_srs_concurrency,
              "Maximum PUSCH and SRS processing concurrency for all cells.\n"
-             "Limits the maximum number of threads that can concurrently process Physical Uplink Shared Channel \n"
+             "Limits the maximum number of threads that can concurrently process Physical Uplink Shared Channel\n"
              "(PUSCH) and Sounding Reference Signals (SRS). Set it to 'unlimited' for no limitation, or 'auto' to\n"
              "automatically derive it from the cell bandwidth, number of cells and maximum number of layers. The\n"
              "'auto' value does not depend on the number of main pool threads. If PUSCH and SRS processing does not\n"
@@ -285,7 +285,7 @@ static void configure_cli11_expert_phy_args(CLI::App& app, du_low_unit_expert_up
              "PUSCH channel equalizer algorithm: zf and mmse.")
       ->capture_default_str()
       ->check(pusch_channel_equalizer_algorithm_method_check);
-  add_option(app, "--doa_enabled", expert_phy_params.doa_enabled, "Set to true to enable DOA features (default false).")
+  add_option(app, "--doa_enabled", expert_phy_params.doa_enabled, "Set to true to enable DOA features.")
       ->capture_default_str();
   add_option(app,
              "--doa_antenna_distance_over_wavelength",
