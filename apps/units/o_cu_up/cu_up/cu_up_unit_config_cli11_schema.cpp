@@ -113,10 +113,10 @@ static void configure_cli11_test_mode_args(CLI::App& app, cu_up_unit_test_mode_c
   add_option(app, "--enable", test_mode_params.enabled, "Enable or disable CU-UP test mode");
   add_option(app, "--integrity_enable", test_mode_params.integrity_enabled, "Enable or disable PDCP integrity testing");
   add_option(app, "--ciphering_enable", test_mode_params.ciphering_enabled, "Enable or disable PDCP ciphering testing");
-  add_option(app, "--nea_algo", test_mode_params.nea_algo, "NEA algo to use for testing. Valid values {0, 1, 2, 3}.")
+  add_option(app, "--nea_algo", test_mode_params.nea_algo, "NEA algorithm to use for testing")
       ->capture_default_str()
       ->range(0, 3);
-  add_option(app, "--nia_algo", test_mode_params.nia_algo, "NIA algo to use for testing. Valid values {1, 2, 3}.")
+  add_option(app, "--nia_algo", test_mode_params.nia_algo, "NIA algorithm to use for testing")
       ->capture_default_str()
       ->range(1, 3);
   add_option(app, "--ue_ambr", test_mode_params.ue_ambr, "DL UE-AMBR used for testing in bps");

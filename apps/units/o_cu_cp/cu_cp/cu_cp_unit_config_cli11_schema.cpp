@@ -657,7 +657,7 @@ static void configure_cli11_security_args(CLI::App& app, cu_cp_unit_security_con
           config.nea_preference_list[idx] = config.nea_preference_list[0];
         }
       },
-      "Ordered preference list for the selection of encryption algorithm (NEA) (default: NEA0, NEA2, NEA1)")
+      "Ordered preference list for the selection of encryption algorithm (NEA)")
       ->default_str(to_string(config.nea_preference_list))
       ->transform(normalize_algo_pref_list)
       ->check([](const std::string& value) -> std::string {
@@ -706,7 +706,7 @@ static void configure_cli11_security_args(CLI::App& app, cu_cp_unit_security_con
           config.nia_preference_list[idx] = config.nia_preference_list[0];
         }
       },
-      "Ordered preference list for the selection of integrity algorithm (NIA) (default: NIA2, NIA1)")
+      "Ordered preference list for the selection of integrity algorithm (NIA)")
       ->default_str(to_string(config.nia_preference_list))
       ->transform(normalize_algo_pref_list)
       ->check([](const std::string& value) -> std::string {
@@ -1015,7 +1015,7 @@ static void configure_cli11_pdcp_rohc_args(CLI::App& app, cu_cp_unit_pdcp_rohc_c
           pdcp_rohc_params.rohc_type = cu_cp_unit_pdcp_rohc_type::uplink_only_rohc;
         }
       },
-      "ROHC type (none/rohc/ul_only_rohc). Values: {none, rohc, ul_only_rohc}. Default: none")
+      "ROHC type")
       ->default_str("none")
       ->enum_values({"none", "rohc", "uplink_only_rohc"});
   add_option(app, "--max_cid", pdcp_rohc_params.max_cid, "Maximum CID")->capture_default_str();

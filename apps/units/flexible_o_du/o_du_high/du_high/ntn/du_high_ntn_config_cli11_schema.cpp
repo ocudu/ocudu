@@ -175,7 +175,7 @@ static void configure_cli11_ntn_args(CLI::App&                             app,
       app,
       "--k_mac",
       [&serv_cell_ntn_config](unsigned value) { serv_cell_ntn_config.k_mac = std::chrono::milliseconds(value); },
-      "Scheduling offset [ms] used when DL and UL frame timing are not aligned at the gNB. Range: [1..512].")
+      "Scheduling offset [ms] used when DL and UL frame timing are not aligned at the gNB")
       ->range(1U, 512U);
 
   add_option(

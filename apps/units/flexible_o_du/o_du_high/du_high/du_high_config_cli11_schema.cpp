@@ -176,7 +176,7 @@ static void configure_cli11_pdcch_common_args(CLI::App& app, pdcch_common_unit_c
   add_option(app,
              "--ss1_n_candidates",
              common_params.ss1_n_candidates,
-             "Number of PDCCH candidates per aggregation level for SearchSpace#1. Default: {0, 0, 2, 0, 0}")
+             "Number of PDCCH candidates per aggregation level for SearchSpace#1")
       ->default_function(get_vector_default_function(span<const uint8_t>(common_params.ss1_n_candidates)))
       ->capture_default_str()
       ->enum_values({0, 1, 2, 3, 4, 5, 6, 8});
@@ -196,29 +196,29 @@ static void configure_cli11_pdcch_dedicated_args(CLI::App& app, pdcch_dedicated_
   add_option(app,
              "--coreset1_rb_start",
              ded_params.coreset1_rb_start,
-             "Starting Common Resource Block (CRB) number for CORESET 1 relative to CRB 0. Default: CRB0")
+             "Starting Common Resource Block (CRB) number for CORESET 1 relative to CRB 0. If not set, CRB 0 is used")
       ->capture_default_str()
       ->range(0, 275);
 
   add_option(app,
              "--coreset1_l_crb",
              ded_params.coreset1_l_crb,
-             "Length of CORESET 1 in number of CRBs. Default: Across entire BW of cell")
+             "Length of CORESET 1 in number of CRBs. If not set, it extends to the end of the cell bandwidth")
       ->capture_default_str()
       ->range(0, 275);
 
   add_option(app,
              "--coreset1_duration",
              ded_params.coreset1_duration,
-             "Duration of CORESET#1 in number of OFDM symbols. Default: the CORESET#0 duration")
+             "Duration of CORESET#1 in number of OFDM symbols. If not set, the CORESET#0 duration is used")
       ->capture_default_str()
       ->range(1, 3);
 
   add_option(app,
              "--ss2_n_candidates",
              ded_params.ss2_n_candidates,
-             "Number of PDCCH candidates per aggregation level for SearchSpace#2. Default: {0, 0, 0, 0, 0} i.e. "
-             "auto-compute nof. candidates")
+             "Number of PDCCH candidates per aggregation level for SearchSpace#2. All zeros auto-computes the number "
+             "of candidates")
       ->default_function(get_vector_default_function(span<const uint8_t>(ded_params.ss2_n_candidates)))
       ->capture_default_str()
       ->enum_values({0, 1, 2, 3, 4, 5, 6, 8});
@@ -442,10 +442,7 @@ static void configure_cli11_pdsch_args(CLI::App& app, du_high_unit_pdsch_config&
   add_option(app, "--dmrs_additional_position", pdsch_params.dmrs_add_pos, "PDSCH DMRS additional position")
       ->capture_default_str()
       ->range(0, 3);
-  add_option(app,
-             "--interleaving_bundle_size",
-             pdsch_params.interleaving_bundle_size,
-             "PDSCH interleaving bundle size. Valid values: [0, 2, 4]")
+  add_option(app, "--interleaving_bundle_size", pdsch_params.interleaving_bundle_size, "PDSCH interleaving bundle size")
       ->capture_default_str()
       ->enum_values({0, 2, 4});
   add_option(app,
@@ -698,7 +695,7 @@ static void configure_cli11_paging_args(CLI::App& app, du_high_unit_paging_confi
           pg_params.nof_pf = pcch_config::nof_pf_per_drx_cycle::oneSixteethT;
         }
       },
-      "Number of paging frames per DRX cycle {oneT, halfT, quarterT, oneEighthT, oneSixteethT}. Default: oneT")
+      "Number of paging frames per DRX cycle. Default: oneT")
       ->check(CLI::IsMember({"oneT", "halfT", "quarterT", "oneEighthT", "oneSixteethT"}, CLI::ignore_case));
   add_option(app, "--pf_offset", pg_params.pf_offset, "Paging frame offset")->capture_default_str();
   add_option(app, "--nof_po_per_pf", pg_params.nof_po_per_pf, "Number of paging occasions per paging frame")
@@ -1140,7 +1137,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
              "--p0_nominal_with_grant",
              pusch_params.p0_nominal_with_grant,
              "P0 value for PUSCH with grant (except msg3). Value in dBm. Valid values must be multiple of 2 and "
-             "within the [-202, 24] interval. Default: -76")
+             "within the [-202, 24] interval")
       ->capture_default_str()
       ->range(-202, 24)
       ->multiple_of(2);
@@ -1148,7 +1145,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
              "--p0_nominal_without_grant",
              pusch_params.p0_nominal_without_grant,
              "P0 value for PUSCH without grant. Value in dBm. Valid values must be multiple of 2 and "
-             "within the [-202, 24] interval. Default: -76")
+             "within the [-202, 24] interval")
       ->capture_default_str()
       ->range(-202, 24)
       ->multiple_of(2);
@@ -1343,7 +1340,7 @@ static void configure_cli11_pucch_args(CLI::App& app, du_high_unit_pucch_config&
              "--p0_nominal",
              pucch_params.p0_nominal,
              "Power control parameter P0 for PUCCH transmissions. Value in dBm. Valid values must be multiple of 2 and "
-             "within the [-202, 24] interval. Default: -90")
+             "within the [-202, 24] interval")
       ->capture_default_str()
       ->range(-202, 24)
       ->multiple_of(2);
@@ -1370,7 +1367,7 @@ static void configure_cli11_pucch_args(CLI::App& app, du_high_unit_pucch_config&
           pucch_params.formats = pucch_formats::f1_and_f4;
         }
       },
-      "PUCCH formats combination to use. Values: {f0_and_f2, f1_and_f2, f1_and_f3, f1_and_f4}. Default: f1_and_f2")
+      "PUCCH formats combination to use")
       ->default_str("f1_and_f2")
       ->check(CLI::IsMember({"f0_and_f2", "f1_and_f2", "f1_and_f3", "f1_and_f4"}, CLI::ignore_case));
   add_option(
@@ -1429,11 +1426,10 @@ static void configure_cli11_pucch_args(CLI::App& app, du_high_unit_pucch_config&
              pucch_params.f2_max_payload_bits,
              "Min required payload capacity in bits for PUCCH F2 resources")
       ->range(4, 40);
-  add_option_function<std::string>(
-      app,
-      "--f2_max_code_rate",
-      map_max_code_rate(pucch_params.f2_max_code_rate),
-      "PUCCH F2 max code rate {dot08, dot15, dot25, dot35, dot45, dot60, dot80}. Default: dot35")
+  add_option_function<std::string>(app,
+                                   "--f2_max_code_rate",
+                                   map_max_code_rate(pucch_params.f2_max_code_rate),
+                                   "PUCCH F2 max code rate. Default: dot35")
       ->check(CLI::IsMember({"dot08", "dot15", "dot25", "dot35", "dot45", "dot60", "dot80"}, CLI::ignore_case));
   add_option(app,
              "--f2_intraslot_freq_hop",
@@ -1448,11 +1444,10 @@ static void configure_cli11_pucch_args(CLI::App& app, du_high_unit_pucch_config&
              pucch_params.f3_max_payload_bits,
              "Min required payload capacity in bits for PUCCH F3 resources")
       ->range(4, 40);
-  add_option_function<std::string>(
-      app,
-      "--f3_max_code_rate",
-      map_max_code_rate(pucch_params.f3_max_code_rate),
-      "PUCCH F3 max code rate {dot08, dot15, dot25, dot35, dot45, dot60, dot80}. Default: dot35")
+  add_option_function<std::string>(app,
+                                   "--f3_max_code_rate",
+                                   map_max_code_rate(pucch_params.f3_max_code_rate),
+                                   "PUCCH F3 max code rate. Default: dot35")
       ->check(CLI::IsMember({"dot08", "dot15", "dot25", "dot35", "dot45", "dot60", "dot80"}, CLI::ignore_case));
   add_option(app,
              "--f3_intraslot_freq_hop",
@@ -1463,11 +1458,10 @@ static void configure_cli11_pucch_args(CLI::App& app, du_high_unit_pucch_config&
       ->capture_default_str();
   add_option(app, "--f3_pi2_bpsk", pucch_params.f3_pi2_bpsk, "Enable pi/2-BPSK modulation for PUCCH F3")
       ->capture_default_str();
-  add_option_function<std::string>(
-      app,
-      "--f4_max_code_rate",
-      map_max_code_rate(pucch_params.f4_max_code_rate),
-      "PUCCH F4 max code rate {dot08, dot15, dot25, dot35, dot45, dot60, dot80}. Default: dot35")
+  add_option_function<std::string>(app,
+                                   "--f4_max_code_rate",
+                                   map_max_code_rate(pucch_params.f4_max_code_rate),
+                                   "PUCCH F4 max code rate. Default: dot35")
       ->check(CLI::IsMember({"dot08", "dot15", "dot25", "dot35", "dot45", "dot60", "dot80"}, CLI::ignore_case));
   add_option(app,
              "--f4_intraslot_freq_hop",
@@ -1618,7 +1612,7 @@ static void configure_cli11_srs_args(CLI::App& app, du_high_unit_srs_config& srs
              "--p0",
              srs_params.p0,
              "P0 value for SRS. Value in dBm. Valid values must be multiple of 2 and "
-             "within the [-202, 24] interval. Default: -84")
+             "within the [-202, 24] interval")
       ->capture_default_str()
       ->range(-202, 24)
       ->multiple_of(2);
@@ -1636,19 +1630,14 @@ static void configure_cli11_cg_args(CLI::App& app, du_high_configured_grants& cg
                      80U, 128U, 160U, 256U, 320U, 512U, 640U, 1024U, 1280U, 2560U, 5120U});
   add_option(app, "--type2", cg_params.type2, "Use Configured Grant type 2. When false, type 1 is used")
       ->capture_default_str();
-  add_option(app, "--mcs", cg_params.mcs, "MCS index for the CG PUSCH. Values: {0,...,27}")
-      ->capture_default_str()
-      ->range(0U, 27U);
-  add_option(app,
-             "--nof_harq_processes",
-             cg_params.nof_harq_processes,
-             "Number of HARQ processes for CG transmissions. Values: {1,...,16}")
+  add_option(app, "--mcs", cg_params.mcs, "MCS index for the CG PUSCH")->capture_default_str()->range(0U, 27U);
+  add_option(app, "--nof_harq_processes", cg_params.nof_harq_processes, "Number of HARQ processes for CG transmissions")
       ->capture_default_str()
       ->range(1U, 16U);
   add_option(app,
              "--max_nof_cg_rbs",
              cg_params.max_nof_cell_cg_rbs,
-             "Maximum number of RBs that can be allocated to CG resources at cell-level. Values: {1,...,275}")
+             "Maximum number of RBs that can be allocated to CG resources at cell-level")
       ->capture_default_str()
       ->range(1U, 275U);
   CLI::Option* grant_size_opt =
@@ -1667,7 +1656,7 @@ static void configure_cli11_cg_args(CLI::App& app, du_high_configured_grants& cg
   add_option(app,
              "--sinr_threshold",
              cg_params.sinr_threshold_dB,
-             "SINR threshold in dB required for the CG PUSCH to be detected as transmitted. Values: [-30.0, 30.0]")
+             "SINR threshold in dB required for the CG PUSCH to be detected as transmitted")
       ->capture_default_str()
       ->check(CLI::Range(-30.0, 30.0));
   // If the user sets grant_size but not requested_bitrate, drop the default bitrate so that grant_size applies.
@@ -2467,8 +2456,7 @@ static void configure_cli11_rlm_args(CLI::App& app, du_high_unit_rlm_config& rlm
   add_option_function<std::string>(app,
                                    "--rlm_resource_type",
                                    map_rlm_resource_type(rlm_params.resource_type),
-                                   "Radio Link Monitoring resource detection type {default_type, ssb, csi_rs, "
-                                   "ssb_and_csi_rs}. Default: default_type")
+                                   "Radio Link Monitoring resource detection type. Default: default_type")
       ->check(CLI::IsMember({"default_type", "ssb", "csi_rs", "ssb_and_csi_rs"}, CLI::ignore_case));
 }
 
