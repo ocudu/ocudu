@@ -96,28 +96,30 @@ static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_bas
       });
 
   // Note: For the timing parameters, worst case is 2 slots for scs 15KHz and 14 symbols. Implementation defined.
-  add_option(app, "--t1a_max_cp_dl", config.T1a_max_cp_dl, "T1a maximum value for downlink Control-Plane")
+  add_option(
+      app, "--t1a_max_cp_dl", config.T1a_max_cp_dl, "T1a maximum value for downlink Control-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
-  add_option(app, "--t1a_min_cp_dl", config.T1a_min_cp_dl, "T1a minimum value for downlink Control-Plane")
+  add_option(
+      app, "--t1a_min_cp_dl", config.T1a_min_cp_dl, "T1a minimum value for downlink Control-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
-  add_option(app, "--t1a_max_cp_ul", config.T1a_max_cp_ul, "T1a maximum value for uplink Control-Plane")
+  add_option(app, "--t1a_max_cp_ul", config.T1a_max_cp_ul, "T1a maximum value for uplink Control-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
-  add_option(app, "--t1a_min_cp_ul", config.T1a_min_cp_ul, "T1a minimum value for uplink Control-Plane")
+  add_option(app, "--t1a_min_cp_ul", config.T1a_min_cp_ul, "T1a minimum value for uplink Control-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
-  add_option(app, "--t1a_max_up", config.T1a_max_up, "T1a maximum value for User-Plane")
+  add_option(app, "--t1a_max_up", config.T1a_max_up, "T1a maximum value for User-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
-  add_option(app, "--t1a_min_up", config.T1a_min_up, "T1a minimum value for User-Plane")
+  add_option(app, "--t1a_min_up", config.T1a_min_up, "T1a minimum value for User-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
-  add_option(app, "--ta4_max", config.Ta4_max, "Ta4 maximum value for User-Plane")
+  add_option(app, "--ta4_max", config.Ta4_max, "Ta4 maximum value for User-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
-  add_option(app, "--ta4_min", config.Ta4_min, "Ta4 minimum value for User-Plane")
+  add_option(app, "--ta4_min", config.Ta4_min, "Ta4 minimum value for User-Plane in microseconds")
       ->capture_default_str()
       ->range(0, 1960);
   // Ta4 range extended by the longest long format PRACH sequence (format 2, 3200 us).
@@ -126,14 +128,16 @@ static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_bas
           app,
           "--prach_ta4_max",
           [&config](unsigned value) { get_or_create_prach_ta4(config).Ta4_max = std::chrono::microseconds(value); },
-          "Ta4 maximum value for long format PRACH User-Plane")
+          "Ta4 maximum value for long format PRACH User-Plane in microseconds. Must be set together with "
+          "prach_ta4_min. If not set, ta4_max plus the PRACH sequence duration is used")
           ->check(CLI::Range(0, 5160));
   CLI::Option* prach_ta4_min_opt =
       add_option_function<unsigned>(
           app,
           "--prach_ta4_min",
           [&config](unsigned value) { get_or_create_prach_ta4(config).Ta4_min = std::chrono::microseconds(value); },
-          "Ta4 minimum value for long format PRACH User-Plane")
+          "Ta4 minimum value for long format PRACH User-Plane in microseconds. Must be set together with "
+          "prach_ta4_max. If not set, ta4_min is used")
           ->check(CLI::Range(0, 5160));
   prach_ta4_max_opt->needs(prach_ta4_min_opt);
   prach_ta4_min_opt->needs(prach_ta4_max_opt);
@@ -180,7 +184,7 @@ static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_bas
       [&config](const std::string& value) {
         config.log_unreceived_ru_frames = ofh::to_warn_unreceived_ru_frames(value).value();
       },
-      "Warn of unreceived Radio Unit frames")
+      "Policy for warning about unreceived Radio Unit frames")
       ->default_function([&config]() { return to_string(config.log_unreceived_ru_frames); })
       ->capture_default_str()
       ->check([](const std::string& value) -> std::string {
@@ -387,11 +391,15 @@ static void configure_cli11_ru_ofh_cells_args(CLI::App& app, ru_ofh_unit_cell_co
              config.network_interface,
              "Network interface name for raw sockets. PCIe (or other bus) port identifier when using DPDK")
       ->capture_default_str();
-  add_option(app, "--enable_promiscuous", config.enable_promiscuous_mode, "Promiscuous mode flag")
+  add_option(
+      app, "--enable_promiscuous", config.enable_promiscuous_mode, "Enable promiscuous mode on the network interface")
       ->capture_default_str();
-  add_option(app, "--check_link_status", config.check_link_status, "Ethernet link status checking flag")
+  add_option(
+      app, "--check_link_status", config.check_link_status, "Check the Ethernet link status at startup (DPDK only)")
       ->capture_default_str();
-  add_option(app, "--mtu", config.mtu_size, "NIC interface MTU size")->capture_default_str()->range(1500, 9600);
+  add_option(app, "--mtu", config.mtu_size, "NIC interface MTU size in bytes")
+      ->capture_default_str()
+      ->range(1500, 9600);
   add_option(app, "--ru_mac_addr", config.ru_mac_address, "Radio Unit MAC address")->capture_default_str();
   add_option(app, "--du_mac_addr", config.du_mac_address, "Distributed Unit MAC address")->capture_default_str();
 
@@ -402,18 +410,19 @@ static void configure_cli11_ru_ofh_cells_args(CLI::App& app, ru_ofh_unit_cell_co
                                      ->capture_default_str()
                                      ->range(1, 4094);
 
-  add_option(app, "--vlan_pcp_cp", config.vlan_pcp_cp, "C-Plane VLAN PCP")
+  add_option(app, "--vlan_pcp_cp", config.vlan_pcp_cp, "C-Plane VLAN PCP. Requires vlan_tag_cp")
       ->capture_default_str()
       ->range(0, 7)
       ->needs(vlan_tag_cp_opt);
-  add_option(app, "--vlan_pcp_up", config.vlan_pcp_up, "U-Plane VLAN PCP")
+  add_option(app, "--vlan_pcp_up", config.vlan_pcp_up, "U-Plane VLAN PCP. Requires vlan_tag_up")
       ->capture_default_str()
       ->range(0, 7)
       ->needs(vlan_tag_up_opt);
 
-  add_option(app, "--prach_port_id", config.ru_prach_port_id, "RU PRACH port identifier")->capture_default_str();
-  add_option(app, "--dl_port_id", config.ru_dl_port_id, "RU downlink port identifier")->capture_default_str();
-  add_option(app, "--ul_port_id", config.ru_ul_port_id, "RU uplink port identifier")->capture_default_str();
+  add_option(app, "--prach_port_id", config.ru_prach_port_id, "RU PRACH eAxC port IDs")->capture_default_str();
+  add_option(app, "--dl_port_id", config.ru_dl_port_id, "RU downlink eAxC port IDs, one per downlink antenna")
+      ->capture_default_str();
+  add_option(app, "--ul_port_id", config.ru_ul_port_id, "RU uplink eAxC port IDs")->capture_default_str();
 }
 
 static void configure_cli11_ru_ofh_args(CLI::App& app, ru_ofh_unit_parsed_config& config)
@@ -529,7 +538,12 @@ static void configure_cli11_metrics_args(CLI::App& app, ru_ofh_unit_metrics_conf
 void ocudu::configure_cli11_with_ru_ofh_config_schema(CLI::App& app, ru_ofh_unit_parsed_config& parsed_cfg)
 {
   // OFH RU section.
-  CLI::App* ru_ofh_subcmd = add_subcommand(app, "ru_ofh", "Open Fronthaul Radio Unit configuration")->configurable();
+  CLI::App* ru_ofh_subcmd =
+      add_subcommand(app,
+                     "ru_ofh",
+                     "Open Fronthaul Radio Unit configuration. Set these parameters to match the RU in use, even "
+                     "those with defaults: wrong values may prevent the RU from connecting to the DU")
+          ->configurable();
   configure_cli11_ru_ofh_args(*ru_ofh_subcmd, parsed_cfg);
 
   // Loggers section.

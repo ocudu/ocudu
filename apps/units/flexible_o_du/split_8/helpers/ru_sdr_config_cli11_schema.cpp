@@ -64,13 +64,19 @@ static void configure_cli11_ru_sdr_args(CLI::App& app, ru_sdr_unit_config& confi
 
   add_option(app, "--srate", config.srate_MHz, "Sample rate in MHz")->capture_default_str();
   add_option(app, "--device_driver", config.device_driver, "Device driver name")->capture_default_str();
-  add_option(app, "--device_args", config.device_arguments, "Optional device arguments")->capture_default_str();
+  add_option(app, "--device_args", config.device_arguments, "Arguments passed to the RF device driver")
+      ->capture_default_str();
   add_option(app, "--tx_gain", config.tx_gain_dB, "Transmit gain in decibels")->capture_default_str();
   add_option(app, "--rx_gain", config.rx_gain_dB, "Receive gain in decibels")->capture_default_str();
   add_option(app, "--freq_offset", config.center_freq_offset_Hz, "Center frequency offset in hertz")
       ->capture_default_str();
   add_option(app, "--clock_ppm", config.calibrate_clock_ppm, "Clock calibration in PPM.")->capture_default_str();
-  add_option(app, "--lo_offset", config.lo_offset_MHz, "LO frequency offset in MHz")->capture_default_str();
+  add_option(app,
+             "--lo_offset",
+             config.lo_offset_MHz,
+             "LO frequency offset from the carrier center frequency in MHz, e.g. to move the LO leakage out of the "
+             "channel")
+      ->capture_default_str();
   add_option(app, "--clock", config.clock_source, "Clock source")->capture_default_str();
   add_option(app, "--sync", config.synch_source, "Time synchronization source")->capture_default_str();
   add_option(app, "--otw_format", config.otw_format, "Over-the-wire format")->capture_default_str();
@@ -121,8 +127,7 @@ static void configure_cli11_ru_sdr_args(CLI::App& app, ru_sdr_unit_config& confi
 
         config.start_time.emplace(std::chrono::system_clock::from_time_t(std::mktime(&tm)));
       },
-      "Optional radio start time.\n"
-      "The time must be with format %Y-%m-%d %H:%M:%S.")
+      "Radio start time in the format %Y-%m-%d %H:%M:%S. If not set, the radio starts immediately")
       ->check([](std::string value) -> std::string {
         // Try parsing the time.
         std::tm            tm;
