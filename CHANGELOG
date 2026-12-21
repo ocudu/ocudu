@@ -7,16 +7,15 @@ Change Log for Releases
 =======================
 
 ## 26.12
+- Security fixes for more than 50 vulnerabilities across the CU-CP, CU-UP and DU
 - DL data forwarding over Xn-U for handover and conditional handover
 - NGAP AMF Configuration Update, AMF Status Indication, Overload Start/Stop and Reroute NAS Request
 - NAS node selection function with AMF selection by GUAMI, 5G-S-TMSI and AMF capacity
 - RRC release with redirection to E-UTRA and EPS fallback configuration
 - NTN extensions: FR2-NTN, asynchronous NTN configuration updates
-- Adding and removing RAN slices at runtime, with per-slice PRB usage metrics
 - Intel IPsec-MB security engine for PDCP ciphering
 - DIFI radio interface
 - Baseline RedCap support
-- Improved Security and Resiliency
 - Other bug-fixes and improved stability and performance in all parts
 
 ## 26.10
