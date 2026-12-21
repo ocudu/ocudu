@@ -94,7 +94,7 @@ static void configure_cli11_execution_args(CLI::App& app, cu_up_unit_execution_c
 
 static void configure_cli11_ngu_args(CLI::App& app, cu_up_unit_ngu_config& ngu_params)
 {
-  add_option(app, "--no_core", ngu_params.no_core, "Allow gNB to run without a core");
+  add_option(app, "--no_core", ngu_params.no_core, "Allow CU-UP to run without a core");
 
   // Add GTP-U options
   CLI::App* gtpu_subcmd = add_subcommand(app, "gtpu", "CU-UP NG-U GTP-U parameters")->configurable();
