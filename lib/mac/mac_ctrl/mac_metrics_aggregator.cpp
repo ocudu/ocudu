@@ -8,6 +8,7 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/adt/scope_exit.h"
 #include "ocudu/mac/mac_metrics_notifier.h"
+#include "ocudu/ran/ssb/ssb_configuration.h"
 #include "ocudu/scheduler/scheduler_metrics.h"
 #include "ocudu/support/executors/execute_until_success.h"
 
@@ -40,6 +41,7 @@ full_cell_report report_preinit(unsigned max_ue_events = 64U, unsigned tdd_perio
   report.sched.slice_metrics.reserve(scheduler_cell_metrics::max_nof_slice_metrics);
   report.sched.pusch_prbs_used_per_tdd_slot_idx.reserve(tdd_period_slots);
   report.sched.pdsch_prbs_used_per_tdd_slot_idx.reserve(tdd_period_slots);
+  report.sched.prach_preambles_per_ssb.reserve(MAX_NOF_SSB_CANDIDATES);
   return report;
 }
 
