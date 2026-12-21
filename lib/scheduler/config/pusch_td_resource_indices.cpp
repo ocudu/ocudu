@@ -327,7 +327,11 @@ static std::vector<pusch_index_list> get_fairly_distributed_pusch_td_resource_in
   const unsigned nof_slots         = nof_slots_per_tdd_period(tdd_cfg_common);
 
   ocudu_sanity_check(not pusch_time_domain_list.empty(), "pusch_time_domain_list is expected to be non-empty");
-  const unsigned max_k2 = pusch_time_domain_list.back().k2;
+  // The list is not necessarily sorted by k2.
+  const unsigned max_k2 = std::max_element(pusch_time_domain_list.begin(),
+                                           pusch_time_domain_list.end(),
+                                           [](const auto& lhs, const auto& rhs) { return lhs.k2 < rhs.k2; })
+                              ->k2;
 
   // [Implementation-defined] Fairness is achieved by computing nof. UL PDCCHs to be scheduled per each PDCCH slot.
   // Then, iterating over UL slots finding the nearest PDCCH slot to it such that nof. UL PDCCHs at each PDCCH slot more
@@ -432,6 +436,18 @@ static std::vector<pusch_index_list> get_fairly_distributed_pusch_td_resource_in
       } else {
         ocudulog::basic_logger& logger = ocudulog::fetch_basic_logger("SCHED", false);
         logger.warning("No valid PUSCH time domain resource found for UL slot idx={}", ul_slot_idx);
+      }
+    }
+  }
+
+  // Rows sharing a k2 target the same PUSCH slot, so the PDCCH slot scheduling that PUSCH slot offers all of them. They
+  // are added after the fair distribution, which counts PUSCH slots, not rows.
+  for (unsigned slot_idx = 0; slot_idx != nof_slots; ++slot_idx) {
+    pusch_index_list& selected = final_pusch_td_list_per_slot[slot_idx];
+    for (uint8_t idx : initial_pusch_td_list_per_slot[slot_idx]) {
+      if (std::find(selected.begin(), selected.end(), idx) == selected.end() and
+          find_td_index_with_k2(pusch_time_domain_list, selected, pusch_time_domain_list[idx].k2).has_value()) {
+        selected.push_back(idx);
       }
     }
   }

@@ -5,13 +5,16 @@
 
 #include "include/ocudu/scheduler/config/pusch_td_resource_indices.h"
 #include "lib/scheduler/config/cell_configuration.h"
+#include "lib/scheduler/config/time_domain_mapper.h"
 #include "lib/scheduler/support/pusch/pusch_default_time_allocation.h"
+#include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/scheduler/cell_config_builder_profiles.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
 #include "tests/unittests/scheduler/test_utils/config_generators.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/ran/tdd/tdd_ul_dl_config_formatters.h"
 #include "ocudu/scheduler/config/cell_config_builder_params.h"
+#include "ocudu/scheduler/rrm/cell_rrm_config.h"
 #include "ocudu/scheduler/sched_consts.h"
 #include "ocudu/support/format/custom_formattable.h"
 #include "fmt/std.h"
@@ -228,6 +231,57 @@ TEST_P(pusch_td_resource_indices_dl_heavy_tdd_test, dl_heavy_tdd_ul_slot_coverag
   }
 }
 
+// The UL slice scheduler offers the PUSCH slots of the common list, while a UE with repetitions uses its dedicated list
+// with DCI format 0_1. Each PDCCH and PUSCH slot pair of the common list must thus offer a single transmission with the
+// dedicated list, and a repeated one when the repetition row has the k2 of the pair.
+TEST_P(pusch_td_resource_indices_test, dedicated_list_with_repetitions_offers_every_common_pdcch_and_pusch_slot_pair)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-8-d");
+
+  static constexpr uint8_t nof_repetitions = 2;
+
+  ran_cell_config ran                    = cell_cfg->params;
+  ran.init_bwp.pusch.max_nof_repetitions = nof_repetitions;
+  const std::vector<pusch_time_domain_resource_allocation> ded_list =
+      make_ue_pusch_td_alloc_list(make_cell_rrm_config(ran).pusch.rep_td_alloc_list, nof_repetitions);
+  const auto rep_row =
+      std::find_if(ded_list.begin(), ded_list.end(), [](const auto& row) { return row.nof_repetitions.has_value(); });
+  ASSERT_NE(rep_row, ded_list.end());
+
+  const ul_time_domain_mapper&                      cell_mapper = cell_cfg->init_bwp.ul.td_mapper();
+  span<const pusch_time_domain_resource_allocation> common_list = cell_mapper.common_pusch_td_resources();
+  ul_time_domain_builder_params                     ue_mapper_params;
+  ue_mapper_params.scs     = cell_cfg->scs_common();
+  ue_mapper_params.tdd_cfg = cell_cfg->params.tdd_cfg;
+  ue_mapper_params.pusch_params =
+      ul_time_domain_builder_params::pusch_explicit_resources{{common_list.begin(), common_list.end()}, ded_list};
+  ue_mapper_params.pucch_params = ul_time_domain_builder_params::pucch_auto_resources{cell_mapper.min_k1()};
+  const ul_time_domain_mapper ue_mapper{ue_mapper_params};
+
+  const unsigned nof_slots = cell_cfg->is_tdd() ? nof_slots_per_tdd_period(*cell_cfg->params.tdd_cfg) : 1;
+  for (unsigned slot_idx = 0; slot_idx != nof_slots; ++slot_idx) {
+    const slot_point pdcch_slot{to_numerology_value(cell_cfg->scs_common()), slot_idx};
+    for (uint8_t common_idx : cell_mapper.common_pusch_td_res_indices(slot_idx)) {
+      const unsigned                                      k2         = common_list[common_idx].k2;
+      const slot_point                                    pusch_slot = pdcch_slot + k2;
+      const ul_time_domain_mapper::pusch_td_res_selection sel =
+          ue_mapper.find_pusch_td_res_indices(dci_ul_format::f0_1,
+                                              pdcch_slot,
+                                              pusch_slot,
+                                              ofdm_symbol_range{0, NOF_OFDM_SYM_PER_SLOT_NORMAL_CP},
+                                              0,
+                                              nof_repetitions,
+                                              std::nullopt);
+      EXPECT_TRUE(sel.single_tx.has_value())
+          << fmt::format("PDCCH slot={} k2={}: no single transmission row with DCI format 0_1", slot_idx, k2);
+      if (k2 == rep_row->k2) {
+        EXPECT_TRUE(sel.selected.has_value())
+            << fmt::format("PDCCH slot={} k2={}: no repetition row with DCI format 0_1", slot_idx, k2);
+      }
+    }
+  }
+}
+
 /// Formatter for test params.
 void PrintTo(const test_params& value, ::std::ostream* os)
 {
@@ -284,6 +338,7 @@ static std::vector<test_params> get_test_params()
         test_params{4, tdd_ul_dl_config_common{subcarrier_spacing::kHz30,{15, 13, 8, 1, 4}, tdd_ul_dl_pattern{5, 1, 0, 3, 4}}}, // 13DSUDSUUU
         // TDD - UL Heavy
         test_params{2, tdd_ul_dl_config_common{subcarrier_spacing::kHz30, {10, 3, 5, 6, 0}}}, // DDDSUUUUUU
+        test_params{4, tdd_ul_dl_config_common{subcarrier_spacing::kHz30, {10, 3, 10, 6, 2}}}, // DDDSUUUUUU
         test_params{2, tdd_ul_dl_config_common{subcarrier_spacing::kHz30, {10, 2, 10, 7, 0}}}, // DDSUUUUUUU
         test_params{2, tdd_ul_dl_config_common{subcarrier_spacing::kHz30, {5, 1, 10, 3, 0}}}, // DSUUU
         test_params{2, tdd_ul_dl_config_common{subcarrier_spacing::kHz30, {5, 1, 10, 3, 0}, tdd_ul_dl_pattern{5, 1, 10, 3, 0}}}, // DSUUUDSUUU
