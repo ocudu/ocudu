@@ -11,6 +11,7 @@
 #include "sub_scheduler_test_environment.h"
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/scheduler/cell_config_builder_profiles.h"
+#include "tests/test_doubles/scheduler/dummy_scheduler_ue_metric_notifier.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
 #include "tests/test_doubles/scheduler/scheduler_result_finder.h"
 #include "tests/test_doubles/utils/test_rng.h"
@@ -185,7 +186,13 @@ public:
   ra_ue_repository   ra_ue_repo{cell_cfg, mac_logger};
   ue_cell_repository ue_cell_db{cell_cfg, nullptr};
   ue_repository      ue_db{sched_cfg.ue};
-  ra_scheduler ra_sch{cell_cfg, *pdcch_alloc, pucch_alloc, uci_alloc, ra_ue_repo, ue_cell_db, ev_logger, metrics_hdlr};
+  /// Cell metrics fed by the RA scheduler. Enabled, unlike the ones of the test environment, so that the counters the
+  /// RA scheduler updates can be checked.
+  dummy_scheduler_cell_metrics_notifier ra_metrics_notif;
+  cell_metrics_handler                  ra_metrics_hdlr{cell_cfg,
+                                       sched_cell_configuration_request_message::metrics_config{&ra_metrics_notif}};
+  ra_scheduler
+      ra_sch{cell_cfg, *pdcch_alloc, pucch_alloc, uci_alloc, ra_ue_repo, ue_cell_db, ev_logger, ra_metrics_hdlr};
   std::optional<csi_rs_scheduler>   csi_rs_sch;
   std::optional<sib1_scheduler>     sib1_sch;
   test_helper::ra_scheduler_tracker tracker{cell_cfg};
@@ -888,6 +895,40 @@ TEST_F(ra_scheduler_multi_beam_test, rars_of_different_occasions_use_different_b
 
   ASSERT_EQ(observed_beams, (std::set<unsigned>{to_underlying(first_beam), to_underlying(second_beam)}))
       << "The RARs must be carried by the beams of the SS/PBCH blocks their occasions map onto";
+}
+
+/// Verifies that the cell metrics count the detected PRACH preambles per SS/PBCH block their occasions are associated
+/// with.
+TEST_F(ra_scheduler_multi_beam_test, prach_preambles_are_counted_per_ssb_of_their_occasion)
+{
+  // As in rars_of_different_occasions_use_different_beams, draining less than one system frame per attempt makes the
+  // indications land on consecutive PRACH occasions, which map onto both SS/PBCH blocks.
+  static constexpr unsigned nof_slots_drained = 8;
+  static constexpr unsigned nof_attempts      = 6;
+
+  unsigned nof_preambles = 0;
+  for (unsigned attempt = 0; attempt != nof_attempts; ++attempt) {
+    rach_indication_message rach = create_rach_indication(1);
+    nof_preambles += rach.occasions.front().preambles.size();
+    handle_rach_indication(std::move(rach));
+    for (unsigned i = 0; i != nof_slots_drained; ++i) {
+      run_slot();
+    }
+  }
+
+  ra_metrics_notif.request_metrics();
+  sched_result sched_res;
+  sched_res.dl.nof_dl_symbols = 14;
+  sched_res.ul.nof_ul_symbols = 14;
+  ra_metrics_hdlr.push_result(next_slot, sched_res, std::chrono::microseconds{0});
+  ASSERT_TRUE(ra_metrics_notif.last().has_value());
+
+  const std::vector<unsigned>& per_ssb = ra_metrics_notif.last()->prach_preambles_per_ssb;
+  ASSERT_EQ(per_ssb.size(), 2U) << "One counter per transmitted SS/PBCH block";
+  ASSERT_GT(per_ssb[0], 0U);
+  ASSERT_GT(per_ssb[1], 0U);
+  ASSERT_EQ(per_ssb[0] + per_ssb[1], nof_preambles);
+  ASSERT_EQ(ra_metrics_notif.last()->total_prach_preambles, nof_preambles);
 }
 
 /// \brief Test suite for the beam of a RAR that carries only a Backoff Indicator.

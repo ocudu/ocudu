@@ -213,6 +213,8 @@ class cell_metrics_handler final : public sched_metrics_ue_configurator
   flat_map<rnti_t, du_ue_index_t>                     rnti_to_ue_index_lookup;
   std::vector<unsigned>                               ul_prbs_used_per_tdd_slot_idx;
   std::vector<unsigned>                               dl_prbs_used_per_tdd_slot_idx;
+  /// Number of PRACH preambles detected per SSB index in the reporting period.
+  std::vector<unsigned> prach_preambles_per_ssb;
 
   /// RAN slices of the cell.
   slotted_id_vector<ran_slice_id_t, slice_metric_context> slices;
@@ -251,6 +253,9 @@ public:
 
   /// \brief Register detected PRACH.
   void handle_rach_indication(const rach_indication_message& msg);
+
+  /// \brief Register PRACH preambles detected in the RACH occasions associated with an SS/PBCH block.
+  void handle_prach_ssb(ssb_id_t ssb_index, unsigned nof_preambles);
 
   /// \brief Register MSG3 CRC indication.
   void handle_msg3_crc_indication(const ul_crc_pdu_indication& crc_pdu);

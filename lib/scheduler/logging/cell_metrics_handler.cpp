@@ -12,6 +12,7 @@
 #include "ocudu/ran/slot_point.h"
 #include "ocudu/scheduler/result/sched_result.h"
 #include "ocudu/scheduler/scheduler_rach_handler.h"
+#include <algorithm>
 #include <cmath>
 
 using namespace ocudu;
@@ -63,6 +64,8 @@ cell_metrics_handler::cell_metrics_handler(
   unsigned tdd_period_slots = cell_cfg.is_tdd() ? nof_slots_per_tdd_period(*cell_cfg.params.tdd_cfg) : 0U;
   ul_prbs_used_per_tdd_slot_idx.resize(tdd_period_slots);
   dl_prbs_used_per_tdd_slot_idx.resize(tdd_period_slots);
+  const auto ssb_indexes = cell_cfg.params.ssb_cfg.ssb_beams.transmitted_indexes();
+  prach_preambles_per_ssb.resize(ssb_indexes.empty() ? 0U : ssb_indexes.back() + 1U);
 }
 
 cell_metrics_handler::~cell_metrics_handler() {}
@@ -209,6 +212,16 @@ void cell_metrics_handler::handle_rach_indication(const rach_indication_message&
         ++data.two_step_prachs_detected;
       }
     }
+  }
+}
+
+void cell_metrics_handler::handle_prach_ssb(ssb_id_t ssb_index, unsigned nof_preambles)
+{
+  if (not enabled()) {
+    return;
+  }
+  if (ssb_index.value() < prach_preambles_per_ssb.size()) {
+    prach_preambles_per_ssb[ssb_index.value()] += nof_preambles;
   }
 }
 
@@ -569,6 +582,7 @@ void cell_metrics_handler::report_metrics()
   next_report->nof_failed_pdsch_allocs_late_harqs = data.nof_failed_pdsch_allocs_late_harqs;
   next_report->nof_failed_pusch_allocs_late_harqs = data.nof_failed_pusch_allocs_late_harqs;
   next_report->nof_filtered_events                = data.filtered_events_counter;
+  next_report->prach_preambles_per_ssb.assign(prach_preambles_per_ssb.begin(), prach_preambles_per_ssb.end());
   // Note: PUCCH is only allocated on full UL slots.
   next_report->pucch_tot_rb_usage_avg =
       data.nof_ul_slots > 0 ? static_cast<float>(data.pucch_rbs_used) / data.nof_ul_slots : 0;
@@ -591,6 +605,7 @@ void cell_metrics_handler::report_metrics()
   }
   // Reset cell-wide metric counters.
   data = {};
+  std::fill(prach_preambles_per_ssb.begin(), prach_preambles_per_ssb.end(), 0U);
 
   // Clear the PRB vectors for the next report.
   for (unsigned& rb_count : ul_prbs_used_per_tdd_slot_idx) {

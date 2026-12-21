@@ -213,8 +213,11 @@ struct scheduler_cell_metrics {
   slot_point                              max_decision_latency_slot;
   std::array<unsigned, latency_hist_bins> latency_histogram{0};
   /// Average number of RBs used for PUSCH per slot index in the TDD pattern.
-  std::vector<unsigned>             pusch_prbs_used_per_tdd_slot_idx;
-  std::vector<unsigned>             pdsch_prbs_used_per_tdd_slot_idx;
+  std::vector<unsigned> pusch_prbs_used_per_tdd_slot_idx;
+  std::vector<unsigned> pdsch_prbs_used_per_tdd_slot_idx;
+  /// Number of detected PRACH preambles per SS/PBCH block index, i.e., in the RACH occasions associated with each SSB
+  /// (TS 38.213, clause 8.1). Indexed by SSB index, up to the highest transmitted SSB index.
+  std::vector<unsigned>             prach_preambles_per_ssb;
   std::vector<scheduler_cell_event> events;
   std::vector<scheduler_ue_metrics> ue_metrics;
   /// Metrics of the RAN slices of the cell, including the ones removed in the report period.

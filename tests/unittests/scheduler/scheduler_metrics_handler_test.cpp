@@ -743,3 +743,59 @@ TEST_F(scheduler_metrics_handler_two_step_rach_tester, two_step_prach_preambles_
   ASSERT_EQ(metrics_notif.last_report.total_prach_preambles, 2);
   ASSERT_EQ(metrics_notif.last_report.two_step_prachs_detected, 1);
 }
+
+class scheduler_metrics_handler_prach_per_ssb_tester : public ::testing::Test
+{
+protected:
+  static sched_cell_configuration_request_message make_three_ssb_req()
+  {
+    auto req = sched_config_helper::make_default_sched_cell_configuration_request();
+    // SSB 0, 1 and 2 are transmitted (L_max=4, the left most bit is SSB 0).
+    req.ran.ssb_cfg.ssb_beams = ssb_beam_mapping(ssb_bitmap_t(0b1110, 4));
+    return req;
+  }
+
+  scheduler_metrics_handler_prach_per_ssb_tester() :
+    cfg_mng{config_helpers::make_default_scheduler_expert_config()},
+    cell_cfg(*cfg_mng.add_cell(make_three_ssb_req())),
+    metrics(cell_cfg, sched_cell_configuration_request_message::metrics_config{&metrics_notif})
+  {
+    // Report on every push_result() call.
+    metrics_notif.period_slots = 1;
+  }
+
+  void push_slot()
+  {
+    sched_result sched_res;
+    sched_res.dl.nof_dl_symbols = 14;
+    sched_res.ul.nof_ul_symbols = 14;
+    metrics.push_result(next_sl_tx, sched_res, std::chrono::microseconds{0});
+    ++next_sl_tx;
+  }
+
+  test_scheduler_cell_metrics_notifier    metrics_notif;
+  test_helpers::test_sched_config_manager cfg_mng;
+  const cell_configuration&               cell_cfg;
+  cell_metrics_handler                    metrics;
+  slot_point_extended                     next_sl_tx{subcarrier_spacing::kHz15, 0};
+};
+
+TEST_F(scheduler_metrics_handler_prach_per_ssb_tester, prach_preambles_are_reported_per_ssb_and_reset_per_report)
+{
+  metrics.handle_prach_ssb(ssb_id_t{1}, 2);
+  metrics.handle_prach_ssb(ssb_id_t{1}, 1);
+  metrics.handle_prach_ssb(ssb_id_t{2}, 1);
+  push_slot();
+  ASSERT_EQ(metrics_notif.last_report.prach_preambles_per_ssb, (std::vector<unsigned>{0, 3, 1}));
+
+  // Counters reset on the next report, which still lists every transmitted SSB.
+  push_slot();
+  ASSERT_EQ(metrics_notif.last_report.prach_preambles_per_ssb, (std::vector<unsigned>{0, 0, 0}));
+}
+
+TEST_F(scheduler_metrics_handler_prach_per_ssb_tester, prach_on_a_non_transmitted_ssb_is_ignored)
+{
+  metrics.handle_prach_ssb(ssb_id_t{3}, 1);
+  push_slot();
+  ASSERT_EQ(metrics_notif.last_report.prach_preambles_per_ssb, (std::vector<unsigned>{0, 0, 0}));
+}

@@ -405,6 +405,7 @@ void ra_scheduler::handle_msg1_occasion(const rach_indication_message::occasion&
                 ra_rnti);
     return;
   }
+  metrics_hdlr.handle_prach_ssb(*ssb_index, preambles.size());
 
   // Search for pending RAR with matching RA-RNTI and Rx Slot.
   auto rar_it = std::find_if(pending_rars.begin(), pending_rars.end(), [&](const pending_rar_alloc& rar) {
@@ -642,6 +643,7 @@ void ra_scheduler::handle_msga_occasion(const rach_indication_message::occasion&
                   msgb_rnti);
       continue;
     }
+    metrics_hdlr.handle_prach_ssb(*ssb_index, 1);
 
     ev_logger.enqueue(scheduler_event_logger::prach_event{
         prach_slot_rx,
