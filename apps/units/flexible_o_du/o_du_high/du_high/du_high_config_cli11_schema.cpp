@@ -226,7 +226,8 @@ static void configure_cli11_pdcch_dedicated_args(CLI::App& app, pdcch_dedicated_
   add_option(app,
              "--dci_format_0_1_and_1_1",
              ded_params.dci_format_0_1_and_1_1,
-             "DCI format to use in UE dedicated SearchSpace#2")
+             "Use the non-fallback DCI formats 0_1/1_1 (true) or the fallback formats 0_0/1_0 (false) in UE dedicated "
+             "SearchSpace#2")
       ->capture_default_str();
   add_option_function<std::string>(
       app,
@@ -320,7 +321,7 @@ static void configure_cli11_pdsch_args(CLI::App& app, du_high_unit_pdsch_config&
              pdsch_params.max_consecutive_kos,
              "Maximum number of HARQ-ACK consecutive KOs before an Radio Link Failure is reported")
       ->capture_default_str();
-  add_option(app, "--rv_sequence", pdsch_params.rv_sequence, "RV sequence for PUSCH. (e.g. [0 2 3 1]")
+  add_option(app, "--rv_sequence", pdsch_params.rv_sequence, "Redundancy version sequence for PDSCH (e.g. [0 2 3 1])")
       ->capture_default_str()
       ->enum_values({0, 1, 2, 3});
   add_option_function<std::string>(
@@ -1082,7 +1083,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
              pusch_params.max_consecutive_kos,
              "Maximum number of CRC consecutive KOs before an Radio Link Failure is reported")
       ->capture_default_str();
-  add_option(app, "--rv_sequence", pusch_params.rv_sequence, "RV sequence for PUSCH. (e.g. [0 2 3 1]")
+  add_option(app, "--rv_sequence", pusch_params.rv_sequence, "Redundancy version sequence for PUSCH (e.g. [0 2 3 1])")
       ->capture_default_str()
       ->enum_values({0, 1, 2, 3});
   add_option_function<std::string>(
@@ -1835,8 +1836,8 @@ static void configure_cli11_prach_args(CLI::App& app, du_high_unit_rach_config& 
   add_option(app,
              "--prach_frequency_start",
              prach_params.prach_frequency_start,
-             "PRACH message frequency offset in PRBs. NOTE: When setting this parameter, it's up to user the ensure the"
-             " PRACH opportunities do not overlap with the PUCCH resources")
+             "Frequency offset of the lowest PRACH transmission occasion, in PRBs. When setting it, ensure the PRACH "
+             "occasions do not overlap with the PUCCH resources")
       ->capture_default_str()
       ->range(0, 274);
   add_option(app,
@@ -1945,8 +1946,8 @@ static void configure_cli11_intra_freq_neigh_cell_info_args(
     CLI::App&                                                           app,
     du_high_unit_sib_config::sib3_config::intra_freq_neigh_cell_config& neigh_info)
 {
-  add_option(app, "--pci", neigh_info.pci, "PCI")->capture_default_str()->range(0, 1007);
-  add_option(app, "--q_offset_cell", neigh_info.q_offset_cell, "PCI")
+  add_option(app, "--pci", neigh_info.pci, "PCI of the neighbour cell")->capture_default_str()->range(0, 1007);
+  add_option(app, "--q_offset_cell", neigh_info.q_offset_cell, "Cell-specific offset of the neighbour cell, in dB")
       ->capture_default_str()
       ->enum_values({-24, -22, -20, -18, -16, -14, -12, -10, -8, -6, -5, -4, -3, -2, -1, 0,
                      1,   2,   3,   4,   5,   6,   8,   10,  12, 14, 16, 18, 20, 22, 24});
@@ -2651,7 +2652,7 @@ static void configure_cli11_redcap_args(CLI::App& app, du_high_unit_redcap_confi
 
 static void configure_cli11_common_cell_args(CLI::App& app, du_high_unit_base_cell_config& cell_params)
 {
-  add_option(app, "--pci", cell_params.pci, "PCI")->capture_default_str()->range(0, 1007);
+  add_option(app, "--pci", cell_params.pci, "Physical Cell ID")->capture_default_str()->range(0, 1007);
   add_option(app,
              "--sector_id",
              cell_params.sector_id,
@@ -2660,14 +2661,14 @@ static void configure_cli11_common_cell_args(CLI::App& app, du_high_unit_base_ce
       ->capture_default_str()
       ->range(0U, (1U << 14) - 1U);
   add_option(app, "--dl_arfcn", cell_params.dl_f_ref_arfcn, "Downlink ARFCN")->capture_default_str();
-  add_auto_enum_option(app, "--band", cell_params.band, "NR band");
+  add_auto_enum_option(app, "--band", cell_params.band, "NR band. If not set, it is derived from the DL ARFCN");
   add_option_enum<subcarrier_spacing>(
       app,
       "--common_scs",
       cell_params.common_scs,
       {15, 30, 60, 120, 240},
       [](int value) { return to_subcarrier_spacing(std::to_string(value)); },
-      "Cell common subcarrier spacing")
+      "Cell common subcarrier spacing in kHz")
       ->capture_default_str();
   add_option_enum<bs_channel_bandwidth>(
       app,
@@ -2698,19 +2699,22 @@ static void configure_cli11_common_cell_args(CLI::App& app, du_high_unit_base_ce
   auto plmn_is_valid = [](const std::string& value) -> std::string {
     return plmn_identity::parse(value).has_value() ? "" : "Invalid PLMN format";
   };
-  add_option(app, "--plmn", cell_params.plmn, "PLMN")
+  add_option(app, "--plmn", cell_params.plmn, "PLMN identity (MCC followed by MNC)")
       ->capture_default_str()
       ->check(plmn_is_valid)
       ->pattern("^[0-9]{5,6}$")
       ->min_length(5)
       ->max_length(6);
-  add_option(app, "--additional_plmns", cell_params.additional_plmns, "List of PLMNs")
+  add_option(app,
+             "--additional_plmns",
+             cell_params.additional_plmns,
+             "PLMNs broadcast by the cell in addition to plmn. A cell broadcasts at most 12 PLMNs")
       ->capture_default_str()
       ->check(plmn_is_valid)
       ->pattern("^[0-9]{5,6}$")
       ->min_length(5)
       ->max_length(6);
-  add_option(app, "--tac", cell_params.tac, "TAC")->capture_default_str();
+  add_option(app, "--tac", cell_params.tac, "Tracking Area Code")->capture_default_str();
   add_option(app,
              "--additional_tacs",
              cell_params.additional_tacs,

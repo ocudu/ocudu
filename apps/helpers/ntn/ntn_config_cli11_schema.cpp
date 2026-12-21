@@ -57,14 +57,19 @@ void ocudu::configure_cli11_geodetic_coordinates(CLI::App& app, geodetic_coordin
 
 static void configure_cli11_ta_info(CLI::App& app, ta_info_t& ta_info)
 {
-  add_option(app, "--ta_common", ta_info.ta_common, "TA common")->capture_default_str()->range(0.0, 270730.0);
-  add_option(app, "--ta_common_drift", ta_info.ta_common_drift, "Drift rate of the common TA")
+  add_option(app, "--ta_common", ta_info.ta_common, "Common timing advance in microseconds")
+      ->capture_default_str()
+      ->range(0.0, 270730.0);
+  add_option(app, "--ta_common_drift", ta_info.ta_common_drift, "Drift rate of the common TA in us/s")
       ->capture_default_str()
       ->range(-51.4606, 51.4606);
-  add_option(app, "--ta_common_drift_variant", ta_info.ta_common_drift_variant, "Drift rate variation of the common TA")
+  add_option(app,
+             "--ta_common_drift_variant",
+             ta_info.ta_common_drift_variant,
+             "Drift rate variation of the common TA in us/s^2")
       ->capture_default_str()
       ->range(0.0, 0.57898);
-  add_option(app, "--ta_common_offset", ta_info.ta_common_offset, "Constant offset added to TA common")
+  add_option(app, "--ta_common_offset", ta_info.ta_common_offset, "Constant offset added to TA common, in microseconds")
       ->capture_default_str()
       ->range(0.0, 10000.0);
 }
