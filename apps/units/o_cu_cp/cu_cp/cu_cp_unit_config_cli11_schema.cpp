@@ -285,13 +285,13 @@ static void configure_cli11_report_args(CLI::App& app, cu_cp_unit_report_config&
   add_option(app,
              "--meas_trigger_quantity_threshold_db",
              report_params.meas_trigger_quantity_threshold_db,
-             "Measurement trigger quantity threshold in dB used for measurement report trigger of event A1/A2/A4/A5"
+             "Measurement trigger quantity threshold in dB used for measurement report trigger of event A1/A2/A4/A5. "
              "Valid ranges: RSRP [-156..-31] dBm, RSRQ [-43..20] dB, SINR [-23..40] dB")
       ->range(-156, 40);
   add_option(app,
              "--meas_trigger_quantity_threshold_2_db",
              report_params.meas_trigger_quantity_threshold_2_db,
-             "Measurement trigger quantity threshold 2 in dB used for measurement report trigger of event A5"
+             "Measurement trigger quantity threshold 2 in dB used for measurement report trigger of event A5. "
              "Valid ranges: RSRP [-156..-31] dBm, RSRQ [-43..20] dB, SINR [-23..40] dB")
       ->range(-156, 40);
   add_option(app,
@@ -411,22 +411,27 @@ static void configure_cli11_cells_args(CLI::App& app, cu_cp_unit_cell_config_ite
              "Periodical report configuration for the serving cell")
       ->range(1, 64);
 
-  add_auto_enum_option(app, "--band", config.band, "NR frequency band");
+  add_auto_enum_option(app, "--band", config.band, "NR frequency band. Required for cells of other gNBs");
 
   add_option(app,
              "--gnb_id_bit_length",
              config.gnb_id_bit_length,
-             "gNodeB identifier bit length. If not set, it will be automatically set to be equal to the gNodeB Id of "
-             "the CU-CP")
+             "gNodeB identifier bit length. If not set, the bit length of the CU-CP gNodeB Id is used")
       ->range(22, 32);
-  add_option(app, "--pci", config.pci, "Physical Cell Id")->range(0, 1007);
-  add_option(app, "--plmn", config.plmn_id, "PLMN of the cell")->pattern("^[0-9]{5,6}$")->min_length(5)->max_length(6);
-  add_option(app, "--tac", config.tac, "Tracking Area Code")->range(0, 0xffffff);
-  add_option(app, "--ssb_arfcn", config.ssb_arfcn, "SSB ARFCN");
-  add_option(app, "--ssb_scs", config.ssb_scs, "SSB subcarrier spacing")->enum_values({15, 30, 60, 120, 240});
-  add_option(app, "--ssb_period", config.ssb_period, "SSB period in ms")->enum_values({5, 10, 20, 40, 80, 160});
-  add_option(app, "--ssb_offset", config.ssb_offset, "SSB offset");
-  add_option(app, "--ssb_duration", config.ssb_duration, "SSB duration")->enum_values({1, 2, 3, 4, 5});
+  add_option(app, "--pci", config.pci, "Physical Cell Id. Required for cells of other gNBs")->range(0, 1007);
+  add_option(app, "--plmn", config.plmn_id, "PLMN of the cell. Required for cells of other gNBs")
+      ->pattern("^[0-9]{5,6}$")
+      ->min_length(5)
+      ->max_length(6);
+  add_option(app, "--tac", config.tac, "Tracking Area Code. Required for cells of other gNBs")->range(0, 0xffffff);
+  add_option(app, "--ssb_arfcn", config.ssb_arfcn, "SSB ARFCN. Required for cells of other gNBs");
+  add_option(app, "--ssb_scs", config.ssb_scs, "SSB subcarrier spacing in kHz. Required for cells of other gNBs")
+      ->enum_values({15, 30, 60, 120, 240});
+  add_option(app, "--ssb_period", config.ssb_period, "SSB period in ms. Required for cells of other gNBs")
+      ->enum_values({5, 10, 20, 40, 80, 160});
+  add_option(app, "--ssb_offset", config.ssb_offset, "SSB offset. Required for cells of other gNBs");
+  add_option(app, "--ssb_duration", config.ssb_duration, "SSB duration in subframes. Required for cells of other gNBs")
+      ->enum_values({1, 2, 3, 4, 5});
 
   // NTN configuration (ntn-NeighbourCellInfo-r18): satellite reference (globally-defined satellite_idx or inline
   // definition, same options as in the DU NTN cell config) plus an optional 2-D reference location. Each cell is
@@ -521,7 +526,12 @@ static void configure_cli11_mobility_args(CLI::App& app, cu_cp_unit_mobility_con
 
   // Cell map parameters.
   add_option_object_list<cu_cp_unit_cell_config_item>(
-      app, "--cells", config.cells, configure_cli11_cells_args, "Sets the list of cells known to the CU-CP");
+      app,
+      "--cells",
+      config.cells,
+      configure_cli11_cells_args,
+      "List of cells known to the CU-CP: its own cells, whose configuration can come over F1, and cells of other "
+      "gNBs, with their neighbour cells");
   add_option_object_list<cu_cp_unit_eutra_cell_config_item>(app,
                                                             "--eutra_cells",
                                                             config.eutra_cells,
@@ -530,7 +540,11 @@ static void configure_cli11_mobility_args(CLI::App& app, cu_cp_unit_mobility_con
 
   // report configuration parameters.
   add_option_object_list<cu_cp_unit_report_config>(
-      app, "--report_configs", config.report_configs, configure_cli11_report_args, "Sets report configurations");
+      app,
+      "--report_configs",
+      config.report_configs,
+      configure_cli11_report_args,
+      "Report configurations used to build the measurement configuration sent to UEs");
 }
 
 /// Configures the CLI11 EPS fallback arguments.
@@ -693,7 +707,7 @@ static void configure_cli11_security_args(CLI::App& app, cu_cp_unit_security_con
           config.nia_preference_list[idx] = config.nia_preference_list[0];
         }
       },
-      "Ordered preference list for the selection of encryption algorithm (NIA) (default: NIA2, NIA1)")
+      "Ordered preference list for the selection of integrity algorithm (NIA) (default: NIA2, NIA1)")
       ->default_str(to_string(config.nia_preference_list))
       ->transform(normalize_algo_pref_list)
       ->check([](const std::string& value) -> std::string {
