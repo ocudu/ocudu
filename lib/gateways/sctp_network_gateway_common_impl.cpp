@@ -38,33 +38,84 @@ struct fmt::formatter<sctp_sac_state> : fmt::formatter<std::string_view> {
   }
 };
 
+namespace {
+
+/// SCTP error cause code (RFC 9260, Section 3.3.10).
+enum class sctp_error_cause : uint16_t {
+  no_error                   = 0,
+  invalid_stream_id          = 1,
+  missing_mandatory_param    = 2,
+  stale_cookie               = 3,
+  out_of_resource            = 4,
+  unresolvable_address       = 5,
+  unrecognized_chunk_type    = 6,
+  invalid_mandatory_param    = 7,
+  unrecognized_params        = 8,
+  no_user_data               = 9,
+  cookie_in_shutdown         = 10,
+  restart_with_new_addresses = 11,
+  user_initiated_abort       = 12,
+  protocol_violation         = 13,
+};
+
+/// Converts sac_error to an error cause. Linux fills it with the cause code in network byte order.
+sctp_error_cause to_sctp_error_cause(uint16_t sac_error)
+{
+  return static_cast<sctp_error_cause>(ntohs(sac_error));
+}
+
+} // namespace
+
 template <>
-struct fmt::formatter<sctp_sn_error> : fmt::formatter<std::string_view> {
-  auto format(sctp_sn_error v, fmt::format_context& ctx) const
+struct fmt::formatter<sctp_error_cause> : fmt::formatter<std::string_view> {
+  auto format(sctp_error_cause v, fmt::format_context& ctx) const
   {
-    std::string_view name = "UNKNOWN";
+    std::string_view name;
     switch (v) {
-      case SCTP_FAILED_THRESHOLD:
-        name = "SCTP_FAILED_THRESHOLD";
+      case sctp_error_cause::no_error:
+        name = "NO_ERROR";
         break;
-      case SCTP_RECEIVED_SACK:
-        name = "SCTP_RECEIVED_SACK";
+      case sctp_error_cause::invalid_stream_id:
+        name = "INVALID_STREAM_ID";
         break;
-      case SCTP_HEARTBEAT_SUCCESS:
-        name = "SCTP_HEARTBEAT_SUCCESS";
+      case sctp_error_cause::missing_mandatory_param:
+        name = "MISSING_MANDATORY_PARAM";
         break;
-      case SCTP_RESPONSE_TO_USER_REQ:
-        name = "SCTP_RESPONSE_TO_USER_REQ";
+      case sctp_error_cause::stale_cookie:
+        name = "STALE_COOKIE";
         break;
-      case SCTP_INTERNAL_ERROR:
-        name = "SCTP_INTERNAL_ERROR";
+      case sctp_error_cause::out_of_resource:
+        name = "OUT_OF_RESOURCE";
         break;
-      case SCTP_SHUTDOWN_GUARD_EXPIRES:
-        name = "SCTP_SHUTDOWN_GUARD_EXPIRES";
+      case sctp_error_cause::unresolvable_address:
+        name = "UNRESOLVABLE_ADDRESS";
         break;
-      case SCTP_PEER_FAULTY:
-        name = "SCTP_PEER_FAULTY";
+      case sctp_error_cause::unrecognized_chunk_type:
+        name = "UNRECOGNIZED_CHUNK_TYPE";
         break;
+      case sctp_error_cause::invalid_mandatory_param:
+        name = "INVALID_MANDATORY_PARAM";
+        break;
+      case sctp_error_cause::unrecognized_params:
+        name = "UNRECOGNIZED_PARAMS";
+        break;
+      case sctp_error_cause::no_user_data:
+        name = "NO_USER_DATA";
+        break;
+      case sctp_error_cause::cookie_in_shutdown:
+        name = "COOKIE_IN_SHUTDOWN";
+        break;
+      case sctp_error_cause::restart_with_new_addresses:
+        name = "RESTART_WITH_NEW_ADDRESSES";
+        break;
+      case sctp_error_cause::user_initiated_abort:
+        name = "USER_INITIATED_ABORT";
+        break;
+      case sctp_error_cause::protocol_violation:
+        name = "PROTOCOL_VIOLATION";
+        break;
+      default:
+        return fmt::format_to(ctx.out(), "UNKNOWN({})", static_cast<uint16_t>(v));
     }
     return fmt::formatter<std::string_view>::format(name, ctx);
   }
@@ -234,7 +285,7 @@ bool sctp_network_gateway_common_impl::validate_and_log_sctp_notification(span<c
         logger.debug("{}: Rx SCTP_ASSOC_CHANGE: sac_state={} sac_error={} sac_assoc_id={}",
                      node_cfg.if_name,
                      static_cast<sctp_sac_state>(n->sac_state),
-                     static_cast<sctp_sn_error>(n->sac_error),
+                     to_sctp_error_cause(n->sac_error),
                      n->sac_assoc_id);
       } else {
         logger.debug("{}: Rx SCTP_ASSOC_CHANGE: sac_state={} sac_assoc_id={}",
