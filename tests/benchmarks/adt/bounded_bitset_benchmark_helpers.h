@@ -23,7 +23,7 @@ std::array<bool, N> shuffle_array(const std::array<bool, N>& ar)
   static std::mt19937 rgen;
   std::array<bool, N> ar2 = ar;
   std::shuffle(ar2.begin(), ar2.end(), rgen);
-  return ar;
+  return ar2;
 }
 
 } // namespace ocudu
