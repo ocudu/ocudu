@@ -282,6 +282,39 @@ TEST_P(pusch_td_resource_indices_test, dedicated_list_with_repetitions_offers_ev
   }
 }
 
+// Repetitions are scheduled only in the PUSCH slots offered with the common list, thus the repetition row has the k2
+// that the common list offers in the most PDCCH slots.
+TEST_P(pusch_td_resource_indices_test, repetition_row_has_the_k2_offered_in_the_most_pdcch_slots)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-8-d");
+
+  ran_cell_config ran                                               = cell_cfg->params;
+  ran.init_bwp.pusch.max_nof_repetitions                            = 2;
+  const std::vector<pusch_time_domain_resource_allocation> rep_list = make_cell_rrm_config(ran).pusch.rep_td_alloc_list;
+  ASSERT_FALSE(rep_list.empty());
+
+  const ul_time_domain_mapper&                      cell_mapper = cell_cfg->init_bwp.ul.td_mapper();
+  span<const pusch_time_domain_resource_allocation> common_list = cell_mapper.common_pusch_td_resources();
+  const unsigned nof_slots = cell_cfg->is_tdd() ? nof_slots_per_tdd_period(*cell_cfg->params.tdd_cfg) : 1;
+  const auto     nof_offering_pdcch_slots = [&](unsigned k2) {
+    unsigned count = 0;
+    for (unsigned slot_idx = 0; slot_idx != nof_slots; ++slot_idx) {
+      span<const uint8_t> indices = cell_mapper.common_pusch_td_res_indices(slot_idx);
+      if (std::any_of(indices.begin(), indices.end(), [&](uint8_t idx) { return common_list[idx].k2 == k2; })) {
+        ++count;
+      }
+    }
+    return count;
+  };
+
+  const unsigned rep_k2 = rep_list.back().k2;
+  ASSERT_GT(nof_offering_pdcch_slots(rep_k2), 0) << fmt::format("k2={} of the repetition row is never offered", rep_k2);
+  for (const pusch_time_domain_resource_allocation& row : common_list) {
+    EXPECT_LE(nof_offering_pdcch_slots(row.k2), nof_offering_pdcch_slots(rep_k2))
+        << fmt::format("k2={} is offered in more PDCCH slots than k2={} of the repetition row", row.k2, rep_k2);
+  }
+}
+
 /// Formatter for test params.
 void PrintTo(const test_params& value, ::std::ostream* os)
 {

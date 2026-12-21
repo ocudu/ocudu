@@ -158,6 +158,15 @@ TEST_F(du_pxsch_repetition_resource_manager_test, when_cell_cannot_build_the_rep
   ASSERT_EQ(get_pdsch_rrm(ue).max_nof_repetitions, 1);
 }
 
+TEST_F(du_pxsch_repetition_resource_manager_test, when_common_pusch_list_is_empty_then_cell_has_no_repetition_list)
+{
+  ran_cell_config cell = cell_cfg_list.front().ran;
+  ASSERT_GT(cell.init_bwp.pusch.max_nof_repetitions, 1);
+  cell.ul_cfg_common.init_ul_bwp.pusch_cfg_common.value().pusch_td_alloc_list.clear();
+
+  ASSERT_TRUE(make_cell_rrm_config(cell).pusch.rep_td_alloc_list.empty());
+}
+
 TEST_F(du_pxsch_repetition_resource_manager_test, when_ue_supports_pusch_repetitions_then_dci_0_1_list_r16_is_built)
 {
   cell_group_config ue = make_ue();
@@ -175,7 +184,8 @@ TEST_F(du_pxsch_repetition_resource_manager_test, when_ue_supports_pusch_repetit
   }
   const auto& rep_entry = list.back();
   ASSERT_EQ(rep_entry.nof_repetitions, 8);
-  // The repetition entry reuses the full-slot common entry with the lowest k2.
+  // The repetition entry reuses the full-slot common entry whose k2 the common list offers in the most PDCCH slots. In
+  // this cell, it is the first entry.
   ASSERT_EQ(rep_entry.k2, common_list[0].k2);
   ASSERT_EQ(rep_entry.map_type, common_list[0].map_type);
   ASSERT_EQ(rep_entry.symbols, common_list[0].symbols);

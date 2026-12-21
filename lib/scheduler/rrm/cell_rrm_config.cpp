@@ -6,6 +6,7 @@
 #include "ocudu/scheduler/rrm/cell_rrm_config.h"
 #include "ocudu/scheduler/config/csi_helper.h"
 #include "ocudu/scheduler/config/pucch_resource_generator.h"
+#include "ocudu/scheduler/config/pusch_td_resource_indices.h"
 #include "ocudu/scheduler/config/ran_cell_config.h"
 #include "ocudu/scheduler/config/ran_cell_config_helper.h"
 #include "ocudu/scheduler/config/time_domain_resource_helper.h"
@@ -29,33 +30,20 @@ static cell_pucch_rrm_config make_cell_pucch_rrm_config(const ran_cell_config& c
   return pucch;
 }
 
-/// \brief Makes the time domain allocation list of the UEs with repetitions.
+/// Makes the time domain allocation list of the UEs with repetitions: the common list, plus a copy of \c rep_alloc as
+/// the repetition entry.
 ///
-/// The list is the common list, plus one entry for the repetitions. That entry is the shortest common entry that ends
-/// at the last symbol of the slot, so it is for full DL or full UL slots only.
-///
-/// \return The list, or an empty list if there is no room for the entry or no common entry qualifies.
+/// \return The list, or an empty list if there is no room for the repetition entry.
 template <typename TdAlloc>
 static std::vector<TdAlloc>
-make_rep_td_alloc_list(span<const TdAlloc> common_list, unsigned symbols_per_slot, unsigned max_nof_allocs)
+make_rep_td_alloc_list(span<const TdAlloc> common_list, const TdAlloc& rep_alloc, unsigned max_nof_allocs)
 {
   if (common_list.size() >= max_nof_allocs) {
     return {};
   }
 
-  std::optional<TdAlloc> base_alloc;
-  for (const auto& alloc : common_list) {
-    if (alloc.symbols.stop() == symbols_per_slot and
-        (not base_alloc.has_value() or alloc.symbols.length() < base_alloc->symbols.length())) {
-      base_alloc = alloc;
-    }
-  }
-  if (not base_alloc.has_value()) {
-    return {};
-  }
-
   std::vector<TdAlloc> list(common_list.begin(), common_list.end());
-  list.push_back(*base_alloc);
+  list.push_back(rep_alloc);
   return list;
 }
 
@@ -66,12 +54,26 @@ std::vector<pdsch_time_domain_resource_allocation> ocudu::make_pdsch_rep_td_allo
     return {};
   }
 
+  span<const pdsch_time_domain_resource_allocation> common_list =
+      cell_cfg.dl_cfg_common.init_dl_bwp.pdsch_common.pdsch_td_alloc_list;
+  const unsigned symbols_per_slot = get_nsymb_per_slot(cell_cfg.dl_cfg_common.init_dl_bwp.generic_params.cp);
+
+  // The repetition entry is a copy of the shortest common entry that ends at the last symbol of the slot, so it is for
+  // full DL slots only.
+  const pdsch_time_domain_resource_allocation* rep_alloc = nullptr;
+  for (const auto& alloc : common_list) {
+    if (alloc.symbols.stop() == symbols_per_slot and
+        (rep_alloc == nullptr or alloc.symbols.length() < rep_alloc->symbols.length())) {
+      rep_alloc = &alloc;
+    }
+  }
+  if (rep_alloc == nullptr) {
+    return {};
+  }
+
   // See TS 38.331, \c maxNrofDL-Allocations.
   static constexpr unsigned max_nof_dl_allocs = 16;
-  return make_rep_td_alloc_list<pdsch_time_domain_resource_allocation>(
-      cell_cfg.dl_cfg_common.init_dl_bwp.pdsch_common.pdsch_td_alloc_list,
-      get_nsymb_per_slot(cell_cfg.dl_cfg_common.init_dl_bwp.generic_params.cp),
-      max_nof_dl_allocs);
+  return make_rep_td_alloc_list(common_list, *rep_alloc, max_nof_dl_allocs);
 }
 
 /// Makes the dedicated time domain allocation list of a UE from the list of the cell. See \ref
@@ -160,14 +162,45 @@ static cell_pusch_rrm_config make_cell_pusch_rrm_config(const ran_cell_config& c
   pusch.dmrs_add_pos     = params.additional_positions;
   pusch.uci_beta_offsets = params.uci_beta_offsets.value_or(config_helpers::make_default_uci_on_pusch_beta_offsets());
 
-  // The cell has no repetitions when the app does not enable them.
-  if (params.max_nof_repetitions > 1 and cell_cfg.ul_cfg_common.init_ul_bwp.pusch_cfg_common.has_value()) {
-    // See TS 38.331, \c maxNrofUL-Allocations-r16.
-    static constexpr unsigned max_nof_ul_allocs = 64;
-    pusch.rep_td_alloc_list                     = make_rep_td_alloc_list<pusch_time_domain_resource_allocation>(
-        cell_cfg.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list,
-        get_nsymb_per_slot(cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.cp),
-        max_nof_ul_allocs);
+  // The cell has no repetitions when the app does not enable them, or when there is no common list to base them on.
+  const auto& pusch_common = cell_cfg.ul_cfg_common.init_ul_bwp.pusch_cfg_common;
+  if (params.max_nof_repetitions > 1 and pusch_common.has_value() and not pusch_common->pusch_td_alloc_list.empty()) {
+    span<const pusch_time_domain_resource_allocation> common_list = pusch_common->pusch_td_alloc_list;
+    const unsigned symbols_per_slot = get_nsymb_per_slot(cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.cp);
+    const auto     common_indices_per_slot =
+        get_pusch_td_resource_indices_per_slot(cell_cfg.ul_cfg_common.init_ul_bwp.generic_params.scs,
+                                               cell_cfg.tdd_cfg,
+                                               common_list,
+                                               cell_cfg.init_bwp.pucch.min_k1);
+
+    // The repetition entry is a copy of a common entry that ends at the last symbol of the slot, so it is for full UL
+    // slots only. A UE is scheduled only in the PDCCH and PUSCH slot pairs of the common list, and with the repetition
+    // entry only in the pairs with its k2. Thus, the copied entry is the one whose k2 the most PDCCH slots offer, then
+    // the shortest one.
+    const pusch_time_domain_resource_allocation* rep_alloc             = nullptr;
+    unsigned                                     rep_alloc_pdcch_slots = 0;
+    for (const auto& alloc : common_list) {
+      if (alloc.symbols.stop() != symbols_per_slot) {
+        continue;
+      }
+      const auto nof_pdcch_slots = static_cast<unsigned>(
+          std::count_if(common_indices_per_slot.begin(), common_indices_per_slot.end(), [&](const auto& slot_indices) {
+            return std::any_of(
+                slot_indices.begin(), slot_indices.end(), [&](uint8_t idx) { return common_list[idx].k2 == alloc.k2; });
+          }));
+      if (nof_pdcch_slots > rep_alloc_pdcch_slots or
+          (nof_pdcch_slots == rep_alloc_pdcch_slots and rep_alloc != nullptr and
+           alloc.symbols.length() < rep_alloc->symbols.length())) {
+        rep_alloc             = &alloc;
+        rep_alloc_pdcch_slots = nof_pdcch_slots;
+      }
+    }
+
+    if (rep_alloc != nullptr) {
+      // See TS 38.331, \c maxNrofUL-Allocations-r16.
+      static constexpr unsigned max_nof_ul_allocs = 64;
+      pusch.rep_td_alloc_list                     = make_rep_td_alloc_list(common_list, *rep_alloc, max_nof_ul_allocs);
+    }
   }
   return pusch;
 }
