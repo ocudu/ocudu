@@ -197,7 +197,7 @@ static void configure_cli11_cell_affinity_args(CLI::App& app, ru_sdr_unit_cpu_af
       app,
       "--ru_cpus",
       [&config](const std::string& value) { parse_affinity_mask(config.ru_cpu_cfg.mask, value, "ru_cpus"); },
-      "Number of CPUs used for the Radio Unit tasks");
+      "CPU cores used for the Radio Unit tasks, as comma-separated CPU IDs or ranges (e.g. 0-3,5)");
 
   add_option_function<std::string>(
       app,

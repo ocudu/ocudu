@@ -47,7 +47,7 @@ static void configure_cli11_fapi_dummy_args(CLI::App& app, fapi_dummy_unit_confi
       app,
       "--clock_cpus",
       [&config](const std::string& value) { parse_affinity_mask(config.clock_cpu_cfg.mask, value, "clock_cpus"); },
-      "CPUs used for the slot clock thread");
+      "CPUs used for the slot clock thread, as comma-separated CPU IDs or ranges (e.g. 0-3,5)");
   add_option_function<std::string>(
       app,
       "--clock_pinning",
@@ -79,7 +79,7 @@ static void configure_cli11_cell_affinity_args(CLI::App& app, ru_dummy_cpu_affin
       app,
       "--ru_cpus",
       [&config](const std::string& value) { parse_affinity_mask(config.ru_cpu_cfg.mask, value, "ru_cpus"); },
-      "Number of CPUs used for the Radio Unit tasks");
+      "CPU cores used for the Radio Unit tasks, as comma-separated CPU IDs or ranges (e.g. 0-3,5)");
 
   add_option_function<std::string>(
       app,

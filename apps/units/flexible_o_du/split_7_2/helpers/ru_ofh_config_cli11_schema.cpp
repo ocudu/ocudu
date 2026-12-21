@@ -467,7 +467,7 @@ static void configure_cli11_cell_affinity_args(CLI::App& app, ru_ofh_unit_cpu_af
       app,
       "--ru_cpus",
       [&config](const std::string& value) { parse_affinity_mask(config.ru_cpu_cfg.mask, value, "ru_cpus"); },
-      "Number of CPUs used for the Radio Unit tasks");
+      "CPU cores used for the Radio Unit tasks, as comma-separated CPU IDs or ranges (e.g. 0-3,5)");
 
   add_option_function<std::string>(
       app,
@@ -491,7 +491,7 @@ static void configure_cli11_expert_execution_args(CLI::App& app, ru_ofh_unit_exp
       *ofh_subcmd,
       "--timing_cpu",
       [&config](const std::string& value) { parse_affinity_mask(config.ru_timing_cpu, value, "timing_cpu"); },
-      "CPU used for timing in the Radio Unit");
+      "CPU used for timing in the Radio Unit, as comma-separated CPU IDs or ranges (e.g. 0-3,5)");
 
   // RU txrx affinity section. A list of CPU-mask strings (one per tx-rx thread), each custom-parsed; recorded in
   // the schema as a string array.
@@ -505,9 +505,8 @@ static void configure_cli11_expert_execution_args(CLI::App& app, ru_ofh_unit_exp
           parse_affinity_mask(config.txrx_affinities[i], values[i], "txrx_cpus");
         }
       },
-      "Sets the CPU affinities configuration for RU cells tx-rx threads. Number of entries specified defines the "
-      "number of tx-rx threads created. By default if no entries is specifies, the number of tx-rx threads equals the "
-      "number of RU cells");
+      "CPU affinities of the RU cells tx-rx threads, one entry per thread, each as comma-separated CPU IDs or "
+      "ranges (e.g. 0-3,5). If empty, one tx-rx thread is created per RU cell");
 
   // Cell affinity section.
   add_option_object_list<ru_ofh_unit_cpu_affinities_cell_config>(

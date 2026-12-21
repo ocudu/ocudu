@@ -34,13 +34,13 @@ static void configure_cli11_cpu_affinities_args(CLI::App& app, cpu_affinities_ap
       [&config](const std::string& value) {
         parse_affinity_mask(config.main_pool_cpu_cfg.mask, value, "main_pool_cpus");
       },
-      "CPU cores assigned to main thread pool");
+      "CPU cores assigned to the main thread pool, as comma-separated CPU IDs or ranges (e.g. 0-3,5)");
 
   add_option_function<std::string>(
       app,
       "--io_broker_cpus",
       [&config](const std::string& value) { parse_affinity_mask(config.io_broker_cpus, value, "io_broker_cpus"); },
-      "CPU cores assigned to the IO broker thread");
+      "CPU cores assigned to the IO broker thread, as comma-separated CPU IDs or ranges (e.g. 0-3,5)");
 
   add_option_function<std::string>(
       app,
