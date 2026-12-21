@@ -26,7 +26,11 @@ static void configure_cli11_log_args(CLI::App& app, logger_appconfig& log_params
 
   app_helpers::add_log_option(
       app, log_params.all_level, "--all_level", "Default log level for PHY, MAC, RLC, PDCP, RRC, SDAP, NGAP and GTPU");
-  app_helpers::add_log_option(app, log_params.lib_level, "--lib_level", "Generic log level");
+  app_helpers::add_log_option(
+      app,
+      log_params.lib_level,
+      "--lib_level",
+      "Log level for components outside the protocol layers: SCTP/UDP gateways, IO broker, PCAP and ASN.1");
   app_helpers::add_log_option(app, log_params.e2ap_level, " --e2ap_level", "E2AP log level");
 
   add_option_function<std::string>(

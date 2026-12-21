@@ -32,9 +32,12 @@ static void configure_cli11_e2_args(CLI::App&          app,
       "should not be used.")
       ->capture_default_str();
   configure_cli11_sctp_socket_args(app, e2_params.sctp);
-  add_option(app, "--e2sm_kpm_enabled", e2_params.e2sm_kpm_enabled, "Enable KPM service module")->capture_default_str();
-  add_option(app, "--e2sm_rc_enabled", e2_params.e2sm_rc_enabled, "Enable RC service module")->capture_default_str();
-  add_option(app, "--e2sm_ccc_enabled", e2_params.e2sm_ccc_enabled, "Enable CCC service module")->capture_default_str();
+  add_option(app, "--e2sm_kpm_enabled", e2_params.e2sm_kpm_enabled, "Enable E2SM-KPM service module")
+      ->capture_default_str();
+  add_option(app, "--e2sm_rc_enabled", e2_params.e2sm_rc_enabled, "Enable E2SM-RC service module")
+      ->capture_default_str();
+  add_option(app, "--e2sm_ccc_enabled", e2_params.e2sm_ccc_enabled, "Enable E2SM-CCC service module")
+      ->capture_default_str();
 }
 
 void ocudu::configure_cli11_with_e2_config_schema(CLI::App&          app,

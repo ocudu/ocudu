@@ -12,8 +12,13 @@ using namespace ocudu;
 
 static void configure_cli11_pcap_args(CLI::App& app, o_cu_cp_e2_pcap_config& pcap_params)
 {
-  add_option(app, "--e2ap_cu_cp_filename", pcap_params.filename, "E2AP PCAP file output path")->capture_default_str();
-  add_option(app, "--e2ap_enable", pcap_params.enabled, "Enable E2AP packet capture")->always_capture_default();
+  add_option(app, "--e2ap_cu_cp_filename", pcap_params.filename, "E2AP CU-CP PCAP file output path")
+      ->capture_default_str();
+  add_option(app,
+             "--e2ap_enable",
+             pcap_params.enabled,
+             "Enable E2AP packet capture. Only applies when the CU-CP E2 agent is enabled")
+      ->always_capture_default();
 }
 
 void ocudu::configure_cli11_with_o_cu_cp_e2_config_schema(CLI::App& app, o_cu_cp_e2_config& unit_cfg)
@@ -23,7 +28,7 @@ void ocudu::configure_cli11_with_o_cu_cp_e2_config_schema(CLI::App& app, o_cu_cp
   configure_cli11_pcap_args(*pcap_subcmd, unit_cfg.pcaps);
 
   // E2 section.
-  configure_cli11_with_e2_config_schema(app, unit_cfg.base_config, "--enable_cu_cp_e2", "Enable CU E2 agent");
+  configure_cli11_with_e2_config_schema(app, unit_cfg.base_config, "--enable_cu_cp_e2", "Enable CU-CP E2 agent");
 }
 
 void ocudu::autoderive_o_cu_cp_e2_parameters_after_parsing(o_cu_cp_e2_config& unit_cfg)
