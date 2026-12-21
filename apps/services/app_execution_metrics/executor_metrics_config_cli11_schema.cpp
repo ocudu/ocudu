@@ -19,7 +19,7 @@ static void configure_cli11_metrics_args(CLI::App& app, executor_metrics_config&
   add_option(*layers_subcmd,
              "--enable_executor",
              config.enable_executor_metrics,
-             "Whether to log application executors metrics")
+             "Enable logging of application executor metrics")
       ->capture_default_str();
 
   auto* periodicity_subcmd = add_subcommand(app, "periodicity", "Metrics periodicity configuration")->configurable();

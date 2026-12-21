@@ -155,7 +155,7 @@ static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_bas
                  "minimum value for User-Plane.\n");
   }
 
-  add_option(app, "--is_prach_cp_enabled", config.is_prach_control_plane_enabled, "PRACH Control-Plane enabled flag")
+  add_option(app, "--is_prach_cp_enabled", config.is_prach_control_plane_enabled, "Enable PRACH Control-Plane messages")
       ->capture_default_str();
   add_option(app,
              "--prach_multiple_td_occasions",
@@ -228,12 +228,12 @@ static void configure_cli11_ru_ofh_base_cell_args(CLI::App& app, ru_ofh_unit_bas
   add_option(app,
              "--enable_ul_static_compr_hdr",
              config.is_uplink_static_comp_hdr_enabled,
-             "Uplink static compression header enabled flag")
+             "Enable the uplink static compression header")
       ->capture_default_str();
   add_option(app,
              "--enable_dl_static_compr_hdr",
              config.is_downlink_static_comp_hdr_enabled,
-             "Downlink static compression header enabled flag")
+             "Enable the downlink static compression header")
       ->capture_default_str();
   add_option(app,
              "--fs_offset_dl",

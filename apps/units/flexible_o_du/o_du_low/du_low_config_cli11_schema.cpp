@@ -249,12 +249,12 @@ static void configure_cli11_expert_phy_args(CLI::App& app, du_low_unit_expert_up
   add_option(app,
              "--pusch_dec_enable_early_stop",
              expert_phy_params.pusch_decoder_early_stop,
-             "Enables PUSCH LDPC decoder early stop")
+             "Enable PUSCH LDPC decoder early stop")
       ->capture_default_str();
   add_option(app,
              "--pusch_decoder_force_decoding",
              expert_phy_params.pusch_decoder_force_decoding,
-             "Forces PUSCH LDPC decoder to decode always")
+             "Force the PUSCH LDPC decoder to always decode")
       ->capture_default_str();
   add_option(app,
              "--pusch_sinr_calc_method",
@@ -285,8 +285,7 @@ static void configure_cli11_expert_phy_args(CLI::App& app, du_low_unit_expert_up
              "PUSCH channel equalizer algorithm: zf and mmse.")
       ->capture_default_str()
       ->check(pusch_channel_equalizer_algorithm_method_check);
-  add_option(app, "--doa_enabled", expert_phy_params.doa_enabled, "Set to true to enable DOA features.")
-      ->capture_default_str();
+  add_option(app, "--doa_enabled", expert_phy_params.doa_enabled, "Enable DOA features.")->capture_default_str();
   add_option(app,
              "--doa_antenna_distance_over_wavelength",
              expert_phy_params.doa_antenna_distance_over_wavelength,
@@ -297,8 +296,8 @@ static void configure_cli11_expert_phy_args(CLI::App& app, du_low_unit_expert_up
   add_option(app,
              "--doa_cross_polarized",
              expert_phy_params.doa_cross_polarized,
-             "Cross-polarization flag: set to true if the array elements consist of two collocated antennas with "
-             "orthogonal polarizations. Only meaningful if doa_enabled is set to true.")
+             "Set to true if the array elements consist of two collocated antennas with orthogonal polarizations. Only "
+             "meaningful if doa_enabled is set to true.")
       ->capture_default_str();
   add_option(app,
              "--max_request_headroom_slots",
@@ -314,7 +313,7 @@ static void configure_cli11_expert_phy_args(CLI::App& app, du_low_unit_expert_up
   add_option(app,
              "--enable_phy_tap",
              expert_phy_params.enable_phy_tap,
-             "Enables or disables the PHY tap plugin if it is present while building the application.")
+             "Enable the PHY tap plugin, if the application was built with it.")
       ->capture_default_str();
   add_option(app,
              "--phy_tap_arguments",

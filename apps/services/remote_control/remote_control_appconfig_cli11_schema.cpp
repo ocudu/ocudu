@@ -11,7 +11,7 @@ using namespace ocudu;
 
 static void configure_cli11_remote_control_args(CLI::App& app, remote_control_appconfig& config)
 {
-  add_option(app, "--enabled", config.enabled, "Enables the Remote Control Server")->always_capture_default();
+  add_option(app, "--enabled", config.enabled, "Enable the Remote Control Server")->always_capture_default();
   add_option(app, "--bind_addr", config.bind_addr, "Remote Control Server bind address")->capture_default_str();
   add_option(app, "--port", config.port, "Port where the remote control server listens for incoming connections")
       ->capture_default_str()

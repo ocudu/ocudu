@@ -19,7 +19,7 @@ static void configure_cli11_feeder_link(CLI::App& app, feeder_link_info_t& feede
   add_option(app,
              "--enable_doppler_compensation",
              feeder_link_info.enable_doppler_compensation,
-             "Enable/disable Feeder Link Doppler compensation.")
+             "Enable Feeder Link Doppler compensation")
       ->capture_default_str();
   add_option(app, "--dl_freq", feeder_link_info.dl_freq, "Downlink feeder link carrier frequency (gnb->sat) [Hz]")
       ->capture_default_str()
@@ -78,13 +78,13 @@ static void configure_cli11_ntn_neighbor_cell_args(CLI::App& app, du_high_unit_n
   add_option(app,
              "--has_feeder_link",
              ncell.has_feeder_link,
-             "Whether this neighbour has a feeder link (transparent payload); if so, its ta-Info is broadcast in "
-             "SIB19");
+             "The neighbour has a feeder link (transparent payload). If true, its ta-Info is broadcast in SIB19");
 
   add_option(app,
              "--use_state_vector",
              ncell.use_state_vector,
-             "Whether to broadcast EphemerisInfo as ECEF state vectors (if true) or ECI Orbital parameters (if false)");
+             "Broadcast EphemerisInfo as ECEF state vectors (true) or ECI orbital parameters (false). If not set, "
+             "derived from the configured ephemeris type");
 }
 
 static void configure_cli11_sat_switch_with_resync(CLI::App& app, du_high_unit_sat_switch_config& sat_switch_config)
@@ -144,8 +144,8 @@ static void configure_cli11_sat_switch_with_resync(CLI::App& app, du_high_unit_s
   add_option(app,
              "--use_state_vector",
              sat_switch_config.use_state_vector,
-             "Whether to broadcast EphemerisInfo as ECEF state vectors (if true) or ECI Orbital parameters (if "
-             "false) after switch");
+             "Broadcast EphemerisInfo as ECEF state vectors (true) or ECI orbital parameters (false) after switch. If "
+             "not set, derived from the configured ephemeris type");
 
   add_option(app,
              "--promote_to_serving",
@@ -218,15 +218,15 @@ static void configure_cli11_ntn_args(CLI::App&                             app,
   add_option(app,
              "--ta_report_sr_enabled",
              serv_cell_ntn_config.ta_report_sr_enabled,
-             "Whether a triggered Timing Advance Report may issue a Scheduling Request")
+             "Allow a triggered Timing Advance Report to issue a Scheduling Request")
       ->capture_default_str();
 
   // UE-specific Koffset derived from the reported timing advance.
-  add_option(app,
-             "--ue_specific_koffset_enabled",
-             serv_cell_ntn_config.ue_specific_koffset_enabled,
-             "Whether each UE gets a Koffset derived from the timing advance it reports. Requires "
-             "ta_report_offset_threshold")
+  add_option(
+      app,
+      "--ue_specific_koffset_enabled",
+      serv_cell_ntn_config.ue_specific_koffset_enabled,
+      "Enable a per-UE Koffset derived from the timing advance the UE reports. Requires ta_report_offset_threshold")
       ->capture_default_str();
   add_option_function<unsigned>(
       app,
@@ -243,8 +243,8 @@ static void configure_cli11_ntn_args(CLI::App&                             app,
   add_option(app,
              "--use_state_vector",
              serv_cell_ntn_config.use_state_vector,
-             "Whether to broadcast EphemerisInfo as ECEF state vectors (if true) or ECI Orbital parameters (if false)")
-      ->capture_default_str();
+             "Broadcast EphemerisInfo as ECEF state vectors (true) or ECI orbital parameters (false). If not set, "
+             "derived from the configured ephemeris type");
 
   // Feeder link info.
   static feeder_link_info_t feeder_link_info;

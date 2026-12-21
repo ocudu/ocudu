@@ -232,7 +232,7 @@ static void configure_cli11_xnap_args(CLI::App& app, cu_cp_unit_xnap_config& con
   add_option(app,
              "--no_connection_init",
              config.no_connection_init,
-             "When true, the CU-CP will not initiate XNAP connections, but will only accept inbound ones")
+             "Do not initiate XnAP connections, only accept inbound ones")
       ->capture_default_str()
       ->group(""); // hide this parameter from --help
 
@@ -503,12 +503,12 @@ static void configure_cli11_mobility_args(CLI::App& app, cu_cp_unit_mobility_con
   add_option(app,
              "--trigger_handover_from_measurements",
              config.trigger_handover_from_measurements,
-             "Whether to start HO if neighbor cells become stronger")
+             "Start a handover when a neighbor cell becomes stronger")
       ->capture_default_str();
   add_option(app,
              "--trigger_cho_on_ue_setup",
              config.trigger_cho_on_ue_setup,
-             "Whether to auto-trigger CHO after UE setup when readiness checks pass")
+             "Trigger CHO automatically after UE setup when readiness checks pass")
       ->capture_default_str();
   add_option(app,
              "--cho_timeout_ms",
@@ -549,8 +549,10 @@ static void configure_cli11_mobility_args(CLI::App& app, cu_cp_unit_mobility_con
 /// Configures the CLI11 EPS fallback arguments.
 static void configure_cli11_eps_fallback_args(CLI::App& app, cu_cp_unit_eps_fallback_config& config)
 {
-  add_option(
-      app, "--enabled", config.enabled, "Whether to move a UE to E-UTRA when the AMF requests a QoS flow for IMS voice")
+  add_option(app,
+             "--enabled",
+             config.enabled,
+             "Enable EPS fallback: move a UE to E-UTRA when the AMF requests a QoS flow for IMS voice")
       ->capture_default_str();
 }
 

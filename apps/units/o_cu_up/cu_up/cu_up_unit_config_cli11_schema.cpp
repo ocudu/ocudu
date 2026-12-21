@@ -110,9 +110,9 @@ static void configure_cli11_ngu_args(CLI::App& app, cu_up_unit_ngu_config& ngu_p
 
 static void configure_cli11_test_mode_args(CLI::App& app, cu_up_unit_test_mode_config& test_mode_params)
 {
-  add_option(app, "--enable", test_mode_params.enabled, "Enable or disable CU-UP test mode");
-  add_option(app, "--integrity_enable", test_mode_params.integrity_enabled, "Enable or disable PDCP integrity testing");
-  add_option(app, "--ciphering_enable", test_mode_params.ciphering_enabled, "Enable or disable PDCP ciphering testing");
+  add_option(app, "--enable", test_mode_params.enabled, "Enable CU-UP test mode");
+  add_option(app, "--integrity_enable", test_mode_params.integrity_enabled, "Enable PDCP integrity testing");
+  add_option(app, "--ciphering_enable", test_mode_params.ciphering_enabled, "Enable PDCP ciphering testing");
   add_option(app, "--nea_algo", test_mode_params.nea_algo, "NEA algorithm to use for testing")
       ->capture_default_str()
       ->range(0, 3);
@@ -272,7 +272,7 @@ static void configure_cli11_metrics_layers_args(CLI::App& app, cu_up_unit_metric
   add_option(app,
              "--skip_cu_up_executor",
              metrics_params.skip_cu_up_executor,
-             "Whether to skip logging CU-UP executor metrics when executor logging is enabled application wide")
+             "Skip logging CU-UP executor metrics when executor logging is enabled application-wide")
       ->capture_default_str();
 }
 

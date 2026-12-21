@@ -848,17 +848,17 @@ static void configure_cli11_qos_aware_policy_args(CLI::App& app, time_qos_schedu
   add_option(app,
              "--prio_enabled",
              expert_params.priority_enabled,
-             "Whether to take into account the QoS Flow priority in QoS-aware scheduling")
+             "Take the QoS Flow priority into account in QoS-aware scheduling")
       ->capture_default_str();
   add_option(app,
              "--pdb_enabled",
              expert_params.pdb_enabled,
-             "Whether to take into account the QoS Flow Packet Delay Budget (PDB) in QoS-aware scheduling")
+             "Take the QoS Flow Packet Delay Budget (PDB) into account in QoS-aware scheduling")
       ->capture_default_str();
   add_option(app,
              "--gbr_enabled",
              expert_params.gbr_enabled,
-             "Whether to take into account the QoS Flow Guaranteed Bit Rate (GBR) in QoS-aware scheduling")
+             "Take the QoS Flow Guaranteed Bit Rate (GBR) into account in QoS-aware scheduling")
       ->capture_default_str();
 }
 
@@ -1547,7 +1547,7 @@ static void configure_cli11_pucch_args(CLI::App& app, du_high_unit_pucch_config&
 
 static void configure_cli11_srs_args(CLI::App& app, du_high_unit_srs_config& srs_params)
 {
-  add_option(app, "--type_enabled", srs_params.srs_type_enabled, "Enable/disable SRS and set resource type")
+  add_option(app, "--type_enabled", srs_params.srs_type_enabled, "SRS resource type, or disabled to turn SRS off")
       ->default_str("disabled")
       ->check(CLI::IsMember({"disabled", "periodic", "aperiodic"}, CLI::ignore_case));
   add_option(app,
@@ -1810,17 +1810,17 @@ static void configure_cli11_prach_args(CLI::App& app, du_high_unit_rach_config& 
              "the remaining preambles can be used for contention-free PRACHs")
       ->capture_default_str()
       ->range(1, 64);
-  add_option(app,
-             "--cfra_enabled",
-             prach_params.cfra_enabled,
-             "Whether to enable Contention-free Random Access (CFRA). If enabled, the total_nof_ra_preambles must be "
-             "lower than 64")
+  add_option(
+      app,
+      "--cfra_enabled",
+      prach_params.cfra_enabled,
+      "Enable Contention-free Random Access (CFRA). If enabled, the total_nof_ra_preambles must be lower than 64")
       ->capture_default_str();
   add_option(app,
              "--multiplex_uci_on_cf_rar_ul_grant",
              prach_params.multiplex_uci_on_cf_rar_ul_grant,
-             "Whether to allow multiplexing pending UCI into Contention-free (CF) RAR UL grants, instead of "
-             "restricting the CF RAR UL grants to slots where the UE has no PUCCH.")
+             "Allow multiplexing pending UCI into Contention-free (CF) RAR UL grants, instead of restricting the CF "
+             "RAR UL grants to slots where the UE has no PUCCH.")
       ->capture_default_str();
   add_option(app,
              "--prach_frequency_start",
@@ -2029,8 +2029,7 @@ configure_cli11_carrier_freq_eutra_args(CLI::App&                               
   add_option(app, "--allowed_meas_bandwidth", config.allowed_meas_bandwidth, "Allowed measurement bandwidth")
       ->capture_default_str()
       ->enum_values({6, 15, 25, 50, 75, 100});
-  add_option(
-      app, "--presence_antenna_port1", config.presence_antenna_port1, "Whether all neighbor cells use Antenna Port 1")
+  add_option(app, "--presence_antenna_port1", config.presence_antenna_port1, "All neighbor cells use Antenna Port 1")
       ->capture_default_str();
   add_option(app,
              "--cell_reselection_priority",
@@ -2086,10 +2085,8 @@ static void configure_cli11_sib16_slice_info_args(CLI::App&                     
                                                   du_high_unit_sib_config::sib16_config::slice_info_config& slice)
 {
   add_option(app, "--nsag_id", slice.nsag_id, "NSAG ID")->capture_default_str()->range(0, 255);
-  add_option(app,
-             "--allowed",
-             slice.allowed,
-             "Whether the list of cells in this slice info is allowed (true) or excluded (false)")
+  add_option(
+      app, "--allowed", slice.allowed, "The list of cells in this slice info is allowed (true) or excluded (false)")
       ->capture_default_str();
   add_option(
       app, "--reselection_priority", slice.reselection_priority, "Priority associated with this cell reselection slice")
@@ -2714,7 +2711,7 @@ static void configure_cli11_common_cell_args(CLI::App& app, du_high_unit_base_ce
   add_option(app,
              "--eutra_coexistence",
              cell_params.eutra_coexistence,
-             "EUTRA coexistence: set to true if cell is deployed in conjunction with EUTRA")
+             "Set to true if the cell is deployed in conjunction with E-UTRA")
       ->capture_default_str();
   add_option(app,
              "--intra_freq_reselection",
