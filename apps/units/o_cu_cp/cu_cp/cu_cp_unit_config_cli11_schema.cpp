@@ -460,7 +460,7 @@ static void configure_cli11_cells_args(CLI::App& app, cu_cp_unit_cell_config_ite
 
   // report configuration parameters.
   add_option_object_list<cu_cp_unit_neighbor_cell_config_item>(
-      app, "--ncells", config.ncells, configure_cli11_ncell_args, "Sets the list of neighbor cells known to the CU-CP");
+      app, "--ncells", config.ncells, configure_cli11_ncell_args, "List of neighbor cells of this cell");
   add_option_object_list<cu_cp_unit_eutra_neighbor_cell_config_item>(
       app,
       "--eutra_ncells",

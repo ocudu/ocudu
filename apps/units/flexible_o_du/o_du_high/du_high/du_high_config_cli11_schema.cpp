@@ -1155,8 +1155,8 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
   add_option(app,
              "--msg3_delta_power",
              pusch_params.msg3_delta_power,
-             "Target power level at the network receiver side, in dBm. Valid values must be multiple of 2 and "
-             "within the [-6, 8] interval. Default: 8")
+             "Power level corresponding to the Msg3 TPC command, in dB (TS 38.213, Table 8.2-2). Valid values must "
+             "be multiple of 2 and within the [-6, 8] interval")
       ->capture_default_str()
       ->range(-6, 8)
       ->multiple_of(2);
@@ -1660,7 +1660,7 @@ static void configure_cli11_cg_args(CLI::App& app, du_high_configured_grants& cg
       add_option(app,
                  "--requested_bitrate",
                  cg_params.requested_bitrate,
-                 "CG requested bitrate in KBps. When set, grant_size gets ignored. The periodicity does not change "
+                 "CG requested bitrate in kB/s. When set, grant_size gets ignored. The periodicity does not change "
                  "this bitrate, but it affects the auto-computed grant size per period.")
           ->capture_default_str()
           ->check(CLI::PositiveNumber);
@@ -2850,7 +2850,7 @@ static void configure_cli11_common_cell_args(CLI::App& app, du_high_unit_base_ce
   configure_cli11_scheduler_args(*sched_cfg_subcmd, cell_params.scheduler_cfg);
 
   // Scheduler TA configuration.
-  CLI::App* ta_sched_cfg_subcmd = add_subcommand(app, "ta", "Time Advance (TA) parameters")->configurable();
+  CLI::App* ta_sched_cfg_subcmd = add_subcommand(app, "ta", "Timing Advance (TA) parameters")->configurable();
   configure_cli11_ta_control_args(*ta_sched_cfg_subcmd, cell_params.ta_cfg);
 
   CLI::App* drx_subcmd = add_subcommand(app, "drx", "DRX parameters");

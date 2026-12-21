@@ -452,7 +452,7 @@ static void configure_cli11_ru_ofh_args(CLI::App& app, ru_ofh_unit_parsed_config
       "--cells",
       ofh_cfg.cells,
       configure_cli11_ru_ofh_cells_args,
-      "Sets the cell configuration on a per cell basis, overwriting the default configuration defined by cell_cfg",
+      "Per-cell Open Fronthaul configuration. Each cell starts from the parameters set directly under ru_ofh",
       [&config](ru_ofh_unit_cell_config& cell) { cell.cell = config.base_cell_cfg; });
 }
 

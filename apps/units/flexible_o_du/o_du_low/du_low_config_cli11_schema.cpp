@@ -298,7 +298,7 @@ static void configure_cli11_expert_phy_args(CLI::App& app, du_low_unit_expert_up
              "--doa_cross_polarized",
              expert_phy_params.doa_cross_polarized,
              "Cross-polarization flag: set to true if the array elements consist of two collocated antennas with "
-             "orthogonal polarizations. Only meaningful if doa_enable is set to true.")
+             "orthogonal polarizations. Only meaningful if doa_enabled is set to true.")
       ->capture_default_str();
   add_option(app,
              "--max_request_headroom_slots",

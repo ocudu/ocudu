@@ -291,23 +291,27 @@ static void configure_cli11_metrics_args(CLI::App& app, cu_up_unit_metrics_confi
 
 static void configure_cli11_trace(CLI::App& app, cu_up_unit_trace_config& trace_params)
 {
-  CLI::App* layers_subcmd = add_subcommand(app, "layers", "Metrics configuration")->configurable();
+  CLI::App* layers_subcmd = add_subcommand(app, "layers", "Layer basis tracing configuration")->configurable();
   add_option(*layers_subcmd, "--cu_up_enable", trace_params.cu_up_enable, "Enable tracing for CU-UP executors")
       ->capture_default_str();
 }
 
 static void configure_cli11_f1u_cu_up_args(CLI::App& app, cu_cp_unit_f1u_config& f1u_cu_up_params)
 {
-  add_option(app, "--backoff_timer", f1u_cu_up_params.t_notify, "F1-U backoff timer (ms)")->capture_default_str();
-  add_option(app, "--queue_size", f1u_cu_up_params.queue_size, "F1-U backoff timer (ms)")->capture_default_str();
-  add_option(app, "--batch_size", f1u_cu_up_params.batch_size, "F1-U backoff timer (ms)")->capture_default_str();
+  add_option(app,
+             "--backoff_timer",
+             f1u_cu_up_params.t_notify,
+             "Maximum backoff time for discard notifications to the DU, in ms")
+      ->capture_default_str();
+  add_option(app, "--queue_size", f1u_cu_up_params.queue_size, "F1-U PDU queue size")->capture_default_str();
+  add_option(app, "--batch_size", f1u_cu_up_params.batch_size, "F1-U PDU batch size")->capture_default_str();
 }
 
 static void configure_cli11_qos_args(CLI::App& app, cu_up_unit_qos_config& qos_params)
 {
   add_option(app, "--five_qi", qos_params.five_qi, "5QI")->capture_default_str()->range(0, 255);
 
-  CLI::App* f1u_cu_up_subcmd = add_subcommand(app, "f1u_cu_up", "F1-U parameters at CU_UP side");
+  CLI::App* f1u_cu_up_subcmd = add_subcommand(app, "f1u_cu_up", "F1-U parameters at CU-UP side");
   configure_cli11_f1u_cu_up_args(*f1u_cu_up_subcmd, qos_params.f1u_cu_up);
 }
 
