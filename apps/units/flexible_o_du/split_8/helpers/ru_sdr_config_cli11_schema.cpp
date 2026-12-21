@@ -265,12 +265,11 @@ static void configure_cli11_expert_execution_args(CLI::App& app, ru_sdr_unit_exp
   configure_cli11_lower_phy_threads_args(*lower_phy_threads_subcmd, config.threads.execution_profile);
 
   // Cell affinity section.
-  add_option_object_list<ru_sdr_unit_cpu_affinities_cell_config>(
-      app,
-      "--cell_affinities",
-      config.cell_affinities,
-      configure_cli11_cell_affinity_args,
-      "Sets the cell CPU affinities configuration on a per cell basis");
+  add_option_object_list<ru_sdr_unit_cpu_affinities_cell_config>(app,
+                                                                 "--cell_affinities",
+                                                                 config.cell_affinities,
+                                                                 configure_cli11_cell_affinity_args,
+                                                                 "Per-cell CPU affinities configuration");
 }
 
 static void configure_cli11_metrics_args(CLI::App& app, ru_sdr_unit_metrics_config& config)

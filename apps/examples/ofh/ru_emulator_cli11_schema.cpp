@@ -179,7 +179,7 @@ void ocudu::configure_cli11_with_ru_emulator_appconfig_schema(CLI::App& app, ru_
           subapp.parse_from_stream(ss);
         }
       },
-      "Sets the RU emulator configuration");
+      "RU emulator configuration");
 
   CLI::App* dpdk_subcmd = add_subcommand(app, "dpdk", "DPDK configuration");
   configure_cli11_ru_emu_dpdk_args(*dpdk_subcmd, ru_emu_parsed_cfg.dpdk_config);

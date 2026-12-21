@@ -96,12 +96,11 @@ static void configure_cli11_cell_affinity_args(CLI::App& app, ru_dummy_cpu_affin
 static void configure_cli11_expert_execution_args(CLI::App& app, ru_dummy_unit_config& config)
 {
   // Cell affinity section.
-  add_option_object_list<ru_dummy_cpu_affinities_cell_unit_config>(
-      app,
-      "--cell_affinities",
-      config.cell_affinities,
-      configure_cli11_cell_affinity_args,
-      "Sets the cell CPU affinities configuration on a per cell basis");
+  add_option_object_list<ru_dummy_cpu_affinities_cell_unit_config>(app,
+                                                                   "--cell_affinities",
+                                                                   config.cell_affinities,
+                                                                   configure_cli11_cell_affinity_args,
+                                                                   "Per-cell CPU affinities configuration");
 }
 
 static void configure_cli11_metrics_args(CLI::App& app, ru_dummy_unit_metrics_config& config)

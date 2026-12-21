@@ -50,7 +50,7 @@ static void configure_cli11_e1ap_list_args(CLI::App& app, ocuup::e1ap_list_appco
                                                 "gateways",
                                                 e1ap_params.e1ap_cfgs,
                                                 configure_cli11_e1ap_args,
-                                                "Configures UDP/IP socket parameters of the F1-U interface");
+                                                "UDP/IP socket parameters of the F1-U interface");
 }
 
 void ocudu::configure_cli11_with_cu_appconfig_schema(CLI::App& app, cu_up_appconfig& cu_up_cfg)

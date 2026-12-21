@@ -509,12 +509,11 @@ static void configure_cli11_expert_execution_args(CLI::App& app, ru_ofh_unit_exp
       "ranges (e.g. 0-3,5). If empty, one tx-rx thread is created per RU cell");
 
   // Cell affinity section.
-  add_option_object_list<ru_ofh_unit_cpu_affinities_cell_config>(
-      app,
-      "--cell_affinities",
-      config.cell_affinities,
-      configure_cli11_cell_affinity_args,
-      "Sets the cell CPU affinities configuration on a per cell basis");
+  add_option_object_list<ru_ofh_unit_cpu_affinities_cell_config>(app,
+                                                                 "--cell_affinities",
+                                                                 config.cell_affinities,
+                                                                 configure_cli11_cell_affinity_args,
+                                                                 "Per-cell CPU affinities configuration");
 
   // Threads section.
   CLI::App* threads_subcmd = add_subcommand(app, "threads", "Threads configuration")->configurable();

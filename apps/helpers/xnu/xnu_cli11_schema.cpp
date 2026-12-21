@@ -38,5 +38,5 @@ void ocudu::configure_cli11_xnu_sockets_args(CLI::App& app, xnu_sockets_appconfi
                                                "--socket",
                                                xnu_params.xnu_socket_cfg,
                                                configure_cli11_xnu_socket_args,
-                                               "Configures UDP/IP socket parameters of the Xn-U interface");
+                                               "UDP/IP socket parameters of the Xn-U interface");
 }

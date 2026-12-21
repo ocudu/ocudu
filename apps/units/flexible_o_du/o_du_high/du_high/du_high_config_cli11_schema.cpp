@@ -1046,7 +1046,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
           pusch_params.harq_mode_b.set(i, (harq_mode_b >> (31 - i)) & 1);
         }
       },
-      "Set HARQ Mode B (only for NTN cells).\n"
+      "Enable HARQ Mode B (only for NTN cells).\n"
       "If set to true, applies the mask 0x0fffffff to set HARQ Mode B for all except the first four HARQ processes.\n"
       "If set to a string, it must be a 32-bit bitmap (0x… or 0b…) indicating which HARQ processes use Mode B.\n"
       "A bit set to 1 indicates HARQ Mode B; a bit set to 0 indicates HARQ Mode A.\n"
@@ -1634,7 +1634,7 @@ static void configure_cli11_cg_args(CLI::App& app, du_high_configured_grants& cg
       ->capture_default_str()
       ->enum_values({1U,  2U,   4U,   5U,   8U,   10U,  16U,  20U,   32U,   40U,   64U,
                      80U, 128U, 160U, 256U, 320U, 512U, 640U, 1024U, 1280U, 2560U, 5120U});
-  add_option(app, "--type2", cg_params.type2, "Set the Configured Grant as type 2. When false, type 1 is used.")
+  add_option(app, "--type2", cg_params.type2, "Use Configured Grant type 2. When false, type 1 is used")
       ->capture_default_str();
   add_option(app, "--mcs", cg_params.mcs, "MCS index for the CG PUSCH. Values: {0,...,27}")
       ->capture_default_str()
@@ -2260,7 +2260,7 @@ static void configure_cli11_sib_args(CLI::App& app, du_high_unit_sib_config& sib
       "--si_sched_info",
       sib_params.si_sched_info,
       configure_cli11_si_sched_info,
-      "Configures the scheduling for each of the SI-messages broadcast by the gNB");
+      "Scheduling of each SI message broadcast by the gNB");
 
   CLI::App* sib2_subcmd = add_subcommand(app, "sib2", "SIB2 parameters");
   auto      sib2_cfg    = std::make_shared<du_high_unit_sib_config::sib2_config>();
@@ -3220,7 +3220,7 @@ void ocudu::configure_cli11_with_du_high_config_schema(CLI::App& app, du_high_pa
       "--cells",
       parsed_cfg.config.cells_cfg,
       configure_cli11_cells_args,
-      "Sets the cell configuration on a per cell basis, overwriting the default configuration defined by cell_cfg",
+      "Per-cell configuration, overriding the default configuration defined by cell_cfg",
       [&parsed_cfg](du_high_unit_cell_config& cell) { cell.cell = parsed_cfg.common_cell_cfg; });
 
   // QoS section.
@@ -3229,7 +3229,7 @@ void ocudu::configure_cli11_with_du_high_config_schema(CLI::App& app, du_high_pa
       "--qos",
       parsed_cfg.config.qos_cfg,
       configure_cli11_qos_args,
-      "Configures RLC and PDCP radio bearers on a per 5QI basis.",
+      "Per-5QI RLC and PDCP radio bearer configuration",
       // The gNB declares --qos in the DU, CU-CP and CU-UP alike, so every unit parses each element and must
       // tolerate the keys owned by the sibling units.
       nullptr,
@@ -3237,7 +3237,7 @@ void ocudu::configure_cli11_with_du_high_config_schema(CLI::App& app, du_high_pa
 
   // SRB section. Parsed as a plain list; the srb_id-keyed map is built during translation.
   add_option_object_list<du_high_unit_srb_config>(
-      app, "--srbs", parsed_cfg.config.srb_cfg, configure_cli11_srb_args, "Configures signaling radio bearers.");
+      app, "--srbs", parsed_cfg.config.srb_cfg, configure_cli11_srb_args, "Signaling radio bearer configuration");
 
   // Custom frequency bands section.
   add_option_object_list<du_high_unit_custom_band_config>(app,
