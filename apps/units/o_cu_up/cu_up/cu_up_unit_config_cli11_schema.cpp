@@ -26,7 +26,8 @@ static void configure_cli11_ngu_socket_args(CLI::App& app, cu_up_unit_ngu_socket
   add_option(app,
              "--ext_addr",
              ngu_sock_params.ext_addr,
-             "External IP address that is advertised to receive GTP-U packets from UPF via NG-U interface")
+             "External IP address that is advertised to receive GTP-U packets from UPF via NG-U interface. "
+             "'auto' advertises the address the socket is bound to")
       ->check(CLI::ValidIPV4 | CLI::IsMember({"auto"}));
   add_option(
       app,
@@ -52,8 +53,10 @@ static void configure_cli11_ngu_gtpu_args(CLI::App& app, cu_up_unit_ngu_gtpu_con
       ->capture_default_str();
   add_option(app, "--global_rate_limiter", gtpu_cfg.global_rate_limiter_bps, "NG-U global rate limiter in bps")
       ->capture_default_str();
-  add_option(
-      app, "--reordering_timer", gtpu_cfg.gtpu_reordering_timer_ms, "GTP-U RX reordering timer (in milliseconds)")
+  add_option(app,
+             "--reordering_timer",
+             gtpu_cfg.gtpu_reordering_timer_ms,
+             "GTP-U RX reordering timer in milliseconds. 0 disables reordering")
       ->capture_default_str();
   add_option(
       app, "--rate_limiter_period", gtpu_cfg.rate_limiter_period, "GTP-U RX rate limiter period (in milliseconds)")
@@ -120,12 +123,12 @@ static void configure_cli11_test_mode_args(CLI::App& app, cu_up_unit_test_mode_c
   add_option(app,
              "--attach_detach_period",
              test_mode_params.attach_detach_period,
-             "Attach/detach period for test mode. 0 means always attached")
+             "Attach/detach period for test mode in milliseconds. 0 means always attached")
       ->capture_default_str();
   add_option(app,
              "--reestablish_period",
              test_mode_params.reestablish_period,
-             "Reestablish period for test mode. 0 means always attached")
+             "Reestablish period for test mode in milliseconds. 0 means no re-establishment")
       ->capture_default_str();
   add_option(app, "--f1u_peer_address", test_mode_params.f1u_peer_address, "Address for DL F1-U packets for test mode")
       ->capture_default_str();
@@ -137,8 +140,10 @@ static void configure_cli11_xnu_gtpu_args(CLI::App& app, cu_up_unit_xnu_gtpu_con
   add_option(app, "--queue_size", gtpu_cfg.gtpu_queue_size, "GTP-U queue size, in PDUs")->capture_default_str();
   add_option(app, "--batch_size", gtpu_cfg.gtpu_batch_size, "Maximum number of GTP-U PDUs processed in a batch")
       ->capture_default_str();
-  add_option(
-      app, "--reordering_timer", gtpu_cfg.gtpu_reordering_timer_ms, "GTP-U RX reordering timer (in milliseconds)")
+  add_option(app,
+             "--reordering_timer",
+             gtpu_cfg.gtpu_reordering_timer_ms,
+             "GTP-U RX reordering timer in milliseconds. 0 disables reordering")
       ->capture_default_str();
   add_option(
       app, "--rate_limiter_period", gtpu_cfg.rate_limiter_period, "GTP-U RX rate limiter period (in milliseconds)")
@@ -205,7 +210,7 @@ static void configure_cli11_cu_up_args(CLI::App& app, cu_up_unit_config& cu_up_p
   auto plmn_is_valid = [](const std::string& value) -> std::string {
     return plmn_identity::parse(value).has_value() ? "" : "Invalid PLMN format";
   };
-  add_option(app, "--plmn_list", cu_up_params.plmn_list, "List of supported PLMN IDs (e.g. \"00101\")")
+  add_option(app, "--plmn_list", cu_up_params.plmn_list, "List of supported PLMN IDs (e.g. \"00101\"), at most 12")
       ->capture_default_str()
       ->check(plmn_is_valid)
       ->pattern("^[0-9]{5,6}$")
