@@ -751,8 +751,8 @@ static std::string to_string(pcch_config::nof_pf_per_drx_cycle cycle)
       return "quarterT";
     case pcch_config::nof_pf_per_drx_cycle::oneEighthT:
       return "oneEighthT";
-    case pcch_config::nof_pf_per_drx_cycle::oneSixteethT:
-      return "oneSixteethT";
+    case pcch_config::nof_pf_per_drx_cycle::oneSixteenthT:
+      return "oneSixteenthT";
     default:
       ocudu_assert(0, "Invalid PCCH config");
       break;

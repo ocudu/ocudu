@@ -119,7 +119,7 @@ static asn1::rrc_nr::dl_cfg_common_sib_s make_asn1_rrc_dl_cfg_common_sib(const d
       auto& nof_pf = out.pcch_cfg.nand_paging_frame_offset.set_one_eighth_t();
       nof_pf       = cfg.pcch_cfg.paging_frame_offset;
     } break;
-    case pcch_config::nof_pf_per_drx_cycle::oneSixteethT: {
+    case pcch_config::nof_pf_per_drx_cycle::oneSixteenthT: {
       auto& nof_pf = out.pcch_cfg.nand_paging_frame_offset.set_one_sixteenth_t();
       nof_pf       = cfg.pcch_cfg.paging_frame_offset;
     } break;

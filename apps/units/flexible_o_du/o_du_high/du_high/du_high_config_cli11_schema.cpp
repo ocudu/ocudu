@@ -691,12 +691,12 @@ static void configure_cli11_paging_args(CLI::App& app, du_high_unit_paging_confi
           pg_params.nof_pf = pcch_config::nof_pf_per_drx_cycle::quarterT;
         } else if (value == "oneEighthT") {
           pg_params.nof_pf = pcch_config::nof_pf_per_drx_cycle::oneEighthT;
-        } else if (value == "oneSixteethT") {
-          pg_params.nof_pf = pcch_config::nof_pf_per_drx_cycle::oneSixteethT;
+        } else if (value == "oneSixteenthT") {
+          pg_params.nof_pf = pcch_config::nof_pf_per_drx_cycle::oneSixteenthT;
         }
       },
       "Number of paging frames per DRX cycle. Default: oneT")
-      ->check(CLI::IsMember({"oneT", "halfT", "quarterT", "oneEighthT", "oneSixteethT"}, CLI::ignore_case));
+      ->check(CLI::IsMember({"oneT", "halfT", "quarterT", "oneEighthT", "oneSixteenthT"}, CLI::ignore_case));
   add_option(app, "--pf_offset", pg_params.pf_offset, "Paging frame offset")->capture_default_str();
   add_option(app, "--nof_po_per_pf", pg_params.nof_po_per_pf, "Number of paging occasions per paging frame")
       ->capture_default_str()

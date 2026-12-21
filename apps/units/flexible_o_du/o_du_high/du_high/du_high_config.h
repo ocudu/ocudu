@@ -821,7 +821,7 @@ struct du_high_unit_paging_config {
   unsigned paging_search_space_id = 1;
   /// Default Paging cycle in nof. Radio Frames. Values {32, 64, 128, 256}.
   unsigned default_paging_cycle = 128;
-  /// Number of paging frames per DRX cycle. Values {oneT, halfT, quarterT, oneEighthT, oneSixteethT}.
+  /// Number of paging frames per DRX cycle. Values {oneT, halfT, quarterT, oneEighthT, oneSixteenthT}.
   pcch_config::nof_pf_per_drx_cycle nof_pf = pcch_config::nof_pf_per_drx_cycle::oneT;
   /// Paging frame offset. Values {0,...,(T/nof_pf_per_paging_cycle) - 1}.
   unsigned pf_offset = 0;

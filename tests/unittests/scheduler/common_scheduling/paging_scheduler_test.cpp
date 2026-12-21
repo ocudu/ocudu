@@ -31,7 +31,7 @@ get_random_nof_pf_per_drx_cycle(const sched_cell_configuration_request_message& 
       pcch_config::nof_pf_per_drx_cycle::halfT,
       pcch_config::nof_pf_per_drx_cycle::quarterT,
       pcch_config::nof_pf_per_drx_cycle::oneEighthT,
-      pcch_config::nof_pf_per_drx_cycle::oneSixteethT};
+      pcch_config::nof_pf_per_drx_cycle::oneSixteenthT};
   // oneT is invalid for SS/PBCH and CORESET multiplexing pattern 1 (paging_search_space_id == 0).
   const unsigned start_idx =
       cell_cfg.ran.dl_cfg_common.init_dl_bwp.pdcch_common.paging_search_space_id == to_search_space_id(0) ? 1U : 0U;
