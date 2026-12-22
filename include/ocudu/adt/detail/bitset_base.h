@@ -8,9 +8,11 @@
 #include "ocudu/adt/static_vector.h"
 #include "ocudu/support/math/bit_ops.h"
 #include "ocudu/support/ocudu_assert.h"
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 namespace ocudu {
@@ -64,6 +66,17 @@ OCUDU_FORCE_INLINE unsigned last_info_bit(word_type w) noexcept
     return bits_per_word - 1 - static_cast<unsigned>(find_first_lsb_one(w));
   } else {
     return static_cast<unsigned>(find_first_msb_one(w));
+  }
+}
+
+/// Clears the lowest information bit set in the non-zero word \c w.
+template <bool LowestInfoBitIsMSB>
+OCUDU_FORCE_INLINE word_type clear_first_info_bit(word_type w) noexcept
+{
+  if constexpr (LowestInfoBitIsMSB) {
+    return w ^ (static_cast<word_type>(1U) << find_first_msb_one(w));
+  } else {
+    return w & (w - 1);
   }
 }
 
@@ -221,32 +234,45 @@ public:
 
   /// \brief Extracts \c nof_bits starting from \c startpos.
   ///
-  /// \return An unsigned integer containing \c nof_bits of the set where starting with the most significant bit and
-  /// finishing with the most significant bit.
+  /// \return An unsigned integer containing \c nof_bits of the set, starting with the most significant bit and
+  /// finishing with the least significant bit.
   /// \remark An assertion is triggered if the bit range exceeds the set size.
   template <typename Integer = unsigned>
   Integer extract(size_t startpos, size_t nof_bits) const noexcept
   {
     static_assert(std::is_unsigned_v<Integer>, "Extract only works for unsigned integers");
-    ocudu_assert(nof_bits <= sizeof(Integer) * 8,
+    static_assert(std::numeric_limits<Integer>::digits <= bits_per_word, "Extract only works for up to one word");
+    ocudu_assert(nof_bits <= std::numeric_limits<Integer>::digits,
                  "The number of bits (i.e., {}) exceeds the destination bit-width (i.e., {}).",
                  nof_bits,
-                 sizeof(Integer) * 8);
+                 std::numeric_limits<Integer>::digits);
     ocudu_assert(startpos + nof_bits <= size_(),
                  "The start position (i.e., {}) plus the number of bits (i.e., {}) exceed the current size (i.e., {})",
                  startpos,
                  nof_bits,
                  size_());
-
-    Integer val = 0;
-
-    for (unsigned bit_index = 0; bit_index != nof_bits; ++bit_index) {
-      if (test(startpos + bit_index)) {
-        val |= Integer{1} << (nof_bits - 1 - bit_index);
-      }
+    if (nof_bits == 0) {
+      return 0;
     }
 
-    return val;
+    const size_t word_idx = startpos / bits_per_word;
+    const size_t offset   = startpos % bits_per_word;
+    const bool   spans    = offset != 0 and offset + nof_bits > bits_per_word;
+    // Information bits of the range, the first one at the MSB.
+    word_t aligned;
+    if constexpr (LowestInfoBitIsMSB) {
+      aligned = buffer[word_idx] << offset;
+      if (spans) {
+        aligned |= buffer[word_idx + 1] >> (bits_per_word - offset);
+      }
+    } else {
+      word_t raw = buffer[word_idx] >> offset;
+      if (spans) {
+        raw |= buffer[word_idx + 1] << (bits_per_word - offset);
+      }
+      aligned = bit_reverse(raw);
+    }
+    return static_cast<Integer>(aligned >> (bits_per_word - nof_bits));
   }
 
   /// \brief Finds the lowest bit with value set to the value passed as argument.
@@ -261,16 +287,22 @@ public:
   /// \return Returns the lowest found bit index or -1 in case no bit was found with the provided value argument.
   int find_lowest(size_t startpos, size_t endpos, bool value = true) const noexcept
   {
-    int pos = -1;
-    find_word_in_range_(startpos, endpos, [this, value, &pos](size_t i, word_t mask) {
-      const word_t w = (value ? buffer[i] : ~buffer[i]) & mask;
-      if (w == 0) {
-        return false;
+    assert_range_bounds_(startpos, endpos);
+    if (startpos == endpos) {
+      return -1;
+    }
+    const word_t inv       = value_mask_(value);
+    const size_t last_word = (endpos - 1) / bits_per_word;
+    size_t       i         = startpos / bits_per_word;
+    word_t       w = (buffer[i] ^ inv) & bitset_detail::info_bits_from<LowestInfoBitIsMSB>(startpos % bits_per_word);
+    while (w == 0) {
+      if (++i > last_word) {
+        return -1;
       }
-      pos = static_cast<int>(i * bits_per_word + bitset_detail::first_info_bit<LowestInfoBitIsMSB>(w));
-      return true;
-    });
-    return pos;
+      w = buffer[i] ^ inv;
+    }
+    const size_t pos = i * bits_per_word + bitset_detail::first_info_bit<LowestInfoBitIsMSB>(w);
+    return pos < endpos ? static_cast<int>(pos) : -1;
   }
 
   /// \brief Finds the highest bit with value set to the value passed as argument.
@@ -289,7 +321,7 @@ public:
     if (startpos == endpos) {
       return -1;
     }
-    const word_t inv        = value ? static_cast<word_t>(0) : ~static_cast<word_t>(0);
+    const word_t inv        = value_mask_(value);
     const size_t first_word = startpos / bits_per_word;
     size_t       i          = (endpos - 1) / bits_per_word;
     word_t w = (buffer[i] ^ inv) & bitset_detail::info_bits_below<LowestInfoBitIsMSB>((endpos - 1) % bits_per_word + 1);
@@ -313,112 +345,31 @@ public:
   void for_each(size_t startpos, size_t endpos, T&& function, bool value = true) const noexcept
   {
     static_assert(std::is_invocable_v<T&, size_t>, "The function must be invocable with a bit position.");
-    static_assert(!LowestInfoBitIsMSB, "The for_each method is not yet available for reversed bitsets.");
-
     assert_range_bounds_(startpos, endpos);
-
     if (startpos == endpos) {
       return;
     }
-
-    if ((value && all(startpos, endpos)) || (!value && none(startpos, endpos))) {
-      for (size_t bitpos = startpos; bitpos != endpos; ++bitpos) {
-        function(bitpos);
+    const word_t inv        = value_mask_(value);
+    const size_t first_word = startpos / bits_per_word;
+    const size_t last_word  = (endpos - 1) / bits_per_word;
+    for (size_t i = first_word; i <= last_word; ++i) {
+      word_t w = buffer[i] ^ inv;
+      if (i == first_word) {
+        w &= bitset_detail::info_bits_from<LowestInfoBitIsMSB>(startpos % bits_per_word);
       }
-      return;
-    }
-
-    size_t startword = startpos / bits_per_word;
-    size_t lastword  = (endpos + bits_per_word - 1) / bits_per_word;
-    for (size_t i = startword; i != lastword; ++i) {
-      word_t w = buffer[i];
-      if (not value) {
-        w = ~w;
+      if (i == last_word) {
+        w &= bitset_detail::info_bits_below<LowestInfoBitIsMSB>((endpos - 1) % bits_per_word + 1);
       }
-
-      if (w == 0) {
+      const size_t base = i * bits_per_word;
+      if (w == ~static_cast<word_t>(0)) {
+        for (size_t b = 0; b != bits_per_word; ++b) {
+          function(base + b);
+        }
         continue;
       }
-
-      if (i == startword) {
-        w &= mask_lsb_zeros<word_t>(startpos % bits_per_word);
-      }
-
-      if ((i == lastword - 1) && (endpos % bits_per_word != 0)) {
-        w &= mask_lsb_ones<word_t>(endpos % bits_per_word);
-      }
-
-      // Process presets of 4 bits.
-      unsigned bitpos = i * bits_per_word;
-      for (; w != 0; w = w >> 4, bitpos += 4) {
-        switch (w & 0xf) {
-          case 0B0000:
-            // All bits are false, skip.
-            break;
-          case 0B0001:
-            function(bitpos + 0);
-            break;
-          case 0B0010:
-            function(bitpos + 1);
-            break;
-          case 0B0011:
-            function(bitpos + 0);
-            function(bitpos + 1);
-            break;
-          case 0B0100:
-            function(bitpos + 2);
-            break;
-          case 0B0101:
-            function(bitpos + 0);
-            function(bitpos + 2);
-            break;
-          case 0B0110:
-            function(bitpos + 1);
-            function(bitpos + 2);
-            break;
-          case 0B0111:
-            function(bitpos + 0);
-            function(bitpos + 1);
-            function(bitpos + 2);
-            break;
-          case 0B1000:
-            function(bitpos + 3);
-            break;
-          case 0B1001:
-            function(bitpos + 0);
-            function(bitpos + 3);
-            break;
-          case 0B1010:
-            function(bitpos + 1);
-            function(bitpos + 3);
-            break;
-          case 0B1011:
-            function(bitpos + 0);
-            function(bitpos + 1);
-            function(bitpos + 3);
-            break;
-          case 0B1100:
-            function(bitpos + 2);
-            function(bitpos + 3);
-            break;
-          case 0B1101:
-            function(bitpos + 0);
-            function(bitpos + 2);
-            function(bitpos + 3);
-            break;
-          case 0B1110:
-            function(bitpos + 1);
-            function(bitpos + 2);
-            function(bitpos + 3);
-            break;
-          case 0B1111:
-          default:
-            function(bitpos + 0);
-            function(bitpos + 1);
-            function(bitpos + 2);
-            function(bitpos + 3);
-            break;
-        }
+      while (w != 0) {
+        function(base + bitset_detail::first_info_bit<LowestInfoBitIsMSB>(w));
+        w = bitset_detail::clear_first_info_bit<LowestInfoBitIsMSB>(w);
       }
     }
   }
@@ -502,30 +453,8 @@ public:
   /// \return Returns true if all the bits set to \c value are contiguous.
   bool is_contiguous(bool value = true) const noexcept
   {
-    // Find the lowest value.
-    int startpos = find_lowest(0, size_(), value);
-
-    // Condition 1. No value is found.
-    if (startpos == -1) {
-      return true;
-    }
-
-    // Find the highest value.
-    int endpos = find_highest(startpos + 1, size_(), value);
-
-    // Condition 2. There is only one bit with the value (in startpos).
-    if (endpos == -1) {
-      return true;
-    }
-
-    // Count the number of elements set to value.
-    size_t value_count = count();
-    if (not value) {
-      value_count = size_() - value_count;
-    }
-
-    // Condition 3. The number of elements must match with the start to end number of elements.
-    return (value_count == static_cast<size_t>((endpos + 1) - startpos));
+    const int run_start = find_lowest(0, size_(), value);
+    return run_start < 0 or single_run_end_(run_start, value) >= 0;
   }
 
   /// \brief Counts the number of bits set to 1.
@@ -602,15 +531,38 @@ public:
     return res;
   }
 
+  /// \brief Executes a function for all \c true (or all \c false) intervals in the given bitset interval.
+  ///
+  /// \param[in] startpos Smallest bit index considered for the function execution (included).
+  /// \param[in] endpos   Largest bit index considered for the function execution (excluded).
+  /// \param[in] function Function to execute, compatible with <tt>void ()(size_t, size_t)</tt>, which receives the
+  /// first bit index of each interval and the bit index past its end.
+  /// \param[in] value    Bit value that triggers the function execution.
+  template <class Func>
+  friend void
+  for_each_interval(const Derived& bitset, size_t startpos, size_t endpos, Func&& function, bool value = true)
+  {
+    bitset.for_each_interval_(startpos, endpos, function, value);
+  }
+
+  /// Executes a function for all \c true (or all \c false) intervals in the given bitset.
+  template <class Func>
+  friend void for_each_interval(const Derived& bitset, Func&& function, bool value = true)
+  {
+    bitset.for_each_interval_(0, bitset.size(), function, value);
+  }
+
   /// \brief Iterates over the bits set to 1, from the lowest, until \c predicate returns true.
   /// \return The position of the first bit for which \c predicate returns true, or -1 if no such bit exists.
   template <typename FindPred>
   friend int find_first(const Derived& bitset, FindPred&& predicate)
   {
-    const size_t end = bitset.size();
-    for (int pos = bitset.find_lowest(0, end, true); pos >= 0; pos = bitset.find_lowest(pos + 1, end, true)) {
-      if (predicate(static_cast<size_t>(pos))) {
-        return pos;
+    for (size_t i = 0, nw = bitset.nof_words_(); i != nw; ++i) {
+      for (word_t w = bitset.buffer[i]; w != 0; w = bitset_detail::clear_first_info_bit<LowestInfoBitIsMSB>(w)) {
+        const size_t pos = i * bits_per_word + bitset_detail::first_info_bit<LowestInfoBitIsMSB>(w);
+        if (predicate(pos)) {
+          return static_cast<int>(pos);
+        }
       }
     }
     return -1;
@@ -709,8 +661,15 @@ public:
                  unpacked_bits.size(),
                  size_());
 
-    for (unsigned i = 0, ie = size_(); i != ie; ++i) {
-      unpacked_bits[i] = test_(i);
+    for (size_t base = 0, sz = size_(); base < sz; base += bits_per_word) {
+      const word_t w = buffer[base / bits_per_word];
+      for (size_t b = 0, nb = std::min(bits_per_word, sz - base); b != nb; ++b) {
+        if constexpr (LowestInfoBitIsMSB) {
+          unpacked_bits[base + b] = (w >> (bits_per_word - 1 - b)) & 1U;
+        } else {
+          unpacked_bits[base + b] = (w >> b) & 1U;
+        }
+      }
     }
   }
 
@@ -724,21 +683,7 @@ public:
   static_vector<size_t, N> get_bit_positions(bool value = true) const noexcept
   {
     static_vector<size_t, N> positions;
-
-    for (size_t i_bit = 0, sz = size_(); i_bit != sz;) {
-      // Find the next bit position of the bit set to value.
-      int next_position = find_lowest(i_bit, sz, value);
-      if (next_position < 0) {
-        break;
-      }
-
-      // If a bit was found, add to the list.
-      positions.emplace_back(static_cast<size_t>(next_position));
-
-      // Exclude the evaluated bit range from the next search.
-      i_bit = next_position + 1;
-    }
-
+    for_each(0, size_(), [&positions](size_t pos) { positions.push_back(pos); }, value);
     return positions;
   }
 
@@ -751,6 +696,22 @@ protected:
 
   /// Number of words currently in use.
   OCUDU_FORCE_INLINE constexpr size_t nof_words_() const noexcept { return bitset_detail::nof_words(size_()); }
+
+  /// Overwrites the bits of the bitset with the first size() booleans of the range starting at \c it.
+  template <typename Iterator>
+  constexpr void assign_bits_(Iterator it) noexcept
+  {
+    word_t word = 0;
+    for (size_t i = 0, sz = size_(); i != sz; ++i, ++it) {
+      if (*it) {
+        word |= maskbit_(i);
+      }
+      if ((i + 1) % bits_per_word == 0 or i + 1 == sz) {
+        buffer[i / bits_per_word] = word;
+        word                      = 0;
+      }
+    }
+  }
 
   constexpr void assert_within_bounds_(size_t pos) const noexcept { bitset_detail::assert_within_bounds(pos, size_()); }
 
@@ -790,6 +751,22 @@ protected:
       }
     }
     return pred(last_word, last_mask);
+  }
+
+  /// End of the run of bits equal to \c value starting at \c run_start, or -1 if another such run follows it.
+  int single_run_end_(int run_start, bool value) const noexcept
+  {
+    const int run_stop = find_lowest(run_start, size_(), not value);
+    if (run_stop < 0) {
+      return static_cast<int>(size_());
+    }
+    return find_lowest(run_stop, size_(), value) < 0 ? run_stop : -1;
+  }
+
+  /// Mask that, XORed with a stored word, sets the bits equal to \c value and clears the others.
+  OCUDU_FORCE_INLINE static constexpr word_t value_mask_(bool value) noexcept
+  {
+    return value ? static_cast<word_t>(0) : ~static_cast<word_t>(0);
   }
 
   OCUDU_FORCE_INLINE static constexpr word_t maskbit_(size_t pos) noexcept
@@ -843,41 +820,78 @@ protected:
 private:
   OCUDU_FORCE_INLINE constexpr size_t size_() const noexcept { return static_cast<const Derived*>(this)->size(); }
 
+  template <class Func>
+  void for_each_interval_(size_t startpos, size_t endpos, Func& function, bool value) const noexcept
+  {
+    static_assert(std::is_invocable_v<Func&, size_t, size_t>,
+                  "The function must be invocable with an interval start and end.");
+    assert_range_bounds_(startpos, endpos);
+    if (startpos == endpos) {
+      return;
+    }
+    const word_t inv      = value_mask_(value);
+    const size_t end_word = bitset_detail::nof_words(endpos);
+    size_t       i        = startpos / bits_per_word;
+    // Bits of word i, at or after the current position, that are equal to value.
+    word_t w = (buffer[i] ^ inv) & bitset_detail::info_bits_from<LowestInfoBitIsMSB>(startpos % bits_per_word);
+
+    while (true) {
+      while (w == 0) {
+        if (++i == end_word) {
+          return;
+        }
+        w = buffer[i] ^ inv;
+      }
+      const size_t run_start = i * bits_per_word + bitset_detail::first_info_bit<LowestInfoBitIsMSB>(w);
+      if (run_start >= endpos) {
+        return;
+      }
+
+      if constexpr (LowestInfoBitIsMSB) {
+        // Bits of word i, at or after the run start, that differ from value.
+        word_t z = ~w & bitset_detail::info_bits_from<LowestInfoBitIsMSB>(run_start % bits_per_word);
+        while (z == 0) {
+          if (++i == end_word) {
+            function(run_start, endpos);
+            return;
+          }
+          z = ~(buffer[i] ^ inv);
+        }
+        const size_t end_bit = bitset_detail::first_info_bit<LowestInfoBitIsMSB>(z);
+        const size_t run_end = i * bits_per_word + end_bit;
+        if (run_end >= endpos) {
+          function(run_start, endpos);
+          return;
+        }
+        function(run_start, run_end);
+        w = (buffer[i] ^ inv) & bitset_detail::info_bits_from<LowestInfoBitIsMSB>(end_bit);
+      } else {
+        // Bits below the run start set, so the first zero of t marks the run end.
+        word_t t = w | (w - 1);
+        while (t == ~static_cast<word_t>(0)) {
+          if (++i == end_word) {
+            function(run_start, endpos);
+            return;
+          }
+          w = buffer[i] ^ inv;
+          t = w;
+        }
+        const size_t run_end = i * bits_per_word + find_first_lsb_one(~t);
+        if (run_end >= endpos) {
+          function(run_start, endpos);
+          return;
+        }
+        function(run_start, run_end);
+        // Drops the bits of the run just reported.
+        w &= t + 1;
+      }
+    }
+  }
+
   OCUDU_FORCE_INLINE constexpr Derived& derived_() noexcept { return *static_cast<Derived*>(this); }
 
   OCUDU_FORCE_INLINE constexpr const Derived& derived_() const noexcept { return *static_cast<const Derived*>(this); }
 };
-
-/// \brief Executes a function for all \c true (or all \c false) intervals in the given bitset interval.
-///
-/// \param[in] startpos Smallest bit index considered for the function execution (included).
-/// \param[in] endpos   Largest bit index considered for the function execution (excluded).
-/// \param[in] function Function to execute - the signature should be compatible with <tt>void ()(size_t,size_t)</tt>.
-/// \param[in] value    Bit value that triggers the function execution.
-template <typename Bitset, class Func>
-void for_each_bitset_interval(const Bitset& bitset, size_t startpos, size_t endpos, Func&& function, bool value)
-{
-  static_assert(std::is_invocable_v<Func&, size_t, size_t>,
-                "The function must be invocable with an interval start and end.");
-
-  // Iterate for all intervals.
-  for (int start_interval = bitset.find_lowest(startpos, endpos, value); start_interval != (-1);
-       start_interval     = bitset.find_lowest(start_interval, endpos, value)) {
-    // Find the end of the current interval.
-    int end_interval = bitset.find_lowest(start_interval, endpos, !value);
-
-    // If no more ending, force the end position.
-    if (end_interval == -1) {
-      end_interval = endpos;
-    }
-
-    // Call function.
-    function(start_interval, end_interval);
-
-    // Advance interval.
-    start_interval = end_interval;
-  }
-}
 
 } // namespace detail
 } // namespace ocudu

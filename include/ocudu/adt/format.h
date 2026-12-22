@@ -94,15 +94,20 @@ OutputIt bitset_to_bin_string(const Bitset& s, OutputIt&& mem_buffer, bool rever
     return mem_buffer;
   }
 
-  reverse = reverse ^ Bitset::bit_order();
-
-  if (!reverse) {
+  const uint64_t* words = s.data();
+  // Value of the bit at information position i.
+  auto bit = [words](size_t i) {
+    const size_t shift =
+        Bitset::bit_order() ? Bitset::bits_per_word - 1 - i % Bitset::bits_per_word : i % Bitset::bits_per_word;
+    return ((words[i / Bitset::bits_per_word] >> shift) & 1U) != 0;
+  };
+  if (reverse == Bitset::bit_order()) {
     for (size_t i = s.size(); i != 0; --i) {
-      fmt::format_to(mem_buffer, "{}", s.test(i - 1) ? '1' : '0');
+      *mem_buffer++ = bit(i - 1) ? '1' : '0';
     }
   } else {
     for (size_t i = 0; i != s.size(); ++i) {
-      fmt::format_to(mem_buffer, "{}", s.test(i) ? '1' : '0');
+      *mem_buffer++ = bit(i) ? '1' : '0';
     }
   }
   return mem_buffer;
@@ -182,10 +187,7 @@ struct bitset_formatter {
       if (not contiguous) {
         // List of bit positions.
         fmt::format_to(ctx.out(), "[{}", lowest);
-        for (int pos = s.find_lowest(lowest + 1, s.size(), true); pos >= 0;
-             pos     = s.find_lowest(pos + 1, s.size(), true)) {
-          fmt::format_to(ctx.out(), ", {}", pos);
-        }
+        s.for_each(lowest + 1, s.size(), [&ctx](size_t pos) { fmt::format_to(ctx.out(), ", {}", pos); });
         fmt::format_to(ctx.out(), "]");
       } else if (run_end == static_cast<size_t>(lowest) + 1) {
         // Single value.

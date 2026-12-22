@@ -1200,8 +1200,9 @@ TEST(bounded_bitset_test, push_back_full_width_integer)
 namespace {
 
 // Kronecker product computed bit by bit.
-template <size_t Factor, size_t N>
-bounded_bitset<Factor * N> naive_kronecker_product(const bounded_bitset<N>& lhs, const bounded_bitset<Factor>& rhs)
+template <size_t Factor, size_t N, bool LowestInfoBitIsMSB>
+bounded_bitset<Factor * N> naive_kronecker_product(const bounded_bitset<N, LowestInfoBitIsMSB>& lhs,
+                                                   const bounded_bitset<Factor>&                rhs)
 {
   bounded_bitset<Factor * N> result(lhs.size() * rhs.size());
   for (size_t i = 0; i != lhs.size(); ++i) {
@@ -1212,17 +1213,16 @@ bounded_bitset<Factor * N> naive_kronecker_product(const bounded_bitset<N>& lhs,
   return result;
 }
 
-} // namespace
-
-TEST(bounded_bitset_test, kronecker_product_matches_naive)
+template <bool LowestInfoBitIsMSB>
+void test_kronecker_product_matches_naive()
 {
   static constexpr size_t N      = 100;
   static constexpr size_t Factor = 12;
   for (unsigned rep = 0; rep != 500; ++rep) {
-    const size_t           lhs_size = test_size(rep, N);
-    const size_t           rhs_size = test_rng::uniform_int<size_t>(0, Factor);
-    bounded_bitset<N>      lhs(lhs_size);
-    bounded_bitset<Factor> rhs(rhs_size);
+    const size_t                          lhs_size = test_size(rep, N);
+    const size_t                          rhs_size = test_rng::uniform_int<size_t>(0, Factor);
+    bounded_bitset<N, LowestInfoBitIsMSB> lhs(lhs_size);
+    bounded_bitset<Factor>                rhs(rhs_size);
     if (test_rng::bernoulli() and lhs_size > 0) {
       // Contiguous left-hand side.
       const size_t start = test_rng::uniform_int<size_t>(0, lhs_size - 1);
@@ -1243,6 +1243,14 @@ TEST(bounded_bitset_test, kronecker_product_matches_naive)
     ASSERT_EQ(lhs.kronecker_product(rhs), naive_kronecker_product(lhs, rhs))
         << fmt::format("lhs={:b} rhs={:b}", lhs, rhs);
   }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, kronecker_product_matches_naive)
+{
+  test_kronecker_product_matches_naive<false>();
+  test_kronecker_product_matches_naive<true>();
 }
 
 TEST(bounded_bitset_test, kronecker_product_with_other_smaller_than_capacity)
@@ -1325,6 +1333,61 @@ TEST(bounded_bitset_test, free_functions_support_tagged_bitsets)
   ASSERT_EQ(folded, (tagged_bitset{true, true}));
 }
 
+namespace {
+
+// Intervals of bits equal to value in [start, stop), computed bit by bit.
+template <typename Bitset>
+std::vector<std::pair<size_t, size_t>> naive_intervals(const Bitset& bset, size_t start, size_t stop, bool value)
+{
+  std::vector<std::pair<size_t, size_t>> result;
+  for (size_t i = start; i != stop; ++i) {
+    if (bset.test(i) != value) {
+      continue;
+    }
+    if (not result.empty() and result.back().second == i) {
+      result.back().second = i + 1;
+    } else {
+      result.emplace_back(i, i + 1);
+    }
+  }
+  return result;
+}
+
+template <typename Bitset>
+void test_for_each_interval_matches_naive()
+{
+  for (unsigned rep = 0; rep != 2000; ++rep) {
+    const size_t size = test_size(rep, Bitset::max_size());
+    Bitset       bset(size);
+    // Long runs, to cross word boundaries.
+    const double p_toggle = test_rng::bernoulli() ? 0.5 : 0.02;
+    bool         bit      = test_rng::bernoulli();
+    for (size_t i = 0; i != size; ++i) {
+      if (test_rng::bernoulli(p_toggle)) {
+        bit = not bit;
+      }
+      bset.set(i, bit);
+    }
+    const size_t start = test_rng::uniform_int<size_t>(0, size);
+    const size_t stop  = test_rng::uniform_int<size_t>(start, size);
+    const bool   value = test_rng::bernoulli();
+
+    std::vector<std::pair<size_t, size_t>> intervals;
+    for_each_interval(bset, start, stop, [&intervals](size_t b, size_t e) { intervals.emplace_back(b, e); }, value);
+    ASSERT_EQ(intervals, naive_intervals(bset, start, stop, value))
+        << fmt::format("bset={:b} start={} stop={} value={}", bset, start, stop, value);
+  }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, for_each_interval_matches_naive)
+{
+  test_for_each_interval_matches_naive<bounded_bitset<200>>();
+  test_for_each_interval_matches_naive<bounded_bitset<200, true>>();
+  test_for_each_interval_matches_naive<bounded_bitset<64>>();
+}
+
 TEST(bounded_bitset_test, to_packed_bits_wide_integers)
 {
   bounded_bitset<64>       lsb(40);
@@ -1345,6 +1408,67 @@ TEST(bounded_bitset_test, to_packed_bits_wide_integers)
   ASSERT_EQ(packed32, (std::array<uint32_t, 2>{0x00020001, 0x00000082}));
   ASSERT_EQ(msb.to_packed_bits(span<uint32_t>{packed32}), 2);
   ASSERT_EQ(packed32, (std::array<uint32_t, 2>{0x80004000, 0x41000000}));
+}
+
+namespace {
+
+template <bool LowestInfoBitIsMSB>
+void test_push_back_and_extract_full_word()
+{
+  for (unsigned offset : {0U, 5U, 63U}) {
+    bounded_bitset<192, LowestInfoBitIsMSB> bset(offset);
+    const uint64_t                          value = 0x8123456789abcdefULL;
+    bset.push_back(value, 64);
+    bset.push_back(0xffU, 4);
+    ASSERT_EQ(bset.size(), offset + 68);
+    ASSERT_EQ(bset.template extract<uint64_t>(offset, 64), value) << "offset=" << offset;
+    ASSERT_EQ(bset.template extract<uint8_t>(offset + 64, 4), 0xf) << "offset=" << offset;
+    ASSERT_EQ(bset.count(), count_ones(value) + 4);
+    ASSERT_TRUE(bset.test(offset));
+  }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, push_back_and_extract_full_word)
+{
+  test_push_back_and_extract_full_word<false>();
+  test_push_back_and_extract_full_word<true>();
+}
+
+namespace {
+
+template <bool LowestInfoBitIsMSB>
+void test_for_each_matches_naive()
+{
+  for (unsigned rep = 0; rep != 500; ++rep) {
+    const size_t                            size = test_size(rep, 200);
+    bounded_bitset<200, LowestInfoBitIsMSB> bset(size);
+    for (size_t i = 0; i != size; ++i) {
+      bset.set(i, test_rng::bernoulli());
+    }
+    const size_t start = test_rng::uniform_int<size_t>(0, size);
+    const size_t stop  = test_rng::uniform_int<size_t>(start, size);
+    const bool   value = test_rng::bernoulli();
+
+    std::vector<size_t> visited;
+    bset.for_each(start, stop, [&visited](size_t pos) { visited.push_back(pos); }, value);
+    std::vector<size_t> expected;
+    for (size_t i = start; i != stop; ++i) {
+      if (bset.test(i) == value) {
+        expected.push_back(i);
+      }
+    }
+    ASSERT_EQ(visited, expected);
+  }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, for_each_matches_naive)
+{
+  test_for_each_matches_naive<false>();
+  test_for_each_matches_naive<true>();
 }
 
 namespace {
@@ -1428,6 +1552,68 @@ TEST(bounded_bitset_test, range_queries_match_naive)
 {
   test_range_queries_match_naive<false>();
   test_range_queries_match_naive<true>();
+}
+
+namespace {
+
+template <bool LowestInfoBitIsMSB>
+void test_fliplr_and_find_first_match_naive()
+{
+  for (unsigned rep = 0; rep != 1000; ++rep) {
+    const size_t size  = test_size(rep, 200);
+    const auto   bset  = make_random_bitset<LowestInfoBitIsMSB>(size);
+    const auto   flip  = fliplr(bset);
+    const size_t limit = test_rng::uniform_int<size_t>(0, size);
+    ASSERT_EQ(flip.size(), size);
+    for (size_t i = 0; i != size; ++i) {
+      ASSERT_EQ(flip.test(i), bset.test(size - 1 - i));
+    }
+    int expected = -1;
+    for (size_t i = limit; i != size and expected < 0; ++i) {
+      if (bset.test(i)) {
+        expected = static_cast<int>(i);
+      }
+    }
+    ASSERT_EQ(find_first(bset, [limit](size_t pos) { return pos >= limit; }), expected);
+  }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, fliplr_and_find_first_match_naive)
+{
+  test_fliplr_and_find_first_match_naive<false>();
+  test_fliplr_and_find_first_match_naive<true>();
+}
+
+namespace {
+
+template <bool LowestInfoBitIsMSB>
+void test_unpacked_and_binary_string_match_naive()
+{
+  for (unsigned rep = 0; rep != 500; ++rep) {
+    const size_t size = test_size(rep, 200);
+    const auto   bset = make_random_bitset<LowestInfoBitIsMSB>(size);
+
+    std::vector<uint8_t> unpacked(size);
+    bset.to_unpacked_bits(span<uint8_t>(unpacked));
+    std::string info_order;
+    for (size_t i = 0; i != size; ++i) {
+      ASSERT_EQ(unpacked[i], bset.test(i) ? 1 : 0);
+      info_order.push_back(bset.test(i) ? '1' : '0');
+    }
+    const std::string reversed(info_order.rbegin(), info_order.rend());
+    ASSERT_EQ(fmt::format("{}", bset), LowestInfoBitIsMSB ? info_order : reversed);
+    ASSERT_EQ(fmt::format("{:r}", bset), LowestInfoBitIsMSB ? reversed : info_order);
+  }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, unpacked_and_binary_string_match_naive)
+{
+  test_unpacked_and_binary_string_match_naive<false>();
+  test_unpacked_and_binary_string_match_naive<true>();
 }
 
 TEST(bounded_bitset_test, empty_bitset_converts_to_and_from_zero)

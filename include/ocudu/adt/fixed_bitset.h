@@ -51,11 +51,7 @@ public:
     report_fatal_error_if_not(static_cast<size_t>(std::distance(begin, end)) == N,
                               "ERROR: the fixed_size_bitset iterator range must hold exactly '{}' elements",
                               N);
-    auto it = begin;
-    for (size_t count = 0; count != N; ++count) {
-      this->set_(count, *it);
-      ++it;
-    }
+    this->assign_bits_(begin);
   }
 
   /// \brief Constructs a bitset from an initializer list.
@@ -71,30 +67,5 @@ public:
   /// Size of the fixed_size_bitset in bits.
   static constexpr size_t size() noexcept { return N; }
 };
-
-/// \brief Executes a function for all \c true (or all \c false) intervals in the given bitset interval.
-///
-/// The method calls \c function for each interval, passing the first and last bit positions of the interval.
-///
-/// \param[in] startpos Smallest bit index considered for the function execution (included).
-/// \param[in] endpos   Largest bit index considered for the function execution (excluded).
-/// \param[in] function Function to execute - the signature should be compatible with <tt>void ()(size_t,size_t)</tt>.
-/// \param[in] value    Bit value that triggers the function execution.
-template <size_t N, bool LowestInfoBitIsMSB, class Func>
-void for_each_interval(const fixed_size_bitset<N, LowestInfoBitIsMSB>& bitset,
-                       size_t                                          startpos,
-                       size_t                                          endpos,
-                       Func&&                                          function,
-                       bool                                            value = true)
-{
-  detail::for_each_bitset_interval(bitset, startpos, endpos, std::forward<Func>(function), value);
-}
-
-// Executes a function for all \c true (or all \c false) intervals in the given bitset.
-template <size_t N, bool LowestInfoBitIsMSB, class Func>
-void for_each_interval(const fixed_size_bitset<N, LowestInfoBitIsMSB>& bitset, Func&& function, bool value = true)
-{
-  for_each_interval(bitset, 0, bitset.size(), function, value);
-}
 
 } // namespace ocudu

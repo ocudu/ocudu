@@ -8,6 +8,7 @@
 #include "ocudu/support/math/bit_ops.h"
 #include "ocudu/support/ocudu_assert.h"
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
@@ -90,9 +91,7 @@ public:
   constexpr bounded_bitset(Iterator begin, Iterator end)
   {
     resize(std::distance(begin, end));
-    for (size_t count = 0; count != cur_size; ++count, ++begin) {
-      this->set_(count, *begin);
-    }
+    this->assign_bits_(begin);
   }
 
   /// \brief Constructs a bitset from an initializer list.
@@ -161,14 +160,35 @@ public:
   void push_back(Integer val, size_t nof_bits) noexcept
   {
     static_assert(std::is_unsigned_v<Integer>, "push_back only works for unsigned integers");
+    static_assert(std::numeric_limits<Integer>::digits <= bits_per_word, "push_back only works for up to one word");
     ocudu_assert(nof_bits <= std::numeric_limits<Integer>::digits,
                  "The number of bits (i.e., {}) exceeds the source bit-width (i.e., {}).",
                  nof_bits,
                  std::numeric_limits<Integer>::digits);
     const size_t bitpos = size();
     resize(bitpos + nof_bits);
-    for (unsigned bit_index = 0; bit_index != nof_bits; ++bit_index) {
-      this->set_(bitpos + bit_index, (val >> (nof_bits - 1 - bit_index)) & 1U);
+    if (nof_bits == 0) {
+      return;
+    }
+
+    // Appended bits, the first one at the MSB. The shift discards the bits of val above nof_bits.
+    word_t aligned = static_cast<word_t>(val) << (bits_per_word - nof_bits);
+    if constexpr (not LowestInfoBitIsMSB) {
+      aligned = bit_reverse(aligned);
+    }
+    const size_t word_idx = bitpos / bits_per_word;
+    const size_t offset   = bitpos % bits_per_word;
+    const bool   spans    = offset != 0 and offset + nof_bits > bits_per_word;
+    if constexpr (LowestInfoBitIsMSB) {
+      this->buffer[word_idx] |= aligned >> offset;
+      if (spans) {
+        this->buffer[word_idx + 1] |= aligned << (bits_per_word - offset);
+      }
+    } else {
+      this->buffer[word_idx] |= aligned << offset;
+      if (spans) {
+        this->buffer[word_idx + 1] |= aligned >> (bits_per_word - offset);
+      }
     }
   }
 
@@ -179,35 +199,15 @@ public:
   ///
   /// \tparam Factor    Capacity of \c other, upper bound of the expansion factor.
   /// \param[in] other  Bitset used for expansion.
-  /// \return The result of the bitset product.
-  /// \remark The current implementation supports only a bitset containing one word.
+  /// \return The result of the bitset product, with the LSB as lowest information bit and the default tag.
   template <size_t Factor>
   bounded_bitset<Factor * N> kronecker_product(const bounded_bitset<Factor>& other) const noexcept
   {
-    static_assert(Factor > 0 and Factor <= bits_per_word,
-                  "The current algorithm does not support a filter containing more than one word.");
+    static_assert(Factor > 0 and Factor <= bits_per_word / 4,
+                  "The expansion factor cannot exceed a quarter of a word.");
 
-    const size_t               stride = other.size();
-    bounded_bitset<Factor * N> result(size() * stride);
-
-    if (other.all() and this->is_contiguous(true)) {
-      const int lowest = this->find_lowest(true);
-      if (lowest >= 0) {
-        result.fill(static_cast<size_t>(lowest) * stride, static_cast<size_t>(this->find_highest(true) + 1) * stride);
-      }
-    } else {
-      const word_t pattern = other.buffer[0];
-      this->for_each(0, size(), [&result, stride, pattern](size_t bit_index) {
-        const size_t bitpos     = bit_index * stride;
-        const size_t word_index = bitpos / bits_per_word;
-        const size_t bit_offset = bitpos % bits_per_word;
-        result.buffer[word_index] |= pattern << bit_offset;
-        if (bit_offset != 0 and bit_offset + stride > bits_per_word) {
-          result.buffer[word_index + 1] |= pattern >> (bits_per_word - bit_offset);
-        }
-      });
-    }
-
+    bounded_bitset<Factor * N> result(size() * other.size());
+    expand_into_(result, other);
     ocudu_assert(this->count() * other.count() == result.count(),
                  "The resultant number of ones is not consistent with inputs. It expected {} but got {}.",
                  this->count() * other.count(),
@@ -226,16 +226,8 @@ public:
   {
     this->assert_range_bounds_(startpos, endpos);
     bounded_bitset<N2, LowestInfoBitIsMSB, NewTag> sliced(endpos - startpos);
-    const size_t                                   start_word = startpos / bits_per_word;
-    const size_t                                   start_mod  = startpos % bits_per_word;
-    const size_t                                   nwords     = this->nof_words_();
-
-    for (size_t i = 0, sl_nw = sliced.nof_words_(); i != sl_nw; ++i) {
-      sliced.buffer[i] = shift_down_(this->buffer[i + start_word], start_mod);
-      if (start_mod != 0 and i + start_word + 1 < nwords) {
-        sliced.buffer[i] |= shift_up_(this->buffer[i + start_word + 1], bits_per_word - start_mod);
-      }
-    }
+    word_t*                                        dst = sliced.buffer.data();
+    for_each_slice_word_(startpos, sliced.nof_words_(), [dst](size_t i, word_t word) { dst[i] = word; });
     sliced.sanitize_();
     return sliced;
   }
@@ -266,9 +258,121 @@ public:
     return result;
   }
 
+  /// Returns a copy of \c other with the order of its bits reversed.
+  friend bounded_bitset fliplr(const bounded_bitset& other) noexcept
+  {
+    bounded_bitset ret(other.size());
+    const size_t   nw  = other.nof_words_();
+    const size_t   pad = nw * bits_per_word - other.size();
+    for (size_t i = 0; i != nw; ++i) {
+      ret.buffer[i] = bit_reverse(other.buffer[nw - 1 - i]);
+    }
+    // Drops the padding bits, which the reversal moved to the lowest positions.
+    if (pad != 0) {
+      for (size_t i = 0; i != nw; ++i) {
+        ret.buffer[i] = shift_down_(ret.buffer[i], pad);
+        if (i + 1 != nw) {
+          ret.buffer[i] |= shift_up_(ret.buffer[i + 1], bits_per_word - pad);
+        }
+      }
+    }
+    return ret;
+  }
+
 private:
   template <size_t N2, bool LowestInfoBitIsMSB2, typename Tag2>
   friend class bounded_bitset;
+
+  template <size_t N2, size_t N1, bool LowestInfoBitIsMSB1, typename Tag1>
+  friend bounded_bitset<N2, LowestInfoBitIsMSB1, Tag1>
+  fold_and_accumulate(const bounded_bitset<N1, LowestInfoBitIsMSB1, Tag1>& other,
+                      size_t                                               fold_length,
+                      size_t                                               slice_offset,
+                      size_t                                               slice_length) noexcept;
+
+  // Number of values of 4 consecutive bits, i.e. entries of the kronecker_product lookup table.
+  static constexpr unsigned nof_nibble_values = 16;
+
+  // Sets the bits of the zero-initialized result of kronecker_product(other).
+  template <size_t Factor>
+  void expand_into_(bounded_bitset<Factor * N>& result, const bounded_bitset<Factor>& other) const noexcept
+  {
+    const size_t stride  = other.size();
+    const word_t pattern = other.buffer[0];
+
+    if (other.all()) {
+      const int run_start = this->find_lowest(true);
+      if (run_start < 0) {
+        return;
+      }
+      const int run_end = this->single_run_end_(run_start, true);
+      if (run_end >= 0) {
+        result.fill(static_cast<size_t>(run_start) * stride, static_cast<size_t>(run_end) * stride);
+        return;
+      }
+    }
+
+    // Places an expansion that starts at bit position bitpos of the result.
+    auto place = [&result](size_t bitpos, word_t expansion) {
+      const size_t word_index = bitpos / bits_per_word;
+      const size_t bit_offset = bitpos % bits_per_word;
+      result.buffer[word_index] |= expansion << bit_offset;
+      if (bit_offset != 0) {
+        const word_t carry = expansion >> (bits_per_word - bit_offset);
+        // A zero carry may point past the last word of the result.
+        if (carry != 0) {
+          result.buffer[word_index + 1] |= carry;
+        }
+      }
+    };
+
+    // Building the lookup table costs more than placing a few bits one by one.
+    if (this->count() < nof_nibble_values) {
+      this->for_each(0, size(), [&place, stride, pattern](size_t bit_index) { place(bit_index * stride, pattern); });
+      return;
+    }
+
+    // Expansion of every combination of 4 consecutive information bits of this bitset, indexed by their raw nibble.
+    std::array<word_t, nof_nibble_values> lut;
+    lut[0] = 0;
+    for (unsigned n = 1; n != nof_nibble_values; ++n) {
+      const unsigned raw_bit  = find_first_lsb_one(n);
+      const unsigned info_bit = LowestInfoBitIsMSB ? 3 - raw_bit : raw_bit;
+      lut[n]                  = lut[n & (n - 1)] | (pattern << (info_bit * stride));
+    }
+    for (size_t i = 0, nw = this->nof_words_(); i != nw; ++i) {
+      word_t w = this->buffer[i];
+      while (w != 0) {
+        const unsigned nibble_idx = bitset_detail::first_info_bit<LowestInfoBitIsMSB>(w) / 4;
+        const unsigned shift      = LowestInfoBitIsMSB ? bits_per_word - 4 * (nibble_idx + 1) : 4 * nibble_idx;
+        const word_t   nibble     = (w >> shift) & 0xfU;
+        w &= ~(static_cast<word_t>(0xfU) << shift);
+        place((i * bits_per_word + nibble_idx * 4) * stride, lut[nibble]);
+      }
+    }
+  }
+
+  // Calls op(i, word) for the first nof_words words of the slice of this bitset that starts at bit startpos.
+  template <typename Op>
+  constexpr void for_each_slice_word_(size_t startpos, size_t nof_words, Op&& op) const noexcept
+  {
+    const word_t* src      = this->buffer.data() + startpos / bits_per_word;
+    const size_t  mod      = startpos % bits_per_word;
+    const size_t  src_left = this->nof_words_() - startpos / bits_per_word;
+    if (mod == 0) {
+      for (size_t i = 0; i != nof_words; ++i) {
+        op(i, src[i]);
+      }
+      return;
+    }
+    for (size_t i = 0; i != nof_words; ++i) {
+      word_t word = shift_down_(src[i], mod);
+      if (i + 1 < src_left) {
+        word |= shift_up_(src[i + 1], bits_per_word - mod);
+      }
+      op(i, word);
+    }
+  }
 
   // Moves the bits of a word towards lower bit indexes by n < bits_per_word positions.
   static constexpr word_t shift_down_(word_t word, size_t n) noexcept
@@ -293,20 +397,6 @@ private:
   /// Current size of the bitset in bits.
   size_t cur_size = 0;
 };
-
-/// \brief Flip bits from left to right.
-/// \return new bounded_bitset that results from the fliplr operation.
-template <size_t N, bool LowestInfoBitIsMSB, typename Tag>
-inline bounded_bitset<N, LowestInfoBitIsMSB, Tag>
-fliplr(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& other) noexcept
-{
-  const size_t                               size = other.size();
-  bounded_bitset<N, LowestInfoBitIsMSB, Tag> ret(size);
-  for (int pos = other.find_lowest(0, size, true); pos >= 0; pos = other.find_lowest(pos + 1, size, true)) {
-    ret.set(size - 1 - pos);
-  }
-  return ret;
-}
 
 /// \brief Divides a bitset of size "S" into "M" smaller bitsets, where each bitset has length "L=S/M". A bitwise-or
 /// operation is performed across bitsets. At the end, a slice with an offset "O" and length "K" is taken from the
@@ -346,9 +436,13 @@ fold_and_accumulate(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& other,
   if (fold_length == 0) {
     return ret;
   }
-  for (size_t i = 0; i != other.size(); i += fold_length) {
-    ret |= other.template slice<N2>(i + slice_offset, i + slice_offset + slice_length);
+  const size_t nwords = ret.nof_words_();
+  auto*        dst    = ret.buffer.data();
+  for (size_t i = 0, sz = other.size(); i != sz; i += fold_length) {
+    other.for_each_slice_word_(
+        i + slice_offset, nwords, [dst](size_t k, bitset_detail::word_type word) { dst[k] |= word; });
   }
+  ret.sanitize_();
   return ret;
 }
 
@@ -363,31 +457,6 @@ inline bounded_bitset<N2, LowestInfoBitIsMSB, Tag>
 fold_and_accumulate(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& other, size_t fold_length) noexcept
 {
   return fold_and_accumulate<N2>(other, fold_length, 0, fold_length);
-}
-
-/// \brief Executes a function for all \c true (or all \c false) intervals in the given bitset interval.
-///
-/// The method calls \c function for each interval, passing the first and last bit positions of the interval.
-///
-/// \param[in] startpos Smallest bit index considered for the function execution (included).
-/// \param[in] endpos   Largest bit index considered for the function execution (excluded).
-/// \param[in] function Function to execute - the signature should be compatible with <tt>void ()(size_t,size_t)</tt>.
-/// \param[in] value    Bit value that triggers the function execution.
-template <size_t N, bool LowestInfoBitIsMSB, typename Tag, class Func>
-void for_each_interval(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& bitset,
-                       size_t                                            startpos,
-                       size_t                                            endpos,
-                       Func&&                                            function,
-                       bool                                              value = true)
-{
-  detail::for_each_bitset_interval(bitset, startpos, endpos, std::forward<Func>(function), value);
-}
-
-/// Executes a function for all \c true (or all \c false) intervals in the given bitset.
-template <size_t N, bool LowestInfoBitIsMSB, typename Tag, class Func>
-void for_each_interval(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& bitset, Func&& function, bool value = true)
-{
-  for_each_interval(bitset, 0, bitset.size(), std::forward<Func>(function), value);
 }
 
 /// Converts a list of bit positions to a bounded_bitset.
