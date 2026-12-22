@@ -24,7 +24,7 @@ public:
   constexpr symbol_slot_mask(const bounded_bitset& other) : bounded_bitset(other) {}
 
   /// Constructor from an initializer list.
-  constexpr symbol_slot_mask(const std::initializer_list<const bool>& list) : bounded_bitset(list) {}
+  constexpr symbol_slot_mask(std::initializer_list<bool> list) : bounded_bitset(list) {}
 };
 
 /// \brief Represents a RE mask within a PRB.
@@ -40,7 +40,7 @@ public:
   constexpr re_prb_mask(const bounded_bitset& other) : bounded_bitset(other) {}
 
   /// Constructor from an initializer list.
-  constexpr re_prb_mask(const std::initializer_list<const bool>& list) : bounded_bitset(list) {}
+  constexpr re_prb_mask(std::initializer_list<bool> list) : bounded_bitset(list) {}
 };
 
 } // namespace ocudu

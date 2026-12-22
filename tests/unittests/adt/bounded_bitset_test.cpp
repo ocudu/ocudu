@@ -8,6 +8,7 @@
 #include "ocudu/adt/interval.h"
 #include <bitset>
 #include <gtest/gtest.h>
+#include <list>
 
 // Disable GCC 5's -Wsuggest-override warnings in gtest.
 #ifdef __clang__
@@ -1157,4 +1158,168 @@ TEST(bounded_bitset_test, bit_positions_to_bitset)
   ASSERT_TRUE(bset.test(1));
   ASSERT_TRUE(bset.test(2));
   ASSERT_TRUE(bset.test(5));
+}
+
+TEST(bounded_bitset_test, iterator_constructor_with_non_random_access_iterator)
+{
+  std::list<bool>    values = {true, false, false, true, true};
+  bounded_bitset<10> bset(values.begin(), values.end());
+  ASSERT_EQ(bset, (bounded_bitset<10>{true, false, false, true, true}));
+}
+
+TEST(bounded_bitset_test, push_back_full_width_integer)
+{
+  bounded_bitset<16> bset;
+  bset.push_back(uint8_t{0b10110001}, 8);
+  bset.push_back(uint8_t{0xff}, 8);
+  ASSERT_EQ(bset.size(), 16);
+  ASSERT_EQ(bset.extract<uint16_t>(0, 16), 0b1011000111111111);
+}
+
+namespace {
+
+// Kronecker product computed bit by bit.
+template <size_t Factor, size_t N>
+bounded_bitset<Factor * N> naive_kronecker_product(const bounded_bitset<N>& lhs, const bounded_bitset<Factor>& rhs)
+{
+  bounded_bitset<Factor * N> result(lhs.size() * rhs.size());
+  for (size_t i = 0; i != lhs.size(); ++i) {
+    for (size_t j = 0; j != rhs.size(); ++j) {
+      result.set(i * rhs.size() + j, lhs.test(i) and rhs.test(j));
+    }
+  }
+  return result;
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, kronecker_product_matches_naive)
+{
+  static constexpr size_t N      = 100;
+  static constexpr size_t Factor = 12;
+  for (unsigned rep = 0; rep != 100; ++rep) {
+    const size_t           lhs_size = test_rng::uniform_int<size_t>(0, N);
+    const size_t           rhs_size = test_rng::uniform_int<size_t>(0, Factor);
+    bounded_bitset<N>      lhs(lhs_size);
+    bounded_bitset<Factor> rhs(rhs_size);
+    if (test_rng::bernoulli() and lhs_size > 0) {
+      // Contiguous left-hand side.
+      const size_t start = test_rng::uniform_int<size_t>(0, lhs_size - 1);
+      lhs.fill(start, test_rng::uniform_int<size_t>(start, lhs_size));
+    } else {
+      for (size_t i = 0; i != lhs_size; ++i) {
+        lhs.set(i, test_rng::bernoulli());
+      }
+    }
+    if (test_rng::bernoulli()) {
+      rhs.fill();
+    } else {
+      for (size_t i = 0; i != rhs_size; ++i) {
+        rhs.set(i, test_rng::bernoulli());
+      }
+    }
+
+    ASSERT_EQ(lhs.kronecker_product(rhs), naive_kronecker_product(lhs, rhs))
+        << fmt::format("lhs={:b} rhs={:b}", lhs, rhs);
+  }
+}
+
+TEST(bounded_bitset_test, kronecker_product_with_other_smaller_than_capacity)
+{
+  bounded_bitset<4>  lhs    = {true, false, true, true};
+  bounded_bitset<12> rhs    = {true, false, true};
+  auto               result = lhs.kronecker_product(rhs);
+  ASSERT_EQ(result.size(), 12);
+  ASSERT_EQ(result, (bounded_bitset<48>{true, false, true, false, false, false, true, false, true, true, false, true}));
+}
+
+TEST(bounded_bitset_test, fliplr)
+{
+  bounded_bitset<70> bset(67);
+  bset.set(0);
+  bset.set(3);
+  bset.set(64);
+  bounded_bitset<70> flipped = fliplr(bset);
+  ASSERT_EQ(flipped.size(), bset.size());
+  ASSERT_EQ(flipped.count(), 3);
+  ASSERT_TRUE(flipped.test(66));
+  ASSERT_TRUE(flipped.test(63));
+  ASSERT_TRUE(flipped.test(2));
+  ASSERT_EQ(fliplr(flipped), bset);
+  ASSERT_TRUE(fliplr(bounded_bitset<70>{}).empty());
+
+  bounded_bitset<8, true> msb_bset = {true, true, false, false, false};
+  ASSERT_EQ(fliplr(msb_bset), (bounded_bitset<8, true>{false, false, false, true, true}));
+}
+
+TEST(bounded_bitset_test, find_first)
+{
+  bounded_bitset<130> bset(130);
+  bset.set(3);
+  bset.set(64);
+  bset.set(100);
+  bset.set(129);
+
+  ASSERT_EQ(find_first(bset, [](size_t) { return true; }), 3);
+  ASSERT_EQ(find_first(bset, [](size_t pos) { return pos > 3; }), 64);
+  ASSERT_EQ(find_first(bset, [](size_t pos) { return pos > 100; }), 129);
+  ASSERT_EQ(find_first(bset, [](size_t) { return false; }), -1);
+
+  std::vector<size_t> visited;
+  find_first(bset, [&visited](size_t pos) {
+    visited.push_back(pos);
+    return false;
+  });
+  ASSERT_EQ(visited, (std::vector<size_t>{3, 64, 100, 129}));
+
+  ASSERT_EQ(find_first(bounded_bitset<130>(130), [](size_t) { return true; }), -1);
+  ASSERT_EQ(find_first(bounded_bitset<130>{}, [](size_t) { return true; }), -1);
+}
+
+TEST(bounded_bitset_test, fold_and_accumulate_with_slice)
+{
+  // Example from the fold_and_accumulate documentation.
+  bounded_bitset<16> bset = {
+      true, false, false, false, false, true, false, false, false, false, false, false, true, false, false, true};
+  bounded_bitset<4> result = fold_and_accumulate<4>(bset, 4, 1, 2);
+  ASSERT_EQ(result, (bounded_bitset<4>{true, false}));
+}
+
+namespace {
+
+struct test_tag {};
+
+} // namespace
+
+TEST(bounded_bitset_test, free_functions_support_tagged_bitsets)
+{
+  using tagged_bitset = bounded_bitset<8, false, test_tag>;
+  tagged_bitset lhs   = {true, true, false, false};
+  tagged_bitset rhs   = {true, false, true, false};
+
+  ASSERT_EQ(lhs & rhs, (tagged_bitset{true, false, false, false}));
+  ASSERT_EQ(lhs | rhs, (tagged_bitset{true, true, true, false}));
+  ASSERT_EQ(fliplr(lhs), (tagged_bitset{false, false, true, true}));
+  tagged_bitset folded = fold_and_accumulate<8>(lhs, 2);
+  ASSERT_EQ(folded, (tagged_bitset{true, true}));
+}
+
+TEST(bounded_bitset_test, to_packed_bits_wide_integers)
+{
+  bounded_bitset<64>       lsb(40);
+  bounded_bitset<64, true> msb(40);
+  for (unsigned pos : {0U, 17U, 33U, 39U}) {
+    lsb.set(pos);
+    msb.set(pos);
+  }
+
+  std::array<uint16_t, 3> packed16 = {};
+  ASSERT_EQ(lsb.to_packed_bits(span<uint16_t>{packed16}), 3);
+  ASSERT_EQ(packed16, (std::array<uint16_t, 3>{0x0001, 0x0002, 0x0082}));
+  ASSERT_EQ(msb.to_packed_bits(span<uint16_t>{packed16}), 3);
+  ASSERT_EQ(packed16, (std::array<uint16_t, 3>{0x8000, 0x4000, 0x4100}));
+
+  std::array<uint32_t, 2> packed32 = {};
+  ASSERT_EQ(lsb.to_packed_bits(span<uint32_t>{packed32}), 2);
+  ASSERT_EQ(packed32, (std::array<uint32_t, 2>{0x00020001, 0x00000082}));
 }

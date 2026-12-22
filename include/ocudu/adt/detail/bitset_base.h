@@ -205,7 +205,7 @@ public:
   void flip(size_t pos) noexcept
   {
     assert_within_bounds_(pos, true);
-    if (test(pos)) {
+    if (test_(pos)) {
       reset_(pos);
     } else {
       set_(pos);
@@ -301,7 +301,7 @@ public:
     size_t startword = startpos / bits_per_word;
     size_t lastword  = (endpos - 1) / bits_per_word;
 
-    for (size_t i = lastword; i != startword - 1; --i) {
+    for (size_t i = lastword + 1; i-- != startword;) {
       word_t w = buffer[i];
       if (not value) {
         w = ~w;
@@ -580,7 +580,7 @@ public:
   /// \return Returns the number of bits set to 1.
   size_t count() const noexcept
   {
-    int result = 0;
+    size_t result = 0;
     for (size_t i = 0, nw = nof_words_(); i != nw; ++i) {
       result += count_ones(buffer[i]);
     }
@@ -634,6 +634,22 @@ public:
     return derived_();
   }
 
+  /// Bitwise AND of two bitsets of the same size.
+  friend Derived operator&(const Derived& lhs, const Derived& rhs) noexcept
+  {
+    Derived res(lhs);
+    res &= rhs;
+    return res;
+  }
+
+  /// Bitwise OR of two bitsets of the same size.
+  friend Derived operator|(const Derived& lhs, const Derived& rhs) noexcept
+  {
+    Derived res(lhs);
+    res |= rhs;
+    return res;
+  }
+
   /// \brief Flips values of bits in the bitset.
   /// \return Returns a copy of this object, updated after the flip operation.
   Derived operator~() const noexcept
@@ -661,7 +677,7 @@ public:
   /// \param[in] v Integer bitmap that is going to be stored in the bitset.
   void from_uint64(uint64_t v) noexcept
   {
-    ocudu_assert(nof_words_() == 1, "ERROR: cannot convert bitset of size='{}' to uint64_t", size_());
+    ocudu_assert(nof_words_() == 1, "ERROR: cannot convert uint64_t to bitset of size='{}'", size_());
     ocudu_assert((size_() == 64U) || (v < (static_cast<uint64_t>(1U) << size_())),
                  "ERROR: Provided mask='{}' does not fit in bitset of size='{}'",
                  v,
@@ -688,7 +704,7 @@ public:
     static constexpr size_t steps_per_word   = sizeof(word_t) / sizeof(UnsignedInteger);
     static constexpr size_t bits_per_integer = sizeof(UnsignedInteger) * 8U;
     static constexpr auto   integer_mask     = mask_lsb_ones<word_t>(bits_per_integer);
-    const word_t            sz               = size_();
+    const size_t            sz               = size_();
     const unsigned          last_word_steps =
         (sz % bits_per_word) ? ((sz % bits_per_word) + bits_per_integer - 1) / bits_per_integer : steps_per_word;
     const unsigned nof_words           = nof_words_();
@@ -697,11 +713,11 @@ public:
         packed_bits.size() >= nof_integers_packed, "ERROR: provided array size='{}' is too small", packed_bits.size());
 
     size_t count = 0;
-    if (not LowestInfoBitIsMSB) {
+    if constexpr (not LowestInfoBitIsMSB) {
       for (unsigned i = 0; i != nof_words; ++i) {
         unsigned nof_steps = i == nof_words - 1 ? last_word_steps : steps_per_word;
         for (unsigned j = 0; j != nof_steps; ++j) {
-          packed_bits[count++] = (buffer[i] >> (j * steps_per_word)) & integer_mask;
+          packed_bits[count++] = (buffer[i] >> (j * bits_per_integer)) & integer_mask;
         }
       }
     } else {
@@ -725,9 +741,9 @@ public:
   /// parameter \c LowInfoBitIsMSB has no effect. That means that \c unpacked_bits[i] will be equal to \c
   /// bitset.test(i).
   ///
-  /// \tparam UnsignedInteger Value type of the array where packed bits will be stored. It must be an
-  /// unsigned integer. \param[in] unpacked_bits Array where the unpacked bits will be stored. The array size must be
-  /// equal or larger than the bitset size (in bits). \return Returns the number of bits packed.
+  /// \tparam UnsignedInteger Value type of the array where unpacked bits will be stored. It must be an unsigned
+  /// integer.
+  /// \param[in] unpacked_bits Array where the unpacked bits will be stored. Its size must be equal to the bitset size.
   template <typename UnsignedInteger>
   void to_unpacked_bits(span<UnsignedInteger> unpacked_bits) const noexcept
   {
@@ -738,7 +754,7 @@ public:
                  size_());
 
     for (unsigned i = 0, ie = size_(); i != ie; ++i) {
-      unpacked_bits[i] = test(i);
+      unpacked_bits[i] = test_(i);
     }
   }
 

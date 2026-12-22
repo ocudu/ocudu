@@ -6,6 +6,8 @@
 
 #include "ocudu/adt/detail/bitset_base.h"
 #include "ocudu/support/ocudu_assert.h"
+#include <initializer_list>
+#include <iterator>
 
 namespace ocudu {
 
@@ -41,7 +43,7 @@ public:
             std::enable_if_t<std::is_convertible_v<typename std::iterator_traits<Iterator>::value_type, bool>, int> = 0>
   constexpr fixed_size_bitset(Iterator begin, Iterator end)
   {
-    report_fatal_error_if_not(static_cast<size_t>(end - begin) == N,
+    report_fatal_error_if_not(static_cast<size_t>(std::distance(begin, end)) == N,
                               "ERROR: the fixed_size_bitset iterator range must hold exactly '{}' elements",
                               N);
     auto it = begin;
@@ -56,42 +58,14 @@ public:
   /// The initializer list must hold exactly N elements, which are mapped one to one.
   ///
   /// \param[in] values Boolean initializer list.
-  constexpr fixed_size_bitset(const std::initializer_list<const bool>& values) noexcept
+  constexpr fixed_size_bitset(std::initializer_list<bool> values) noexcept :
+    fixed_size_bitset(values.begin(), values.end())
   {
-    report_fatal_error_if_not(
-        values.size() == N, "ERROR: the fixed_size_bitset initializer list must hold exactly '{}' elements", N);
-    auto it = values.begin();
-    for (size_t count = 0; count != N; ++count) {
-      this->set_(count, *it);
-      ++it;
-    }
   }
 
   /// Size of the fixed_size_bitset in bits.
   static constexpr size_t size() noexcept { return N; }
 };
-
-/// \brief Bitwise AND operation result = lhs & rhs.
-/// \return new fixed_size_bitset that results from the Bitwise AND operation.
-template <size_t N, bool LowestInfoBitIsMSB>
-inline fixed_size_bitset<N, LowestInfoBitIsMSB> operator&(const fixed_size_bitset<N, LowestInfoBitIsMSB>& lhs,
-                                                          const fixed_size_bitset<N, LowestInfoBitIsMSB>& rhs) noexcept
-{
-  fixed_size_bitset<N, LowestInfoBitIsMSB> res(lhs);
-  res &= rhs;
-  return res;
-}
-
-/// \brief Bitwise OR operation result = lhs | rhs.
-/// \return new fixed_size_bitset that results from the Bitwise OR operation.
-template <size_t N, bool LowestInfoBitIsMSB>
-inline fixed_size_bitset<N, LowestInfoBitIsMSB> operator|(const fixed_size_bitset<N, LowestInfoBitIsMSB>& lhs,
-                                                          const fixed_size_bitset<N, LowestInfoBitIsMSB>& rhs) noexcept
-{
-  fixed_size_bitset<N, LowestInfoBitIsMSB> res(lhs);
-  res |= rhs;
-  return res;
-}
 
 /// \brief Executes a function for all \c true (or all \c false) intervals in the given bitset interval.
 ///
