@@ -10,6 +10,7 @@
 #include "tests/ocudu_test_requirements.h"
 #include "tests/test_doubles/scheduler/cell_config_builder_profiles.h"
 #include "tests/test_doubles/scheduler/scheduler_config_helper.h"
+#include "ocudu/scheduler/rrm/cell_rrm_config.h"
 #include "ocudu/scheduler/rrm/pucch_resource_manager.h"
 #include <cstdlib>
 #include <gtest/gtest.h>
@@ -30,8 +31,6 @@ static uint8_t expected_repetition_rv(uint8_t dci_rv, unsigned occasion_idx)
 class base_pusch_repetition_tester : public scheduler_test_simulator
 {
 protected:
-  static constexpr uint8_t nof_reps = 4;
-
   base_pusch_repetition_tester(std::optional<float>                                        sinr_rep_threshold,
                                double                                                      initial_ul_sinr,
                                bool                                                        force_rep     = false,
@@ -39,6 +38,27 @@ protected:
                                cell_config_builder_profiles::tdd_pattern_profile_fr1_30khz tdd_pattern =
                                    cell_config_builder_profiles::tdd_pattern_profile_fr1_30khz::DDDDDDDSUU,
                                std::optional<uint8_t> min_k1 = std::nullopt) :
+    base_pusch_repetition_tester(sinr_rep_threshold, initial_ul_sinr, force_rep, auto_feedback, /*nof_reps=*/4)
+  {
+    cell_config_builder_params params = cell_config_builder_profiles::create(duplex_mode::TDD);
+    params.tdd_ul_dl_cfg_common       = cell_config_builder_profiles::create_tdd_pattern(tdd_pattern);
+    if (min_k1.has_value()) {
+      params.min_k1 = *min_k1;
+    }
+
+    auto cell_req = sched_config_helper::make_default_sched_cell_configuration_request(params);
+    // The cell has a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.
+    const auto& common_list = cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
+    cell_req.rrm.pusch.rep_td_alloc_list.assign(common_list.begin(), common_list.end());
+    cell_req.rrm.pusch.rep_td_alloc_list.push_back(common_list.front());
+    add_cell_and_ue(cell_req);
+  }
+
+  base_pusch_repetition_tester(std::optional<float> sinr_rep_threshold,
+                               double               initial_ul_sinr,
+                               bool                 force_rep,
+                               bool                 auto_feedback,
+                               uint8_t              nof_reps_) :
     scheduler_test_simulator(scheduler_test_sim_config{.sched_cfg =
                                                            [sinr_rep_threshold, initial_ul_sinr, force_rep]() {
                                                              auto expert_cfg =
@@ -56,22 +76,17 @@ protected:
                                                            }(),
                                                        .max_scs  = subcarrier_spacing::kHz30,
                                                        .auto_uci = auto_feedback,
-                                                       .auto_crc = auto_feedback})
+                                                       .auto_crc = auto_feedback}),
+    nof_reps(nof_reps_)
   {
-    params                      = cell_config_builder_profiles::create(duplex_mode::TDD);
-    params.tdd_ul_dl_cfg_common = cell_config_builder_profiles::create_tdd_pattern(tdd_pattern);
-    if (min_k1.has_value()) {
-      params.min_k1 = *min_k1;
-    }
+  }
 
-    // Add Cell.
-    auto cell_req = sched_config_helper::make_default_sched_cell_configuration_request(params);
-    // The cell has a Rel-16 PUSCH TDRA list that mirrors the common list and appends a repetition entry.
-    const auto& common_list = cell_req.ran.ul_cfg_common.init_ul_bwp.pusch_cfg_common->pusch_td_alloc_list;
-    cell_req.rrm.pusch.rep_td_alloc_list.assign(common_list.begin(), common_list.end());
-    rep_time_resource = cell_req.rrm.pusch.rep_td_alloc_list.size();
-    cell_req.rrm.pusch.rep_td_alloc_list.push_back(common_list.front());
-    rep_k2 = common_list.front().k2;
+  void add_cell_and_ue(const sched_cell_configuration_request_message& cell_req)
+  {
+    const auto& rep_list = cell_req.rrm.pusch.rep_td_alloc_list;
+    report_fatal_error_if_not(not rep_list.empty(), "Missing PUSCH repetition TDRA list");
+    rep_time_resource = rep_list.size() - 1;
+    rep_k2            = rep_list.back().k2;
     this->add_cell(cell_req);
     cell_rrm = cell_req.rrm;
     pucch_cfg_builder.add_cell(to_du_cell_index(0), cell_cfg(to_du_cell_index(0)).params, cell_rrm);
@@ -153,14 +168,16 @@ protected:
     this->push_bsr(bsr);
   }
 
+  void run_and_check_repetition_bundles();
+
+  const uint8_t       nof_reps;
   const du_ue_index_t ue_idx      = to_du_ue_index(0);
   const rnti_t        ue_rnti     = to_rnti(0x4601);
   const lcid_t        ue_drb_lcid = LCID_MIN_DRB;
 
-  cell_rrm_config            cell_rrm;
-  pucch_resource_manager     pucch_cfg_builder{64};
-  cell_config_builder_params params;
-  unsigned                   rep_time_resource = 0;
+  cell_rrm_config        cell_rrm;
+  pucch_resource_manager pucch_cfg_builder{64};
+  unsigned               rep_time_resource = 0;
   /// PDCCH-to-PUSCH delay (k2) of the repetition TDRA row, i.e. the offset from the PDCCH slot to occasion 0.
   uint8_t    rep_k2 = 0;
   slot_point last_collected_slot;
@@ -179,7 +196,37 @@ protected:
 TEST_F(scheduler_pusch_repetition_test, when_sinr_below_threshold_then_pusch_repetition_bundles_are_scheduled)
 {
   OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-8-d");
+  run_and_check_repetition_bundles();
+}
 
+class scheduler_pusch_repetition_ul_heavy_test : public base_pusch_repetition_tester, public ::testing::Test
+{
+protected:
+  scheduler_pusch_repetition_ul_heavy_test() :
+    base_pusch_repetition_tester(10.0F, 0.0, /*force_rep=*/false, /*auto_feedback=*/false, /*nof_reps=*/2)
+  {
+    // In DDDSUUUUUU the common mapper never offers k2=2, so the repetition row needs a different k2.
+    cell_config_builder_params params = cell_config_builder_profiles::create(duplex_mode::TDD);
+    params.tdd_ul_dl_cfg_common       = tdd_ul_dl_config_common{subcarrier_spacing::kHz30, {10, 3, 10, 6, 2}};
+    params.min_k1                     = 4;
+    params.min_k2                     = 2;
+
+    auto cell_req = sched_config_helper::make_default_sched_cell_configuration_request(params);
+    cell_req.ran.init_bwp.pusch.max_nof_repetitions = nof_reps;
+    cell_req.rrm                                    = make_cell_rrm_config(cell_req.ran);
+    add_cell_and_ue(cell_req);
+  }
+};
+
+TEST_F(scheduler_pusch_repetition_ul_heavy_test,
+       when_min_k2_is_never_offered_then_pusch_repetition_bundles_are_scheduled)
+{
+  OCUDU_TEST_REQUIREMENTS("MVP-FUNC-SVCS-16-8-d");
+  run_and_check_repetition_bundles();
+}
+
+void base_pusch_repetition_tester::run_and_check_repetition_bundles()
+{
   // Enqueue enough bytes for continuous UL tx.
   push_full_bsr();
 
