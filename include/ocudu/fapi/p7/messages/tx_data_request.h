@@ -18,14 +18,18 @@ struct tx_data_req_pdu {
 
   tx_data_req_pdu(uint8_t cw_index_, shared_transport_block pdu_) : cw_index(cw_index_), pdu(std::move(pdu_)) {}
 
-  uint8_t                cw_index;
+  /// Codeword index within the PDSCH PDU.
+  uint8_t cw_index;
+  /// Transport block payload.
   shared_transport_block pdu;
 };
 
 /// Transmission request message.
 struct tx_data_request {
-  slot_point                                              slot;
-  static_vector<tx_data_req_pdu, MAX_PDSCH_PDUS_PER_SLOT> pdus;
+  /// Slot of the message.
+  slot_point slot;
+  /// MAC PDUs, one per PDSCH codeword, in DL_TTI.request PDSCH PDU order as per SCF-222 v10.0 Section 3.4.6.
+  static_vector<tx_data_req_pdu, MAX_PDSCH_PDUS_PER_SLOT * MAX_CODEWORDS_PER_PDSCH> pdus;
 };
 
 } // namespace fapi

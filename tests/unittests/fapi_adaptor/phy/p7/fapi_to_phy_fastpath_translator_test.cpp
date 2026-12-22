@@ -11,6 +11,7 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/fapi/common/error_indication.h"
 #include "ocudu/fapi/p7/builders/slot_indication_builder.h"
+#include "ocudu/fapi/p7/builders/tx_data_request_builder.h"
 #include "ocudu/fapi/p7/p7_slot_indication_notifier.h"
 #include "ocudu/fapi_adaptor/precoding_codebook_generator.h"
 #include "ocudu/fapi_adaptor/uci_part2_correspondence_generator.h"
@@ -944,4 +945,186 @@ TEST_F(phy_to_fapi_time_event_translator_fixture, requests_at_the_new_slot_are_a
 
   ASSERT_TRUE(dl_processor_pool.processor(jumped_slot).has_configure_resource_grid_method_been_called());
   ASSERT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
+}
+
+// ---- TX_DATA.request codeword handling tests ------------------------------------------
+
+/// Builds a valid DL PDSCH PDU with the given RNTI and number of codewords.
+static fapi::dl_pdsch_pdu build_pdsch_pdu(rnti_t rnti, unsigned nof_codewords)
+{
+  fapi::dl_pdsch_pdu pdu = unittest::build_valid_dl_pdsch_pdu();
+  pdu.rnti               = rnti;
+  pdu.cws.clear();
+  for (unsigned cw = 0; cw != nof_codewords; ++cw) {
+    pdu.cws.push_back(fapi::dl_pdsch_codeword{.qam_mod_order = modulation_scheme::QPSK,
+                                              .mcs_index     = sch_mcs_index(3),
+                                              .mcs_table     = pdsch_mcs_table(1),
+                                              .rv_index      = 0,
+                                              .tb_size       = units::bytes{12}});
+  }
+  return pdu;
+}
+
+TEST_F(fapi_to_phy_translator_fixture, tx_data_request_single_codeword_pdsch_is_processed)
+{
+  const rnti_t rnti = to_rnti(0x4601);
+
+  fapi::dl_tti_request dl_tti;
+  dl_tti.slot = slot;
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(rnti, 1));
+  translator.send_dl_tti_request(dl_tti);
+
+  std::array<uint8_t, 4>        tb0 = {1, 2, 3, 4};
+  fapi::tx_data_request         tx_data;
+  fapi::tx_data_request_builder builder(tx_data);
+  builder.set_slot(slot).add_pdu(0, shared_transport_block(tb0));
+
+  translator.send_tx_data_request(tx_data);
+
+  ASSERT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
+  const auto calls = dl_processor_pool.processor(slot).get_pdsch_calls();
+  ASSERT_EQ(calls.size(), 1U);
+  EXPECT_EQ(calls[0].rnti, rnti);
+  ASSERT_EQ(calls[0].tbs.size(), 1U);
+  EXPECT_EQ(calls[0].tbs[0].get_buffer().data(), tb0.data());
+  EXPECT_EQ(calls[0].tbs[0].get_buffer().size(), tb0.size());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, tx_data_request_two_codeword_pdsch_is_processed)
+{
+  const rnti_t rnti = to_rnti(0x4602);
+
+  fapi::dl_tti_request dl_tti;
+  dl_tti.slot = slot;
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(rnti, 2));
+  translator.send_dl_tti_request(dl_tti);
+
+  std::array<uint8_t, 4>        tb0 = {1, 2, 3, 4};
+  std::array<uint8_t, 3>        tb1 = {5, 6, 7};
+  fapi::tx_data_request         tx_data;
+  fapi::tx_data_request_builder builder(tx_data);
+  builder.set_slot(slot).add_pdu(0, shared_transport_block(tb0)).add_pdu(1, shared_transport_block(tb1));
+
+  translator.send_tx_data_request(tx_data);
+
+  ASSERT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
+  const auto calls = dl_processor_pool.processor(slot).get_pdsch_calls();
+  ASSERT_EQ(calls.size(), 1U);
+  EXPECT_EQ(calls[0].rnti, rnti);
+  ASSERT_EQ(calls[0].tbs.size(), 2U);
+  EXPECT_EQ(calls[0].tbs[0].get_buffer().data(), tb0.data());
+  EXPECT_EQ(calls[0].tbs[0].get_buffer().size(), tb0.size());
+  EXPECT_EQ(calls[0].tbs[1].get_buffer().data(), tb1.data());
+  EXPECT_EQ(calls[0].tbs[1].get_buffer().size(), tb1.size());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, tx_data_request_mixed_one_and_two_codeword_pdsch_is_processed)
+{
+  const rnti_t rnti_1cw = to_rnti(0x4601);
+  const rnti_t rnti_2cw = to_rnti(0x4602);
+
+  fapi::dl_tti_request dl_tti;
+  dl_tti.slot = slot;
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(rnti_1cw, 1));
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(rnti_2cw, 2));
+  translator.send_dl_tti_request(dl_tti);
+
+  std::array<uint8_t, 2>        tb0 = {10, 11};
+  std::array<uint8_t, 3>        tb1 = {20, 21, 22};
+  std::array<uint8_t, 4>        tb2 = {30, 31, 32, 33};
+  fapi::tx_data_request         tx_data;
+  fapi::tx_data_request_builder builder(tx_data);
+  builder.set_slot(slot)
+      .add_pdu(0, shared_transport_block(tb0))
+      .add_pdu(0, shared_transport_block(tb1))
+      .add_pdu(1, shared_transport_block(tb2));
+
+  translator.send_tx_data_request(tx_data);
+
+  ASSERT_FALSE(error_notifier_spy.has_on_error_indication_been_called());
+  const auto calls = dl_processor_pool.processor(slot).get_pdsch_calls();
+  ASSERT_EQ(calls.size(), 2U);
+
+  EXPECT_EQ(calls[0].rnti, rnti_1cw);
+  ASSERT_EQ(calls[0].tbs.size(), 1U);
+  EXPECT_EQ(calls[0].tbs[0].get_buffer().data(), tb0.data());
+
+  EXPECT_EQ(calls[1].rnti, rnti_2cw);
+  ASSERT_EQ(calls[1].tbs.size(), 2U);
+  EXPECT_EQ(calls[1].tbs[0].get_buffer().data(), tb1.data());
+  EXPECT_EQ(calls[1].tbs[1].get_buffer().data(), tb2.data());
+}
+
+TEST_F(fapi_to_phy_translator_fixture, tx_data_request_with_too_few_pdus_is_rejected)
+{
+  fapi::dl_tti_request dl_tti;
+  dl_tti.slot = slot;
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(to_rnti(0x4601), 2));
+  translator.send_dl_tti_request(dl_tti);
+
+  std::array<uint8_t, 4>        tb0 = {1, 2, 3, 4};
+  fapi::tx_data_request         tx_data;
+  fapi::tx_data_request_builder builder(tx_data);
+  builder.set_slot(slot).add_pdu(0, shared_transport_block(tb0));
+
+  translator.send_tx_data_request(tx_data);
+
+  EXPECT_TRUE(dl_processor_pool.processor(slot).get_pdsch_calls().empty());
+  ASSERT_TRUE(error_notifier_spy.has_on_error_indication_been_called());
+  const fapi::error_indication& error_msg = error_notifier_spy.get_message();
+  EXPECT_EQ(error_msg.message_id, fapi::message_type_id::tx_data_request);
+  EXPECT_EQ(error_msg.error_code, fapi::error_code_id::msg_tx_err);
+  EXPECT_EQ(error_msg.slot, slot);
+}
+
+TEST_F(fapi_to_phy_translator_fixture, tx_data_request_with_too_many_pdus_is_rejected)
+{
+  fapi::dl_tti_request dl_tti;
+  dl_tti.slot = slot;
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(to_rnti(0x4601), 1));
+  translator.send_dl_tti_request(dl_tti);
+
+  std::array<uint8_t, 4>        tb0 = {1, 2, 3, 4};
+  std::array<uint8_t, 4>        tb1 = {5, 6, 7, 8};
+  fapi::tx_data_request         tx_data;
+  fapi::tx_data_request_builder builder(tx_data);
+  builder.set_slot(slot).add_pdu(0, shared_transport_block(tb0)).add_pdu(1, shared_transport_block(tb1));
+
+  translator.send_tx_data_request(tx_data);
+
+  EXPECT_TRUE(dl_processor_pool.processor(slot).get_pdsch_calls().empty());
+  ASSERT_TRUE(error_notifier_spy.has_on_error_indication_been_called());
+  const fapi::error_indication& error_msg = error_notifier_spy.get_message();
+  EXPECT_EQ(error_msg.message_id, fapi::message_type_id::tx_data_request);
+  EXPECT_EQ(error_msg.error_code, fapi::error_code_id::msg_tx_err);
+  EXPECT_EQ(error_msg.slot, slot);
+}
+
+TEST_F(fapi_to_phy_translator_fixture, tx_data_request_with_swapped_codeword_indices_is_rejected)
+{
+  fapi::dl_tti_request dl_tti;
+  dl_tti.slot = slot;
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(to_rnti(0x4601), 1));
+  dl_tti.pdsch_pdus.push_back(build_pdsch_pdu(to_rnti(0x4602), 2));
+  translator.send_dl_tti_request(dl_tti);
+
+  std::array<uint8_t, 2>        tb0 = {10, 11};
+  std::array<uint8_t, 3>        tb1 = {20, 21, 22};
+  std::array<uint8_t, 4>        tb2 = {30, 31, 32, 33};
+  fapi::tx_data_request         tx_data;
+  fapi::tx_data_request_builder builder(tx_data);
+  builder.set_slot(slot)
+      .add_pdu(0, shared_transport_block(tb0))
+      .add_pdu(1, shared_transport_block(tb1))
+      .add_pdu(0, shared_transport_block(tb2));
+
+  translator.send_tx_data_request(tx_data);
+
+  // No PDSCH PDU is dispatched when a later PDU has swapped codeword indices.
+  EXPECT_TRUE(dl_processor_pool.processor(slot).get_pdsch_calls().empty());
+  ASSERT_TRUE(error_notifier_spy.has_on_error_indication_been_called());
+  const fapi::error_indication& error_msg = error_notifier_spy.get_message();
+  EXPECT_EQ(error_msg.message_id, fapi::message_type_id::tx_data_request);
+  EXPECT_EQ(error_msg.error_code, fapi::error_code_id::msg_tx_err);
+  EXPECT_EQ(error_msg.slot, slot);
 }

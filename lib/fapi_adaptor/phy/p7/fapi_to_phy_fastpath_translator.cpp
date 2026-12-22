@@ -621,11 +621,16 @@ void fapi_to_phy_fastpath_translator::send_tx_data_request(const fapi::tx_data_r
     return;
   }
 
-  if (msg.pdus.size() != pdsch_repository.pdus.size()) {
+  // One TX_DATA.request per slot carries a TB for each codeword of every stored PDSCH PDU.
+  unsigned expected_tb_count = 0;
+  for (const auto& pdu : pdsch_repository.pdus) {
+    expected_tb_count += pdu.codewords.size();
+  }
+  if (msg.pdus.size() != expected_tb_count) {
     logger.warning("Sector#{}: Invalid TX_Data.request. Message contains '{}' payload PDUs but expected '{}'",
                    sector_id,
                    msg.pdus.size(),
-                   pdsch_repository.pdus.size());
+                   expected_tb_count);
     // Raise invalid format error.
     error_notifier->on_error_indication(fapi::build_msg_tx_error_indication(msg.slot));
 
@@ -683,11 +688,30 @@ void fapi_to_phy_fastpath_translator::send_tx_data_request(const fapi::tx_data_r
     return;
   }
 
-  for (unsigned i = 0, e = msg.pdus.size(); i != e; ++i) {
-    // Process PDSCH.
-    controller->process_pdsch(
-        static_vector<shared_transport_block, pdsch_processor::MAX_NOF_TRANSPORT_BLOCKS>{msg.pdus[i].pdu},
-        pdsch_repository.pdus[i]);
+  // Validate codeword ordering against the stored PDSCH PDUs before dispatching any of them.
+  unsigned tb_idx = 0;
+  for (const auto& pdsch : pdsch_repository.pdus) {
+    for (unsigned cw = 0, nof_cws = pdsch.codewords.size(); cw != nof_cws; ++cw, ++tb_idx) {
+      if (msg.pdus[tb_idx].cw_index != cw) {
+        logger.warning("Sector#{}: Invalid TX_Data.request. Expected codeword '{}' at PDU '{}' but got '{}'",
+                       sector_id,
+                       cw,
+                       tb_idx,
+                       msg.pdus[tb_idx].cw_index);
+        error_notifier->on_error_indication(fapi::build_msg_tx_error_indication(msg.slot));
+        pdsch_repository.clear();
+        return;
+      }
+    }
+  }
+
+  tb_idx = 0;
+  for (const auto& pdsch : pdsch_repository.pdus) {
+    static_vector<shared_transport_block, pdsch_processor::MAX_NOF_TRANSPORT_BLOCKS> tbs;
+    for (unsigned cw = 0, nof_cws = pdsch.codewords.size(); cw != nof_cws; ++cw, ++tb_idx) {
+      tbs.push_back(msg.pdus[tb_idx].pdu);
+    }
+    controller->process_pdsch(std::move(tbs), pdsch);
   }
 
   // All the PDSCH PDUs have been processed. Clear the repository.
