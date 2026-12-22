@@ -139,6 +139,8 @@ include:
 .dco:
   extends: .static
   stage: ci
+  rules:
+    - if: $CI_MERGE_REQUEST_SOURCE_PROJECT_ID != $CI_MERGE_REQUEST_PROJECT_ID && $CI_MERGE_REQUEST_IID
   script:
     - |
       git config advice.detachedHead false
@@ -179,8 +181,6 @@ include:
 
 dco:
   extends: .dco
-  rules:
-    - if: $ON_MR_FORK
 
 codeowners-fast-track:
   extends: .static

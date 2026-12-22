@@ -370,8 +370,6 @@ cuda-last-error:
 
 dco:
   extends: .dco
-  rules:
-    - if: $ON_MR_FORK
   needs:
     - job: trigger static
       optional: true
