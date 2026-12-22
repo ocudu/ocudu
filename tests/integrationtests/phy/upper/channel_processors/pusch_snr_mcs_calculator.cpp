@@ -404,7 +404,7 @@ class snr_mcs_calculator
 {
 public:
   explicit snr_mcs_calculator(const calculator_configuration& cfg_) :
-    cfg(cfg_), runner(cfg_.link, cfg_.batch_size, cfg_.seed), batch(cfg_.batch_size)
+    cfg(cfg_), runner(cfg_.link, cfg_.batch_size, cfg_.seed, true), batch(cfg_.batch_size)
   {
   }
 

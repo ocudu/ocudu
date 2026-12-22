@@ -19,6 +19,8 @@
 #include "ocudu/ran/sch/sch_mcs.h"
 #include "ocudu/ran/sch/sch_segmentation.h"
 #include "ocudu/ran/sch/tbs_calculator.h"
+#include "ocudu/support/math/math_utils.h"
+#include <cmath>
 #include <condition_variable>
 #include <mutex>
 #include <numeric>
@@ -101,12 +103,21 @@ private:
 
 pxsch_bler_test_runner::pxsch_bler_test_runner(const pxsch_bler_test_configuration& cfg_,
                                                unsigned                             max_batch_size_,
-                                               unsigned                             seed) :
+                                               unsigned                             seed,
+                                               bool                                 decorrelate) :
   cfg(cfg_), max_batch_size(max_batch_size_), nof_buffers(std::max(min_nof_buffers, max_batch_size_)), rgen(seed)
 {
   // HARQ identifiers distinguish the concurrent buffers.
   report_fatal_error_if_not(
       (max_batch_size >= 1) && (max_batch_size <= 16), "Invalid maximum batch size {}.", max_batch_size);
+
+  if (decorrelate && (cfg.doppler_Hz > 0)) {
+    // The Jakes autocorrelation J0(2 pi fD t) has its first zero at t = 0.383 / fD.
+    double   slot_s    = 1e-3 / get_nof_slots_per_subframe(scs);
+    unsigned nof_slots = static_cast<unsigned>(std::ceil(0.383 / (cfg.doppler_Hz * slot_s)));
+    // A multiple of the number of HARQ processes keeps the retransmissions in their own slots.
+    trial_slot_stride = divide_ceil(nof_slots, nof_harq_processes) * nof_harq_processes;
+  }
 
   ocudulog::init();
 
@@ -369,11 +380,11 @@ void pxsch_bler_test_runner::run_batch(span<pxsch_trial_result> results)
     tx_notifier.wait_for_completion();
   }
 
-  // Run channel emulator for each transmission. Consecutive transport blocks occupy consecutive HARQ processes, so the
-  // retransmissions of a transport block are nof_harq_processes slots apart and every transmission gets a distinct
-  // slot.
+  // Run channel emulator for each transmission. Without decorrelation, consecutive transport blocks occupy consecutive
+  // HARQ processes. Either way, the retransmissions of a transport block are nof_harq_processes slots apart and every
+  // transmission gets a distinct slot.
   for (unsigned i_batch = 0; i_batch != batch_size; ++i_batch) {
-    uint64_t n = trial_count + i_batch;
+    uint64_t n = (trial_count + i_batch) * trial_slot_stride;
     for (unsigned i_rep = 0; i_rep != rep_end; ++i_rep) {
       unsigned i = i_batch * rep_end + i_rep;
       uint64_t i_slot =

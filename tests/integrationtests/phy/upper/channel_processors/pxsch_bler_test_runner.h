@@ -45,9 +45,11 @@ public:
   /// \param[in] cfg            Test configuration.
   /// \param[in] max_batch_size Maximum number of transport blocks processed concurrently by run_batch(), up to 16.
   /// \param[in] seed           Seed of the data and channel random generators.
+  /// \param[in] decorrelate    Spaces the trials in time so that their fading channels are uncorrelated.
   explicit pxsch_bler_test_runner(const pxsch_bler_test_configuration& cfg,
                                   unsigned                             max_batch_size = 1,
-                                  unsigned                             seed           = 0);
+                                  unsigned                             seed           = 0,
+                                  bool                                 decorrelate    = false);
 
   ~pxsch_bler_test_runner();
 
@@ -111,6 +113,8 @@ private:
   std::mt19937 rgen;
   /// Number of trials started since construction.
   uint64_t trial_count = 0;
+  /// Number of slots between the first transmissions of consecutive trials.
+  unsigned trial_slot_stride = 1;
   /// Channel emulator.
   std::unique_ptr<channel_emulator> emulator;
 };
