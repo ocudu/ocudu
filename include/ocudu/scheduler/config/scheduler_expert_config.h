@@ -189,9 +189,6 @@ struct scheduler_ue_expert_config {
   float olla_ul_target_bler{0.1};
   /// Maximum UL SNR offset that the OLLA algorithm can apply on top of the estimated UL SINR.
   float olla_max_ul_snr_offset{5.0};
-  /// Minimum PUSCH SINR, in dB, that a CRC must report to be considered by the UL OLLA algorithm. CRCs reporting a
-  /// lower SINR are ignored, as they are unreliable indicators of the link adaptation bias.
-  float olla_ul_min_pusch_snr{-10.0};
   /// \brief Effective CQI threshold below which the scheduler uses PDSCH repetitions
   /// for UEs configured with the Rel-16 dedicated PDSCH TDRA list. Value 0 disables CQI-triggered repetitions.
   float pdsch_cqi_rep_threshold{0.0f};
@@ -219,9 +216,9 @@ struct scheduler_ue_expert_config {
   std::optional<float> pucch_sinr_threshold_dB;
   /// \brief SINR threshold, in dB, below which CG PUSCH PDUs are always considered DTX (i.e., not transmitted).
   float cg_pusch_sinr_threshold_dB = -8.0;
-  /// \brief SINR, in dB, below which a PUSCH with a CRC KO is taken as noise only and its SINR is not used for link
-  /// adaptation.
-  float pusch_sinr_noise_floor_dB = -15.0;
+  /// \brief SINR, in dB, below which a PUSCH with a CRC KO is taken as noise only, and neither its SINR nor its CRC is
+  /// used for link adaptation.
+  float pusch_min_snr_thres = -15.0;
   /// Configuration of the scheduler policy. Currently, time-domain round-robin and time-domain QoS-aware are supported.
   scheduler_policy_config policy_cfg = time_qos_scheduler_config{};
   /// \brief Size of the group of UEs that is considered for newTx allocation in a given slot. The groups of UEs

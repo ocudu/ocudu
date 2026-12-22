@@ -86,17 +86,24 @@ TEST_F(ue_link_adaptation_controller_test, nacks_increase_offsets)
   ASSERT_LT(controller.ul_snr_offset_db(), 0);
 }
 
-TEST_F(ue_link_adaptation_controller_test, crc_below_min_pusch_snr_is_ignored_by_ul_olla)
+TEST_F(ue_link_adaptation_controller_test, crc_ko_below_min_snr_is_ignored_by_ul_olla)
 {
-  // A CRC whose reported SINR is below the configured minimum must leave the UL OLLA offset untouched.
+  // A CRC KO whose reported SINR is below the threshold must leave the UL OLLA offset untouched.
   controller.handle_ul_crc_info(
-      false, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.olla_ul_min_pusch_snr - 1.0F);
+      false, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.pusch_min_snr_thres - 1.0F);
   ASSERT_EQ(controller.ul_snr_offset_db(), 0);
 
-  // A CRC whose reported SINR is not below the minimum is processed as usual.
+  // A CRC KO whose reported SINR is not below the threshold is processed as usual.
   controller.handle_ul_crc_info(
-      false, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.olla_ul_min_pusch_snr);
+      false, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.pusch_min_snr_thres);
   ASSERT_LT(controller.ul_snr_offset_db(), 0);
+}
+
+TEST_F(ue_link_adaptation_controller_test, crc_ok_below_min_snr_is_used_by_ul_olla)
+{
+  controller.handle_ul_crc_info(
+      true, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.pusch_min_snr_thres - 1.0F);
+  ASSERT_GT(controller.ul_snr_offset_db(), 0);
 }
 
 TEST_F(ue_link_adaptation_controller_test, cqi_0_reports_empty_mcs)

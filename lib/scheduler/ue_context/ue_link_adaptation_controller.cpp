@@ -64,9 +64,9 @@ void ue_link_adaptation_controller::handle_ul_crc_info(bool                     
     return;
   }
 
-  // A NACK reported at very low SINR (e.g. deep in a coverage hole) does not reflect a bias in the link adaptation
-  // and would spuriously drag the OLLA offset down, so such CRCs are excluded from the update.
-  if (pusch_snr_db.has_value() and pusch_snr_db.value() < cell_cfg.expert_cfg.ue.olla_ul_min_pusch_snr) {
+  // A CRC KO at the noise floor is likely a PUSCH that the UE did not transmit, so it says nothing about the bias of
+  // the link adaptation.
+  if (not crc and pusch_snr_db.has_value() and pusch_snr_db.value() < cell_cfg.expert_cfg.ue.pusch_min_snr_thres) {
     return;
   }
 

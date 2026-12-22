@@ -1244,9 +1244,9 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
       ->capture_default_str()
       ->positive();
   add_option(app,
-             "--olla_min_pusch_snr",
-             pusch_params.olla_min_pusch_snr,
-             "Minimum PUSCH SINR in dB below which a CRC is ignored by the Outer-loop link adaptation (OLLA)")
+             "--min_snr_thres",
+             pusch_params.min_snr_thres,
+             "PUSCH SINR in dB below which a CRC KO is taken as noise only and ignored by the link adaptation")
       ->capture_default_str()
       ->range(-30.0, 30.0);
   add_option(app, "--dmrs_additional_position", pusch_params.dmrs_add_pos, "PUSCH DMRS additional position")

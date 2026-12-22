@@ -236,7 +236,7 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
     // A CRC KO at the noise floor is likely a PUSCH that the UE did not transmit, so its SINR says nothing about the
     // channel.
     if (crc_pdu.ul_sinr_dB.has_value() and
-        not is_cg_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.pusch_sinr_noise_floor_dB)) {
+        not is_cg_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.pusch_min_snr_thres)) {
       components.channel_state->update_pusch_snr(crc_pdu.ul_sinr_dB.value());
     }
   }
