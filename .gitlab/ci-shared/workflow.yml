@@ -41,7 +41,7 @@ workflow:
         ON_MR: "true"
       auto_cancel:
         on_new_commit: none
-    - if: $CI_MERGE_REQUEST_SOURCE_PROJECT_ID != $CI_MERGE_REQUEST_PROJECT_ID
+    - if: $CI_PROJECT_ID != $CI_MERGE_REQUEST_PROJECT_ID && $CI_MERGE_REQUEST_IID
       variables:
         ON_MR_FORK: "true"
         ON_MR: "true"
