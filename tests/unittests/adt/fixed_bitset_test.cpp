@@ -656,3 +656,21 @@ TEST(fixed_bitset_test, lsb_msb_format_are_mirrors)
   ASSERT_TRUE(std::equal(str2.begin(), str2.end(), str2_reverse.rbegin(), str2_reverse.rend()));
   ASSERT_EQ(str, str2_reverse);
 }
+
+TEST(fixed_bitset_test, find_first)
+{
+  fixed_size_bitset<70, true> bset;
+  bset.set(5);
+  bset.set(66);
+  ASSERT_EQ(find_first(bset, [](size_t pos) { return pos > 5; }), 66);
+  ASSERT_EQ(find_first(bset, [](size_t) { return false; }), -1);
+}
+
+TEST(fixed_bitset_test, bit_positions_format_scattered_msb_order)
+{
+  fixed_size_bitset<10, true> b{};
+  b.set(1);
+  b.set(3);
+  b.set(7);
+  ASSERT_EQ(fmt::format("{:n}", b), "[1, 3, 7]");
+}

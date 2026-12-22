@@ -1382,3 +1382,67 @@ TEST(bounded_bitset_test, range_queries_match_naive)
   test_range_queries_match_naive<false>();
   test_range_queries_match_naive<true>();
 }
+
+TEST(bounded_bitset_test, empty_bitset_converts_to_and_from_zero)
+{
+  bounded_bitset<10> lsb;
+  ASSERT_EQ(lsb.to_uint64(), 0U);
+  lsb.from_uint64(0);
+  ASSERT_TRUE(lsb.empty());
+
+  bounded_bitset<10, true> msb;
+  ASSERT_EQ(msb.to_uint64(), 0U);
+  msb.from_uint64(0);
+  ASSERT_TRUE(msb.empty());
+
+  ASSERT_TRUE(bit_positions_to_bitset<10>(std::vector<unsigned>{}).empty());
+}
+
+TEST(bounded_bitset_test, flip_toggles_single_bit)
+{
+  bounded_bitset<130, true> bset(130);
+  bset.flip(129);
+  ASSERT_TRUE(bset.test(129));
+  ASSERT_EQ(bset.count(), 1U);
+  bset.flip(129);
+  ASSERT_TRUE(bset.none());
+}
+
+namespace {
+
+template <bool LowestInfoBitIsMSB>
+void test_fold_and_accumulate_matches_naive()
+{
+  static constexpr size_t N = 1000;
+  for (unsigned rep = 0; rep != 200; ++rep) {
+    const size_t fold_length  = test_rng::uniform_int<size_t>(1, 150);
+    const size_t nof_folds    = test_rng::uniform_int<size_t>(0, N / fold_length);
+    const size_t slice_offset = test_rng::uniform_int<size_t>(0, fold_length);
+    const size_t slice_length = test_rng::uniform_int<size_t>(0, fold_length - slice_offset);
+
+    bounded_bitset<N, LowestInfoBitIsMSB> bset(fold_length * nof_folds);
+    for (size_t i = 0; i != bset.size(); ++i) {
+      bset.set(i, test_rng::bernoulli(0.1));
+    }
+
+    bounded_bitset<150, LowestInfoBitIsMSB> expected(slice_length);
+    for (size_t i = 0; i != slice_length; ++i) {
+      for (size_t f = 0; f != nof_folds; ++f) {
+        if (bset.test(f * fold_length + slice_offset + i)) {
+          expected.set(i);
+        }
+      }
+    }
+
+    ASSERT_EQ((fold_and_accumulate<150>(bset, fold_length, slice_offset, slice_length)), expected) << fmt::format(
+        "fold_length={} slice=[{}, {}) bset={:b}", fold_length, slice_offset, slice_offset + slice_length, bset);
+  }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, fold_and_accumulate_matches_naive)
+{
+  test_fold_and_accumulate_matches_naive<false>();
+  test_fold_and_accumulate_matches_naive<true>();
+}

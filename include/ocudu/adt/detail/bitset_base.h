@@ -153,17 +153,19 @@ public:
     }
   }
 
-  /// Set all bits in the bitset to true/false. The size of the bitset is maintained.
-  constexpr void fill(bool val = true) noexcept
+  /// \brief Set all bits in the bitset to true/false. The size of the bitset is maintained.
+  /// \return Returns a reference to this object.
+  constexpr Derived& fill(bool val = true) noexcept
   {
     if (not val) {
       reset();
-      return;
+      return derived_();
     }
     for (size_t i = 0, nw = nof_words_(); i != nw; ++i) {
       buffer[i] = static_cast<word_t>(-1);
     }
     sanitize_();
+    return derived_();
   }
 
   /// \brief Fills range of bits to either true or false.
@@ -201,11 +203,9 @@ public:
   constexpr void flip(size_t pos) noexcept
   {
     assert_within_bounds_(pos);
-    if (test_(pos)) {
-      reset_(pos);
-    } else {
-      set_(pos);
-    }
+    const size_t word_idx = pos / bits_per_word;
+    ocudu_assume(word_idx < buffer.size());
+    buffer[word_idx] ^= maskbit_(pos);
   }
 
   /// \brief Toggle values of bits in bitset.
@@ -223,7 +223,7 @@ public:
   ///
   /// \return An unsigned integer containing \c nof_bits of the set where starting with the most significant bit and
   /// finishing with the most significant bit.
-  /// \remark An assertion is triggered if the bit range exceed the set size.
+  /// \remark An assertion is triggered if the bit range exceeds the set size.
   template <typename Integer = unsigned>
   Integer extract(size_t startpos, size_t nof_bits) const noexcept
   {
@@ -602,6 +602,20 @@ public:
     return res;
   }
 
+  /// \brief Iterates over the bits set to 1, from the lowest, until \c predicate returns true.
+  /// \return The position of the first bit for which \c predicate returns true, or -1 if no such bit exists.
+  template <typename FindPred>
+  friend int find_first(const Derived& bitset, FindPred&& predicate)
+  {
+    const size_t end = bitset.size();
+    for (int pos = bitset.find_lowest(0, end, true); pos >= 0; pos = bitset.find_lowest(pos + 1, end, true)) {
+      if (predicate(static_cast<size_t>(pos))) {
+        return pos;
+      }
+    }
+    return -1;
+  }
+
   /// \brief Flips values of bits in the bitset.
   /// \return Returns a copy of this object, updated after the flip operation.
   Derived operator~() const noexcept
@@ -616,24 +630,31 @@ public:
   /// \return Unsigned integer representation of the bitset.
   uint64_t to_uint64() const noexcept
   {
-    ocudu_assert(nof_words_() == 1, "ERROR: cannot convert bitset of size='{}' to uint64_t", size_());
+    ocudu_assert(size_() <= bits_per_word, "ERROR: cannot convert bitset of size='{}' to uint64_t", size_());
+    if (size_() == 0) {
+      return 0;
+    }
     if constexpr (LowestInfoBitIsMSB) {
       const size_t rem = size_() % bits_per_word;
       return (rem == 0) ? buffer[0] : (buffer[0] >> (bits_per_word - rem));
+    } else {
+      return buffer[0];
     }
-    return buffer[0];
   }
 
   /// \brief Conversion of unsigned integer of 64 bits to the bitset. If passed bitmap doesn't fit in the bitset,
-  /// an assertion is triggered.
+  /// a fatal error is reported.
   /// \param[in] v Integer bitmap that is going to be stored in the bitset.
   void from_uint64(uint64_t v) noexcept
   {
-    report_fatal_error_if_not(nof_words_() == 1 and
+    report_fatal_error_if_not(size_() <= bits_per_word and
                                   (size_() == bits_per_word or v < (static_cast<uint64_t>(1U) << size_())),
                               "ERROR: Provided mask='{}' does not fit in bitset of size='{}'",
                               v,
                               size_());
+    if (size_() == 0) {
+      return;
+    }
     if constexpr (LowestInfoBitIsMSB) {
       const size_t rem = size_() % bits_per_word;
       buffer[0]        = (rem == 0) ? v : (v << (bits_per_word - rem));
@@ -645,8 +666,8 @@ public:
   /// \brief Converts the bitset to an array of packed bits. Each element of the resulting array will contain a bitmap.
   /// The LowestInfoBitIsMSB template parameter defines the order of bits in the resulting array.
   /// \tparam UnsignedInteger Value type of the array where packed bits will be stored. It must be an unsigned integer.
-  /// \param[in] packed_bits Array where packed bits will be stored. The array size must be equal or larger than the
-  /// bitset size (in bits) divided by \c sizeof(UnsignedInteger) * 8U (the number of bits per integer).
+  /// \param[in] packed_bits Array where packed bits will be stored. Its size must be at least the bitset size divided
+  /// by the number of bits per integer, rounded up.
   /// \return Returns the number of positions of \c packed_bits that were written during the function call.
   template <typename UnsignedInteger>
   size_t to_packed_bits(span<UnsignedInteger> packed_bits) const noexcept
@@ -723,7 +744,7 @@ public:
   }
 
 protected:
-  // Capacity of the underlying array in number of words.
+  /// Capacity of the underlying array in number of words.
   static constexpr size_t max_nof_words_() noexcept { return bitset_detail::nof_words(N); }
 
   /// Words holding the bits of the bitset.

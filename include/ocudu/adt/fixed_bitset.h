@@ -6,8 +6,10 @@
 
 #include "ocudu/adt/detail/bitset_base.h"
 #include "ocudu/support/ocudu_assert.h"
+#include <cstddef>
 #include <initializer_list>
 #include <iterator>
+#include <type_traits>
 
 namespace ocudu {
 

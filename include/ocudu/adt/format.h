@@ -219,7 +219,7 @@ struct bitset_formatter {
     if (mode == bit_positions) {
       if (s.empty()) {
         fmt::format_to(ctx.out(), "empty");
-      } else if (s.count() == 0) {
+      } else if (s.none()) {
         fmt::format_to(ctx.out(), "none");
       } else if (s.is_contiguous()) {
         unsigned lowest  = s.find_lowest();
@@ -234,7 +234,12 @@ struct bitset_formatter {
 
       } else {
         // Format as a list of bit positions.
-        fmt::format_to(ctx.out(), "{}", s.get_bit_positions());
+        int pos = s.find_lowest();
+        fmt::format_to(ctx.out(), "[{}", pos);
+        while ((pos = s.find_lowest(pos + 1, s.size(), true)) >= 0) {
+          fmt::format_to(ctx.out(), ", {}", pos);
+        }
+        fmt::format_to(ctx.out(), "]");
       }
       return ctx.out();
     }

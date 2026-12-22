@@ -45,7 +45,7 @@ struct default_bounded_bitset_tag {};
 /// fmt::print("{:x}", b); // prints "8".
 ///
 /// However, it does not affect the information bit position string representation, e.g.
-/// fmt::print("{:n}", a); // prints "0".
+/// fmt::print("{:n}", a); // prints "1".
 /// fmt::print("{:n}", b); // prints "1".
 ///
 /// \tparam N Upper bound for bitset size in number of bits.
@@ -56,8 +56,8 @@ struct default_bounded_bitset_tag {};
 template <size_t N, bool LowestInfoBitIsMSB = false, typename Tag = detail::default_bounded_bitset_tag>
 class bounded_bitset : public detail::bitset_crtp<bounded_bitset<N, LowestInfoBitIsMSB, Tag>, N, LowestInfoBitIsMSB>
 {
-  using word_t = bitset_detail::word_type;
   using base_t = detail::bitset_crtp<bounded_bitset<N, LowestInfoBitIsMSB, Tag>, N, LowestInfoBitIsMSB>;
+  using typename base_t::word_t;
 
 public:
   using base_t::bit_order;
@@ -67,7 +67,7 @@ public:
 
   constexpr bounded_bitset() = default;
 
-  /// Constructs a bitset of \c cur_size_ bits, all set to zero.
+  /// Constructs a bitset of \c cur_size_ bits, all set to zero. A fatal error is reported if it exceeds the capacity.
   constexpr explicit bounded_bitset(size_t cur_size_) noexcept : cur_size(cur_size_)
   {
     report_fatal_error_if_not(
@@ -115,7 +115,7 @@ public:
     return ret;
   }
 
-  /// \brief Resize of the bounded_bitset. If <tt> new_size > max_size() </tt>, an assertion is triggered. The newly
+  /// \brief Resize of the bounded_bitset. If <tt> new_size > max_size() </tt>, a fatal error is reported. The newly
   /// created bits are set to zero.
   constexpr void resize(size_t new_size) noexcept
   {
@@ -129,8 +129,7 @@ public:
     if (new_size < prev_size) {
       // Shrinking case. Need to sanitize removed bits.
       this->sanitize_();
-      // Note: the clamping to the buffer capacity is redundant (prev_size <= max_size() always holds), but it lets the
-      // compiler statically bound the loop and avoid a spurious -Warray-bounds.
+      // Redundant clamp that bounds the loop for the compiler and avoids a spurious -Warray-bounds.
       const size_t prev_nof_words = std::min(bitset_detail::nof_words(prev_size), base_t::max_nof_words_());
       const size_t new_nof_words  = bitset_detail::nof_words(new_size);
       for (size_t i = new_nof_words; i < prev_nof_words; ++i) {
@@ -141,7 +140,7 @@ public:
 
   /// \brief Appends a bit with value \c val to the set.
   ///
-  /// Assertion is triggered if the resultant size exceeds the maximum size of the bitset.
+  /// A fatal error is reported if the resultant size exceeds the maximum size of the bitset.
   constexpr void push_back(bool val) noexcept
   {
     const size_t bitpos = size();
@@ -154,8 +153,8 @@ public:
   /// The least \c nof_bits significant bits of \c val are appended to the set, starting from the most significant bit
   /// and finishing with the least significant bit.
   ///
-  /// Assertion is triggered if \c nof_bits exceeds the width of \c Integer or if the resultant size exceeds the maximum
-  /// size of the bitset.
+  /// Assertion is triggered if \c nof_bits exceeds the width of \c Integer. A fatal error is reported if the resultant
+  /// size exceeds the maximum size of the bitset.
   template <typename Integer>
   void push_back(Integer val, size_t nof_bits) noexcept
   {
@@ -192,7 +191,7 @@ public:
     if (other.all() and this->is_contiguous(true)) {
       const int lowest = this->find_lowest(true);
       if (lowest >= 0) {
-        result.fill(lowest * stride, (this->find_highest(true) + 1) * stride);
+        result.fill(static_cast<size_t>(lowest) * stride, static_cast<size_t>(this->find_highest(true) + 1) * stride);
       }
     } else {
       const word_t pattern = other.buffer[0];
@@ -307,20 +306,6 @@ fliplr(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& other) noexcept
   return ret;
 }
 
-/// Iterate over bits set to 1 in the bitset, from begin() until \c predicate returns true.
-/// \return The position of the first bit for which \c predicate returns true, or -1 if no such bit exists.
-template <size_t N, bool LowestInfoBitIsMSB, typename Tag, typename FindPred>
-int find_first(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& bitset, FindPred&& predicate)
-{
-  const size_t end = bitset.size();
-  for (int pos = bitset.find_lowest(0, end, true); pos >= 0; pos = bitset.find_lowest(pos + 1, end, true)) {
-    if (predicate(static_cast<size_t>(pos))) {
-      return pos;
-    }
-  }
-  return -1;
-}
-
 /// \brief Divides a bitset of size "S" into "M" smaller bitsets, where each bitset has length "L=S/M". A bitwise-or
 /// operation is performed across bitsets. At the end, a slice with an offset "O" and length "K" is taken from the
 /// bitset of length "L" that resulted from the bitwise-or operation.
@@ -411,12 +396,12 @@ template <size_t N,
 bounded_bitset<N, LowestInfoBitIsMSB, Tag> bit_positions_to_bitset(const RangeType& bit_positions)
 {
   bounded_bitset<N, LowestInfoBitIsMSB, Tag> result(N);
-  int                                        max_pos = -1;
+  size_t                                     nof_bits = 0;
   for (const auto& pos : bit_positions) {
     result.set(static_cast<size_t>(pos));
-    max_pos = std::max(max_pos, static_cast<int>(pos));
+    nof_bits = std::max(nof_bits, static_cast<size_t>(pos) + 1);
   }
-  result.resize(max_pos + 1);
+  result.resize(nof_bits);
   return result;
 }
 
