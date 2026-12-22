@@ -252,7 +252,7 @@ struct du_high_unit_pdsch_config {
   /// CQI offset increment used in outer loop link adaptation (OLLA) algorithm. If set to zero, OLLA is disabled.
   float olla_cqi_inc{0.001};
   /// DL Target BLER to be achieved with OLLA.
-  float olla_target_bler{0.01};
+  float olla_target_bler{0.1};
   /// Maximum CQI offset that the OLLA algorithm can apply to the reported CQI.
   float olla_max_cqi_offset{4.0};
   /// Direct Current (DC) offset, in number of subcarriers, used to populate \c txDirectCurrentLocation-v1530 in SIB1
@@ -406,7 +406,7 @@ struct du_high_unit_pusch_config {
   /// UL SNR offset increment used in outer loop link adaptation (OLLA) algorithm. If set to zero, OLLA is disabled.
   float olla_snr_inc{0.001};
   /// UL Target BLER to be achieved with OLLA.
-  float olla_target_bler{0.01};
+  float olla_target_bler{0.1};
   /// Maximum CQI offset that the OLLA algorithm can apply to the reported CQI.
   float olla_max_snr_offset{5.0};
   /// Minimum PUSCH SINR, in dB, below which a CRC is ignored by the UL OLLA algorithm.
