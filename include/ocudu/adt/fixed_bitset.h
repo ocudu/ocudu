@@ -38,11 +38,14 @@ public:
   ///
   /// The iterator range must hold exactly N elements, which are mapped one to one starting from begin.
   ///
-  /// \tparam Iterator Boolean iterator type.
+  /// \tparam Iterator Boolean forward iterator type.
   /// \param[in] begin Begin iterator.
   /// \param[in] end End iterator.
   template <typename Iterator,
-            std::enable_if_t<std::is_convertible_v<typename std::iterator_traits<Iterator>::value_type, bool>, int> = 0>
+            std::enable_if_t<std::is_convertible_v<typename std::iterator_traits<Iterator>::value_type, bool> and
+                                 std::is_base_of_v<std::forward_iterator_tag,
+                                                   typename std::iterator_traits<Iterator>::iterator_category>,
+                             int> = 0>
   constexpr fixed_size_bitset(Iterator begin, Iterator end)
   {
     report_fatal_error_if_not(static_cast<size_t>(std::distance(begin, end)) == N,

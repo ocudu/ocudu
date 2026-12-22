@@ -6,9 +6,14 @@
 #include "ocudu/adt/bounded_bitset.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/adt/interval.h"
+#include <algorithm>
+#include <array>
 #include <bitset>
 #include <gtest/gtest.h>
+#include <iterator>
+#include <limits>
 #include <list>
+#include <string>
 
 // Disable GCC 5's -Wsuggest-override warnings in gtest.
 #ifdef __clang__
@@ -19,6 +24,20 @@
 
 using namespace ocudu;
 
+namespace {
+
+// Size of a randomized test repetition: word-boundary sizes first, then random sizes up to max_size.
+size_t test_size(unsigned rep, size_t max_size)
+{
+  static constexpr std::array<size_t, 5> boundary_sizes = {63, 64, 65, 128, 129};
+  if (rep < boundary_sizes.size()) {
+    return std::min(boundary_sizes[rep], max_size);
+  }
+  return test_rng::uniform_int<size_t>(0, max_size);
+}
+
+} // namespace
+
 // ** bounded_bitset constexpr tests
 
 static_assert(bounded_bitset<4>{}.max_size() == 4, "invalid max_size() method");
@@ -28,6 +47,8 @@ static_assert(bounded_bitset<4>{{false, true, true}}.size() == 3, "invalid size(
 static_assert(bounded_bitset<4>{{false, true, true}}.test(2), "invalid test() method");
 static_assert(not bounded_bitset<4>{{false, true, true}}.test(0), "invalid test() method");
 static_assert(std::is_trivially_copyable_v<bounded_bitset<4>>, "bounded_bitset should be trivially copyable");
+static_assert(not std::is_constructible_v<bounded_bitset<4>, std::istream_iterator<int>, std::istream_iterator<int>>,
+              "single-pass iterators should be rejected");
 
 // ** bounded_bitset runtime tests
 
@@ -1197,8 +1218,8 @@ TEST(bounded_bitset_test, kronecker_product_matches_naive)
 {
   static constexpr size_t N      = 100;
   static constexpr size_t Factor = 12;
-  for (unsigned rep = 0; rep != 100; ++rep) {
-    const size_t           lhs_size = test_rng::uniform_int<size_t>(0, N);
+  for (unsigned rep = 0; rep != 500; ++rep) {
+    const size_t           lhs_size = test_size(rep, N);
     const size_t           rhs_size = test_rng::uniform_int<size_t>(0, Factor);
     bounded_bitset<N>      lhs(lhs_size);
     bounded_bitset<Factor> rhs(rhs_size);
@@ -1322,10 +1343,14 @@ TEST(bounded_bitset_test, to_packed_bits_wide_integers)
   std::array<uint32_t, 2> packed32 = {};
   ASSERT_EQ(lsb.to_packed_bits(span<uint32_t>{packed32}), 2);
   ASSERT_EQ(packed32, (std::array<uint32_t, 2>{0x00020001, 0x00000082}));
+  ASSERT_EQ(msb.to_packed_bits(span<uint32_t>{packed32}), 2);
+  ASSERT_EQ(packed32, (std::array<uint32_t, 2>{0x80004000, 0x41000000}));
 }
 
+namespace {
+
 template <bool LowestInfoBitIsMSB>
-static bounded_bitset<200, LowestInfoBitIsMSB> make_random_bitset(size_t size)
+bounded_bitset<200, LowestInfoBitIsMSB> make_random_bitset(size_t size)
 {
   static constexpr std::array<double, 5>  densities = {0.0, 0.05, 0.5, 0.95, 1.0};
   const double                            p         = densities[test_rng::uniform_int<size_t>(0, densities.size() - 1)];
@@ -1336,11 +1361,26 @@ static bounded_bitset<200, LowestInfoBitIsMSB> make_random_bitset(size_t size)
   return bset;
 }
 
+} // namespace
+
+// True if the bits equal to value form at most one run, computed bit by bit.
+template <typename Bitset>
+bool naive_is_contiguous(const Bitset& bset, bool value)
+{
+  unsigned nof_runs = 0;
+  for (size_t i = 0; i != bset.size(); ++i) {
+    nof_runs += bset.test(i) == value and (i == 0 or bset.test(i - 1) != value);
+  }
+  return nof_runs <= 1;
+}
+
+namespace {
+
 template <bool LowestInfoBitIsMSB>
-static void test_range_queries_match_naive()
+void test_range_queries_match_naive()
 {
   for (unsigned rep = 0; rep != 2000; ++rep) {
-    const size_t size  = test_rng::uniform_int<size_t>(0, 200);
+    const size_t size  = test_size(rep, 200);
     const auto   bset  = make_random_bitset<LowestInfoBitIsMSB>(size);
     const auto   other = make_random_bitset<LowestInfoBitIsMSB>(size);
     const size_t start = test_rng::uniform_int<size_t>(0, size);
@@ -1368,6 +1408,11 @@ static void test_range_queries_match_naive()
     ASSERT_EQ(bset.any(start, stop), any_set);
     ASSERT_EQ(bset.is_subset_of(other, start, stop), subset);
     ASSERT_EQ(bset.count(), nof_ones);
+    ASSERT_EQ(bset.is_contiguous(value), naive_is_contiguous(bset, value));
+    auto run = bounded_bitset<200, LowestInfoBitIsMSB>(size);
+    run.fill(start, stop);
+    ASSERT_EQ(run.is_contiguous(true), naive_is_contiguous(run, true));
+    ASSERT_EQ(run.is_contiguous(false), naive_is_contiguous(run, false));
 
     auto filled = bset;
     filled.fill(start, stop, value);
@@ -1376,6 +1421,8 @@ static void test_range_queries_match_naive()
     }
   }
 }
+
+} // namespace
 
 TEST(bounded_bitset_test, range_queries_match_naive)
 {
@@ -1414,7 +1461,7 @@ template <bool LowestInfoBitIsMSB>
 void test_fold_and_accumulate_matches_naive()
 {
   static constexpr size_t N = 1000;
-  for (unsigned rep = 0; rep != 200; ++rep) {
+  for (unsigned rep = 0; rep != 1000; ++rep) {
     const size_t fold_length  = test_rng::uniform_int<size_t>(1, 150);
     const size_t nof_folds    = test_rng::uniform_int<size_t>(0, N / fold_length);
     const size_t slice_offset = test_rng::uniform_int<size_t>(0, fold_length);
@@ -1445,4 +1492,93 @@ TEST(bounded_bitset_test, fold_and_accumulate_matches_naive)
 {
   test_fold_and_accumulate_matches_naive<false>();
   test_fold_and_accumulate_matches_naive<true>();
+}
+
+namespace {
+
+// Hexadecimal digits of a string of binary digits. The binary string is split from the left into chunks of chunk_bits
+// digits; each chunk is printed as a number, the last one padded to a whole number of hex digits.
+std::string naive_hex(const std::string& bin, size_t chunk_bits)
+{
+  std::string hex;
+  for (size_t pos = 0; pos < bin.size(); pos += chunk_bits) {
+    std::string chunk = bin.substr(pos, chunk_bits);
+    chunk.insert(0, (4 - chunk.size() % 4) % 4, '0');
+    for (size_t d = 0; d != chunk.size(); d += 4) {
+      hex.push_back("0123456789abcdef"[std::stoul(chunk.substr(d, 4), nullptr, 2)]);
+    }
+  }
+  return hex;
+}
+
+template <bool LowestInfoBitIsMSB>
+void test_hex_string_matches_naive()
+{
+  for (unsigned rep = 0; rep != 500; ++rep) {
+    const auto        bset = make_random_bitset<LowestInfoBitIsMSB>(test_size(rep, 200));
+    const std::string bin  = fmt::format("{}", bset);
+    const std::string binr = fmt::format("{:r}", bset);
+    // The LSB-first forward and MSB-first reversed orders print the whole bitset as one number. The others print it
+    // word by word, starting from bit 0.
+    const size_t whole = std::numeric_limits<size_t>::max();
+    ASSERT_EQ(fmt::format("{:x}", bset), naive_hex(bin, LowestInfoBitIsMSB ? 64 : whole)) << bin;
+    ASSERT_EQ(fmt::format("{:xr}", bset), naive_hex(binr, LowestInfoBitIsMSB ? whole : 64)) << binr;
+  }
+}
+
+struct other_tag {};
+
+template <bool LowestInfoBitIsMSB>
+void test_slice_shifted_and_convert_match_naive()
+{
+  for (unsigned rep = 0; rep != 1000; ++rep) {
+    const size_t size  = test_size(rep, 200);
+    const auto   bset  = make_random_bitset<LowestInfoBitIsMSB>(size);
+    const size_t start = test_rng::uniform_int<size_t>(0, size);
+    const size_t stop  = test_rng::uniform_int<size_t>(start, size);
+
+    const auto sliced = bset.slice(start, stop);
+    ASSERT_EQ(sliced.size(), stop - start);
+    for (size_t i = 0; i != sliced.size(); ++i) {
+      ASSERT_EQ(sliced.test(i), bset.test(start + i));
+    }
+
+    const size_t offset   = test_rng::uniform_int<size_t>(0, 250);
+    const size_t new_size = test_rng::uniform_int<size_t>(0, 200);
+    const auto   moved    = bset.shifted(offset, new_size);
+    ASSERT_EQ(moved.size(), new_size);
+    for (size_t i = 0; i != new_size; ++i) {
+      ASSERT_EQ(moved.test(i), i >= offset and i - offset < size and bset.test(i - offset))
+          << fmt::format("offset={} i={}", offset, i);
+    }
+
+    const auto converted = bset.template convert_to<bounded_bitset<200, LowestInfoBitIsMSB, other_tag>>();
+    ASSERT_EQ(converted.size(), size);
+    for (size_t i = 0; i != size; ++i) {
+      ASSERT_EQ(converted.test(i), bset.test(i));
+    }
+  }
+}
+
+} // namespace
+
+TEST(bounded_bitset_test, hex_string_matches_naive)
+{
+  test_hex_string_matches_naive<false>();
+  test_hex_string_matches_naive<true>();
+}
+
+TEST(bounded_bitset_test, slice_shifted_and_convert_match_naive)
+{
+  test_slice_shifted_and_convert_match_naive<false>();
+  test_slice_shifted_and_convert_match_naive<true>();
+}
+
+TEST(bounded_bitset_test, fill_returns_the_bitset)
+{
+  bounded_bitset<70> bset(70);
+  ASSERT_EQ(&bset.fill(), &bset);
+  ASSERT_TRUE(bset.all());
+  ASSERT_EQ(&bset.fill(false), &bset);
+  ASSERT_TRUE(bset.none());
 }

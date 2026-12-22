@@ -7,6 +7,10 @@
 #include "ocudu/adt/format.h"
 #include <algorithm>
 #include <gtest/gtest.h>
+#include <iterator>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 // Disable GCC 5's -Wsuggest-override warnings in gtest.
 #ifdef __clang__
@@ -27,6 +31,8 @@ static_assert(fixed_size_bitset<64>{}.size() == 64, "invalid size()");
 static_assert(fixed_size_bitset<128>{}.size() == 128, "invalid size()");
 static_assert(!fixed_size_bitset<4>{}.bit_order(), "invalid default bit_order()");
 static_assert(fixed_size_bitset<4, true>{}.bit_order(), "invalid bit_order()");
+static_assert(not std::is_constructible_v<fixed_size_bitset<4>, std::istream_iterator<int>, std::istream_iterator<int>>,
+              "single-pass iterators should be rejected");
 
 // ** Typed test suite for fixed_size_bitset
 
@@ -673,4 +679,48 @@ TEST(fixed_bitset_test, bit_positions_format_scattered_msb_order)
   b.set(3);
   b.set(7);
   ASSERT_EQ(fmt::format("{:n}", b), "[1, 3, 7]");
+}
+
+namespace {
+
+template <bool LowestInfoBitIsMSB>
+void test_fixed_for_each_interval_matches_naive()
+{
+  for (unsigned rep = 0; rep != 500; ++rep) {
+    fixed_size_bitset<130, LowestInfoBitIsMSB> bset;
+    // Long runs, to cross word boundaries.
+    bool bit = test_rng::bernoulli();
+    for (size_t i = 0; i != bset.size(); ++i) {
+      if (test_rng::bernoulli(0.05)) {
+        bit = not bit;
+      }
+      bset.set(i, bit);
+    }
+    const size_t start = test_rng::uniform_int<size_t>(0, bset.size());
+    const size_t stop  = test_rng::uniform_int<size_t>(start, bset.size());
+    const bool   value = test_rng::bernoulli();
+
+    std::vector<std::pair<size_t, size_t>> expected;
+    for (size_t i = start; i != stop; ++i) {
+      if (bset.test(i) != value) {
+        continue;
+      }
+      if (not expected.empty() and expected.back().second == i) {
+        expected.back().second = i + 1;
+      } else {
+        expected.emplace_back(i, i + 1);
+      }
+    }
+    std::vector<std::pair<size_t, size_t>> intervals;
+    for_each_interval(bset, start, stop, [&intervals](size_t b, size_t e) { intervals.emplace_back(b, e); }, value);
+    ASSERT_EQ(intervals, expected);
+  }
+}
+
+} // namespace
+
+TEST(fixed_bitset_test, for_each_interval_matches_naive)
+{
+  test_fixed_for_each_interval_matches_naive<false>();
+  test_fixed_for_each_interval_matches_naive<true>();
 }

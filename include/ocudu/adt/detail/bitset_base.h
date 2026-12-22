@@ -153,8 +153,8 @@ public:
     }
   }
 
-  /// \brief Set all bits in the bitset to true/false. The size of the bitset is maintained.
-  /// \return Returns a reference to this object.
+  /// \brief Sets all bits to \c val, keeping the size.
+  /// \return Reference to this object.
   constexpr Derived& fill(bool val = true) noexcept
   {
     if (not val) {
@@ -307,7 +307,7 @@ public:
   ///
   /// \param[in] startpos Smallest bit index considered for the function execution (included).
   /// \param[in] endpos   Largest bit index considered for the function execution (excluded).
-  /// \param[in] function Function to execute - the signature should be compatible with <tt>void ()(size_t)</tt>.
+  /// \param[in] function Function compatible with <tt>void ()(size_t)</tt>, which receives each bit index.
   /// \param[in] value    Bit value that triggers the function execution.
   template <class T>
   void for_each(size_t startpos, size_t endpos, T&& function, bool value = true) const noexcept
@@ -644,7 +644,7 @@ public:
 
   /// \brief Conversion of unsigned integer of 64 bits to the bitset. If passed bitmap doesn't fit in the bitset,
   /// a fatal error is reported.
-  /// \param[in] v Integer bitmap that is going to be stored in the bitset.
+  /// \param[in] v Integer bitmap stored in the bitset.
   void from_uint64(uint64_t v) noexcept
   {
     report_fatal_error_if_not(size_() <= bits_per_word and
@@ -663,12 +663,12 @@ public:
     }
   }
 
-  /// \brief Converts the bitset to an array of packed bits. Each element of the resulting array will contain a bitmap.
+  /// \brief Converts the bitset to an array of packed bits. Each element of the resulting array holds a bitmap.
   /// The LowestInfoBitIsMSB template parameter defines the order of bits in the resulting array.
-  /// \tparam UnsignedInteger Value type of the array where packed bits will be stored. It must be an unsigned integer.
-  /// \param[in] packed_bits Array where packed bits will be stored. Its size must be at least the bitset size divided
+  /// \tparam UnsignedInteger Value type of the array that receives the packed bits. It must be an unsigned integer.
+  /// \param[in] packed_bits Array that receives the packed bits. Its size must be at least the bitset size divided
   /// by the number of bits per integer, rounded up.
-  /// \return Returns the number of positions of \c packed_bits that were written during the function call.
+  /// \return Number of positions of \c packed_bits written.
   template <typename UnsignedInteger>
   size_t to_packed_bits(span<UnsignedInteger> packed_bits) const noexcept
   {
@@ -695,12 +695,11 @@ public:
 
   /// \brief Converts the bitset to an array of unpacked bits, i.e. an array where each element represents a single
   /// boolean. The order of bits in the resulting array matches the bit information order in the bitset and the template
-  /// parameter \c LowestInfoBitIsMSB has no effect. That means that \c unpacked_bits[i] will be equal to \c
+  /// parameter \c LowestInfoBitIsMSB has no effect. That means that \c unpacked_bits[i] is equal to \c
   /// bitset.test(i).
   ///
-  /// \tparam UnsignedInteger Value type of the array where unpacked bits will be stored. It must be an unsigned
-  /// integer.
-  /// \param[in] unpacked_bits Array where the unpacked bits will be stored. Its size must be equal to the bitset size.
+  /// \tparam UnsignedInteger Value type of the array that receives the unpacked bits. It must be an unsigned integer.
+  /// \param[in] unpacked_bits Array that receives the unpacked bits. Its size must be equal to the bitset size.
   template <typename UnsignedInteger>
   void to_unpacked_bits(span<UnsignedInteger> unpacked_bits) const noexcept
   {

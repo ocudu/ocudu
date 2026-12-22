@@ -40,9 +40,9 @@ struct default_bounded_bitset_tag {};
 ///
 /// The \c LowestInfoBitIsMSB template argument also affects the default string representation of the bitset. E.g.
 /// fmt::print("{:b}", a); // prints "00010".
-/// fmt::print("{:x}", a); // prints "2".
+/// fmt::print("{:x}", a); // prints "02".
 /// fmt::print("{:b}", b); // prints "01000".
-/// fmt::print("{:x}", b); // prints "8".
+/// fmt::print("{:x}", b); // prints "08".
 ///
 /// However, it does not affect the information bit position string representation, e.g.
 /// fmt::print("{:n}", a); // prints "1".
@@ -52,7 +52,7 @@ struct default_bounded_bitset_tag {};
 /// \tparam LowestInfoBitIsMSB Bit index order in memory. If set to (false / true), the bit index 0 (Lowest Information
 /// Bit) corresponds to either the LSB or MSB of the bitset. Note that this argument has an effect on the underlying
 /// bitset memory layout.
-/// \tparam Tag Distinguishes otherwise identical bitset types, so that they cannot be mixed by accident.
+/// \tparam Tag Type tag that makes otherwise identical bitsets distinct types.
 template <size_t N, bool LowestInfoBitIsMSB = false, typename Tag = detail::default_bounded_bitset_tag>
 class bounded_bitset : public detail::bitset_crtp<bounded_bitset<N, LowestInfoBitIsMSB, Tag>, N, LowestInfoBitIsMSB>
 {
@@ -79,11 +79,14 @@ public:
   /// The constructed bitset size is equal to <tt> std::distance(begin, end) </tt>. The values in the range are mapped
   /// one to one starting from begin.
   ///
-  /// \tparam Iterator Boolean iterator type.
+  /// \tparam Iterator Boolean forward iterator type.
   /// \param[in] begin Begin iterator.
   /// \param[in] end End iterator.
   template <typename Iterator,
-            std::enable_if_t<std::is_convertible_v<typename std::iterator_traits<Iterator>::value_type, bool>, int> = 0>
+            std::enable_if_t<std::is_convertible_v<typename std::iterator_traits<Iterator>::value_type, bool> and
+                                 std::is_base_of_v<std::forward_iterator_tag,
+                                                   typename std::iterator_traits<Iterator>::iterator_category>,
+                             int> = 0>
   constexpr bounded_bitset(Iterator begin, Iterator end)
   {
     resize(std::distance(begin, end));
@@ -115,8 +118,7 @@ public:
     return ret;
   }
 
-  /// \brief Resize of the bounded_bitset. If <tt> new_size > max_size() </tt>, a fatal error is reported. The newly
-  /// created bits are set to zero.
+  /// \brief Resizes the bitset. New bits are zero. A fatal error is reported if <tt> new_size > max_size() </tt>.
   constexpr void resize(size_t new_size) noexcept
   {
     if (new_size == cur_size) {
@@ -182,7 +184,7 @@ public:
   template <size_t Factor>
   bounded_bitset<Factor * N> kronecker_product(const bounded_bitset<Factor>& other) const noexcept
   {
-    static_assert(Factor <= bits_per_word,
+    static_assert(Factor > 0 and Factor <= bits_per_word,
                   "The current algorithm does not support a filter containing more than one word.");
 
     const size_t               stride = other.size();

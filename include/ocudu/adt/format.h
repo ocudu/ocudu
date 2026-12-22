@@ -40,7 +40,7 @@ class fixed_size_bitset;
 
 namespace detail {
 
-/// Shared implementation of \c to_hex_string for the ocudu bitset types.
+/// Writes the bitset as hexadecimal digits, in the given bit order.
 template <typename Bitset, typename OutputIt>
 OutputIt bitset_to_hex_string(const Bitset& s, OutputIt&& mem_buffer, bool reverse)
 {
@@ -86,7 +86,7 @@ OutputIt bitset_to_hex_string(const Bitset& s, OutputIt&& mem_buffer, bool rever
   return mem_buffer;
 }
 
-/// Shared implementation of \c to_bin_string for the ocudu bitset types.
+/// Writes the bitset as binary digits, in the given bit order.
 template <typename Bitset, typename OutputIt>
 OutputIt bitset_to_bin_string(const Bitset& s, OutputIt&& mem_buffer, bool reverse)
 {
@@ -107,56 +107,6 @@ OutputIt bitset_to_bin_string(const Bitset& s, OutputIt&& mem_buffer, bool rever
   }
   return mem_buffer;
 }
-
-} // namespace detail
-
-/// \brief Converts the bounded_bitset to a string of hexadecimal digits.
-/// \tparam OutputIt Output fmt memory buffer type.
-/// \param[in] s Bitset to convert.
-/// \param[out] mem_buffer Fmt memory buffer.
-/// \param[in] reverse In which bit order to represent this bitset.
-/// \return The memory buffer passed as argument.
-template <size_t N, bool LowestInfoBitIsMSB, typename Tag, typename OutputIt>
-OutputIt to_hex_string(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& s, OutputIt&& mem_buffer, bool reverse)
-{
-  return detail::bitset_to_hex_string(s, std::forward<OutputIt>(mem_buffer), reverse);
-}
-
-/// \brief Converts the bounded_bitset to a string of bits.
-/// \tparam OutputIt Output fmt memory buffer type.
-/// \param[in] s Bitset to convert.
-/// \param[out] mem_buffer Fmt memory buffer.
-/// \return The memory buffer passed as argument.
-template <size_t N, bool LowestInfoBitIsMSB, typename Tag, typename OutputIt>
-OutputIt to_bin_string(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& s, OutputIt&& mem_buffer, bool reverse)
-{
-  return detail::bitset_to_bin_string(s, std::forward<OutputIt>(mem_buffer), reverse);
-}
-
-/// \brief Converts the fixed_size_bitset to a string of hexadecimal digits.
-/// \tparam OutputIt Output fmt memory buffer type.
-/// \param[in] s Bitset to convert.
-/// \param[out] mem_buffer Fmt memory buffer.
-/// \param[in] reverse In which bit order to represent this bitset.
-/// \return The memory buffer passed as argument.
-template <size_t N, bool LowestInfoBitIsMSB, typename OutputIt>
-OutputIt to_hex_string(const fixed_size_bitset<N, LowestInfoBitIsMSB>& s, OutputIt&& mem_buffer, bool reverse)
-{
-  return detail::bitset_to_hex_string(s, std::forward<OutputIt>(mem_buffer), reverse);
-}
-
-/// \brief Converts the fixed_size_bitset to a string of bits.
-/// \tparam OutputIt Output fmt memory buffer type.
-/// \param[in] s Bitset to convert.
-/// \param[out] mem_buffer Fmt memory buffer.
-/// \return The memory buffer passed as argument.
-template <size_t N, bool LowestInfoBitIsMSB, typename OutputIt>
-OutputIt to_bin_string(const fixed_size_bitset<N, LowestInfoBitIsMSB>& s, OutputIt&& mem_buffer, bool reverse)
-{
-  return detail::bitset_to_bin_string(s, std::forward<OutputIt>(mem_buffer), reverse);
-}
-
-namespace detail {
 
 /// Shared implementation of the fmt formatters of the ocudu bitset types.
 template <typename Bitset>
@@ -191,7 +141,7 @@ struct bitset_formatter {
   auto format(const Bitset& s, FormatContext& ctx) const
   {
     if (mode == hexadecimal) {
-      return to_hex_string(s, ctx.out(), order == reverse);
+      return bitset_to_hex_string(s, ctx.out(), order == reverse);
     }
 
     if (mode == intervals) {
@@ -219,32 +169,35 @@ struct bitset_formatter {
     if (mode == bit_positions) {
       if (s.empty()) {
         fmt::format_to(ctx.out(), "empty");
-      } else if (s.none()) {
+        return ctx.out();
+      }
+      const int lowest = s.find_lowest();
+      if (lowest < 0) {
         fmt::format_to(ctx.out(), "none");
-      } else if (s.is_contiguous()) {
-        unsigned lowest  = s.find_lowest();
-        unsigned highest = s.find_highest();
-        if (lowest == highest) {
-          // Single value.
-          fmt::format_to(ctx.out(), "{}", lowest);
-        } else {
-          // Format as a range.
-          fmt::format_to(ctx.out(), "[{}, {})", lowest, highest + 1);
-        }
-
-      } else {
-        // Format as a list of bit positions.
-        int pos = s.find_lowest();
-        fmt::format_to(ctx.out(), "[{}", pos);
-        while ((pos = s.find_lowest(pos + 1, s.size(), true)) >= 0) {
+        return ctx.out();
+      }
+      const int    run_stop   = s.find_lowest(lowest, s.size(), false);
+      const size_t run_end    = run_stop < 0 ? s.size() : static_cast<size_t>(run_stop);
+      const bool   contiguous = run_stop < 0 or s.find_lowest(run_end, s.size(), true) < 0;
+      if (not contiguous) {
+        // List of bit positions.
+        fmt::format_to(ctx.out(), "[{}", lowest);
+        for (int pos = s.find_lowest(lowest + 1, s.size(), true); pos >= 0;
+             pos     = s.find_lowest(pos + 1, s.size(), true)) {
           fmt::format_to(ctx.out(), ", {}", pos);
         }
         fmt::format_to(ctx.out(), "]");
+      } else if (run_end == static_cast<size_t>(lowest) + 1) {
+        // Single value.
+        fmt::format_to(ctx.out(), "{}", lowest);
+      } else {
+        // Single interval.
+        fmt::format_to(ctx.out(), "[{}, {})", lowest, run_end);
       }
       return ctx.out();
     }
 
-    return to_bin_string(s, ctx.out(), order == reverse);
+    return bitset_to_bin_string(s, ctx.out(), order == reverse);
   }
 };
 
