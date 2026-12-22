@@ -7,7 +7,7 @@
 
 #include "ocudu/ran/du_types.h"
 #include "ocudu/ran/rnti.h"
-#include "ocudu/scheduler/support/cg_pusch_dtx.h"
+#include "ocudu/scheduler/support/pusch_dtx.h"
 #include "ocudu/support/ocudu_assert.h"
 #include <array>
 #include <atomic>
@@ -46,7 +46,7 @@ public:
     if (rnti == rnti_t::INVALID_RNTI or rnti != ue_cs_rntis[ue_index].load(std::memory_order_relaxed)) {
       return false;
     }
-    return is_cg_pusch_dtx(tb_crc_success, ul_sinr_dB, sinr_threshold_dB);
+    return is_pusch_dtx(tb_crc_success, ul_sinr_dB, sinr_threshold_dB);
   }
 
 private:

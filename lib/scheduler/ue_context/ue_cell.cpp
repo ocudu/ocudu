@@ -10,7 +10,7 @@
 #include "ue_drx_controller.h"
 #include "ocudu/ran/sch/tbs_calculator.h"
 #include "ocudu/scheduler/scheduler_feedback_handler.h"
-#include "ocudu/scheduler/support/cg_pusch_dtx.h"
+#include "ocudu/scheduler/support/pusch_dtx.h"
 #include <cmath>
 
 using namespace ocudu;
@@ -208,7 +208,7 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
   // With CG, a CRC KO is assumed to be a DTX (PUSCH wasn't transmitted) when the SINR measurement is below
   // cg_pusch_sinr_threshold_dB, or it is non-finite. A CRC KO carrying no SINR at all is instead taken as a KO.
   const bool is_cg = h_ul->is_cg();
-  if (is_cg and is_cg_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.cg_pusch_sinr_threshold_dB)) {
+  if (is_cg and is_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.cg_pusch_sinr_threshold_dB)) {
     return crc_outcome{.tbs = units::bytes(0U), .pusch_transmitted = false, .is_cg = is_cg};
   }
 
@@ -219,7 +219,7 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
   // while its RRCReconfigurationComplete may not be decoded.
   const bool is_rach_less_ho_grant = h_ul->is_rach_less_ho();
   if (is_rach_less_ho_grant and
-      is_cg_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.cg_pusch_sinr_threshold_dB)) {
+      is_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.cg_pusch_sinr_threshold_dB)) {
     return crc_outcome{.tbs = units::bytes(0U), .pusch_transmitted = false, .is_cg = is_cg};
   }
 
@@ -236,7 +236,7 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
     // A CRC KO at the noise floor is likely a PUSCH that the UE did not transmit, so its SINR says nothing about the
     // channel.
     if (crc_pdu.ul_sinr_dB.has_value() and
-        not is_cg_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.pusch_min_snr_thres)) {
+        not is_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.pusch_min_snr_thres)) {
       components.channel_state->update_pusch_snr(crc_pdu.ul_sinr_dB.value());
     }
   }
