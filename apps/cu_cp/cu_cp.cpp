@@ -21,12 +21,12 @@
 #include "apps/services/metrics/metrics_manager.h"
 #include "apps/services/remote_control/remote_server.h"
 #include "apps/services/worker_manager/worker_manager.h"
-#include "apps/services/worker_manager/worker_manager_appconfig_validator.h"
 #include "apps/services/worker_manager/worker_manager_config.h"
 #include "apps/units/o_cu_cp/o_cu_cp_application_unit.h"
 #include "apps/units/o_cu_cp/o_cu_cp_unit_config.h"
 #include "apps/units/o_cu_cp/pcap_factory.h"
 #include "cu_cp_appconfig.h"
+#include "cu_cp_appconfig_validator.h"
 #include "cu_cp_appconfig_yaml_writer.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/adt/scope_exit.h"
@@ -202,7 +202,7 @@ int main(int argc, char** argv)
   }
 
   // Check the modified configuration.
-  if (!validate_expert_execution_appconfig(cu_cp_cfg.expert_execution_cfg)) {
+  if (!validate_cu_cp_appconfig(cu_cp_cfg) || !o_cu_cp_app_unit->on_configuration_validation()) {
     report_error("Invalid configuration detected.\n");
   }
 
