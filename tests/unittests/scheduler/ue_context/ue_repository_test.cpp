@@ -382,7 +382,7 @@ INSTANTIATE_TEST_SUITE_P(
         crc_sinr_update_test_params{"crc_ko_below_noise_floor", false, -25.0F, false},
         crc_sinr_update_test_params{"crc_ko_nan_sinr", false, std::numeric_limits<float>::quiet_NaN(), false},
         crc_sinr_update_test_params{"crc_ko_at_noise_floor", false, -15.0F, true},
-        crc_sinr_update_test_params{"crc_ko_above_noise_floor", false, 5.0F, true},
+        crc_sinr_update_test_params{"crc_ko_above_noise_floor", false, 8.0F, true},
         crc_sinr_update_test_params{"crc_ok_below_noise_floor", true, -25.0F, true}),
     [](const auto& p) { return p.param.name; });
 

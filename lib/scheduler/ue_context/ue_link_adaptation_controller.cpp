@@ -6,6 +6,7 @@
 #include "ue_link_adaptation_controller.h"
 #include "../config/time_domain_mapper.h"
 #include "../support/mcs_calculator.h"
+#include "ocudu/scheduler/support/cg_pusch_dtx.h"
 
 using namespace ocudu;
 
@@ -66,7 +67,7 @@ void ue_link_adaptation_controller::handle_ul_crc_info(bool                     
 
   // A CRC KO at the noise floor is likely a PUSCH that the UE did not transmit, so it says nothing about the bias of
   // the link adaptation.
-  if (not crc and pusch_snr_db.has_value() and pusch_snr_db.value() < cell_cfg.expert_cfg.ue.pusch_min_snr_thres) {
+  if (is_cg_pusch_dtx(crc, pusch_snr_db, cell_cfg.expert_cfg.ue.pusch_min_snr_thres)) {
     return;
   }
 

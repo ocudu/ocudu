@@ -11,6 +11,7 @@
 #include "tests/unittests/scheduler/test_utils/config_generators.h"
 #include "ocudu/scheduler/config/scheduler_expert_config_factory.h"
 #include <gtest/gtest.h>
+#include <limits>
 
 using namespace ocudu;
 
@@ -97,6 +98,13 @@ TEST_F(ue_link_adaptation_controller_test, crc_ko_below_min_snr_is_ignored_by_ul
   controller.handle_ul_crc_info(
       false, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.pusch_min_snr_thres);
   ASSERT_LT(controller.ul_snr_offset_db(), 0);
+}
+
+TEST_F(ue_link_adaptation_controller_test, crc_ko_with_nan_snr_is_ignored_by_ul_olla)
+{
+  controller.handle_ul_crc_info(
+      false, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, std::numeric_limits<float>::quiet_NaN());
+  ASSERT_EQ(controller.ul_snr_offset_db(), 0);
 }
 
 TEST_F(ue_link_adaptation_controller_test, crc_ok_below_min_snr_is_used_by_ul_olla)
