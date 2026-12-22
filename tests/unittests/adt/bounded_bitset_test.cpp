@@ -1323,3 +1323,62 @@ TEST(bounded_bitset_test, to_packed_bits_wide_integers)
   ASSERT_EQ(lsb.to_packed_bits(span<uint32_t>{packed32}), 2);
   ASSERT_EQ(packed32, (std::array<uint32_t, 2>{0x00020001, 0x00000082}));
 }
+
+template <bool LowestInfoBitIsMSB>
+static bounded_bitset<200, LowestInfoBitIsMSB> make_random_bitset(size_t size)
+{
+  static constexpr std::array<double, 5>  densities = {0.0, 0.05, 0.5, 0.95, 1.0};
+  const double                            p         = densities[test_rng::uniform_int<size_t>(0, densities.size() - 1)];
+  bounded_bitset<200, LowestInfoBitIsMSB> bset(size);
+  for (size_t i = 0; i != size; ++i) {
+    bset.set(i, test_rng::bernoulli(p));
+  }
+  return bset;
+}
+
+template <bool LowestInfoBitIsMSB>
+static void test_range_queries_match_naive()
+{
+  for (unsigned rep = 0; rep != 2000; ++rep) {
+    const size_t size  = test_rng::uniform_int<size_t>(0, 200);
+    const auto   bset  = make_random_bitset<LowestInfoBitIsMSB>(size);
+    const auto   other = make_random_bitset<LowestInfoBitIsMSB>(size);
+    const size_t start = test_rng::uniform_int<size_t>(0, size);
+    const size_t stop  = test_rng::uniform_int<size_t>(start, size);
+    const bool   value = test_rng::bernoulli();
+
+    int    lowest = -1, highest = -1;
+    bool   all_set = true, any_set = false, subset = true;
+    size_t nof_ones = 0;
+    for (size_t i = start; i != stop; ++i) {
+      if (bset.test(i) == value) {
+        lowest  = lowest < 0 ? static_cast<int>(i) : lowest;
+        highest = static_cast<int>(i);
+      }
+      all_set &= bset.test(i);
+      any_set |= bset.test(i);
+      subset &= not bset.test(i) or other.test(i);
+    }
+    for (size_t i = 0; i != size; ++i) {
+      nof_ones += bset.test(i);
+    }
+    ASSERT_EQ(bset.find_lowest(start, stop, value), lowest);
+    ASSERT_EQ(bset.find_highest(start, stop, value), highest);
+    ASSERT_EQ(bset.all(start, stop), all_set);
+    ASSERT_EQ(bset.any(start, stop), any_set);
+    ASSERT_EQ(bset.is_subset_of(other, start, stop), subset);
+    ASSERT_EQ(bset.count(), nof_ones);
+
+    auto filled = bset;
+    filled.fill(start, stop, value);
+    for (size_t i = 0; i != size; ++i) {
+      ASSERT_EQ(filled.test(i), (i >= start and i < stop) ? value : bset.test(i));
+    }
+  }
+}
+
+TEST(bounded_bitset_test, range_queries_match_naive)
+{
+  test_range_queries_match_naive<false>();
+  test_range_queries_match_naive<true>();
+}

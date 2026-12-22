@@ -67,10 +67,11 @@ public:
 
   constexpr bounded_bitset() = default;
 
+  /// Constructs a bitset of \c cur_size_ bits, all set to zero.
   constexpr explicit bounded_bitset(size_t cur_size_) noexcept : cur_size(cur_size_)
   {
-    report_fatal_error_if_not(cur_size_ <= max_size(),
-                              "The bounded_bitset current size cannot exceed its maximum size");
+    report_fatal_error_if_not(
+        cur_size_ <= max_size(), "ERROR: size='{}' exceeds bitset capacity='{}'", cur_size_, max_size());
   }
 
   /// \brief Constructs a bitset using iterators.
@@ -141,7 +142,7 @@ public:
   /// \brief Appends a bit with value \c val to the set.
   ///
   /// Assertion is triggered if the resultant size exceeds the maximum size of the bitset.
-  void push_back(bool val) noexcept
+  constexpr void push_back(bool val) noexcept
   {
     const size_t bitpos = size();
     resize(bitpos + 1);
@@ -156,7 +157,7 @@ public:
   /// Assertion is triggered if \c nof_bits exceeds the width of \c Integer or if the resultant size exceeds the maximum
   /// size of the bitset.
   template <typename Integer>
-  void push_back(Integer val, unsigned nof_bits) noexcept
+  void push_back(Integer val, size_t nof_bits) noexcept
   {
     static_assert(std::is_unsigned_v<Integer>, "push_back only works for unsigned integers");
     ocudu_assert(nof_bits <= std::numeric_limits<Integer>::digits,
@@ -214,7 +215,7 @@ public:
   }
 
   /// \brief Returns bounded_bitset<> that represents a slice or subview of the original bounded_bitset. Unless
-  /// it is specified, the returned slice has the same template parameters "N" and "LowestInfoBitIsMSB" of "this".
+  /// specified with \c N2 and \c NewTag, the returned slice has the same capacity and tag as this bitset.
   ///
   /// \param[in] startpos The bit index where the subview starts.
   /// \param[in] endpos The bit index where the subview stops.
@@ -345,10 +346,19 @@ fold_and_accumulate(const bounded_bitset<N, LowestInfoBitIsMSB, Tag>& other,
                     size_t                                            slice_offset,
                     size_t                                            slice_length) noexcept
 {
-  ocudu_assert(fold_length != 0, "Invalid fold length={}", fold_length);
-  ocudu_assert(
-      other.size() % fold_length == 0, "Invalid fold length={} for bitset of size={}", fold_length, other.size());
+  ocudu_assert(fold_length != 0 and other.size() % fold_length == 0,
+               "Invalid fold length={} for bitset of size={}",
+               fold_length,
+               other.size());
+  ocudu_assert(slice_offset + slice_length <= fold_length,
+               "Slice [{}, {}) exceeds fold length={}",
+               slice_offset,
+               slice_offset + slice_length,
+               fold_length);
   bounded_bitset<N2, LowestInfoBitIsMSB, Tag> ret(slice_length);
+  if (fold_length == 0) {
+    return ret;
+  }
   for (size_t i = 0; i != other.size(); i += fold_length) {
     ret |= other.template slice<N2>(i + slice_offset, i + slice_offset + slice_length);
   }

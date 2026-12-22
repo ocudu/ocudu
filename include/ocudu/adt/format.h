@@ -59,35 +59,28 @@ OutputIt bitset_to_hex_string(const Bitset& s, OutputIt&& mem_buffer, bool rever
 
   if (not reverse) {
     if constexpr (lowest_info_bit_is_msb) {
-      unsigned i = 0;
-      for (; i != nwords - 1; ++i) {
+      for (size_t i = 0; i != nwords - 1; ++i) {
         fmt::format_to(mem_buffer, "{:0>16x}", words[i]);
       }
-      uint64_t w = words[i] >> (bits_per_word - rem_bits);
-      fmt::format_to(mem_buffer, "{:0>{}x}", w, rem_digits);
+      fmt::format_to(mem_buffer, "{:0>{}x}", words[nwords - 1] >> (bits_per_word - rem_bits), rem_digits);
     } else {
-      int i = nwords - 1;
-      fmt::format_to(mem_buffer, "{:0>{}x}", words[i], rem_digits);
-      // remaining words will occupy 16 hex digits each (4 bits per hex digit).
-      for (--i; i >= 0; --i) {
+      fmt::format_to(mem_buffer, "{:0>{}x}", words[nwords - 1], rem_digits);
+      // Remaining words occupy 16 hex digits each.
+      for (size_t i = nwords - 1; i-- != 0;) {
         fmt::format_to(mem_buffer, "{:0>16x}", words[i]);
       }
     }
   } else {
     if constexpr (lowest_info_bit_is_msb) {
-      // first, potentially incomplete, word
-      int i = nwords - 1;
-      fmt::format_to(mem_buffer, "{:0>{}x}", bit_reverse(words[i]), rem_digits);
-      for (--i; i >= 0; --i) {
+      fmt::format_to(mem_buffer, "{:0>{}x}", bit_reverse(words[nwords - 1]), rem_digits);
+      for (size_t i = nwords - 1; i-- != 0;) {
         fmt::format_to(mem_buffer, "{:0>16x}", bit_reverse(words[i]));
       }
     } else {
-      unsigned i = 0;
-      for (; i != nwords - 1; ++i) {
+      for (size_t i = 0; i != nwords - 1; ++i) {
         fmt::format_to(mem_buffer, "{:0>16x}", bit_reverse(words[i]));
       }
-      uint64_t w = bit_reverse(words[i]) >> (bits_per_word - rem_bits);
-      fmt::format_to(mem_buffer, "{:0>{}x}", w, rem_digits);
+      fmt::format_to(mem_buffer, "{:0>{}x}", bit_reverse(words[nwords - 1]) >> (bits_per_word - rem_bits), rem_digits);
     }
   }
   return mem_buffer;
