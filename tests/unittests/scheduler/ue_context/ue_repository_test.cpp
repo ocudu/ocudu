@@ -350,7 +350,7 @@ class ue_cell_crc_sinr_update_test : public sched_ue_test,
 TEST_P(ue_cell_crc_sinr_update_test, sinr_of_a_crc_ko_at_the_noise_floor_is_discarded)
 {
   // The SINR values of the test cases are chosen around the default noise floor.
-  ASSERT_EQ(cell_cfg.expert_cfg.ue.pusch_min_snr_thres, -15.0F);
+  ASSERT_EQ(cell_cfg.expert_cfg.ue.pusch_min_snr_thres, -8.0F);
 
   ue_cell&         ue_cc = ue_db[to_du_ue_index(0)].get_pcell();
   const slot_point pdcch_slot{cell_cfg.scs_common(), 0};
@@ -381,7 +381,7 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(
         crc_sinr_update_test_params{"crc_ko_below_noise_floor", false, -25.0F, false},
         crc_sinr_update_test_params{"crc_ko_nan_sinr", false, std::numeric_limits<float>::quiet_NaN(), false},
-        crc_sinr_update_test_params{"crc_ko_at_noise_floor", false, -15.0F, true},
+        crc_sinr_update_test_params{"crc_ko_at_noise_floor", false, -8.0F, true},
         crc_sinr_update_test_params{"crc_ko_above_noise_floor", false, 8.0F, true},
         crc_sinr_update_test_params{"crc_ok_below_noise_floor", true, -25.0F, true}),
     [](const auto& p) { return p.param.name; });

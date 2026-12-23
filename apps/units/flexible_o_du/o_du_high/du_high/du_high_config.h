@@ -410,7 +410,7 @@ struct du_high_unit_pusch_config {
   /// Maximum CQI offset that the OLLA algorithm can apply to the reported CQI.
   float olla_max_snr_offset{5.0};
   /// SINR, in dB, below which a PUSCH with a CRC KO is taken as noise only and ignored by the link adaptation.
-  float min_snr_thres{-15.0};
+  float min_snr_thres{-8.0};
   /// Position for additional DM-RS in UL (see TS 38.211, clause 6.4.1.1.3).
   unsigned dmrs_add_pos{1};
   /// Minimum number of RBs for resource allocation of UE PUSCHs.

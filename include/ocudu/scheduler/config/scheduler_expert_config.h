@@ -216,9 +216,8 @@ struct scheduler_ue_expert_config {
   std::optional<float> pucch_sinr_threshold_dB;
   /// \brief SINR threshold, in dB, below which CG PUSCH PDUs are always considered DTX (i.e., not transmitted).
   float cg_pusch_sinr_threshold_dB = -8.0;
-  /// \brief SINR, in dB, below which a PUSCH with a CRC KO is taken as noise only, and neither its SINR nor its CRC is
-  /// used for link adaptation.
-  float pusch_min_snr_thres = -15.0;
+  /// SINR, in dB, below which a PUSCH with a CRC KO is taken as noise only and ignored by the link adaptation.
+  float pusch_min_snr_thres = -8.0;
   /// Configuration of the scheduler policy. Currently, time-domain round-robin and time-domain QoS-aware are supported.
   scheduler_policy_config policy_cfg = time_qos_scheduler_config{};
   /// \brief Size of the group of UEs that is considered for newTx allocation in a given slot. The groups of UEs
