@@ -6,7 +6,7 @@
 #include "ue_link_adaptation_controller.h"
 #include "../config/time_domain_mapper.h"
 #include "../support/mcs_calculator.h"
-#include "ocudu/scheduler/support/pusch_dtx.h"
+#include <cmath>
 
 using namespace ocudu;
 
@@ -66,8 +66,9 @@ void ue_link_adaptation_controller::handle_ul_crc_info(bool                     
   }
 
   // A CRC KO at the noise floor is likely a PUSCH that the UE did not transmit, so it says nothing about the bias of
-  // the link adaptation.
-  if (is_pusch_dtx(crc, pusch_snr_db, cell_cfg.expert_cfg.ue.pusch_min_snr_thres)) {
+  // the link adaptation. A CRC OK there is ignored too, or OLLA would only see the ACKs of a UE below the noise floor.
+  if (pusch_snr_db.has_value() and
+      (not std::isfinite(*pusch_snr_db) or *pusch_snr_db < cell_cfg.expert_cfg.ue.pusch_min_snr_thres)) {
     return;
   }
 

@@ -107,17 +107,24 @@ TEST_F(ue_link_adaptation_controller_test, crc_ko_with_nan_snr_is_ignored_by_ul_
   ASSERT_EQ(controller.ul_snr_offset_db(), 0);
 }
 
-TEST_F(ue_link_adaptation_controller_test, crc_ok_below_min_snr_is_used_by_ul_olla)
+TEST_F(ue_link_adaptation_controller_test, crc_ok_below_min_snr_is_ignored_by_ul_olla)
 {
   controller.handle_ul_crc_info(
       true, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.pusch_min_snr_thres - 1.0F);
+  ASSERT_EQ(controller.ul_snr_offset_db(), 0);
+
+  controller.handle_ul_crc_info(
+      true, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, sched_cfg.ue.pusch_min_snr_thres);
   ASSERT_GT(controller.ul_snr_offset_db(), 0);
 }
 
 TEST_F(ue_link_adaptation_controller_test, crc_ok_far_below_the_minimum_mcs_does_not_raise_the_ul_olla_offset)
 {
+  // Above the noise floor, but below the SINR of MCS 0 of the qam64 table.
+  const float sinr_dB = -7.0F;
+  ASSERT_GE(sinr_dB, sched_cfg.ue.pusch_min_snr_thres);
   for (unsigned i = 0; i != 2000; ++i) {
-    controller.handle_ul_crc_info(true, sch_mcs_index{0}, pusch_mcs_table::qam64, sch_mcs_index{0}, -12.0F);
+    controller.handle_ul_crc_info(true, sch_mcs_index{0}, pusch_mcs_table::qam64, sch_mcs_index{0}, sinr_dB);
   }
   ASSERT_EQ(controller.ul_snr_offset_db(), 0);
 
