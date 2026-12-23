@@ -27,6 +27,9 @@ std::optional<sch_mcs_index> map_cqi_to_mcs(unsigned cqi, pdsch_mcs_table mcs_ta
 /// TODO: revise this function once the SNR to BLER curves will have been prepared.
 sch_mcs_index map_snr_to_mcs_ul(double snr, pusch_mcs_table mcs_table, bool use_transform_precoder);
 
+/// Gets the minimum PUSCH SNR, in dB, at which \c map_snr_to_mcs_ul selects the given MCS.
+double get_ul_mcs_min_snr(sch_mcs_index mcs, pusch_mcs_table mcs_table, bool use_transform_precoder);
+
 /// \brief Retrieves the maximum MCS value of a new transmission for a given PDSCH MCS table.
 ///
 /// The MCS value ranges are given in TS 38.214 Section 5.1.3.1.

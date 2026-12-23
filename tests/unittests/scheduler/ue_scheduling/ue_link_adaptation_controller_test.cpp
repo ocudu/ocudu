@@ -114,6 +114,18 @@ TEST_F(ue_link_adaptation_controller_test, crc_ok_below_min_snr_is_used_by_ul_ol
   ASSERT_GT(controller.ul_snr_offset_db(), 0);
 }
 
+TEST_F(ue_link_adaptation_controller_test, crc_ok_far_below_the_minimum_mcs_does_not_raise_the_ul_olla_offset)
+{
+  for (unsigned i = 0; i != 2000; ++i) {
+    controller.handle_ul_crc_info(true, sch_mcs_index{0}, pusch_mcs_table::qam64, sch_mcs_index{0}, -12.0F);
+  }
+  ASSERT_EQ(controller.ul_snr_offset_db(), 0);
+
+  // A CRC OK at the SINR of the minimum MCS is processed as usual.
+  controller.handle_ul_crc_info(true, sch_mcs_index{0}, pusch_mcs_table::qam64, sch_mcs_index{0}, 0.0F);
+  ASSERT_GT(controller.ul_snr_offset_db(), 0);
+}
+
 TEST_F(ue_link_adaptation_controller_test, cqi_0_reports_empty_mcs)
 {
   // make offset different than zero.

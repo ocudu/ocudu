@@ -102,20 +102,15 @@ std::optional<sch_mcs_index> ocudu::map_cqi_to_mcs(unsigned cqi, pdsch_mcs_table
   return mcs;
 }
 
-sch_mcs_index ocudu::map_snr_to_mcs_ul(double snr, pusch_mcs_table mcs_table, bool use_transform_precoder)
+/// Gets the SNR thresholds of the valid MCS indexes of a PUSCH MCS table.
+static span<const double> get_ul_snr_mcs_table(pusch_mcs_table mcs_table, bool use_transform_precoder)
 {
-  // The objective of this function is to find the maximum MCS that can be used for a given SNR. A possible approach to
-  // this problem would be to get the iterator to the biggest element of the SNR vector not greater than the target SNR.
-  // Instead, we do the following: (i) we rely on the built-in function std::upper_bound(), which returns an iterator to
-  // the smallest element greater than the target SNR; (ii) we need to subtract 1 from the iterator returned by
-  // std::upper_bound(), to obtain wanted MCS.
   span<const double> selected_mcs_table = ul_snr_mcs_table;
   if (mcs_table == pusch_mcs_table::qam256) {
     selected_mcs_table = ul_snr_256qam_mcs_table;
   } else if (mcs_table == pusch_mcs_table::qam64LowSe) {
     selected_mcs_table = ul_snr_qam64_lowse_mcs_table;
   }
-  const unsigned MIN_MCS = 0;
 
   // Prevent selecting a reserved MCS entry when TP is enabled.
   // The PUSCH MCS tables used when TP is enabled (TS 38.214 Table 6.1.4.1-1/2, see \ref ocudu::pusch_mcs_get_config)
@@ -123,6 +118,18 @@ sch_mcs_index ocudu::map_snr_to_mcs_ul(double snr, pusch_mcs_table mcs_table, bo
   if (use_transform_precoder and mcs_table != pusch_mcs_table::qam256) {
     selected_mcs_table = selected_mcs_table.first(28);
   }
+  return selected_mcs_table;
+}
+
+sch_mcs_index ocudu::map_snr_to_mcs_ul(double snr, pusch_mcs_table mcs_table, bool use_transform_precoder)
+{
+  // The objective of this function is to find the maximum MCS that can be used for a given SNR. A possible approach to
+  // this problem would be to get the iterator to the biggest element of the SNR vector not greater than the target SNR.
+  // Instead, we do the following: (i) we rely on the built-in function std::upper_bound(), which returns an iterator to
+  // the smallest element greater than the target SNR; (ii) we need to subtract 1 from the iterator returned by
+  // std::upper_bound(), to obtain wanted MCS.
+  span<const double> selected_mcs_table = get_ul_snr_mcs_table(mcs_table, use_transform_precoder);
+  const unsigned     MIN_MCS            = 0;
 
   // Check of the SNR is lower than the minimum, or greater than the maximum. If so, return the min or max MCS.
   if (snr <= selected_mcs_table.front()) {
@@ -163,4 +170,10 @@ sch_mcs_index ocudu::lower_mcs_for_re_overhead(pdsch_mcs_table mcs_table,
     lowered_mcs = lowered_mcs - 1;
   }
   return lowered_mcs;
+}
+
+double ocudu::get_ul_mcs_min_snr(sch_mcs_index mcs, pusch_mcs_table mcs_table, bool use_transform_precoder)
+{
+  span<const double> selected_mcs_table = get_ul_snr_mcs_table(mcs_table, use_transform_precoder);
+  return selected_mcs_table[std::min<unsigned>(mcs.value(), selected_mcs_table.size() - 1)];
 }

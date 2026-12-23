@@ -79,6 +79,14 @@ void ue_link_adaptation_controller::handle_ul_crc_info(bool                     
   // Update the MCS boundaries based on the chosen MCS table.
   update_ul_mcs_lims(mcs_table, cell_cfg.use_msg3_transform_precoder());
 
+  // At the minimum MCS, OLLA ignores NACKs. An ACK below the SINR of that MCS, decoded thanks to HARQ combining or
+  // repetitions, would then only ever raise the offset.
+  if (crc and used_mcs == ul_mcs_lims.start() and pusch_snr_db.has_value() and
+      *pusch_snr_db + ul_olla->offset_db() <
+          get_ul_mcs_min_snr(used_mcs, mcs_table, cell_cfg.use_msg3_transform_precoder())) {
+    return;
+  }
+
   // Finally, run OLLA algorithm.
   ul_olla->update(crc, used_mcs, ul_mcs_lims);
 }
