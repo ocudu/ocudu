@@ -1015,6 +1015,14 @@ TEST(BoundedBitset, extract)
   }
 }
 
+#ifdef ASSERTS_ENABLED
+TEST(BoundedBitset, extract_with_overflowing_range_asserts)
+{
+  const bounded_bitset<100> bitset(100);
+  ASSERT_DEATH((void)bitset.extract<uint64_t>(std::numeric_limits<size_t>::max(), 1), "exceed the current size");
+}
+#endif
+
 TEST(BoundedBitset, extract_inverted)
 {
   static constexpr uint64_t             nof_values = 10;

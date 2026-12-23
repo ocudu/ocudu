@@ -246,7 +246,7 @@ public:
                  "The number of bits (i.e., {}) exceeds the destination bit-width (i.e., {}).",
                  nof_bits,
                  std::numeric_limits<Integer>::digits);
-    ocudu_assert(startpos + nof_bits <= size_(),
+    ocudu_assert(startpos <= size_() and nof_bits <= size_() - startpos,
                  "The start position (i.e., {}) plus the number of bits (i.e., {}) exceed the current size (i.e., {})",
                  startpos,
                  nof_bits,
