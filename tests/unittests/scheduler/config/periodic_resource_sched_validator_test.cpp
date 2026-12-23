@@ -41,7 +41,7 @@ prs_resource_set make_prs_resource_set(uint16_t start_prb,
 TEST(periodic_resource_sched_validator_test, default_cell_config_has_no_periodic_resource_collisions)
 {
   const ran_cell_config ran = sched_config_helper::make_default_sched_cell_configuration_request().ran;
-  ASSERT_TRUE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_TRUE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test, csi_resource_freq_band_wider_than_the_cell_bandwidth_is_capped_at_the_bwp)
@@ -52,7 +52,7 @@ TEST(periodic_resource_sched_validator_test, csi_resource_freq_band_wider_than_t
       cell_config_builder_profiles::create(duplex_mode::TDD, frequency_range::FR1, bs_channel_bandwidth::MHz100);
   const ran_cell_config ran = sched_config_helper::make_default_sched_cell_configuration_request(params).ran;
   ASSERT_EQ(ran.dl_cfg_common.init_dl_bwp.generic_params.crbs.length(), 273);
-  ASSERT_TRUE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_TRUE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test, prs_resources_on_same_crbs_symbols_and_comb_offset_collide)
@@ -60,7 +60,7 @@ TEST(periodic_resource_sched_validator_test, prs_resources_on_same_crbs_symbols_
   ran_cell_config ran = sched_config_helper::make_default_sched_cell_configuration_request().ran;
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 10, 0, 0, 0));
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 10, 0, 0, 0));
-  ASSERT_FALSE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_FALSE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test, prs_resources_on_disjoint_comb_offsets_do_not_collide)
@@ -70,7 +70,7 @@ TEST(periodic_resource_sched_validator_test, prs_resources_on_disjoint_comb_offs
   ran_cell_config ran = sched_config_helper::make_default_sched_cell_configuration_request().ran;
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 10, 0, 0, 0));
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 10, 0, 1, 0));
-  ASSERT_TRUE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_TRUE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test, prs_resources_on_disjoint_crbs_do_not_collide)
@@ -78,7 +78,7 @@ TEST(periodic_resource_sched_validator_test, prs_resources_on_disjoint_crbs_do_n
   ran_cell_config ran = sched_config_helper::make_default_sched_cell_configuration_request().ran;
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 10, 0, 0, 0));
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(28, 24, 10, 0, 0, 0));
-  ASSERT_TRUE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_TRUE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test, prs_resources_with_different_periods_collide_when_slot_aligned)
@@ -88,7 +88,7 @@ TEST(periodic_resource_sched_validator_test, prs_resources_with_different_period
   ran_cell_config ran = sched_config_helper::make_default_sched_cell_configuration_request().ran;
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 8, 0, 0, 0));
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 20, 4, 0, 0));
-  ASSERT_FALSE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_FALSE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test, prs_resources_with_different_periods_do_not_collide_when_slot_misaligned)
@@ -98,7 +98,7 @@ TEST(periodic_resource_sched_validator_test, prs_resources_with_different_period
   ran_cell_config ran = sched_config_helper::make_default_sched_cell_configuration_request().ran;
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 8, 0, 0, 0));
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 20, 2, 0, 0));
-  ASSERT_TRUE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_TRUE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 namespace {
@@ -131,7 +131,7 @@ TEST(periodic_resource_sched_validator_test, prs_resource_outside_tdd_active_dl_
 
   // Symbols [6, 8) of the special slot (slot 2) are not available for DL.
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 10, 2, 0, 6));
-  ASSERT_FALSE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_FALSE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test,
@@ -142,7 +142,7 @@ TEST(periodic_resource_sched_validator_test,
 
   // Symbols [0, 2) of the special slot (slot 2) are available for DL.
   ran.prs_cfg.resource_sets.push_back(make_prs_resource_set(0, 24, 10, 2, 0, 0));
-  ASSERT_TRUE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_TRUE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }
 
 TEST(periodic_resource_sched_validator_test, short_preamble_prach_burst_does_not_collide_with_itself)
@@ -153,5 +153,5 @@ TEST(periodic_resource_sched_validator_test, short_preamble_prach_burst_does_not
   // PRACH configuration index 77 uses a short preamble whose burst spans 2 slots at SCS 30kHz. Both slots are already
   // flagged as PRACH occasions, and they fall in UL slots of the TDD pattern, so nothing collides.
   ran.ul_cfg_common.init_ul_bwp.rach_cfg_common->rach_cfg_generic.prach_config_index = 77;
-  ASSERT_TRUE(check_periodic_resource_collisions(ran).has_value());
+  ASSERT_TRUE(check_periodic_resource_collisions(ran, make_cell_srs_rrm_config(ran)).has_value());
 }

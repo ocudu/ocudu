@@ -1237,7 +1237,7 @@ check_outcome odu::is_du_cell_config_valid(const du_cell_config& cell_cfg, const
   HANDLE_ERROR(check_ntn_config(cell_cfg));
   HANDLE_ERROR(check_tac_list(cell_cfg));
   HANDLE_ERROR(check_prs_config(cell_cfg));
-  HANDLE_ERROR(check_periodic_resource_collisions(cell_cfg.ran));
+  HANDLE_ERROR(check_periodic_resource_collisions(cell_cfg.ran, make_cell_srs_rrm_config(cell_cfg.ran)));
   if (cell_cfg.redcap.enabled) {
     HANDLE_ERROR(check_redcap_config(cell_cfg));
   }

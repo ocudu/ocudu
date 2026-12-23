@@ -509,7 +509,8 @@ error_type<std::string> check_occasion_collisions(const std::vector<periodic_occ
 
 } // namespace
 
-error_type<std::string> ocudu::check_periodic_resource_collisions(const ran_cell_config& ran)
+error_type<std::string> ocudu::check_periodic_resource_collisions(const ran_cell_config&                    ran,
+                                                                  const std::optional<cell_srs_rrm_config>& cell_srs)
 {
   const crb_interval& dl_bwp_crbs = ran.dl_cfg_common.init_dl_bwp.generic_params.crbs;
 
@@ -523,7 +524,6 @@ error_type<std::string> ocudu::check_periodic_resource_collisions(const ran_cell
 
   std::vector<periodic_occasion> ul_occasions = get_prach_occasions(ran);
   // The SRS occasions are those of the first SRS resource of the cell, with the first slot offset.
-  const std::optional<cell_srs_rrm_config> cell_srs = make_cell_srs_rrm_config(ran);
   if (cell_srs.has_value() and not cell_srs->res.empty()) {
     const srs_resource res = make_ue_srs_resource(*cell_srs, ue_srs_rrm_config{});
     append(ul_occasions, get_srs_occasions(res, ran.ul_cfg_common.init_ul_bwp.generic_params.crbs));
