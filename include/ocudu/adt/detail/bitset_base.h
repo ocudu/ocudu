@@ -349,6 +349,13 @@ public:
     if (startpos == endpos) {
       return;
     }
+    // A range inside a partial word would otherwise be visited bit by bit.
+    if (value ? all(startpos, endpos) : none(startpos, endpos)) {
+      for (size_t pos = startpos; pos != endpos; ++pos) {
+        function(pos);
+      }
+      return;
+    }
     const word_t inv        = value_mask_(value);
     const size_t first_word = startpos / bits_per_word;
     const size_t last_word  = (endpos - 1) / bits_per_word;
