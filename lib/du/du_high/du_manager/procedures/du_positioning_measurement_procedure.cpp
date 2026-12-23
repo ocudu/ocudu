@@ -234,16 +234,20 @@ positioning_measurement_procedure::prepare_mac_cell_positioning_request(du_cell_
   ret.cell_index  = cell_index;
   ret.srs_to_meas = carrier.srs_cfg.srs_res_list;
 
-  // Matches SRS resources that need to be measured to existing UEs' resources.
+  // Matches SRS resources that need to be measured to existing UEs' resources. The UEs of a cell without SRS have none.
   const std::optional<cell_srs_rrm_config> cell_srs = make_cell_srs_rrm_config(du_cells.get_cell_cfg(cell_index).ran);
+  if (not cell_srs.has_value()) {
+    return ret;
+  }
   for (const auto& u : ue_mng.get_du_ues()) {
     for (const auto& cell_entry : u.resources->cell_group.cells) {
       const auto& c = cell_entry.second;
       if (c.serv_cell_cfg.cell_index != cell_index) {
         continue;
       }
-      if (make_ue_srs_config_t(cell_srs, c.rrm.srs) == carrier.srs_cfg) {
-        // Found a UE with matching SRSConfig
+      ocudu_assert(c.rrm.srs.has_value(), "The UE of a cell with SRS has an SRS resource");
+      if (make_ue_srs_config_t(*cell_srs, *c.rrm.srs) == carrier.srs_cfg) {
+        // Found a UE with matching SRSConfig.
         ret.ue_index = u.ue_index;
         ret.rnti     = u.rnti;
         return ret;

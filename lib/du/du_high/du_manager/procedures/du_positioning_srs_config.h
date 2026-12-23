@@ -32,19 +32,13 @@ inline srs_resource_set_t make_ue_srs_resource_set(const cell_srs_rrm_config& ce
 
 /// \brief Builds the SRS configuration of a UE, with one SRS resource and one SRS resource set.
 ///
-/// \param[in] cell SRS of the cell. Absent if the cell has no SRS. In that case, the configuration has the placeholder
-/// resource.
-/// \param[in] ue SRS resource of the UE. It is absent if and only if the cell has no SRS.
-inline srs_config_t make_ue_srs_config_t(const std::optional<cell_srs_rrm_config>& cell,
-                                         const std::optional<ue_srs_rrm_config>&   ue)
+/// \param[in] cell SRS of the cell.
+/// \param[in] ue SRS resource of the UE.
+inline srs_config_t make_ue_srs_config_t(const cell_srs_rrm_config& cell, const ue_srs_rrm_config& ue)
 {
-  ocudu_assert(cell.has_value() == ue.has_value(), "The UE has an SRS resource if and only if the cell has SRS");
-
-  const cell_srs_rrm_config cell_cfg = cell.has_value() ? *cell : make_placeholder_cell_srs_rrm_config();
-
   srs_config_t cfg;
-  cfg.srs_res_list.push_back(make_ue_srs_resource(cell_cfg, ue.value_or(ue_srs_rrm_config{})));
-  cfg.srs_res_set_list.push_back(make_ue_srs_resource_set(cell_cfg));
+  cfg.srs_res_list.push_back(make_ue_srs_resource(cell, ue));
+  cfg.srs_res_set_list.push_back(make_ue_srs_resource_set(cell));
   return cfg;
 }
 

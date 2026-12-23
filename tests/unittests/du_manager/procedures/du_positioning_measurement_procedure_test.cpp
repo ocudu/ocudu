@@ -120,8 +120,8 @@ protected:
     return t.get();
   }
 
-  /// Adds to the real UE manager a UE of the cell 0 with the given SRS resource, and returns the SRS configuration that
-  /// the UE has, as the F1AP carries it.
+  /// Adds to the real UE manager a UE of the cell 0 with the given SRS resource, and
+  /// returns the SRS configuration that the UE has, as the F1AP carries it.
   srs_config_t add_ue_with_srs(du_ue_index_t ue_index, rnti_t rnti, const ue_srs_rrm_config& ue_srs)
   {
     const std::optional<cell_srs_rrm_config> cell_srs =
@@ -145,7 +145,7 @@ protected:
     real_ue_mng.handle_ue_create_request(ccch);
     report_fatal_error_if_not(real_ue_mng.find_ue(ue_index) != nullptr, "Failed to add the UE");
     cell_res_alloc.ue_resource_pool[ue_index].cell_group.cells.at(SERVING_PCELL_IDX).rrm.srs = ue_srs;
-    return make_ue_srs_config_t(cell_srs, ue_srs);
+    return make_ue_srs_config_t(*cell_srs, ue_srs);
   }
 
   du_ue_manager                   real_ue_mng{params, mem_resources, cell_res_alloc, cell_mng, proc_metrics};

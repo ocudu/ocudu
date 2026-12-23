@@ -846,7 +846,7 @@ TEST(serving_cell_config_converter_test, the_srs_resource_of_the_rrc_config_is_t
   const asn1::rrc_nr::srs_res_s& rrc = rrc_srs_cfg.srs_res_to_add_mod_list[0];
 
   // The F1AP positioning information of the UE carries the same resource.
-  const srs_config_t f1ap_cfg = odu::make_ue_srs_config_t(cell_rrm.srs, ue_srs);
+  const srs_config_t f1ap_cfg = odu::make_ue_srs_config_t(*cell_rrm.srs, ue_srs);
   ASSERT_EQ(f1ap_cfg.srs_res_list.size(), 1);
   const srs_resource& f1ap = f1ap_cfg.srs_res_list[0];
 
@@ -855,6 +855,30 @@ TEST(serving_cell_config_converter_test, the_srs_resource_of_the_rrc_config_is_t
   ASSERT_EQ(rrc.tx_comb.n4().cyclic_shift_n4, f1ap.tx_comb.tx_comb_cyclic_shift);
   ASSERT_EQ(rrc.seq_id, f1ap.sequence_id);
   ASSERT_EQ(rrc.res_type.periodic().periodicity_and_offset_p.sl20(), f1ap.periodicity_and_offset->offset);
+}
+
+TEST(serving_cell_config_converter_test, the_aperiodic_srs_set_of_the_rrc_config_is_the_one_of_the_f1ap_srs_config)
+{
+  odu::du_cell_config cell                             = default_cell_cfg();
+  cell.ran.init_bwp.srs_cfg.emplace().srs_type_enabled = srs_type::aperiodic;
+  const cell_rrm_config cell_rrm                       = make_cell_rrm_config(cell.ran);
+  ASSERT_TRUE(cell_rrm.srs.has_value());
+
+  odu::du_ue_resource_config dest_cfg                     = make_initial_du_ue_resource_config();
+  dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.srs = ue_srs_rrm_config{};
+
+  asn1::rrc_nr::cell_group_cfg_s rrc_cell_grp_cfg;
+  odu::calculate_cell_group_config_diff(rrc_cell_grp_cfg, {}, dest_cfg, cell_rrm);
+  const auto& rrc_srs_cfg = rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup();
+  ASSERT_EQ(rrc_srs_cfg.srs_res_set_to_add_mod_list.size(), 1);
+  const auto& rrc_aperiodic = rrc_srs_cfg.srs_res_set_to_add_mod_list[0].res_type.aperiodic();
+
+  const srs_config_t f1ap_cfg = odu::make_ue_srs_config_t(*cell_rrm.srs, ue_srs_rrm_config{});
+  ASSERT_EQ(f1ap_cfg.srs_res_set_list.size(), 1);
+  const auto& f1ap_aperiodic = std::get<srs_resource_set_t::aperiodic_type>(f1ap_cfg.srs_res_set_list[0].res_type);
+
+  ASSERT_EQ(rrc_aperiodic.slot_offset, f1ap_aperiodic.slot_offset);
+  ASSERT_EQ(rrc_aperiodic.aperiodic_srs_res_trigger, f1ap_aperiodic.srs_res_trigger);
 }
 
 TEST(serving_cell_config_converter_test, test_initial_pdsch_serving_cell_cfg_conversion)
