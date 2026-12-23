@@ -220,8 +220,8 @@ void port_channel_estimator_average_impl::get_symbol_ch_estimate(
   int end   = re_mask.find_highest();
   ocudu_assert((begin >= 0) && (end >= 0), "Invalid mask.");
 
-  // Check if the mask is contiguous.
-  if (nof_active == static_cast<unsigned>(end - begin)) {
+  // If all REs are requested, write the estimates directly to the output.
+  if (nof_active == nof_subcarriers) {
     get_symbol_ch_estimate(symbol, i_symbol, tx_layer);
   } else {
     std::array<cbf16_t, MAX_NOF_SUBCARRIERS> storage;
