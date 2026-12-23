@@ -313,6 +313,9 @@ private:
   ue_cell_components                components;
   ocudulog::basic_logger&           logger;
 
+  /// Number of consecutive CRC KOs with a finite SINR below the noise floor.
+  unsigned nof_consecutive_pusch_dtx = 0;
+
   /// \brief Whether cell is currently active.
   bool active = true;
 };

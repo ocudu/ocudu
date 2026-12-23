@@ -386,6 +386,39 @@ INSTANTIATE_TEST_SUITE_P(
         crc_sinr_update_test_params{"crc_ok_below_noise_floor", true, -25.0F, true}),
     [](const auto& p) { return p.param.name; });
 
+TEST_F(sched_ue_test, sinr_of_a_long_run_of_crc_kos_at_the_noise_floor_is_used)
+{
+  ue_cell&   ue_cc = ue_db[to_du_ue_index(0)].get_pcell();
+  slot_point pdcch_slot{cell_cfg.scs_common(), 0};
+  // Reports a CRC KO at the given SINR for a new UL HARQ process.
+  auto report_crc_ko = [&](float sinr_dB) {
+    const slot_point pusch_slot = pdcch_slot + 4;
+    auto             h_ul       = ue_cc.harqs.alloc_ul_harq(pdcch_slot, pusch_slot, 0);
+    ASSERT_TRUE(h_ul.has_value());
+    pusch_information pusch{};
+    pusch.rnti          = ue_cc.rnti();
+    pusch.harq_id       = h_ul->id();
+    pusch.tb_size_bytes = units::bytes{34};
+    pusch.symbols       = {0, 14};
+    h_ul->save_grant_params(ul_harq_alloc_context{.dci_cfg_type = dci_ul_rnti_config_type::c_rnti_f0_1}, pusch);
+    const ul_crc_pdu_indication crc{.rnti           = ue_cc.rnti(),
+                                    .ue_index       = ue_cc.ue_index,
+                                    .harq_id        = h_ul->id(),
+                                    .tb_crc_success = false,
+                                    .ul_sinr_dB     = sinr_dB};
+    ASSERT_TRUE(ue_cc.handle_crc_pdu(pusch_slot, crc).has_value());
+    ++pdcch_slot;
+  };
+
+  const float sinr_before = ue_cc.channel_state_manager().get_pusch_snr();
+  for (unsigned i = 0; i != 4; ++i) {
+    report_crc_ko(-20.0F);
+    ASSERT_EQ(ue_cc.channel_state_manager().get_pusch_snr(), sinr_before);
+  }
+  report_crc_ko(-20.0F);
+  EXPECT_EQ(ue_cc.channel_state_manager().get_pusch_snr(), -20.0F);
+}
+
 class cfra_ue_repository_test : public ::testing::Test
 {
 protected:

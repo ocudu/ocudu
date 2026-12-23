@@ -23,6 +23,9 @@ static constexpr unsigned DEFAULT_NOF_DL_HARQS = 8;
 /// nrofHARQ-ProcessesForPUSCH.
 static constexpr unsigned DEFAULT_NOF_UL_HARQS = 16;
 
+/// Number of consecutive CRC KOs below the noise floor whose SINR is discarded as a PUSCH not transmitted by the UE.
+static constexpr unsigned max_nof_consecutive_pusch_dtx = 4;
+
 /// Gets the maximum number of PDSCH layers the UE is configured with, given by \c maxMIMO-Layers (TS 38.331).
 static unsigned get_max_pdsch_layers(const ue_cell_configuration& ue_cell_cfg)
 {
@@ -234,10 +237,18 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
                                                      crc_pdu.ul_sinr_dB);
 
     // A CRC KO at the noise floor is likely a PUSCH that the UE did not transmit, so its SINR says nothing about the
-    // channel.
-    if (crc_pdu.ul_sinr_dB.has_value() and
-        not is_pusch_dtx(combined_crc_success, crc_pdu.ul_sinr_dB, expert_cfg.pusch_min_snr_thres)) {
-      components.channel_state->update_pusch_snr(crc_pdu.ul_sinr_dB.value());
+    // channel. A long run of them is rather a UE whose channel collapsed, which the SINR must then reflect.
+    if (crc_pdu.ul_sinr_dB.has_value()) {
+      const float sinr_dB = *crc_pdu.ul_sinr_dB;
+      if (not is_pusch_dtx(combined_crc_success, sinr_dB, expert_cfg.pusch_min_snr_thres)) {
+        nof_consecutive_pusch_dtx = 0;
+        components.channel_state->update_pusch_snr(sinr_dB);
+      } else if (std::isfinite(sinr_dB)) {
+        nof_consecutive_pusch_dtx = std::min(nof_consecutive_pusch_dtx + 1, max_nof_consecutive_pusch_dtx + 1);
+        if (nof_consecutive_pusch_dtx > max_nof_consecutive_pusch_dtx) {
+          components.channel_state->update_pusch_snr(sinr_dB);
+        }
+      }
     }
   }
 

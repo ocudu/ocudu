@@ -1248,7 +1248,7 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
              pusch_params.min_snr_thres,
              "PUSCH SINR in dB below which a CRC KO is taken as noise only and ignored by the link adaptation")
       ->capture_default_str()
-      ->range(-30.0, 30.0);
+      ->range(-30.0, 0.0);
   add_option(app, "--dmrs_additional_position", pusch_params.dmrs_add_pos, "PUSCH DMRS additional position")
       ->capture_default_str()
       ->range(0, 3);
