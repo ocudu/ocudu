@@ -162,7 +162,11 @@ cpu_architecture_info::cpu_description cpu_architecture_info::discover_cpu_archi
     ::numa_node_to_cpus(node, mask);
 
     cpuinfo.node_cpus.emplace_back(numa_num_configured_cpus());
-    cpuinfo.node_cpus[node].from_uint64(*mask->maskp);
+    for (unsigned cpu = 0; cpu != cpuinfo.nof_cpus; ++cpu) {
+      if (::numa_bitmask_isbitset(mask, cpu) != 0) {
+        cpuinfo.node_cpus[node].set(cpu);
+      }
+    }
     ::numa_free_cpumask(mask);
   }
 #else
