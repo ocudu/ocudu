@@ -3334,6 +3334,14 @@ void ocudu::odu::calculate_cell_group_config_diff(asn1::rrc_nr::cell_group_cfg_s
       [](const rlc_bearer_config& b) { return make_asn1_rrc_rlc_bearer(b); },
       [](const rlc_bearer_config& b) { return (uint8_t)b.lcid; });
 
+  // The diff of the RRM configs (PUCCH, PUSCH, SRS, CG) compares them with the ones of the source, which are the ones
+  // of the same cell. A UE that changes PCell gets a new configuration, not a delta.
+  ocudu_assert(not src.cell_group.cells.contains(SERVING_PCELL_IDX) or
+                   not dest.cell_group.cells.contains(SERVING_PCELL_IDX) or
+                   src.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.cell_index ==
+                       dest.cell_group.cells.at(SERVING_PCELL_IDX).serv_cell_cfg.cell_index,
+               "The PCell of the UE changed between the source and the destination configurations");
+
   if (dest.cell_group.cells.contains(SERVING_PCELL_IDX)) {
     out.sp_cell_cfg.sp_cell_cfg_ded_present = calculate_serving_cell_config_diff(
         out.sp_cell_cfg.sp_cell_cfg_ded,
