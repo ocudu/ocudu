@@ -160,6 +160,19 @@ bool f1ap_du_positioning_measurement_procedure::validate_request() const
     return false;
   }
 
+  // The scheduler places the SRS of the UE only for b_SRS = 0, which spans the whole bandwidth given by c_SRS, and the
+  // PHY measures it only without hopping.
+  const asn1::f1ap::srs_res_s& srs_res = msg->srs_cfg.srs_carrier_list[0U].active_ul_bwp.srs_cfg.srs_res_list[0U];
+  if (srs_res.b_srs != 0U) {
+    logger.warning("SRS with b_SRS={} not supported for positioning measurement. Only b_SRS=0 is supported",
+                   srs_res.b_srs);
+    return false;
+  }
+  if (srs_res.group_or_seq_hop.value != asn1::f1ap::srs_res_s::group_or_seq_hop_opts::neither) {
+    logger.warning("SRS with group or sequence hopping not supported for positioning measurement");
+    return false;
+  }
+
   return true;
 }
 

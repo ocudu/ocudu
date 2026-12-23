@@ -371,3 +371,52 @@ TEST_F(f1ap_du_positioning_measurement_procedure_test,
   ASSERT_TRUE(tx_msg.has_value());
   ASSERT_TRUE(test_helpers::is_valid_f1ap_positioning_measurement_failure(tx_msg.value()));
 }
+
+/// Returns the only SRS resource of a Positioning Measurement Request.
+static asn1::f1ap::srs_res_s& get_srs_resource(f1ap_message& req)
+{
+  return req.pdu.init_msg()
+      .value.positioning_meas_request()
+      ->srs_cfg.srs_carrier_list[0]
+      .active_ul_bwp.srs_cfg.srs_res_list[0];
+}
+
+TEST_F(f1ap_du_positioning_measurement_procedure_test, when_srs_has_b_srs_above_zero_then_failure_is_sent_to_cu)
+{
+  f1ap_message req =
+      test_helpers::generate_positioning_measurement_request({trp_id_t::min}, lmf_meas_id_t::min, ran_meas_id_t::min);
+  get_srs_resource(req).b_srs = 1;
+
+  this->f1ap->handle_message(req);
+
+  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_positioning_meas_request.has_value());
+
+  auto tx_msg = this->f1c_gw.pop_tx_pdu();
+  ASSERT_TRUE(tx_msg.has_value());
+  ASSERT_TRUE(test_helpers::is_valid_f1ap_positioning_measurement_failure(tx_msg.value()));
+}
+
+class f1ap_du_positioning_measurement_srs_hopping_test
+  : public f1ap_du_positioning_measurement_procedure_test,
+    public ::testing::WithParamInterface<asn1::f1ap::srs_res_s::group_or_seq_hop_opts::options>
+{};
+
+TEST_P(f1ap_du_positioning_measurement_srs_hopping_test, when_srs_has_hopping_then_failure_is_sent_to_cu)
+{
+  f1ap_message req =
+      test_helpers::generate_positioning_measurement_request({trp_id_t::min}, lmf_meas_id_t::min, ran_meas_id_t::min);
+  get_srs_resource(req).group_or_seq_hop = GetParam();
+
+  this->f1ap->handle_message(req);
+
+  ASSERT_FALSE(this->f1ap_du_cfg_handler.last_positioning_meas_request.has_value());
+
+  auto tx_msg = this->f1c_gw.pop_tx_pdu();
+  ASSERT_TRUE(tx_msg.has_value());
+  ASSERT_TRUE(test_helpers::is_valid_f1ap_positioning_measurement_failure(tx_msg.value()));
+}
+
+INSTANTIATE_TEST_SUITE_P(f1ap_du_positioning_measurement_procedure,
+                         f1ap_du_positioning_measurement_srs_hopping_test,
+                         ::testing::Values(asn1::f1ap::srs_res_s::group_or_seq_hop_opts::group_hop,
+                                           asn1::f1ap::srs_res_s::group_or_seq_hop_opts::seq_hop));
