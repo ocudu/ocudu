@@ -238,6 +238,9 @@ expected<ue_cell::crc_outcome, ue_cell::crc_not_concluded> ue_cell::handle_crc_p
 
     // A CRC KO at the noise floor is likely a PUSCH that the UE did not transmit, so its SINR says nothing about the
     // channel. A long run of them is rather a UE whose channel collapsed, which the SINR must then reflect.
+    if (combined_crc_success or not crc_pdu.ul_sinr_dB.has_value()) {
+      nof_consecutive_pusch_dtx = 0;
+    }
     if (crc_pdu.ul_sinr_dB.has_value()) {
       const float sinr_dB = *crc_pdu.ul_sinr_dB;
       if (not is_pusch_dtx(combined_crc_success, sinr_dB, expert_cfg.pusch_min_snr_thres)) {

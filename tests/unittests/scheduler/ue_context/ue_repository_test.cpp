@@ -386,12 +386,13 @@ INSTANTIATE_TEST_SUITE_P(
         crc_sinr_update_test_params{"crc_ok_below_noise_floor", true, -25.0F, true}),
     [](const auto& p) { return p.param.name; });
 
-TEST_F(sched_ue_test, sinr_of_a_long_run_of_crc_kos_at_the_noise_floor_is_used)
+/// Reports CRC indications for new UL HARQ processes of the first UE.
+class ue_cell_crc_run_test : public sched_ue_test
 {
-  ue_cell&   ue_cc = ue_db[to_du_ue_index(0)].get_pcell();
-  slot_point pdcch_slot{cell_cfg.scs_common(), 0};
-  // Reports a CRC KO at the given SINR for a new UL HARQ process.
-  auto report_crc_ko = [&](float sinr_dB) {
+protected:
+  void report_crc(bool crc_ok, std::optional<float> sinr_dB)
+  {
+    ue_cell&         ue_cc      = ue_db[to_du_ue_index(0)].get_pcell();
     const slot_point pusch_slot = pdcch_slot + 4;
     auto             h_ul       = ue_cc.harqs.alloc_ul_harq(pdcch_slot, pusch_slot, 0);
     ASSERT_TRUE(h_ul.has_value());
@@ -404,19 +405,37 @@ TEST_F(sched_ue_test, sinr_of_a_long_run_of_crc_kos_at_the_noise_floor_is_used)
     const ul_crc_pdu_indication crc{.rnti           = ue_cc.rnti(),
                                     .ue_index       = ue_cc.ue_index,
                                     .harq_id        = h_ul->id(),
-                                    .tb_crc_success = false,
+                                    .tb_crc_success = crc_ok,
                                     .ul_sinr_dB     = sinr_dB};
     ASSERT_TRUE(ue_cc.handle_crc_pdu(pusch_slot, crc).has_value());
     ++pdcch_slot;
-  };
-
-  const float sinr_before = ue_cc.channel_state_manager().get_pusch_snr();
-  for (unsigned i = 0; i != 4; ++i) {
-    report_crc_ko(-20.0F);
-    ASSERT_EQ(ue_cc.channel_state_manager().get_pusch_snr(), sinr_before);
   }
-  report_crc_ko(-20.0F);
-  EXPECT_EQ(ue_cc.channel_state_manager().get_pusch_snr(), -20.0F);
+
+  float pusch_snr() { return ue_db[to_du_ue_index(0)].get_pcell().channel_state_manager().get_pusch_snr(); }
+
+  slot_point pdcch_slot{cell_cfg.scs_common(), 0};
+};
+
+TEST_F(ue_cell_crc_run_test, sinr_of_a_long_run_of_crc_kos_at_the_noise_floor_is_used)
+{
+  const float sinr_before = pusch_snr();
+  for (unsigned i = 0; i != 4; ++i) {
+    report_crc(false, -20.0F);
+    ASSERT_EQ(pusch_snr(), sinr_before);
+  }
+  report_crc(false, -20.0F);
+  EXPECT_EQ(pusch_snr(), -20.0F);
+}
+
+TEST_F(ue_cell_crc_run_test, crc_ok_without_sinr_ends_the_run_of_crc_kos_at_the_noise_floor)
+{
+  const float sinr_before = pusch_snr();
+  for (unsigned i = 0; i != 4; ++i) {
+    report_crc(false, -20.0F);
+  }
+  report_crc(true, std::nullopt);
+  report_crc(false, -20.0F);
+  EXPECT_EQ(pusch_snr(), sinr_before);
 }
 
 class cfra_ue_repository_test : public ::testing::Test
