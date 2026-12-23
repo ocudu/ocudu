@@ -133,6 +133,20 @@ TEST_F(ue_link_adaptation_controller_test, crc_ok_far_below_the_minimum_mcs_does
   ASSERT_GT(controller.ul_snr_offset_db(), 0);
 }
 
+TEST_F(ue_link_adaptation_controller_test, negative_ul_olla_offset_recovers_at_the_minimum_mcs)
+{
+  for (unsigned i = 0; i != 100; ++i) {
+    controller.handle_ul_crc_info(false, sch_mcs_index{5}, pusch_mcs_table::qam64, sch_mcs_index{5}, 0.0F);
+  }
+  const float offset_before = controller.ul_snr_offset_db();
+  ASSERT_LT(offset_before, -0.5F);
+
+  // Above the SINR of MCS 0 of the qam64 table, but below it with the offset applied.
+  const float sinr_dB = -4.5F;
+  controller.handle_ul_crc_info(true, sch_mcs_index{0}, pusch_mcs_table::qam64, sch_mcs_index{0}, sinr_dB);
+  ASSERT_GT(controller.ul_snr_offset_db(), offset_before);
+}
+
 TEST_F(ue_link_adaptation_controller_test, cqi_0_reports_empty_mcs)
 {
   // make offset different than zero.
