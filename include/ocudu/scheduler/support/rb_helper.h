@@ -105,7 +105,10 @@ find_empty_interval_of_length(const bounded_bitset<MAX_NOF_PRBS, false, Tag>& us
     if (interv.length() > max_interv.length()) {
       max_interv = interv;
     }
-    search_limits.displace_to(interv.stop() + 1);
+    if (interv.stop() >= search_limits.stop()) {
+      break;
+    }
+    search_limits.set(interv.stop() + 1, search_limits.stop());
   } while (not search_limits.empty());
   return max_interv;
 }

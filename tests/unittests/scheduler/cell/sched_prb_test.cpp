@@ -4,6 +4,8 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "lib/scheduler/cell/scheduler_prb.h"
+#include "tests/test_doubles/utils/test_rng.h"
+#include "ocudu/adt/format.h"
 #include "ocudu/scheduler/support/rb_helper.h"
 #include "ocudu/support/test_utils.h"
 #include <gtest/gtest.h>
@@ -212,6 +214,50 @@ TEST(bwp_rb_bitmap, search)
   ASSERT_TRUE(prbs == prb_interval(0, 1));
   prbs = rb_helper::find_empty_interval_of_length(rb_bitmap.prbs(), 5);
   ASSERT_TRUE(prbs == prb_interval(5, 10));
+}
+
+TEST(find_empty_interval_of_length_test, when_first_gap_is_too_short_then_search_stays_within_limits)
+{
+  crb_bitmap used_crbs(50);
+  used_crbs.set(12);
+
+  // The CRBs [20, 50) are free, but outside of the search limits.
+  const crb_interval crbs = rb_helper::find_empty_interval_of_length(used_crbs, 20, crb_interval{10, 20});
+  ASSERT_EQ(crbs, (crb_interval{13, 20}));
+}
+
+TEST(find_empty_interval_of_length_test, when_search_limits_are_outside_of_the_bitmap_then_no_interval_is_found)
+{
+  const crb_bitmap used_crbs(50);
+  ASSERT_TRUE(rb_helper::find_empty_interval_of_length(used_crbs, 5, crb_interval{50, 60}).empty());
+  ASSERT_TRUE(rb_helper::find_empty_interval_of_length(used_crbs, 5, crb_interval{10, 10}).empty());
+}
+
+TEST(find_empty_interval_of_length_test, result_matches_a_bit_by_bit_search)
+{
+  for (unsigned rep = 0; rep != 2000; ++rep) {
+    const unsigned size = test_rng::uniform_int<unsigned>(1, MAX_NOF_PRBS);
+    crb_bitmap     used_crbs(size);
+    const double   density = test_rng::bernoulli() ? 0.5 : 0.05;
+    for (unsigned i = 0; i != size; ++i) {
+      used_crbs.set(i, test_rng::bernoulli(density));
+    }
+    const unsigned start   = test_rng::uniform_int<unsigned>(0, size);
+    const unsigned stop    = test_rng::uniform_int<unsigned>(start, size);
+    const unsigned nof_rbs = test_rng::uniform_int<unsigned>(1, 40);
+
+    // First interval of nof_rbs free CRBs or, if there is none, the first of the longest ones.
+    crb_interval expected;
+    unsigned     run = 0;
+    for (unsigned i = start; i != stop and expected.length() != nof_rbs; ++i) {
+      run = used_crbs.test(i) ? 0 : run + 1;
+      if (run > expected.length()) {
+        expected = crb_interval{i + 1 - run, i + 1};
+      }
+    }
+    ASSERT_EQ(rb_helper::find_empty_interval_of_length(used_crbs, nof_rbs, crb_interval{start, stop}), expected)
+        << fmt::format("used={:n} limits=[{}, {}) nof_rbs={}", used_crbs, start, stop, nof_rbs);
+  }
 }
 
 TEST(get_nof_rbgs_test, when_bwp_does_not_start_at_rbg_boundary_then_nof_rbgs_can_exceed_bwp_size_over_p)
