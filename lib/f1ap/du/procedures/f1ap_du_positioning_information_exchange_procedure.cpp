@@ -131,7 +131,7 @@ static asn1::f1ap::srs_res_set_s convert_to_asn1(const srs_resource_set_t& cfg)
   if (const auto* cfg_aper_res = std::get_if<set_type::aperiodic_type>(&cfg.res_type)) {
     auto& aper_ret                = ret.res_set_type.set_aperiodic();
     aper_ret.srs_res_trigger_list = cfg_aper_res->srs_res_trigger;
-    aper_ret.slotoffset           = cfg_aper_res->slot_offset.value();
+    aper_ret.slotoffset           = cfg_aper_res->slot_offset;
   } else if (std::get_if<srs_resource_set_t::semi_persistent_type>(&cfg.res_type) != nullptr) {
     auto& semi_p_res                     = ret.res_set_type.set_semi_persistent();
     semi_p_res.semi_persistent_set.value = res_set_type_semi_persistent_s::semi_persistent_set_opts::true_value;

@@ -799,7 +799,7 @@ static inline asn1::f1ap::srs_configuration_s srs_configuration_to_asn1(const sr
         srs_resource_set_t::aperiodic_type   aperiodic =
             std::get<srs_resource_set_t::aperiodic_type>(srs_res_set.res_type);
         asn1_res_set_type_aperiodic.srs_res_trigger_list = aperiodic.srs_res_trigger;
-        asn1_res_set_type_aperiodic.slotoffset           = aperiodic.slot_offset.value();
+        asn1_res_set_type_aperiodic.slotoffset           = aperiodic.slot_offset;
         asn1_srs_res_set.res_set_type.set_aperiodic()    = asn1_res_set_type_aperiodic;
       }
 
@@ -815,12 +815,12 @@ static inline asn1::f1ap::srs_configuration_s srs_configuration_to_asn1(const sr
         asn1_pos_srs_res_set_item.poss_rs_res_id_list.push_back(pos_srs_res_id);
       }
       // Fill res set type.
-      if (std::holds_alternative<srs_resource_set_t::periodic_type>(pos_srs_res_set_item.res_type)) {
+      if (std::holds_alternative<pos_srs_resource_set_t::periodic_type>(pos_srs_res_set_item.res_type)) {
         asn1::f1ap::pos_res_set_type_pr_s asn1_pos_res_set_type_periodic;
         asn1_pos_res_set_type_periodic.posperiodic_set =
             asn1::f1ap::pos_res_set_type_pr_s::posperiodic_set_opts::options::true_value;
         asn1_pos_srs_res_set_item.posres_set_type.set_periodic() = asn1_pos_res_set_type_periodic;
-      } else if (std::holds_alternative<srs_resource_set_t::semi_persistent_type>(pos_srs_res_set_item.res_type)) {
+      } else if (std::holds_alternative<pos_srs_resource_set_t::semi_persistent_type>(pos_srs_res_set_item.res_type)) {
         asn1::f1ap::pos_res_set_type_sp_s asn1_res_set_type_semi_persistent;
         asn1_res_set_type_semi_persistent.possemi_persistent_set =
             asn1::f1ap::pos_res_set_type_sp_s::possemi_persistent_set_opts::options::true_value;
@@ -828,7 +828,7 @@ static inline asn1::f1ap::srs_configuration_s srs_configuration_to_asn1(const sr
       } else {
         asn1::f1ap::pos_res_set_type_ap_s asn1_res_set_type_aperiodic;
         asn1_res_set_type_aperiodic.srs_res_trigger_list =
-            std::get<srs_resource_set_t::aperiodic_type>(pos_srs_res_set_item.res_type).srs_res_trigger;
+            std::get<pos_srs_resource_set_t::aperiodic_type>(pos_srs_res_set_item.res_type).srs_res_trigger;
         asn1_pos_srs_res_set_item.posres_set_type.set_aperiodic() = asn1_res_set_type_aperiodic;
       }
 

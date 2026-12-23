@@ -226,7 +226,7 @@ TEST(nrppa_asn1_converters_test, when_aperiodic_resource_set_is_converted_then_t
   ASSERT_EQ(aperiodic.slot_offset, 7);
 }
 
-TEST(nrppa_asn1_converters_test, when_aperiodic_pos_resource_set_is_converted_then_slot_offset_is_absent)
+TEST(nrppa_asn1_converters_test, when_aperiodic_pos_resource_set_is_converted_then_the_trigger_is_kept)
 {
   asn1::nrppa::srs_configuration_s     asn1_cfg;
   asn1::nrppa::srs_carrier_list_item_s carrier        = valid_asn1_srs_carrier_list_item();
@@ -239,9 +239,8 @@ TEST(nrppa_asn1_converters_test, when_aperiodic_pos_resource_set_is_converted_th
 
   const auto& converted = cfg.srs_carrier_list[0].active_ul_bwp.srs_cfg.pos_srs_res_set_list;
   ASSERT_EQ(converted.size(), 1);
-  const auto& aperiodic = std::get<srs_resource_set_t::aperiodic_type>(converted[0].res_type);
+  const auto& aperiodic = std::get<pos_srs_resource_set_t::aperiodic_type>(converted[0].res_type);
   ASSERT_EQ(aperiodic.srs_res_trigger, 3);
-  ASSERT_FALSE(aperiodic.slot_offset.has_value());
 }
 
 TEST(nrppa_asn1_converters_test,

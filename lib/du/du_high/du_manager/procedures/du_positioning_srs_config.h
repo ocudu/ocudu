@@ -20,7 +20,7 @@ inline srs_resource_set_t make_ue_srs_resource_set(const cell_srs_rrm_config& ce
 {
   srs_resource_set_t set;
   set.id = 0;
-  set.srs_res_id_list.push_back(0);
+  set.srs_res_id_list.push_back(MIN_SRS_RES_ID);
   if (cell.type == srs_type::periodic) {
     set.res_type = srs_resource_set_t::periodic_type{};
   } else {

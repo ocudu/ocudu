@@ -155,8 +155,7 @@ struct srs_resource_set_t {
     /// aperiodicSRS-ResourceTrigger.
     uint8_t srs_res_trigger;
     /// Slot offset between the triggering DCI and the SRS transmission. Values {0,...,32}. Parameter \c slotOffset.
-    /// Absent for a positioning resource set, which does not carry it.
-    std::optional<uint8_t> slot_offset;
+    uint8_t slot_offset;
 
     bool operator==(const aperiodic_type& rhs) const
     {
@@ -180,9 +179,8 @@ struct srs_resource_set_t {
 
   /// ID of the set. Values {0,...,15}. Parameter \c srs-ResourceSetId.
   uint8_t id = 0;
-  /// IDs of the resources of the set. They are SRS resource IDs, or positioning SRS resource IDs for a positioning set.
-  /// Parameter \c srs-ResourceIdList.
-  static_vector<uint8_t, max_nof_res_per_set> srs_res_id_list;
+  /// IDs of the resources of the set. Parameter \c srs-ResourceIdList.
+  static_vector<srs_res_id, max_nof_res_per_set> srs_res_id_list;
   /// Time domain behavior of the set. Parameter \c resourceType.
   std::variant<aperiodic_type, semi_persistent_type, periodic_type> res_type;
 
@@ -191,6 +189,40 @@ struct srs_resource_set_t {
     return id == rhs.id and srs_res_id_list == rhs.srs_res_id_list and res_type == rhs.res_type;
   }
   bool operator!=(const srs_resource_set_t& rhs) const { return !(rhs == *this); }
+};
+
+/// \brief Positioning SRS resource set, as F1AP and NRPPa carry it.
+///
+/// \c Positioning SRS Resource Set IE (TS 38.473, Section 9.3.1.196, and TS 38.455, Section 9.2.32). The parameters are
+/// those of \c SRS-PosResourceSet-r16 in TS 38.331, Section 6.3.2.
+struct pos_srs_resource_set_t {
+  /// Time domain behavior of an aperiodic resource set. The IE does not carry the slot offset.
+  struct aperiodic_type {
+    /// DCI code point that triggers the SRS transmission of the set. Values {1,...,3}. Parameter \c
+    /// aperiodicSRS-ResourceTrigger.
+    uint8_t srs_res_trigger;
+
+    bool operator==(const aperiodic_type& rhs) const { return srs_res_trigger == rhs.srs_res_trigger; }
+    bool operator!=(const aperiodic_type& rhs) const { return !(rhs == *this); }
+  };
+  using semi_persistent_type = srs_resource_set_t::semi_persistent_type;
+  using periodic_type        = srs_resource_set_t::periodic_type;
+
+  /// Maximum number of resources of a set.
+  static constexpr unsigned max_nof_res_per_set = srs_resource_set_t::max_nof_res_per_set;
+
+  /// ID of the set. Values {0,...,15}. Parameter \c srs-PosResourceSetId.
+  uint8_t id = 0;
+  /// IDs of the positioning SRS resources of the set. Parameter \c srs-PosResourceIdList.
+  static_vector<srs_pos_res_id, max_nof_res_per_set> srs_res_id_list;
+  /// Time domain behavior of the set. Parameter \c resourceType.
+  std::variant<aperiodic_type, semi_persistent_type, periodic_type> res_type;
+
+  bool operator==(const pos_srs_resource_set_t& rhs) const
+  {
+    return id == rhs.id and srs_res_id_list == rhs.srs_res_id_list and res_type == rhs.res_type;
+  }
+  bool operator!=(const pos_srs_resource_set_t& rhs) const { return !(rhs == *this); }
 };
 
 /// \brief SRS configuration of an uplink BWP carried by F1AP and NRPPa.
@@ -208,7 +240,7 @@ struct srs_config_t {
   /// SRS resource sets of the BWP.
   static_vector<srs_resource_set_t, max_nof_res_sets> srs_res_set_list;
   /// Positioning SRS resource sets of the BWP.
-  static_vector<srs_resource_set_t, max_nof_res_sets> pos_srs_res_set_list;
+  static_vector<pos_srs_resource_set_t, max_nof_res_sets> pos_srs_res_set_list;
 
   bool operator==(const srs_config_t& rhs) const
   {

@@ -1051,7 +1051,7 @@ static srs_resource_set_t from_asn1(const srs_res_set_s& asn1cfg)
 
   out.id = asn1cfg.srs_res_set_id;
   for (const auto& res_id : asn1cfg.srs_res_id_list) {
-    out.srs_res_id_list.push_back(res_id);
+    out.srs_res_id_list.push_back(srs_res_id(res_id));
   }
   switch (asn1cfg.res_set_type.type().value) {
     case res_set_type_c::types_opts::periodic:
