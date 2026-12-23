@@ -146,11 +146,11 @@ static void run_generic(const std::string& prefix, size_t size, pattern p)
     do_not_optimize(sum);
   });
   measure(name + "copy", [&]() {
-    bitset_t c = b;
+    bitset_t c = a;
     do_not_optimize(c);
   });
   measure(name + "copy_and_fill_range", [&]() {
-    bitset_t c = b;
+    bitset_t c = a;
     do_not_optimize(c);
     c.fill(size / 5, 4 * size / 5);
     do_not_optimize(c);
