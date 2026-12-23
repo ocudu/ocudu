@@ -774,6 +774,10 @@ protected:
     const size_t last_word  = (stop - 1) / bits_per_word;
     const word_t first_mask = bitset_detail::info_bits_from<LowestInfoBitIsMSB>(start % bits_per_word);
     const word_t last_mask  = bitset_detail::info_bits_below<LowestInfoBitIsMSB>((stop - 1) % bits_per_word + 1);
+    // The constant index avoids a spurious -Warray-bounds.
+    if constexpr (max_nof_words_() == 1) {
+      return pred(0, first_mask & last_mask);
+    }
     if (first_word == last_word) {
       return pred(first_word, first_mask & last_mask);
     }
