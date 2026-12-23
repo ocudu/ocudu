@@ -563,6 +563,14 @@ void ra_scheduler::handle_msga_occasion(const rach_indication_message::occasion&
   const rnti_t msgb_rnti = ra_helper::get_msgb_rnti(occ.slot_index, occ.start_symbol, occ.frequency_index);
   const rnti_t ra_rnti   = ra_helper::get_ra_rnti(occ.slot_index, occ.start_symbol, occ.frequency_index);
 
+  // Counted before any of the checks below can drop the occasion, as for Msg1. A PRACH occasion is associated with a
+  // single SS/PBCH block, so any preamble resolves the SS/PBCH block of the whole occasion.
+  const std::optional<ssb_id_t> occasion_ssb_index =
+      get_preamble_ssb_index(prach_slot_rx, 0, occ.frequency_index, preambles.front().preamble_id);
+  if (occasion_ssb_index.has_value()) {
+    metrics_hdlr.handle_prach_ssb(*occasion_ssb_index, preambles.size());
+  }
+
   // Determine the MsgA PUSCH slot and whether its OFDM symbols fall in valid UL symbols.
   // Note: k2 from the TD allocation is ignored; the actual PUSCH slot offset is given by td_offset as per
   // TS 38.331 "msgA-PUSCH-TimeDomainAllocation".
@@ -643,7 +651,6 @@ void ra_scheduler::handle_msga_occasion(const rach_indication_message::occasion&
                   msgb_rnti);
       continue;
     }
-    metrics_hdlr.handle_prach_ssb(*ssb_index, 1);
 
     ev_logger.enqueue(scheduler_event_logger::prach_event{
         prach_slot_rx,

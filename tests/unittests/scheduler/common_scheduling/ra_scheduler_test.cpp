@@ -138,6 +138,17 @@ public:
     return test_helper::create_rach_indication(cell_cfg, next_slot_rx(), preambles);
   }
 
+  /// Makes the cell metrics handler of the RA scheduler emit a report and returns it.
+  std::optional<scheduler_cell_metrics> report_metrics()
+  {
+    ra_metrics_notif.request_metrics();
+    sched_result sched_res;
+    sched_res.dl.nof_dl_symbols = 14;
+    sched_res.ul.nof_ul_symbols = 14;
+    ra_metrics_hdlr.push_result(next_slot, sched_res, std::chrono::microseconds{0});
+    return ra_metrics_notif.last();
+  }
+
   bool grants_scheduled_in_next_slots(unsigned nof_slots_to_check)
   {
     for (unsigned i = 0; i != nof_slots_to_check; ++i) {
@@ -916,19 +927,15 @@ TEST_F(ra_scheduler_multi_beam_test, prach_preambles_are_counted_per_ssb_of_thei
     }
   }
 
-  ra_metrics_notif.request_metrics();
-  sched_result sched_res;
-  sched_res.dl.nof_dl_symbols = 14;
-  sched_res.ul.nof_ul_symbols = 14;
-  ra_metrics_hdlr.push_result(next_slot, sched_res, std::chrono::microseconds{0});
-  ASSERT_TRUE(ra_metrics_notif.last().has_value());
+  const std::optional<scheduler_cell_metrics> report = report_metrics();
+  ASSERT_TRUE(report.has_value());
 
-  const std::vector<unsigned>& per_ssb = ra_metrics_notif.last()->prach_preambles_per_ssb;
+  const std::vector<unsigned>& per_ssb = report->prach_preambles_per_ssb;
   ASSERT_EQ(per_ssb.size(), 2U) << "One counter per transmitted SS/PBCH block";
   ASSERT_GT(per_ssb[0], 0U);
   ASSERT_GT(per_ssb[1], 0U);
   ASSERT_EQ(per_ssb[0] + per_ssb[1], nof_preambles);
-  ASSERT_EQ(ra_metrics_notif.last()->total_prach_preambles, nof_preambles);
+  ASSERT_EQ(report->total_prach_preambles, nof_preambles);
 }
 
 /// \brief Test suite for the beam of a RAR that carries only a Backoff Indicator.
@@ -1215,6 +1222,20 @@ TEST_P(ra_scheduler_two_step_rach_test, msgb_pdsch_and_pdcch_use_the_beam_of_the
 
   ASSERT_EQ(res_grid[0].result_reader().dl().dl_pdcchs().size(), 1);
   ASSERT_EQ(beam_of(res_grid[0].result_reader().dl().dl_pdcchs().front().ctx.precoding_and_beamforming), test_ssb_beam);
+}
+
+/// Verifies that the cell metrics count the detected MsgA preambles in the SS/PBCH block of their occasion, the way
+/// they count the Msg1 ones.
+TEST_P(ra_scheduler_two_step_rach_test, msga_preambles_are_counted_per_ssb_of_their_occasion)
+{
+  const rnti_t tc_rnti = to_rnti(to_underlying(rnti_t::MIN_CRNTI));
+  send_msga_rach({make_msga_preamble(0, tc_rnti), make_msga_preamble(1, to_rnti(to_underlying(tc_rnti) + 1))});
+
+  const std::optional<scheduler_cell_metrics> report = report_metrics();
+  ASSERT_TRUE(report.has_value());
+  ASSERT_EQ(report->prach_preambles_per_ssb, (std::vector<unsigned>{2}));
+  ASSERT_EQ(report->total_prach_preambles, 2);
+  ASSERT_EQ(report->two_step_prachs_detected, 2);
 }
 
 /// When MsgA PUSCH decoding fails (CRC=KO), the scheduler must respond with a FallbackRAR and allocate a
