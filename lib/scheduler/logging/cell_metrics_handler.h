@@ -15,13 +15,13 @@
 #include "ocudu/scheduler/scheduler_dl_buffer_state_indication_handler.h"
 #include "ocudu/scheduler/scheduler_feedback_handler.h"
 #include "ocudu/scheduler/scheduler_metrics.h"
+#include "ocudu/scheduler/scheduler_rach_handler.h"
 #include "ocudu/support/math/stats.h"
 #include "ocudu/support/units.h"
 
 namespace ocudu {
 
 class cell_configuration;
-struct rach_indication_message;
 struct sched_result;
 struct uci_action;
 
@@ -251,11 +251,13 @@ public:
   /// \brief Register removal of a UE.
   void handle_ue_deletion(du_ue_index_t ue_index) override;
 
-  /// \brief Register detected PRACH.
-  void handle_rach_indication(const rach_indication_message& msg);
-
-  /// \brief Register PRACH preambles detected in the RACH occasions associated with an SS/PBCH block.
-  void handle_prach_ssb(ssb_id_t ssb_index, unsigned nof_preambles);
+  /// \brief Register the PRACH preambles detected in a PRACH occasion.
+  /// \param slot_rx   Slot the PRACH occasion was received in.
+  /// \param preambles Preambles detected in the occasion.
+  /// \param ssb_index SS/PBCH block the occasion is associated with, if any.
+  void handle_rach_occasion(slot_point                                    slot_rx,
+                            span<const rach_indication_message::preamble> preambles,
+                            std::optional<ssb_id_t>                       ssb_index);
 
   /// \brief Register MSG3 CRC indication.
   void handle_msg3_crc_indication(const ul_crc_pdu_indication& crc_pdu);

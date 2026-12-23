@@ -733,7 +733,8 @@ TEST_F(scheduler_metrics_handler_two_step_rach_tester, two_step_prach_preambles_
   const rach_indication_message::preamble msg1_preamble = test_helper::create_preamble(0, to_rnti(0x4601));
   const rach_indication_message::preamble msga_preamble =
       test_helper::create_preamble(MSGA_PREAMBLE_OFFSET, to_rnti(0x4602));
-  metrics.handle_rach_indication(test_helper::create_rach_indication(cell_cfg, sl_tx, {msg1_preamble, msga_preamble}));
+  const rach_indication_message::preamble preambles[] = {msg1_preamble, msga_preamble};
+  metrics.handle_rach_occasion(sl_tx, preambles, ssb_id_t{0});
 
   sched_result sched_res;
   sched_res.dl.nof_dl_symbols = 14;
@@ -764,6 +765,16 @@ protected:
     metrics_notif.period_slots = 1;
   }
 
+  /// Registers a PRACH occasion with \c nof_preambles detected preambles.
+  void detect_occasion(std::optional<ssb_id_t> ssb_index, unsigned nof_preambles)
+  {
+    std::vector<rach_indication_message::preamble> preambles;
+    for (unsigned i = 0; i != nof_preambles; ++i) {
+      preambles.push_back(test_helper::create_preamble(i, to_rnti(0x4601 + i)));
+    }
+    metrics.handle_rach_occasion(next_sl_tx.without_hyper_sfn(), preambles, ssb_index);
+  }
+
   void push_slot()
   {
     sched_result sched_res;
@@ -782,9 +793,9 @@ protected:
 
 TEST_F(scheduler_metrics_handler_prach_per_ssb_tester, prach_preambles_are_reported_per_ssb_and_reset_per_report)
 {
-  metrics.handle_prach_ssb(ssb_id_t{1}, 2);
-  metrics.handle_prach_ssb(ssb_id_t{1}, 1);
-  metrics.handle_prach_ssb(ssb_id_t{2}, 1);
+  detect_occasion(ssb_id_t{1}, 2);
+  detect_occasion(ssb_id_t{1}, 1);
+  detect_occasion(ssb_id_t{2}, 1);
   push_slot();
   ASSERT_EQ(metrics_notif.last_report.prach_preambles_per_ssb, (std::vector<unsigned>{0, 3, 1}));
 
@@ -795,7 +806,18 @@ TEST_F(scheduler_metrics_handler_prach_per_ssb_tester, prach_preambles_are_repor
 
 TEST_F(scheduler_metrics_handler_prach_per_ssb_tester, prach_on_a_non_transmitted_ssb_is_ignored)
 {
-  metrics.handle_prach_ssb(ssb_id_t{3}, 1);
+  detect_occasion(ssb_id_t{3}, 1);
   push_slot();
   ASSERT_EQ(metrics_notif.last_report.prach_preambles_per_ssb, (std::vector<unsigned>{0, 0, 0}));
+  ASSERT_EQ(metrics_notif.last_report.total_prach_preambles, 1);
+}
+
+/// The preambles of an occasion associated with no SS/PBCH block are still detected preambles.
+TEST_F(scheduler_metrics_handler_prach_per_ssb_tester, prach_of_an_occasion_without_ssb_is_counted_in_the_total_only)
+{
+  detect_occasion(std::nullopt, 2);
+  detect_occasion(ssb_id_t{0}, 1);
+  push_slot();
+  ASSERT_EQ(metrics_notif.last_report.prach_preambles_per_ssb, (std::vector<unsigned>{1, 0, 0}));
+  ASSERT_EQ(metrics_notif.last_report.total_prach_preambles, 3);
 }

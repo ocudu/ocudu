@@ -359,9 +359,6 @@ void ra_scheduler::handle_rach_indication(const rach_indication_message& msg)
       handle_msga_occasion(prach_occ, msga_preambles, msg.slot_rx);
     }
   }
-
-  // Forward RACH indication to metrics handler.
-  metrics_hdlr.handle_rach_indication(msg);
 }
 
 std::optional<ssb_id_t> ra_scheduler::get_preamble_ssb_index(slot_point prach_slot_rx,
@@ -385,6 +382,19 @@ void ra_scheduler::handle_msg1_occasion(const rach_indication_message::occasion&
 
   // The time-domain occasion is identified by its first symbol, as per TS 38.211 Section 5.3.2.
   const std::optional<unsigned> td_occasion_idx = ssb_ro_map.occasions().get_td_occasion_index(occ.start_symbol);
+
+  // The RAR is a single PDSCH, so it can only be carried by the beam of one SS/PBCH block. The configuration validator
+  // rejects the RACH configurations that would multiplex several of them into one occasion, so any preamble resolves
+  // the SS/PBCH block of the whole occasion. Resolved before the RAR is registered, so that a pending RAR always
+  // carries the beam it has to be transmitted on, even when every preamble is later dropped.
+  const std::optional<ssb_id_t> ssb_index =
+      td_occasion_idx.has_value()
+          ? get_preamble_ssb_index(prach_slot_rx, *td_occasion_idx, occ.frequency_index, preambles.front().preamble_id)
+          : std::nullopt;
+
+  // Counted before any of the checks below can drop the occasion.
+  metrics_hdlr.handle_rach_occasion(prach_slot_rx, preambles, ssb_index);
+
   if (not td_occasion_idx.has_value()) {
     logger.info("pci={} ra-rnti={}: Discarding PRACH occasion. Cause: Symbol {} starts no PRACH occasion",
                 cell_cfg.params.pci,
@@ -392,20 +402,12 @@ void ra_scheduler::handle_msg1_occasion(const rach_indication_message::occasion&
                 occ.start_symbol);
     return;
   }
-
-  // The RAR is a single PDSCH, so it can only be carried by the beam of one SS/PBCH block. The configuration validator
-  // rejects the RACH configurations that would multiplex several of them into one occasion, so any preamble resolves
-  // the SS/PBCH block of the whole occasion. Resolved before the RAR is registered, so that a pending RAR always
-  // carries the beam it has to be transmitted on, even when every preamble is later dropped.
-  const std::optional<ssb_id_t> ssb_index =
-      get_preamble_ssb_index(prach_slot_rx, *td_occasion_idx, occ.frequency_index, preambles.front().preamble_id);
   if (not ssb_index.has_value()) {
     logger.info("pci={} ra-rnti={}: Discarding PRACH occasion. Cause: It is associated with no SS/PBCH block",
                 cell_cfg.params.pci,
                 ra_rnti);
     return;
   }
-  metrics_hdlr.handle_prach_ssb(*ssb_index, preambles.size());
 
   // Search for pending RAR with matching RA-RNTI and Rx Slot.
   auto rar_it = std::find_if(pending_rars.begin(), pending_rars.end(), [&](const pending_rar_alloc& rar) {
@@ -567,9 +569,7 @@ void ra_scheduler::handle_msga_occasion(const rach_indication_message::occasion&
   // single SS/PBCH block, so any preamble resolves the SS/PBCH block of the whole occasion.
   const std::optional<ssb_id_t> occasion_ssb_index =
       get_preamble_ssb_index(prach_slot_rx, 0, occ.frequency_index, preambles.front().preamble_id);
-  if (occasion_ssb_index.has_value()) {
-    metrics_hdlr.handle_prach_ssb(*occasion_ssb_index, preambles.size());
-  }
+  metrics_hdlr.handle_rach_occasion(prach_slot_rx, preambles, occasion_ssb_index);
 
   // Determine the MsgA PUSCH slot and whether its OFDM symbols fall in valid UL symbols.
   // Note: k2 from the TD allocation is ignored; the actual PUSCH slot offset is given by td_offset as per

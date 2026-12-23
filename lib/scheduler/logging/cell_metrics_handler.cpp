@@ -11,7 +11,6 @@
 #include "ocudu/ran/resource_allocation/rb_bitmap.h"
 #include "ocudu/ran/slot_point.h"
 #include "ocudu/scheduler/result/sched_result.h"
-#include "ocudu/scheduler/scheduler_rach_handler.h"
 #include <algorithm>
 #include <cmath>
 
@@ -197,31 +196,24 @@ void cell_metrics_handler::handle_ue_deletion(du_ue_index_t ue_index)
   }
 }
 
-void cell_metrics_handler::handle_rach_indication(const rach_indication_message& msg)
+void cell_metrics_handler::handle_rach_occasion(slot_point                                    slot_rx,
+                                                span<const rach_indication_message::preamble> preambles,
+                                                std::optional<ssb_id_t>                       ssb_index)
 {
   if (not enabled()) {
     return;
   }
   const rach_config_common& rach_cfg  = *cell_cfg.init_bwp.ul.rach_common();
-  const unsigned            slot_diff = last_slot_tx.valid() ? last_slot_tx.without_hyper_sfn() - msg.slot_rx : 0;
-  for (const auto& occ : msg.occasions) {
-    data.total_prach_preambles += occ.preambles.size();
-    data.sum_prach_delay_slots += slot_diff * occ.preambles.size();
-    for (const auto& preamble : occ.preambles) {
-      if (ra_helper::is_msga_cb_preamble(rach_cfg, static_cast<uint8_t>(preamble.preamble_id))) {
-        ++data.two_step_prachs_detected;
-      }
+  const unsigned            slot_diff = last_slot_tx.valid() ? last_slot_tx.without_hyper_sfn() - slot_rx : 0;
+  data.total_prach_preambles += preambles.size();
+  data.sum_prach_delay_slots += slot_diff * preambles.size();
+  for (const auto& preamble : preambles) {
+    if (ra_helper::is_msga_cb_preamble(rach_cfg, static_cast<uint8_t>(preamble.preamble_id))) {
+      ++data.two_step_prachs_detected;
     }
   }
-}
-
-void cell_metrics_handler::handle_prach_ssb(ssb_id_t ssb_index, unsigned nof_preambles)
-{
-  if (not enabled()) {
-    return;
-  }
-  if (ssb_index.value() < prach_preambles_per_ssb.size()) {
-    prach_preambles_per_ssb[ssb_index.value()] += nof_preambles;
+  if (ssb_index.has_value() and ssb_index->value() < prach_preambles_per_ssb.size()) {
+    prach_preambles_per_ssb[ssb_index->value()] += preambles.size();
   }
 }
 
