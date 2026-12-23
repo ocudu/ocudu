@@ -1243,10 +1243,13 @@ static void configure_cli11_pusch_args(CLI::App& app, du_high_unit_pusch_config&
              "Maximum offset that the Outer-loop link adaptation (OLLA) can apply to the estimated UL SINR")
       ->capture_default_str()
       ->positive();
-  add_option(app,
-             "--min_snr_thres",
-             pusch_params.min_snr_thres,
-             "PUSCH SINR in dB below which a CRC KO is taken as noise only and ignored by the link adaptation")
+  add_option(
+      app,
+      "--min_snr_thres",
+      pusch_params.min_snr_thres,
+      "PUSCH SINR in dB below which a CRC KO is taken as noise only and ignored by the link adaptation. With the "
+      "qam64LowSe MCS table, UL OLLA does not act on the MCSs below it; a lower value makes PUSCHs that the UE "
+      "did not transmit count as failures")
       ->capture_default_str()
       ->range(-30.0, 0.0);
   add_option(app, "--dmrs_additional_position", pusch_params.dmrs_add_pos, "PUSCH DMRS additional position")

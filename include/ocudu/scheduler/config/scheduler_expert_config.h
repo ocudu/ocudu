@@ -216,7 +216,8 @@ struct scheduler_ue_expert_config {
   std::optional<float> pucch_sinr_threshold_dB;
   /// \brief SINR threshold, in dB, below which CG PUSCH PDUs are always considered DTX (i.e., not transmitted).
   float cg_pusch_sinr_threshold_dB = -8.0;
-  /// SINR, in dB, below which a PUSCH with a CRC KO is taken as noise only and ignored by the link adaptation.
+  /// \brief SINR, in dB, below which a PUSCH with a CRC KO is taken as noise only and ignored by the link adaptation.
+  /// The lowest MCS of the qam64LowSe table lie below it, so UL OLLA does not act on them.
   float pusch_min_snr_thres = -8.0;
   /// Configuration of the scheduler policy. Currently, time-domain round-robin and time-domain QoS-aware are supported.
   scheduler_policy_config policy_cfg = time_qos_scheduler_config{};
