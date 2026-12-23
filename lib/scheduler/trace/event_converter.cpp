@@ -979,12 +979,10 @@ void schedtrace::convert_fb_to_srs(srs_info& srs, const fbs::Srs& fb, const bwp_
 
 fbs::CsiRs schedtrace::convert_csi_rs_to_fb(const csi_rs_info& csi)
 {
-  // to_uint64() asserts on an empty bitset.
-  const uint16_t freq_domain = csi.freq_domain.size() == 0 ? 0 : static_cast<uint16_t>(csi.freq_domain.to_uint64());
   return {convert_crbs_to_fb(csi.crbs),
           static_cast<uint8_t>(csi.type),
           csi.row,
-          freq_domain,
+          static_cast<uint16_t>(csi.freq_domain.to_uint64()),
           static_cast<uint8_t>(csi.freq_domain.size()),
           csi.symbol0,
           csi.symbol1,
@@ -1002,10 +1000,7 @@ void schedtrace::convert_fb_to_csi_rs(csi_rs_info& csi, const fbs::CsiRs& fb, co
   csi.type        = static_cast<csi_rs_type>(fb.type());
   csi.row         = fb.row();
   csi.freq_domain = bounded_bitset<12, false>(fb.freq_domain_nof_bits());
-  // from_uint64() asserts on an empty bitset.
-  if (fb.freq_domain_nof_bits() != 0) {
-    csi.freq_domain.from_uint64(static_cast<uint64_t>(fb.freq_domain()));
-  }
+  csi.freq_domain.from_uint64(static_cast<uint64_t>(fb.freq_domain()));
   csi.symbol0              = fb.symbol0();
   csi.symbol1              = fb.symbol1();
   csi.cdm_type             = static_cast<csi_rs_cdm_type>(fb.cdm_type());
