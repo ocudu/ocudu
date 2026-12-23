@@ -510,11 +510,50 @@ public:
     bool operator!=(const ptr& other) const { return rc != other.rc; }
     bool operator!=(std::nullptr_t) const { return rc != nullptr; }
 
-    operator bool() const { return rc != nullptr; }
+    explicit operator bool() const { return rc != nullptr; }
 
   private:
     friend class bounded_rc_object_pool;
 
+    intrusive_ptr<obj_control_block> rc;
+  };
+
+  /// Pointer type that holds a constant reference to a reference-counted object from the pool.
+  class const_ptr
+  {
+    explicit const_ptr(intrusive_ptr<obj_control_block> ptr_) : rc(std::move(ptr_)) {}
+
+  public:
+    using value_type = const T;
+
+    const_ptr()                                      = default;
+    const_ptr(const const_ptr& other)                = delete;
+    const_ptr(const_ptr&& other) noexcept            = default;
+    const_ptr& operator=(const const_ptr& other)     = delete;
+    const_ptr& operator=(const_ptr&& other) noexcept = default;
+
+    /// Converts a mutable pointer into a read-only pointer, taking over its reference.
+    const_ptr(ptr&& other) noexcept : rc(std::move(other.rc)) {}
+
+    const T* operator->() const { return rc->obj.get(); }
+    const T& operator*() const { return *rc->obj; }
+    const T* get() const { return rc->obj.get(); }
+
+    bool unique() const { return rc.unique(); }
+
+    void reset() { rc.reset(); }
+
+    /// Creates a copy of the pointer, increasing the reference count.
+    const_ptr clone() const { return const_ptr{rc}; }
+
+    bool operator==(const const_ptr& other) const { return rc == other.rc; }
+    bool operator==(std::nullptr_t) const { return rc == nullptr; }
+    bool operator!=(const const_ptr& other) const { return rc != other.rc; }
+    bool operator!=(std::nullptr_t) const { return rc != nullptr; }
+
+    explicit operator bool() const { return rc != nullptr; }
+
+  private:
     intrusive_ptr<obj_control_block> rc;
   };
 
