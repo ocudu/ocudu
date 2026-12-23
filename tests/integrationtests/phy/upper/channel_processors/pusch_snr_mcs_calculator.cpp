@@ -181,10 +181,9 @@ std::optional<calculator_configuration> parse(int argc, char** argv, int& exit_c
       ->check(CLI::Range(1U, precoding_constants::MAX_NOF_LAYERS));
   app.add_option("-C,--channel-delay-profile", cfg.link.channel_delay_profile, "Channel delay profile")
       ->check(CLI::IsMember({"single-tap", "TDLA", "TDLB", "TDLC"}));
+  // Without amplitude fading, every transport block sees the injected SINR, which the table maps to an MCS.
   app.add_option("-F,--channel-fading-distribution", cfg.link.channel_fading_distribution, "Fading distribution")
-      ->check(CLI::IsMember({"uniform-phase", "rayleigh", "butler"}));
-  app.add_option("--doppler-hz", cfg.link.doppler_Hz, "Maximum Doppler frequency in Hz")
-      ->check(CLI::Range(0.0F, 2000.0F));
+      ->check(CLI::IsMember({"uniform-phase", "butler"}));
   app.add_option_function<unsigned>(
          "-A,--dmrs-additional-positions",
          [&cfg](unsigned value) { cfg.link.dmrs_additional_pos = static_cast<dmrs_additional_positions>(value); },
@@ -212,11 +211,6 @@ std::optional<calculator_configuration> parse(int argc, char** argv, int& exit_c
     app.parse(argc, argv);
   } catch (const CLI::ParseError& e) {
     exit_code = app.exit(e);
-    return std::nullopt;
-  }
-  if ((cfg.link.doppler_Hz != 0) && (cfg.link.channel_fading_distribution != "rayleigh")) {
-    fmt::print(stderr, "Doppler requires the rayleigh fading distribution.\n");
-    exit_code = EXIT_FAILURE;
     return std::nullopt;
   }
   // The range check accepts NaN.
