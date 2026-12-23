@@ -22,6 +22,7 @@
 #include "ocudu/support/math/math_utils.h"
 #include <cmath>
 #include <condition_variable>
+#include <limits>
 #include <mutex>
 #include <numeric>
 #include <thread>
@@ -113,8 +114,12 @@ pxsch_bler_test_runner::pxsch_bler_test_runner(const pxsch_bler_test_configurati
 
   if (decorrelate && (cfg.doppler_Hz > 0)) {
     // The Jakes autocorrelation J0(2 pi fD t) has its first zero at t = 0.383 / fD.
-    double   slot_s    = 1e-3 / get_nof_slots_per_subframe(scs);
-    unsigned nof_slots = static_cast<unsigned>(std::ceil(0.383 / (cfg.doppler_Hz * slot_s)));
+    double slot_s  = 1e-3 / get_nof_slots_per_subframe(scs);
+    double spacing = std::ceil(0.383 / (cfg.doppler_Hz * slot_s));
+    report_fatal_error_if_not(spacing <= std::numeric_limits<unsigned>::max() - nof_harq_processes,
+                              "Doppler of {} Hz is too low to decorrelate the trials.",
+                              cfg.doppler_Hz);
+    unsigned nof_slots = static_cast<unsigned>(spacing);
     // A multiple of the number of HARQ processes keeps the retransmissions in their own slots.
     trial_slot_stride = divide_ceil(nof_slots, nof_harq_processes) * nof_harq_processes;
   }
