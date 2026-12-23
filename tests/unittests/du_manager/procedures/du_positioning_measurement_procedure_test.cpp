@@ -7,7 +7,9 @@
 #include "lib/du/du_high/du_manager/du_ue/du_ue_manager.h"
 #include "lib/du/du_high/du_manager/procedures/du_positioning_aoa.h"
 #include "lib/du/du_high/du_manager/procedures/du_positioning_measurement_procedure.h"
+#include "lib/du/du_high/du_manager/procedures/du_positioning_srs_config.h"
 #include "ocudu/du/du_cell_config_helpers.h"
+#include "ocudu/du/du_update_config_helpers.h"
 #include "ocudu/support/async/async_test_utils.h"
 #include <gtest/gtest.h>
 
@@ -23,6 +25,11 @@ std::vector<du_cell_config> make_test_cells()
 {
   std::vector<du_cell_config> cells = {config_helpers::make_default_du_cell_config()};
   cells[0].trp_antenna_orientation  = test_orientation;
+  srs_builder_params& srs_cfg       = cells[0].ran.init_bwp.srs_cfg.emplace();
+  srs_cfg.srs_type_enabled          = srs_type::periodic;
+  // Keep the PUCCH resources off the SRS symbols, as the DU does.
+  pucch_helper::cap_pucch_symbols(cells[0].ran.init_bwp.pucch.resources,
+                                  config_helpers::compute_max_nof_pucch_symbols(srs_cfg).value());
   return cells;
 }
 
@@ -111,6 +118,34 @@ protected:
     lazy_task_launcher<du_positioning_meas_response> launcher{t};
     ocudu_assert(launcher.ready(), "The positioning measurement procedure should have completed by now");
     return t.get();
+  }
+
+  /// Adds to the real UE manager a UE of the cell 0 with the given SRS resource, and returns the SRS configuration that
+  /// the UE has, as the F1AP carries it.
+  srs_config_t add_ue_with_srs(du_ue_index_t ue_index, rnti_t rnti, const ue_srs_rrm_config& ue_srs)
+  {
+    const std::optional<cell_srs_rrm_config> cell_srs =
+        make_cell_srs_rrm_config(cell_mng.get_cell_cfg(to_du_cell_index(0)).ran);
+    report_fatal_error_if_not(cell_srs.has_value(), "The test cell has no SRS");
+
+    ul_ccch_indication_message ccch = create_test_ul_ccch_message(rnti);
+    f1ap.f1ap_ues.emplace(ue_index);
+    f1ap.f1ap_ues[ue_index].f1c_bearers.emplace(srb_id_t::srb0);
+    f1ap.f1ap_ues[ue_index].f1c_bearers.emplace(srb_id_t::srb1);
+    f1ap.next_ue_create_response.result     = true;
+    f1ap.next_ue_create_response.f1ap_ue_id = int_to_gnb_du_ue_f1ap_id(next_gnb_du_ue_f1ap_id++);
+    f1ap.next_ue_create_response.f1c_bearers_added.resize(2);
+    f1ap.next_ue_create_response.f1c_bearers_added[0] = &f1ap.f1ap_ues[ue_index].f1c_bearers[srb_id_t::srb0];
+    f1ap.next_ue_create_response.f1c_bearers_added[1] = &f1ap.f1ap_ues[ue_index].f1c_bearers[srb_id_t::srb1];
+    mac.wait_ue_create.result.allocated_crnti         = rnti;
+    mac.wait_ue_create.result.ue_index                = ue_index;
+    mac.wait_ue_create.result.cell_index              = to_du_cell_index(0);
+    mac.wait_ue_create.ready_ev.set();
+
+    real_ue_mng.handle_ue_create_request(ccch);
+    report_fatal_error_if_not(real_ue_mng.find_ue(ue_index) != nullptr, "Failed to add the UE");
+    cell_res_alloc.ue_resource_pool[ue_index].cell_group.cells.at(SERVING_PCELL_IDX).rrm.srs = ue_srs;
+    return make_ue_srs_config_t(cell_srs, ue_srs);
   }
 
   du_ue_manager                   real_ue_mng{params, mem_resources, cell_res_alloc, cell_mng, proc_metrics};
@@ -383,4 +418,34 @@ TEST_F(du_positioning_measurement_procedure_test, when_the_cell_of_a_trp_is_inac
 
   ASSERT_TRUE(resp.pos_meas_list.empty());
   ASSERT_FALSE(mac.last_positioning_meas_request.has_value());
+}
+
+TEST_F(du_positioning_measurement_procedure_test, when_a_ue_has_the_requested_srs_config_then_the_mac_gets_the_ue)
+{
+  const srs_config_t srs_cfg = add_ue_with_srs(to_du_ue_index(0), to_rnti(0x4601), ue_srs_rrm_config{.offset = 3});
+
+  du_positioning_meas_request req = make_request();
+  req.srs_carriers[0].srs_cfg     = srs_cfg;
+  run_procedure(req);
+
+  ASSERT_TRUE(mac.last_positioning_meas_request.has_value());
+  ASSERT_EQ(mac.last_positioning_meas_request->cells.size(), 1);
+  ASSERT_EQ(mac.last_positioning_meas_request->cells[0].ue_index, to_du_ue_index(0));
+  ASSERT_EQ(mac.last_positioning_meas_request->cells[0].rnti, to_rnti(0x4601));
+}
+
+TEST_F(du_positioning_measurement_procedure_test, when_the_resource_set_type_of_the_ue_differs_then_the_mac_gets_no_ue)
+{
+  srs_config_t srs_cfg = add_ue_with_srs(to_du_ue_index(0), to_rnti(0x4601), ue_srs_rrm_config{.offset = 3});
+  // Same resource as the UE, but a different resource set type.
+  srs_cfg.srs_res_set_list[0].res_type.emplace<srs_resource_set_t::aperiodic_type>();
+
+  du_positioning_meas_request req = make_request();
+  req.srs_carriers[0].srs_cfg     = srs_cfg;
+  run_procedure(req);
+
+  ASSERT_TRUE(mac.last_positioning_meas_request.has_value());
+  ASSERT_EQ(mac.last_positioning_meas_request->cells.size(), 1);
+  ASSERT_FALSE(mac.last_positioning_meas_request->cells[0].ue_index.has_value());
+  ASSERT_FALSE(mac.last_positioning_meas_request->cells[0].rnti.has_value());
 }

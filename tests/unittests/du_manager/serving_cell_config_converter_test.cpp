@@ -5,6 +5,7 @@
 
 #include "lib/du/du_high/du_manager/converters/asn1_ntn_config_helpers.h"
 #include "lib/du/du_high/du_manager/converters/asn1_rrc_config_helpers.h"
+#include "lib/du/du_high/du_manager/procedures/du_positioning_srs_config.h"
 #include "tests/ocudu_test_requirements.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/asn1/asn1_dispatch.h"
@@ -821,6 +822,39 @@ TEST(serving_cell_config_converter_test, test_ue_new_srs_resource_modifies_only_
   ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_set_to_release_list.size(), 0);
   ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_to_add_mod_list.size(), 1);
   ASSERT_EQ(rrc_ul.init_ul_bwp.srs_cfg.setup().srs_res_to_release_list.size(), 0);
+}
+
+TEST(serving_cell_config_converter_test, the_srs_resource_of_the_rrc_config_is_the_one_of_the_f1ap_srs_config)
+{
+  odu::du_cell_config cell          = default_cell_cfg();
+  srs_builder_params& srs_params    = cell.ran.init_bwp.srs_cfg.emplace();
+  srs_params.srs_type_enabled       = srs_type::periodic;
+  srs_params.srs_period_prohib_time = srs_periodicity::sl20;
+  srs_params.tx_comb                = tx_comb_size::n4;
+  const cell_rrm_config cell_rrm    = make_cell_rrm_config(cell.ran);
+  ASSERT_TRUE(cell_rrm.srs.has_value());
+  ASSERT_GT(cell_rrm.srs->res.size(), 1U);
+
+  const ue_srs_rrm_config    ue_srs{.cell_res_id = 1, .offset = 5};
+  odu::du_ue_resource_config dest_cfg                     = make_initial_du_ue_resource_config();
+  dest_cfg.cell_group.cells.at(SERVING_PCELL_IDX).rrm.srs = ue_srs;
+
+  asn1::rrc_nr::cell_group_cfg_s rrc_cell_grp_cfg;
+  odu::calculate_cell_group_config_diff(rrc_cell_grp_cfg, {}, dest_cfg, cell_rrm);
+  const auto& rrc_srs_cfg = rrc_cell_grp_cfg.sp_cell_cfg.sp_cell_cfg_ded.ul_cfg.init_ul_bwp.srs_cfg.setup();
+  ASSERT_EQ(rrc_srs_cfg.srs_res_to_add_mod_list.size(), 1);
+  const asn1::rrc_nr::srs_res_s& rrc = rrc_srs_cfg.srs_res_to_add_mod_list[0];
+
+  // The F1AP positioning information of the UE carries the same resource.
+  const srs_config_t f1ap_cfg = odu::make_ue_srs_config_t(cell_rrm.srs, ue_srs);
+  ASSERT_EQ(f1ap_cfg.srs_res_list.size(), 1);
+  const srs_resource& f1ap = f1ap_cfg.srs_res_list[0];
+
+  // Spot check of the fields that the RRC and the F1AP paths build separately.
+  ASSERT_EQ(rrc.res_map.start_position, f1ap.res_mapping.start_pos);
+  ASSERT_EQ(rrc.tx_comb.n4().cyclic_shift_n4, f1ap.tx_comb.tx_comb_cyclic_shift);
+  ASSERT_EQ(rrc.seq_id, f1ap.sequence_id);
+  ASSERT_EQ(rrc.res_type.periodic().periodicity_and_offset_p.sl20(), f1ap.periodicity_and_offset->offset);
 }
 
 TEST(serving_cell_config_converter_test, test_initial_pdsch_serving_cell_cfg_conversion)
