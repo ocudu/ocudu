@@ -22,6 +22,7 @@ add_library(sched_config STATIC
         time_domain_resource_helper.cpp
         rlm_helper.cpp
         time_domain_mapper.cpp
+        srs_resource_builder.cpp
 		pusch_td_resource_indices.cpp)
 target_link_libraries(sched_config ocudu_ran sched_support sched_config_manager)
 
