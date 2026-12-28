@@ -71,18 +71,22 @@ bool du_ue_e_cid_measurement_procedure::prepare_mac_request()
     return true;
   }
 
+  // The MAC measures the SRS only on the occasions of a periodic SRS resource.
+  const std::optional<srs_builder_params>& cell_srs = cell_cmn.ran.init_bwp.srs_cfg;
+  if (not cell_srs.has_value() or cell_srs->srs_type_enabled != srs_type::periodic) {
+    logger.warning("ue={}: E-CID measurement failed. Cause: No periodic SRS configured in the serving cell",
+                   fmt::underlying(req.ue_index));
+    return false;
+  }
+
   // The request is UE-associated, so the MAC measures the SRS of this UE by its RNTI.
   mac_req.cells.resize(1);
   mac_req.cells[0].cell_index = pcell_cfg.serv_cell_cfg.cell_index;
   mac_req.cells[0].ue_index   = ue->ue_index;
   mac_req.cells[0].rnti       = ue->rnti;
   // The measurement completes on an SRS occasion, so the time that the MAC waits follows the SRS period.
-  const std::optional<srs_builder_params>& cell_srs = cell_cmn.ran.init_bwp.srs_cfg;
-  const unsigned srs_period_slots = cell_srs.has_value() and cell_srs->srs_type_enabled == srs_type::periodic
-                                        ? static_cast<unsigned>(cell_srs->srs_period_prohib_time)
-                                        : 0U;
-  mac_req.timeout =
-      get_positioning_meas_timeout(srs_period_slots, cell_cmn.ran.ul_cfg_common.init_ul_bwp.generic_params.scs);
+  mac_req.timeout = get_positioning_meas_timeout(static_cast<unsigned>(cell_srs->srs_period_prohib_time),
+                                                 cell_cmn.ran.ul_cfg_common.init_ul_bwp.generic_params.scs);
 
   return true;
 }

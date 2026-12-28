@@ -29,7 +29,8 @@ constexpr uint32_t test_latitude = 12345;
 /// Orientation of the antenna array of the test cell, in the TS 38.473 Section 9.3.1.241 encoding.
 constexpr lcs_to_gcs_translation_t test_orientation{.alpha = 2700, .beta = 60, .gamma = 0};
 
-std::vector<du_cell_config> make_test_cells()
+/// Makes the test cell with the given SRS type, or without SRS.
+std::vector<du_cell_config> make_test_cells(std::optional<srs_type> cell_srs_type = srs_type::periodic)
 {
   std::vector<du_cell_config> cells = {config_helpers::make_default_du_cell_config()};
 
@@ -37,9 +38,12 @@ std::vector<du_cell_config> make_test_cells()
   position.latitude                = test_latitude;
   cells[0].trp_geo_coordinates     = position;
   cells[0].trp_antenna_orientation = test_orientation;
-  // The cell has periodic SRS, with the longest period that a UE can use. It delays the first SRS occasion.
+  if (not cell_srs_type.has_value()) {
+    return cells;
+  }
+  // The SRS has the longest period that a UE can use. It delays the first SRS occasion.
   srs_builder_params& srs_cfg    = cells[0].ran.init_bwp.srs_cfg.emplace();
-  srs_cfg.srs_type_enabled       = srs_type::periodic;
+  srs_cfg.srs_type_enabled       = *cell_srs_type;
   srs_cfg.srs_period_prohib_time = srs_periodicity::sl2560;
   // The PUCCH resources do not overlap the SRS symbols.
   pucch_helper::cap_pucch_symbols(cells[0].ran.init_bwp.pucch.resources,
@@ -51,7 +55,8 @@ std::vector<du_cell_config> make_test_cells()
 class du_ue_e_cid_measurement_procedure_test : public du_manager_proc_tester, public ::testing::Test
 {
 protected:
-  du_ue_e_cid_measurement_procedure_test() : du_manager_proc_tester(make_test_cells())
+  explicit du_ue_e_cid_measurement_procedure_test(std::vector<du_cell_config> cells = make_test_cells()) :
+    du_manager_proc_tester(cells)
   {
     ocudulog::fetch_basic_logger("DU-MNG").set_level(ocudulog::basic_levels::debug);
     ocudulog::init();
@@ -86,10 +91,59 @@ protected:
   du_ue_index_t test_ue_index = to_du_ue_index(0);
 };
 
+class du_ue_e_cid_measurement_procedure_aperiodic_srs_test : public du_ue_e_cid_measurement_procedure_test
+{
+protected:
+  du_ue_e_cid_measurement_procedure_aperiodic_srs_test() :
+    du_ue_e_cid_measurement_procedure_test(make_test_cells(srs_type::aperiodic))
+  {
+  }
+};
+
+class du_ue_e_cid_measurement_procedure_no_srs_test : public du_ue_e_cid_measurement_procedure_test
+{
+protected:
+  du_ue_e_cid_measurement_procedure_no_srs_test() :
+    du_ue_e_cid_measurement_procedure_test(make_test_cells(std::nullopt))
+  {
+  }
+};
+
 } // namespace
 
 TEST_F(du_ue_e_cid_measurement_procedure_test, when_ue_does_not_exist_then_measurement_fails)
 {
+  du_e_cid_meas_response resp = run_procedure(make_request(test_ue_index, {e_cid_meas_quantity::nr_angle_of_arrival}));
+
+  ASSERT_FALSE(resp.success);
+  ASSERT_FALSE(mac.last_positioning_meas_request.has_value());
+}
+
+TEST_F(du_ue_e_cid_measurement_procedure_aperiodic_srs_test, when_aoa_is_requested_then_measurement_fails)
+{
+  create_ue(test_ue_index);
+
+  du_e_cid_meas_response resp = run_procedure(make_request(test_ue_index, {e_cid_meas_quantity::nr_angle_of_arrival}));
+
+  ASSERT_FALSE(resp.success);
+  ASSERT_FALSE(mac.last_positioning_meas_request.has_value());
+}
+
+TEST_F(du_ue_e_cid_measurement_procedure_aperiodic_srs_test,
+       when_only_the_default_quantity_is_requested_then_measurement_succeeds)
+{
+  create_ue(test_ue_index);
+
+  du_e_cid_meas_response resp = run_procedure(make_request(test_ue_index, {e_cid_meas_quantity::default_quantity}));
+
+  ASSERT_TRUE(resp.success);
+  ASSERT_FALSE(mac.last_positioning_meas_request.has_value());
+}
+
+TEST_F(du_ue_e_cid_measurement_procedure_no_srs_test, when_aoa_is_requested_then_measurement_fails)
+{
+  create_ue(test_ue_index);
+
   du_e_cid_meas_response resp = run_procedure(make_request(test_ue_index, {e_cid_meas_quantity::nr_angle_of_arrival}));
 
   ASSERT_FALSE(resp.success);
