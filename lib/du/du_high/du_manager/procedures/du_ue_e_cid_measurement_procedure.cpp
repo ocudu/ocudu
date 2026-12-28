@@ -74,8 +74,8 @@ bool du_ue_e_cid_measurement_procedure::prepare_mac_request()
   // The MAC measures the SRS only on the occasions of a periodic SRS resource.
   const std::optional<srs_builder_params>& cell_srs = cell_cmn.ran.init_bwp.srs_cfg;
   if (not cell_srs.has_value() or cell_srs->srs_type_enabled != srs_type::periodic) {
-    logger.warning("ue={}: E-CID measurement failed. Cause: No periodic SRS configured in the serving cell",
-                   fmt::underlying(req.ue_index));
+    logger.info("ue={}: E-CID measurement failed. Cause: No periodic SRS configured in the serving cell",
+                fmt::underlying(req.ue_index));
     return false;
   }
 
